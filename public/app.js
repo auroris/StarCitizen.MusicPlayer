@@ -1245,6 +1245,7 @@ function setupLive() {
       onCondition: act((group, value) => c.setCondition(group, value)),
       onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
       onDecisionMode: act((mode) => c.setDecisionMode(mode)),
+      onInputTiming: act((when) => c.setInputTiming(when)),
       onStartEvent: act((id) => c.setStartEvent(id)),
     });
     const playFromLibrary = act(async () => {

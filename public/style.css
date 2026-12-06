@@ -2544,6 +2544,30 @@ dialog::backdrop {
   box-shadow: none;
 }
 
+.live-tick.landing.applied {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 0;
+  background: var(--cyan);
+  box-shadow: none;
+}
+
+/* A game input changed but held back until its time */
+.live-cond.waiting select {
+  border-color: var(--amber);
+  border-style: dashed;
+}
+
+.live-cond.waiting .live-cond-name {
+  color: var(--amber);
+}
+
+.live-param.waiting input {
+  accent-color: var(--amber);
+}
+
 /* A row's own options, and the button that opens "Where next" */
 .live-quick {
   display: contents;

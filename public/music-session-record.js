@@ -46,16 +46,20 @@ export class Record {
   // of internal events.
   feed({ at, command, notes }, engine) {
     this.command = command ?? null;
-    if (command?.by === "pick" && this.entries[command.entry]) this.chosen(this.entries[command.entry], command.option, at);
+    if (command?.by === "pick" && this.entries[command.entry]) {
+      this.chosen(this.entries[command.entry], command.option, at);
+      this.entries[command.entry].taken = command.option;
+    }
     for (const n of notes) this.note(n, engine);
     const e = this.current();
-    if (command && e) this.label(e, engine);
+    if (e && (command || notes.some((n) => n.kind === "gameSyncChanged"))) this.label(e, engine);
     this.track(engine, at);
     this.command = null;
   }
   mark(m) {
     const e = this.entries[m.entry];
-    if (!e || !e.options.some((o) => o.id === m.id)) throw Error(INVALID);
+    // A way on stays a valid pick after the inputs it set re-ranked the list.
+    if (!e || !(e.choices.has(m.id) || e.options.some((o) => o.id === m.id))) throw Error(INVALID);
     e.pick = m.id;
     e.picked = true;
     if (m.resume) e.playedOut = true;
@@ -83,6 +87,7 @@ export class Record {
         if (n.root === music) this.planned(n, engine);
         return;
       case "transitionCancelled":
+        if (n.root === music && this.current()) this.current().leaveAt = null;
         if (n.root === music && this.line) {
           if (!this.line.text.endsWith("(cancelled)")) this.line.text += " (cancelled)";
           this.line = null;
@@ -105,7 +110,6 @@ export class Record {
       seg = s.catalog.segment(n.segment),
       index = this.entries.length,
       prev = this.current();
-    const shortlist = this.shortlist(index, n.segment, engine.gameSync());
     const e = {
       id: "e" + index + "@" + n.at,
       index,
@@ -120,9 +124,12 @@ export class Record {
       enteredAt: n.at,
       voice: n.voice,
       records: new Map(),
-      choices: new Map(shortlist.map((c) => [c.id, c])),
+      choices: new Map(),
       options: [],
-      shortlist,
+      shortlist: [],
+      rankedFor: null,
+      taken: null,
+      points: null,
       next: null,
       repeats: false,
       record: { sync: clone(engine.gameSync()), takes: v?.takes ? { ...v.takes } : null },
@@ -158,10 +165,22 @@ export class Record {
     e.repeats = next?.segment === e.segmentId;
     const label = !next || e.repeats ? "Continue" : "Continue · " + s.segmentName(next.segment);
     const outro = e.duration - e.exit >= 1;
+    // The ways on are ranked for the inputs as they stand: a change during
+    // the piece re-ranks them. Every way ever offered stays a valid pick,
+    // and the one taken stays listed (first) so the row can still show it.
+    const sync = engine.gameSync(),
+      key = JSON.stringify(sync);
+    if (e.rankedFor !== key) {
+      e.rankedFor = key;
+      e.shortlist = this.shortlist(e.index, e.segmentId, sync);
+      for (const c of e.shortlist) e.choices.set(c.id, c);
+      e.points = null;
+    }
+    const taken = e.taken && !e.shortlist.some((c) => c.id === e.taken) ? e.choices.get(e.taken) : null;
     e.options = [
       { id: CONTINUE, kind: "own", label, detail: "" },
       ...(outro ? [{ id: FINISH, kind: "own", label: "Finish", detail: "" }] : []),
-      ...e.shortlist.map((c) => {
+      ...(taken ? [taken, ...e.shortlist] : e.shortlist).map((c) => {
         const needs = c.changes.map(([g, x]) => ({ group: g, name: groupName(g, s.settings), value: x, valueName: valueName(x, g, s.settings) }));
         return {
           id: c.id,
@@ -284,6 +303,8 @@ export class Record {
     if (!e) return;
     const name = n.target ? this.s.label(n.target) || "another piece" : "silence";
     const rule = n.fallback ? "available boundary" : n.cue || spaced(n.sync);
+    // Where the music leaves this piece, for as long as that stands.
+    e.leaveAt = n.boundary;
     this.line = { at: this.secondsAt(e, n.at), text: "Transition to " + name + " · " + rule, when: Math.max(0, sec(n.boundary - e.origin)) };
     e.history.push(this.line);
   }

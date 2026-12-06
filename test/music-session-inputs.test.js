@@ -1,0 +1,166 @@
+// Game Inputs during a piece: options re-ranked for the inputs as they
+// stand, changes held back for a beat, a bar or the last decision point,
+// and predictions that follow a pick while paused or stopped.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fromSeconds as S } from "../public/music-engine.js";
+import { rule } from "./helpers/music-fixtures.js";
+import { ids, loopWorld, near, setup } from "./helpers/music-session-setup.js";
+
+const current = (c) => c.snapshot().entries.find((e) => e.state === "current");
+const inputs = (c) => current(c).options.filter((o) => o.kind === "input").map((o) => o.id);
+const commandsBy = (c, by) => c.timeline.commands.filter((x) => x.by === by);
+const condition = (c, id) => c.snapshot().conditions.find((x) => x.id === id);
+// R leaves A, and A leaves R, the moment the input changes.
+const immediate = (w) => w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(rule("PR", "Immediate"), rule("PA", "Immediate"));
+
+test("the ways on are ranked again when a game input changes during the piece", async () => {
+  const { c, run } = await setup();
+  run(1);
+  assert.ok(inputs(c).includes("G=C") && !inputs(c).includes("G=A"));
+  c.setCondition("G", "C");
+  assert.ok(!inputs(c).includes("G=C"), "where the inputs now lead is no longer a way on");
+  assert.ok(inputs(c).includes("G=A"), "and the way back is");
+  // The game changing an input re-ranks them too.
+  c.inject({ type: "setState", group: "G", value: "D" });
+  assert.ok(inputs(c).includes("G=C") && !inputs(c).includes("G=D"));
+});
+
+test("a way on that was taken stays listed and picked after its inputs re-rank the list", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  c.choose(0, "G=B");
+  const e = current(c);
+  assert.equal(e.selected, "G=B");
+  assert.equal(inputs(c)[0], "G=B", "first, so the row can show it");
+  assert.ok(inputs(c).includes("G=A"));
+  run(5);
+  // The log still loads: the pick is valid though the list has moved on.
+  c.loadLog(c.saveLog());
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+  assert.equal(c.snapshot().entries[0].selected, "G=B");
+});
+
+test("a game input change held for the next bar is timed so the music moves on it", async () => {
+  const { c, run } = await setup(immediate);
+  c.setInputTiming("bar");
+  assert.equal(c.snapshot().inputTiming, "bar");
+  run(1.5);
+  c.setCondition("G", "R");
+  assert.equal(c.sync.groups.G, "A", "not made yet");
+  assert.deepEqual([condition(c, "G").value, condition(c, "G").waiting], ["R", true], "but shown as chosen, waiting");
+  assert.deepEqual(current(c).landings, [{ kind: "held", at: 3 }], "the next bar of a1");
+  run(2.9);
+  assert.equal(c.sync.groups.G, "A");
+  run(4);
+  assert.equal(c.sync.groups.G, "R");
+  assert.equal(condition(c, "G").waiting, false);
+  const [made] = commandsBy(c, "input");
+  assert.deepEqual(made.groups, { G: "R" });
+  near(c.entries[1].enteredAt / 48000, 3.05, "the new piece enters on the bar line");
+  assert.ok(c.entries[0].history.some((h) => /You set · Situation/.test(h.text)));
+});
+
+test("held for the next beat, the same change lands a beat away", async () => {
+  const { c, run } = await setup(immediate);
+  c.setInputTiming("beat");
+  run(1.6);
+  c.setCondition("G", "R");
+  assert.deepEqual(current(c).landings, [{ kind: "held", at: 2 }], "beats every half second from the entry cue");
+  run(3);
+  near(c.entries[1].enteredAt / 48000, 2.05, "on the beat");
+});
+
+test("held for the last decision point, a change is made in time for the exit cue", async () => {
+  const { c, run } = await setup(immediate);
+  c.setInputTiming("last");
+  run(1.5);
+  c.setCondition("G", "R");
+  assert.deepEqual(current(c).landings, [{ kind: "held", at: 9 }]);
+  run(8);
+  assert.equal(c.sync.groups.G, "A");
+  run(10);
+  near(c.entries[1].enteredAt / 48000, 9.05, "the piece was heard to its exit cue");
+});
+
+test("a change whose transition already waits that long is made at once", async () => {
+  const { c, run } = await setup();
+  c.setInputTiming("bar");
+  run(1.5);
+  c.setCondition("G", "B"); // the rule to B waits for the next bar itself
+  assert.equal(c.sync.groups.G, "B");
+  assert.equal(condition(c, "G").waiting, false);
+  assert.equal(current(c).landings[0].kind, "planned");
+  c.setCondition("G", "C"); // and the rule to C for the exit cue
+  assert.equal(c.sync.groups.G, "C");
+});
+
+test("a change that only alters the mix is made on the point itself", async () => {
+  const { c, run } = await setup();
+  c.setInputTiming("bar");
+  run(1.5);
+  c.setCondition("H", "X"); // no music hangs on H
+  assert.equal(c.sync.groups.H, undefined);
+  assert.deepEqual(current(c).landings, [{ kind: "held", at: 3 }]);
+  run(3.2);
+  assert.equal(c.sync.groups.H, "X");
+  assert.equal(commandsBy(c, "input")[0].at, S(3.05));
+});
+
+test("changes held back together are made together, and give way to a seek or a pick", async () => {
+  const { c, run } = await setup(immediate);
+  c.setInputTiming("last");
+  run(1.5);
+  c.setCondition("H", "X");
+  c.setCondition("G", "R");
+  assert.deepEqual([condition(c, "G").value, c.effective().groups.H], ["R", "X"]);
+  assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["A", undefined]);
+  c.setInputTiming("now");
+  c.setCondition("G", "A");
+  assert.equal(c.sync.groups.H, "X", "changing an input at once makes what was waiting with it");
+  assert.equal(current(c).landings.some((l) => l.kind === "held"), false);
+  c.setInputTiming("last");
+  c.setCondition("G", "R");
+  c.seek(0, 2);
+  assert.equal(condition(c, "G").value, "A", "a seek drops it");
+  c.setCondition("G", "R");
+  c.choose(0, "continue");
+  assert.equal(condition(c, "G").value, "A", "and so does a pick");
+});
+
+test("before the music starts and when stopped, inputs change at once whatever the timing", async () => {
+  const { c, run } = await setup();
+  c.setInputTiming("bar");
+  run(1.5);
+  c.stop();
+  c.setCondition("H", "X");
+  assert.equal(c.sync.groups.H, "X");
+});
+
+test("a pick while paused or stopped shows at once where the music would go", async () => {
+  const { c, run } = await setup(undefined, loopWorld({ label: (id) => id }));
+  run(2);
+  await c.pause();
+  assert.equal(c.snapshot().nextTrackName, null, "Finish is preselected: nothing follows");
+  c.choose(0, "continue");
+  assert.match(c.snapshot().nextTrackName, /Part 1/);
+  c.choose(0, "G=B");
+  assert.ok(c.snapshot().nextTrackName, "the piece the change leads to");
+  assert.notEqual(c.snapshot().nextTrackName, current(c).name);
+  assert.equal(current(c).landings[0].kind, "planned");
+  c.stop();
+  const stopped = c.snapshot();
+  assert.equal(stopped.phase, "stopped");
+  assert.ok(stopped.nextTrackName, "stopped at the start of the piece, the log still says what follows");
+  c.choose(0, "G=C");
+  assert.notEqual(c.snapshot().nextTrackName, stopped.nextTrackName, "and a pick there changes it");
+});
+
+test("a pick held back shows in the prediction before it is made", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  const before = c.snapshot().nextTrackName;
+  c.choose(0, "G=B", "last");
+  assert.equal(c.sync.groups.G, "A");
+  assert.notEqual(c.snapshot().nextTrackName, before);
+});

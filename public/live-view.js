@@ -12,6 +12,14 @@ const MODES = [
   ["wait", "Hold", "If I don't pick, the track repeats until I do"],
 ];
 
+// When a change made under Game Inputs takes effect.
+const TIMINGS = [
+  ["now", "At once", "The input changes now; the music moves when its transition allows"],
+  ["beat", "Next beat", "The change is timed to be heard at the next beat of the piece playing"],
+  ["bar", "Next bar", "The change is timed to be heard at the next bar of the piece playing"],
+  ["last", "Last decision point", "The piece plays on; the change is made in time for its last decision point"],
+];
+
 // ── Pure helpers (unit-tested) ─────────────────────────────────────────
 
 // Number key → option index, or -1.
@@ -74,7 +82,7 @@ export const pickedLabel = (e, picked) =>
       (e.waiting ? " · at the last decision point" : picked.sync ? " · " + picked.sync : "");
 
 // The kinds of mark that show where a change is heard, one tick each.
-const LANDINGS = ["planned", "held", "pointed"];
+const LANDINGS = ["planned", "held", "applied", "pointed"];
 
 // ── DOM helpers ────────────────────────────────────────────────────────
 
@@ -252,6 +260,11 @@ export function createLiveView(handlers) {
     handlers.onDecisionMode(m),
   );
   modeWrap.append(el("span", "If I don't pick", "live-label"), mode);
+  const timingWrap = el("div", "", "live-inline");
+  const timing = segmented("Changes apply", TIMINGS, (when) =>
+    handlers.onInputTiming?.(when),
+  );
+  timingWrap.append(el("span", "Changes apply", "live-label"), timing);
   const startWrap = el("label", "Start", "live-inline live-label");
   const start = el("select");
   start.setAttribute("aria-label", "Start event");
@@ -267,6 +280,7 @@ export function createLiveView(handlers) {
   setupHead.append(
     el("h2", "Game Inputs"),
     modeWrap,
+    timingWrap,
     startWrap,
     idleToggle,
     begin,
@@ -320,6 +334,10 @@ export function createLiveView(handlers) {
     const { node, input } = r;
     toggle(node, "idle", c.relevant === false);
     toggle(node, "unset", !c.value);
+    // Changed, but held back until the point "Changes apply" names.
+    toggle(node, "waiting", !!c.waiting);
+    const title = c.waiting ? c.name + " · chosen; it changes at the point “Changes apply” names" : c.name;
+    if (node.title !== title) node.title = title;
     // The option pointed at in "Where next" would set this input.
     const would = pointed.get(c.id) ?? "";
     toggle(node, "would-set", !!would);
@@ -376,6 +394,7 @@ export function createLiveView(handlers) {
   function patchParameter(r, p) {
     const { input, value } = r;
     r.p = p;
+    toggle(r.node, "waiting", !!p.waiting);
     if (input.dataset.drag) return;
     const min = String(p.min),
       max = String(p.max);
@@ -419,7 +438,7 @@ export function createLiveView(handlers) {
     const ticks = el("div", "", "live-ticks");
     ticks.append(r.anywhere, r.points, r.entryTick, r.exitTick, ...r.landings);
     track.append(r.seek, ticks);
-    track.title = "Blue: entry cue · Yellow: exit cue · Small yellow: decision points, where a change of game input can be heard";
+    track.title = "Blue: entry cue · Yellow: exit cue · Small yellow: decision points, where a change of game input can be heard · Bright: where a change is heard · Thin blue: where it was made";
     seekRow.append(track, r.time);
     r.options = el("div", "", "live-options");
     r.options.setAttribute("role", "group");
@@ -621,6 +640,8 @@ export function createLiveView(handlers) {
     ways.update(s);
 
     mode.set(s.decisionMode ?? "auto");
+    timing.set(s.inputTiming ?? "now");
+    timingWrap.hidden = s.phase === "setup";
     startWrap.hidden = s.startEvents.length < 2;
     const startKey = s.startEvents.map((e) => e.id + "=" + e.name).join("|");
     if (start.dataset.key !== startKey) {

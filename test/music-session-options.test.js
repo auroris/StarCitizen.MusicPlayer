@@ -79,7 +79,12 @@ test("a change shows where it will be heard: planned, pointed at, or held back",
   assert.deepEqual(current(c).landings, [{ kind: "pointed", at: 4 }], "the cue the rule asks for");
   c.point(null);
   c.setCondition("G", "B");
-  assert.deepEqual(current(c).landings, [{ kind: "planned", at: 3 }]);
+  const [heard, made] = current(c).landings;
+  assert.deepEqual(heard, { kind: "planned", at: 3 }, "where it is heard");
+  assert.equal(made.kind, "applied");
+  near(made.at, 1.45, "and where it was made: the playhead");
+  run(5);
+  assert.deepEqual(c.snapshot().entries[0].landings, [], "the marks go with the piece");
 });
 
 test("a pick held back is made in time for the piece's last decision point", async () => {
