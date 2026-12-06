@@ -10,16 +10,6 @@
   <body>
     <header>
       <div class="header-left">
-        <button
-          type="button"
-          id="sidebar-toggle"
-          class="icon-btn"
-          title="Toggle track list (Ctrl+B)"
-          aria-label="Toggle track list"
-          aria-expanded="true"
-        >
-          ☰
-        </button>
         <div class="brand">
           <b class="logo" aria-hidden="true">◈</b> SC MUSIC
         </div>
@@ -47,7 +37,6 @@
       </div>
       <div class="header-right">
         <button id="manage-versions" hidden>Manage versions</button>
-        <span role="status" id="status">Loading catalog…</span>
       </div>
     </header>
     <main id="workspace">
@@ -57,12 +46,23 @@
             <span id="comparison-label"></span>
             <label><input type="checkbox" id="added-only" /> Added only</label>
           </div>
-          <input
-            id="search"
-            type="search"
-            aria-label="Search tracks"
-            placeholder="Search tracks…"
-          />
+          <div class="sidebar-search-row">
+            <input
+              id="search"
+              type="search"
+              aria-label="Search tracks"
+              placeholder="Search tracks…"
+            />
+            <button
+              type="button"
+              id="sidebar-collapse"
+              class="icon-btn"
+              title="Collapse track list (Ctrl+B)"
+              aria-label="Collapse track list"
+            >
+              ◂
+            </button>
+          </div>
           <div class="sidebar-row">
             <select aria-label="Location group" id="region"></select>
             <span id="count"></span>
@@ -73,6 +73,11 @@
       <section id="desk">
         <div id="detail"></div>
       </section>
+      <aside
+        id="versions-pane"
+        aria-label="Versions and shared cues"
+        inert
+      ></aside>
     </main>
     <section id="live" aria-label="Music Logic" hidden></section>
     <dialog id="version-manager" aria-labelledby="version-heading">

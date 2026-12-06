@@ -3,12 +3,27 @@ import { $, el, button, clock } from "./ui.js";
 export function transportView(
   selected,
   segment,
-  { audioAvailable = true, position, running, looping, onToggle, onStop, onSeek, onDownload },
+  {
+    audioAvailable = true,
+    position,
+    running,
+    looping,
+    onShowTracks,
+    onToggle,
+    onStop,
+    onSeek,
+    onDownload,
+  },
 ) {
   const bar = el("div", "", "transport");
 
   const top = el("div", "", "transport-head");
   const titleWrap = el("div", "", "track-title");
+  if (onShowTracks) {
+    const showTracks = button("▸ Tracks", onShowTracks, "ghost-btn sidebar-restore-btn");
+    showTracks.title = "Show track list (Ctrl+B)";
+    titleWrap.append(showTracks);
+  }
   const nameEl = el("h2", selected.name);
   nameEl.title = selected.name;
   titleWrap.append(nameEl);

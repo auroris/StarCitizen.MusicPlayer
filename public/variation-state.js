@@ -120,3 +120,52 @@ export function randomVariation(choices, currentId, rand = Math.random) {
   const offset = 1 + Math.floor(rand() * (choices.length - 1));
   return choices[((idx >= 0 ? idx : 0) + offset) % choices.length];
 }
+
+export function createNavHistory(limit = 50) {
+  let entries = [];
+  let index = -1;
+
+  return {
+    visit(entry) {
+      if (!entry?.cueId) return;
+      if (index >= 0 && entries[index].cueId === entry.cueId) {
+        entries[index] = { ...entries[index], ...entry };
+        return;
+      }
+      entries = entries.slice(0, index + 1);
+      entries.push({ ...entry });
+      if (entries.length > limit) entries.shift();
+      index = entries.length - 1;
+    },
+    updateCurrent(patch) {
+      if (index < 0 || !patch) return;
+      entries[index] = { ...entries[index], ...patch };
+    },
+    canBack() {
+      return index > 0;
+    },
+    canForward() {
+      return index >= 0 && index < entries.length - 1;
+    },
+    previous() {
+      return index > 0 ? entries[index - 1] : null;
+    },
+    next() {
+      return index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
+    },
+    back() {
+      if (index <= 0) return null;
+      index--;
+      return entries[index];
+    },
+    forward() {
+      if (index < 0 || index >= entries.length - 1) return null;
+      index++;
+      return entries[index];
+    },
+    clear() {
+      entries = [];
+      index = -1;
+    },
+  };
+}

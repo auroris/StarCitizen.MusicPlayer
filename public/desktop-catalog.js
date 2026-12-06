@@ -60,7 +60,7 @@ async function indexInstall(api, source, status) {
   });
   try {
     status("Building the " + source.channel + " music index…");
-    $("#status").before(bar);
+    $(".header-right")?.prepend(bar);
     started = previous = performance.now();
     frame = requestAnimationFrame(animate);
     return snapshot(source, await api.index(source.key));

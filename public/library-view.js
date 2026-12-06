@@ -42,7 +42,7 @@ export function renderLibrary(cues, selected, choose, records = [], changes = ne
     }
     if (q.choices.length > 1) {
       const v = el("span", q.choices.length + "v", "badge");
-      v.title = q.choices.length + " variations";
+      v.title = q.choices.length + " versions in this cue";
       badges.append(v);
     }
     if (badges.childNodes.length) b.append(badges);

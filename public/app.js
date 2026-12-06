@@ -1,10 +1,11 @@
 import {
   renderVariationPanel,
+  renderVersionsPane,
   renderMixBar,
   renderRepairBanner,
   openSaveVariation,
 } from "./variation-view.js";
-import { adjacentVariation } from "./variation-state.js";
+import { adjacentVariation, createNavHistory } from "./variation-state.js";
 import { TransportPosition } from "./transport.js";
 import { mixerStrip } from "./mixer-view.js";
 import { transportView } from "./transport-view.js";
@@ -28,7 +29,7 @@ import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
 import { followSwitches } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
-import { showOtherCues } from "./other-cues.js";
+import { matchingCues } from "./other-cues.js";
 import {
   impliedSync,
   initialSync,
@@ -67,7 +68,9 @@ let cues,
   audition = null,
   activeRun = 0,
   timelineOpen = true,
-  browserOpen = false,
+  paneOpen = false,
+  paneTab = "cue",
+  sharedQuery = "",
   unlinkedOpen = false,
   repair = null,
   events = [],
@@ -76,6 +79,82 @@ let cues,
   changes = new Map(),
   liveMode = false,
   live = null;
+
+const navHistory = createNavHistory(50);
+const expandedShared = new Set();
+let sharedCache = { key: "", groups: [] };
+
+let toggleSidebarFn = null;
+const PANE_OPEN_KEY = "sc-music-versions-open";
+const PANE_TAB_KEY = "sc-music-versions-tab";
+
+function loadPanePrefs() {
+  try {
+    paneOpen = localStorage.getItem(PANE_OPEN_KEY) === "1";
+    const savedTab = localStorage.getItem(PANE_TAB_KEY);
+    if (savedTab === "cue" || savedTab === "shared") paneTab = savedTab;
+  } catch {}
+}
+
+function savePanePrefs() {
+  try {
+    localStorage.setItem(PANE_OPEN_KEY, paneOpen ? "1" : "0");
+    localStorage.setItem(PANE_TAB_KEY, paneTab);
+  } catch {}
+}
+
+function applyVersionsPaneState() {
+  const open = paneOpen && Boolean(segment);
+  $("#workspace")?.classList.toggle("versions-open", open);
+  const pane = $("#versions-pane");
+  if (pane) pane.inert = !open;
+}
+
+function getSharedCues() {
+  if (!selected || !segment) return [];
+  const key = `${selected.id}\0${segment.id}`;
+  if (sharedCache.key !== key) {
+    sharedCache = {
+      key,
+      groups: matchingCues(segment, cues, resolve, choices, nodes),
+    };
+  }
+  return sharedCache.groups;
+}
+
+function openVersionsPane(tab) {
+  if (paneOpen && paneTab === tab) {
+    paneOpen = false;
+  } else {
+    paneOpen = true;
+    paneTab = tab;
+  }
+  savePanePrefs();
+  applyVersionsPaneState();
+  render();
+  if (paneOpen && paneTab === "cue") {
+    $("#versions-pane .var-row.active")?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function closeVersionsPane() {
+  if (!paneOpen) return;
+  paneOpen = false;
+  savePanePrefs();
+  applyVersionsPaneState();
+  render();
+}
+
+function navigateHistory(dir) {
+  const entry = dir < 0 ? navHistory.back() : navHistory.forward();
+  if (!entry) return;
+  const target = cues.find((q) => q.id === entry.cueId);
+  if (!target) return;
+  const varId = target.choices.includes(entry.segmentId)
+    ? entry.segmentId
+    : target.choices[0];
+  choose(target, varId, { recordHistory: false });
+}
 
 const varFilter = {
   query: "",
@@ -146,15 +225,27 @@ function resetVarFilter() {
   varFilter.onlySaved = false;
 }
 
-function choose(q, variation = q.choices[0]) {
+function choose(q, variation = q.choices[0], { recordHistory = true } = {}) {
   stop();
   selected = q;
   metadata = null;
   repair = null;
-  browserOpen = false;
   unlinkedOpen = false;
+  sharedQuery = "";
+  expandedShared.clear();
+  sharedCache = { key: "", groups: [] };
   resetVarFilter();
   choices = q.choices;
+  if (recordHistory) {
+    const varIdx = q.choices.indexOf(variation);
+    navHistory.visit({
+      cueId: q.id,
+      segmentId: variation,
+      cueName: q.name,
+      number: varIdx >= 0 ? varIdx + 1 : 1,
+      total: q.choices.length,
+    });
+  }
   setSegment(variation, { from: baseline });
   if (audioAvailable && !segment && q.audio) {
     const audio = new Audio();
@@ -190,6 +281,17 @@ function impliedFor(id, from) {
 
 function setSegment(id, { renderNow = true, from = player.sync } = {}) {
   segment = id ? resolve(id) : null;
+  expandedShared.clear();
+  sharedQuery = "";
+  sharedCache = { key: "", groups: [] };
+  if (selected && id) {
+    const varIdx = choices.indexOf(id);
+    navHistory.updateCurrent({
+      segmentId: id,
+      number: varIdx >= 0 ? varIdx + 1 : 1,
+      total: choices.length,
+    });
+  }
   // Opening an entry puts the game where it plays, so "… · Combat" starts
   // with combat set and its combat-only layers audible.
   const implied = id && impliedFor(id, from);
@@ -578,7 +680,6 @@ function buildMixBar() {
       status("Restored Original mix");
     },
     onSaveNew: saveMixAsNew,
-    onOtherCues: () => showOtherCues(segment, cues, resolve, choose),
     onUpdateLoaded: updateLoadedMix,
     onLoadRecord: loadRecord,
     onRenameRecord: renameLoadedMix,
@@ -597,19 +698,36 @@ function render() {
   layerDisplays.clear();
   const panel = $("#detail");
   const deskEl = $("#desk");
+  const versionsPane = $("#versions-pane");
   const deskTop = deskEl?.scrollTop ?? 0;
-  const varListTop = panel.querySelector(".var-list")?.scrollTop ?? null;
+  const paneListTop = versionsPane?.querySelector(".vp-list")?.scrollTop ?? null;
   const mixLeft = panel.querySelector(".mix-desk")?.scrollLeft ?? 0;
   const activeEl = document.activeElement;
-  const searchFocused = activeEl?.classList?.contains("var-search");
-  const searchSel = searchFocused
+  const focusedSearchClass = activeEl?.classList?.contains("var-search")
+    ? "var-search"
+    : activeEl?.classList?.contains("shared-search")
+      ? "shared-search"
+      : null;
+  const searchSel = focusedSearchClass
     ? [activeEl.selectionStart, activeEl.selectionEnd]
     : null;
 
   if (!selected) {
     panel.replaceChildren();
+    versionsPane?.replaceChildren();
+    applyVersionsPaneState();
     return;
   }
+
+  const shared = segment ? getSharedCues() : [];
+  const historyProps = {
+    canBack: navHistory.canBack(),
+    canForward: navHistory.canForward(),
+    previous: navHistory.previous(),
+    next: navHistory.next(),
+    onBack: () => navigateHistory(-1),
+    onForward: () => navigateHistory(1),
+  };
 
   const frag = document.createDocumentFragment();
   frag.append(
@@ -617,6 +735,7 @@ function render() {
       audioAvailable,
       position: elapsed(),
       running: Boolean(player.current || player.loopVoice || audition || busy),
+      onShowTracks: () => toggleSidebarFn?.(false),
       onToggle: () =>
         player.loopVoice || audition
           ? stop()
@@ -639,18 +758,16 @@ function render() {
     media,
     records,
     drafts,
-    browserOpen,
-    onToggleBrowser: (open) => {
-      browserOpen = open;
-      render();
-    },
-    filter: varFilter,
+    paneOpen,
+    paneTab,
+    sharedCount: shared.length,
+    history: historyProps,
+    onOpenPane: openVersionsPane,
     onSelect: (id) => changeVariation(id),
   });
-  if (varPanel) frag.append(varPanel);
-
   if (segment) {
     frag.append(buildMixBar());
+    if (varPanel) frag.append(varPanel);
 
     const repairBanner = renderRepairBanner({
       segment,
@@ -727,11 +844,48 @@ function render() {
   }
 
   panel.replaceChildren(frag);
+  applyVersionsPaneState();
+  if (versionsPane) {
+    if (paneOpen && segment) {
+      versionsPane.replaceChildren(
+        renderVersionsPane({
+          choices,
+          segment,
+          cueId: selected.id,
+          resolve,
+          nodes,
+          media,
+          records,
+          drafts,
+          tab: paneTab,
+          shared,
+          sharedQuery,
+          expandedShared,
+          history: historyProps,
+          filter: varFilter,
+          onSelectTab: (tab) => {
+            if (paneTab === tab) return;
+            paneTab = tab;
+            savePanePrefs();
+            render();
+          },
+          onClose: closeVersionsPane,
+          onSelect: (id) => changeVariation(id),
+          onOpenCue: (cue, versionId) => choose(cue, versionId),
+          onSharedQuery: (q) => {
+            sharedQuery = q;
+          },
+        }),
+      );
+    } else {
+      versionsPane.replaceChildren();
+    }
+  }
   refreshLayerLevels();
-  const nextVarList = panel.querySelector(".var-list");
-  if (nextVarList && varListTop !== null) {
-    void nextVarList.offsetHeight;
-    nextVarList.scrollTop = varListTop;
+  const nextPaneList = versionsPane?.querySelector(".vp-list");
+  if (nextPaneList && paneListTop !== null) {
+    void nextPaneList.offsetHeight;
+    nextPaneList.scrollTop = paneListTop;
   }
   const nextMix = panel.querySelector(".mix-desk");
   if (nextMix && mixLeft) {
@@ -742,8 +896,8 @@ function render() {
     void deskEl.offsetHeight;
     deskEl.scrollTop = deskTop;
   }
-  if (searchSel) {
-    const nextSearch = panel.querySelector(".var-search");
+  if (searchSel && focusedSearchClass) {
+    const nextSearch = versionsPane?.querySelector("." + focusedSearchClass);
     if (nextSearch) {
       nextSearch.focus();
       nextSearch.setSelectionRange(searchSel[0], searchSel[1]);
@@ -765,12 +919,12 @@ async function changeVariation(id) {
 
 function setupSidebar() {
   const workspace = $("#workspace");
-  const btn = $("#sidebar-toggle");
+  const sidebar = $("#sidebar");
+  const collapseBtn = $("#sidebar-collapse");
   const key = "sc-music-sidebar-collapsed";
   const apply = (collapsed) => {
     workspace.classList.toggle("sidebar-collapsed", collapsed);
-    btn.setAttribute("aria-expanded", String(!collapsed));
-    btn.classList.toggle("active-chip", !collapsed);
+    if (sidebar) sidebar.inert = collapsed;
   };
   let collapsed = false;
   try {
@@ -778,15 +932,16 @@ function setupSidebar() {
   } catch {}
   apply(collapsed);
 
-  const toggle = () => {
-    collapsed = !collapsed;
+  const setCollapsed = (next) => {
+    collapsed = typeof next === "boolean" ? next : !collapsed;
     try {
       localStorage.setItem(key, collapsed ? "1" : "0");
     } catch {}
     apply(collapsed);
   };
-  btn.onclick = toggle;
-  return toggle;
+  if (collapseBtn) collapseBtn.onclick = () => setCollapsed(true);
+  toggleSidebarFn = setCollapsed;
+  return () => setCollapsed();
 }
 
 // Music Logic: the conductor plays on a player of its own, so neither mode
@@ -884,7 +1039,6 @@ function setupLive() {
     liveMode = on;
     $("#mode-library").setAttribute("aria-pressed", String(!on));
     $("#mode-live").setAttribute("aria-pressed", String(on));
-    $("#sidebar-toggle").hidden = on;
     $("#workspace").hidden = on;
     $("#live").hidden = !on;
     if (on) {
@@ -924,6 +1078,21 @@ function setupShortcuts(toggleSidebar) {
       toggleSidebar();
       return;
     }
+    if (e.altKey && e.key === "ArrowLeft" && navHistory.canBack()) {
+      e.preventDefault();
+      navigateHistory(-1);
+      return;
+    }
+    if (e.altKey && e.key === "ArrowRight" && navHistory.canForward()) {
+      e.preventDefault();
+      navigateHistory(1);
+      return;
+    }
+    if (e.key === "Escape" && paneOpen && !document.querySelector("dialog[open]")) {
+      e.preventDefault();
+      closeVersionsPane();
+      return;
+    }
     const tag = document.activeElement?.tagName;
     if (
       e.repeat ||
@@ -954,6 +1123,7 @@ function setupShortcuts(toggleSidebar) {
 
 async function init() {
   $("#cancel-save").onclick = () => $("#save-mix").close();
+  loadPanePrefs();
   const toggleSidebar = setupSidebar();
   setupShortcuts(toggleSidebar);
 

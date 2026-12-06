@@ -25,7 +25,10 @@ export function select(label, options, initial, change) {
   wrap.append(s);
   return wrap;
 }
-export const status = (text) => ($("#status").textContent = text);
+export const status = (text) => {
+  const s = $("#status");
+  if (s) s.textContent = text;
+};
 export const clean = (s) =>
   String(s)
     .replace(/^MUS_Enter_Location_|^Play_|^MUS_/i, "")

@@ -5,7 +5,9 @@ import {
   filterVariations,
   adjacentVariation,
   randomVariation,
+  createNavHistory,
 } from "../public/variation-state.js";
+import { matchingCues, filterSharedCues } from "../public/other-cues.js";
 import { isMixDirty, resetDraft } from "../public/mix-state.js";
 import { Player } from "../public/engine.js";
 
@@ -111,4 +113,93 @@ test("Library playback finishes at the end of the selected variation", () => {
   player.tick();
   assert.equal(player.current, null);
   assert.equal(player.voices.size, 0);
+});
+
+test("matchingCues attributes segments to narrowest cue, marks exact matches, and filters by query", () => {
+  const segs = new Map([
+    [
+      "s1",
+      {
+        id: "s1",
+        durationMs: 32000,
+        tracks: [
+          { id: "t1", clips: [{ sourceID: "a" }] },
+          { id: "t2", clips: [{ sourceID: "b" }] },
+        ],
+      },
+    ],
+    [
+      "s2",
+      {
+        id: "s2",
+        durationMs: 32000,
+        tracks: [
+          { id: "t3", clips: [{ sourceID: "a" }] },
+          { id: "t4", clips: [{ sourceID: "b" }] },
+        ],
+      },
+    ],
+    [
+      "s3",
+      {
+        id: "s3",
+        durationMs: 60000,
+        tracks: [
+          { id: "t5", clips: [{ sourceID: "a" }] },
+          { id: "t6", clips: [{ sourceID: "c" }] },
+        ],
+      },
+    ],
+  ]);
+  const nodes = { s2: { AkMeterInfo: { fTempo: "120" } } };
+  const cues = [
+    { id: "global", name: "Global Music", locations: new Set(), choices: ["s1", "s2", "s3"] },
+    { id: "nyx-exact", name: "Nyx · Exact Cue", locations: new Set(["Nyx"]), choices: ["s2"] },
+    { id: "pyro-part", name: "Pyro · Partial Cue", locations: new Set(["Pyro"]), choices: ["s3"] },
+  ];
+  const groups = matchingCues(segs.get("s1"), cues, (id) => segs.get(id), ["s1"], nodes);
+
+  assert.deepEqual(
+    groups.map((g) => g.cue.id),
+    ["nyx-exact", "pyro-part"],
+  );
+  assert.equal(groups[0].exact, true);
+  assert.equal(groups[0].versions[0].bpm, 120);
+  assert.equal(groups[0].versions[0].layers, 2);
+  assert.equal(groups[1].exact, false);
+  assert.equal(groups[1].shared, 1);
+  assert.equal(groups[1].currentTotal, 2);
+
+  assert.deepEqual(
+    filterSharedCues(groups, "pyro partial").map((g) => g.cue.id),
+    ["pyro-part"],
+  );
+  assert.deepEqual(filterSharedCues(groups, "stanton"), []);
+});
+
+test("createNavHistory tracks cue jumps, updates active variation, and navigates back/forward", () => {
+  const hist = createNavHistory(3);
+  assert.equal(hist.canBack(), false);
+  assert.equal(hist.canForward(), false);
+
+  hist.visit({ cueId: "a", segmentId: "a1", cueName: "Cue A", number: 1, total: 3 });
+  hist.updateCurrent({ segmentId: "a3", number: 3, total: 3 });
+  hist.visit({ cueId: "b", segmentId: "b2", cueName: "Cue B", number: 2, total: 5 });
+
+  assert.equal(hist.canBack(), true);
+  assert.equal(hist.previous().segmentId, "a3");
+
+  const back = hist.back();
+  assert.equal(back.cueId, "a");
+  assert.equal(back.segmentId, "a3");
+  assert.equal(hist.canForward(), true);
+
+  const fwd = hist.forward();
+  assert.equal(fwd.cueId, "b");
+  assert.equal(fwd.segmentId, "b2");
+
+  hist.back();
+  hist.visit({ cueId: "c", segmentId: "c1", cueName: "Cue C", number: 1, total: 1 });
+  assert.equal(hist.canForward(), false);
+  assert.equal(hist.previous().cueId, "a");
 });
