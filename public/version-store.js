@@ -1,0 +1,68 @@
+import { identityKey, snapshot } from "./index-snapshot.js";
+
+function summary(data) {
+  return {
+    id: identityKey(data.archive),
+    label: data.channel + " / " + (data.catalog.build ?? data.archive.build ?? data.archive.hash.slice(0, 8)),
+  };
+}
+
+export async function versionStore() {
+  const request = indexedDB.open("star-citizen-music", 2);
+  request.onupgradeneeded = () => {
+    const db = request.result;
+    const snapshots = db.createObjectStore("snapshots");
+    const versions = db.createObjectStore("versions", { keyPath: "id" });
+    const installs = db.createObjectStore("installs", { keyPath: "folder" });
+    if (!db.objectStoreNames.contains("catalog")) return;
+    const cursor = request.transaction.objectStore("catalog").openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) {
+        db.deleteObjectStore("catalog");
+        return;
+      }
+      let data;
+      if (typeof row.key === "string") {
+        const channel = row.key.split(/[\\/]/).pop().toUpperCase();
+        data = snapshot({ channel, key: row.value.key }, row.value.catalog);
+        if (data.archive.layout === 5)
+          installs.put({ folder: row.key, id: identityKey(data.archive), previous: row.value.previousBuild?.id });
+      } else if (["import", "previous"].includes(row.key[0])) {
+        data = row.value;
+      }
+      if (data?.archive.layout === 5) {
+        const info = summary(data);
+        snapshots.put(data, info.id);
+        versions.put(info);
+      }
+      row.continue();
+    };
+  };
+  function result(req) {
+    return new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  const db = await result(request);
+  db.onversionchange = () => db.close();
+  const store = name => db.transaction(name).objectStore(name);
+  return {
+    versions: () => result(store("versions").getAll()),
+    installs: () => result(store("installs").getAll()),
+    get: id => result(store("snapshots").get(id)),
+    async save(data, install) {
+      const info = summary(data);
+      const tx = db.transaction(["snapshots", "versions", "installs"], "readwrite");
+      tx.objectStore("snapshots").put(data, info.id);
+      tx.objectStore("versions").put(info);
+      if (install) tx.objectStore("installs").put(install);
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
+      return info;
+    },
+  };
+}

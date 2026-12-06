@@ -685,6 +685,26 @@ button:disabled {
   min-width: 0;
 }
 
+.other-cues-button {
+  margin-left: auto;
+}
+
+.other-cues-dialog {
+  width: min(600px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+}
+
+.other-cues-list {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.other-cues-list button {
+  text-align: left;
+}
+
 .preset-chip {
   display: inline-flex;
   align-items: center;
@@ -1100,7 +1120,7 @@ dialog::backdrop {
 
 .game-sync .choice {
   margin: 6px 0;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
 }
 
@@ -1118,7 +1138,6 @@ dialog::backdrop {
 .game-sync .choice output {
   font: var(--mono);
   color: var(--cyan);
-  min-width: 5ch;
   text-align: right;
 }
 

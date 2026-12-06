@@ -4,6 +4,7 @@ import { timing } from "./engine.js";
 import { openDownload } from "./downloads.js";
 
 export function renderTimeline({
+  audioAvailable = true,
   segment,
   media,
   variants,
@@ -68,7 +69,7 @@ export function renderTimeline({
       seenSources.add(c.sourceID);
       const info = media[c.sourceID];
       const path = c.audio || info?.audio;
-      if (path) {
+      if (path && audioAvailable) {
         const playPart = button("▷", () => listen(path), "tiny-btn");
         playPart.title = `Audition ${c.sourceID}`;
         playPart.setAttribute("aria-label", `Audition ${c.sourceID}`);

@@ -46,15 +46,15 @@
         <small id="build"></small>
       </div>
       <div class="header-right">
+        <button id="manage-versions" hidden>Manage versions</button>
         <span role="status" id="status">Loading catalog…</span>
       </div>
     </header>
     <main id="workspace">
       <aside id="sidebar" aria-label="Track list">
         <div class="sidebar-filters">
-          <div id="index-controls" hidden></div>
           <div id="index-comparison" hidden>
-            <label>Compare with <select id="compare-index"></select></label>
+            <span id="comparison-label"></span>
             <label><input type="checkbox" id="added-only" /> Added only</label>
           </div>
           <input
@@ -75,6 +75,22 @@
       </section>
     </main>
     <section id="live" aria-label="Music Logic" hidden></section>
+    <dialog id="version-manager" aria-labelledby="version-heading">
+      <h2 id="version-heading">Manage versions</h2>
+      <label class="choice">Library version <select id="library-version"></select></label>
+      <label class="choice">Compare with <select id="compare-index"></select></label>
+      <div class="controls">
+        <button id="add-install">Add installation</button>
+        <button id="import-index">Import index</button>
+        <input id="index-file" type="file" accept=".json" hidden />
+        <button id="export-index">Export selected index</button>
+      </div>
+      <p id="version-status" role="status"></p>
+      <div class="controls">
+        <button id="open-version" class="primary">Open Library</button>
+        <button id="close-versions">Close</button>
+      </div>
+    </dialog>
     <dialog id="export-dialog" aria-labelledby="export-title">
       <form method="dialog">
         <h2 id="export-title">Download</h2>

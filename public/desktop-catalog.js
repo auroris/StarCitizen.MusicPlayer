@@ -1,91 +1,9 @@
 import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "./index-snapshot.js";
+import { versionStore } from "./version-store.js";
 import { download } from "./downloads.js";
-import { $, button } from "./ui.js";
+import { $ } from "./ui.js";
 
-function openIndex() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("star-citizen-music", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("catalog");
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-async function read(storeKey) {
-  const db = await openIndex();
-  try {
-    return await new Promise((resolve, reject) => {
-      const store = db.transaction("catalog").objectStore("catalog");
-      const req = storeKey instanceof IDBKeyRange ? store.getAll(storeKey) : store.get(storeKey);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-async function write(rows) {
-  const db = await openIndex();
-  try {
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction("catalog", "readwrite");
-      const store = tx.objectStore("catalog");
-      for (const [key, value] of rows) store.put(value, key);
-      tx.oncomplete = resolve;
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
-function label(data) {
-  return data.channel + " / " + (data.catalog.build ?? data.archive.build ?? data.archive.hash.slice(0, 8));
-}
-
-export async function desktopCatalog(status) {
-  const api = window.desktopMusic;
-  const choose = document.createElement("button");
-  choose.textContent = "Choose install";
-  document.querySelector("header").append(choose);
-  choose.onclick = async () => {
-    try {
-      if (await api.install(true)) location.reload();
-    } catch (e) {
-      status("Select the folder that directly contains Data.p4k. " + e.message);
-    }
-  };
-  const controls = $("#index-controls");
-  controls.hidden = false;
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = ".json";
-  let imported;
-  controls.append(button("Import music index", () => file.click()));
-  file.onchange = async () => {
-    try {
-      if (!file.files.length) return;
-      const data = parseSnapshot(await file.files[0].text());
-      const id = identityKey(data.archive);
-      await write([[["import", id], data], [["label", id], { id, label: label(data) }]]);
-      await imported?.(id);
-      status("Imported " + label(data));
-    } catch (e) {
-      status("Import failed. " + e.message);
-    } finally {
-      file.value = "";
-    }
-  };
-  let source;
-  try {
-    source = await api.install(false);
-  } catch {
-    throw Error("Choose the folder that directly contains Data.p4k.");
-  }
-  if (!source)
-    throw Error("Choose the folder that directly contains Data.p4k.");
-  choose.textContent = "Change install";
-  choose.disabled = true;
+async function indexInstall(api, source, status) {
   const steps = {
     dump: "Reading soundbanks",
     scan: "Finding music references",
@@ -141,75 +59,144 @@ export async function desktopCatalog(status) {
     status(steps[step]);
   });
   try {
-    const cached = await read(source.folder);
-    const identity = archiveIdentity(source.key);
-    const id = identityKey(identity);
-    let catalog = cached?.key === source.key ? cached.catalog : null;
-    let previousBuild = cached?.previousBuild;
-    if (!catalog) {
-      const saved = await read(["import", id]);
-      catalog = saved?.catalog;
-      if (!catalog) {
-        status("Building the " + source.channel + " music index…");
-        document.querySelector("#status").before(bar);
-        started = previous = performance.now();
-        frame = requestAnimationFrame(animate);
-        catalog = await api.index(source.key);
-      }
-      advance("save");
-      status("Saving the index");
-      const rows = [];
-      if (cached && archiveIdentity(cached.key).layout === identity.layout) {
-        const older = snapshot({ ...source, key: cached.key }, cached.catalog);
-        previousBuild = { id: identityKey(older.archive), label: label(older) };
-        rows.push([["previous", source.folder], older]);
-      }
-      rows.push([source.folder, { key: source.key, catalog, previousBuild }]);
-      await write(rows);
-      cancelAnimationFrame(frame);
-      bar.value = bar.max;
-    }
-    await api.mount(source.key, catalog.entries);
-    const current = snapshot(source, catalog);
-    controls.append(button("Export music index", () => {
-      const url = URL.createObjectURL(new Blob([JSON.stringify(current)], { type: "application/json" }));
-      download(url, "Music index " + label(current) + ".json");
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    }));
-    async function setupComparison(change) {
-      const select = $("#compare-index"), only = $("#added-only");
-      let generation = 0;
-      async function compare() {
-        const request = ++generation;
-        const key = select.value === "previous" ? ["previous", source.folder] : ["import", select.value];
-        const older = select.value ? await read(key) : null;
-        if (request !== generation) return;
-        only.disabled = !older;
-        if (!older) only.checked = false;
-        change(older);
-      }
-      async function refresh(preferred) {
-        const imports = await read(IDBKeyRange.bound(["label"], ["label", []]));
-        const options = [new Option("No comparison", "")];
-        if (previousBuild) options.push(new Option(previousBuild.label + " (previous)", "previous"));
-        for (const item of imports) {
-          if (item.id !== id && item.id !== previousBuild?.id)
-            options.push(new Option(item.label, item.id));
-        }
-        select.replaceChildren(...options);
-        select.value = options.some(o => o.value === preferred) ? preferred : previousBuild ? "previous" : "";
-        $("#index-comparison").hidden = options.length < 2;
-        await compare();
-      }
-      select.onchange = () => compare().catch(e => status(e.message));
-      imported = refresh;
-      await refresh(previousBuild ? "previous" : "");
-    }
-    return { ...catalog, channel: source.channel, setupComparison };
+    status("Building the " + source.channel + " music index…");
+    $("#status").before(bar);
+    started = previous = performance.now();
+    frame = requestAnimationFrame(animate);
+    return snapshot(source, await api.index(source.key));
   } finally {
-    offProgress?.();
+    offProgress();
     cancelAnimationFrame(frame);
     bar.remove();
-    choose.disabled = false;
+  }
+}
+
+export async function desktopCatalog(status) {
+  const api = window.desktopMusic;
+  const db = await versionStore();
+  const dialog = $("#version-manager"), version = $("#library-version"), compare = $("#compare-index");
+  const note = $("#version-status"), manage = $("#manage-versions"), file = $("#index-file");
+  const activeKey = "sc-music-active-version";
+  const comparisonKey = id => "sc-music-compare-" + id;
+  let active = JSON.parse(localStorage.getItem(activeKey) || "{}");
+  let versions = await db.versions(), installs = await db.installs();
+  let current, onCompare;
+  const defaultBase = id => localStorage.getItem(comparisonKey(id)) ??
+    installs.find(item => item.id === id && item.previous)?.previous ?? "";
+  function populateComparison() {
+    const choices = versions.filter(item => item.id !== version.value);
+    compare.replaceChildren(new Option("No comparison", ""),
+      ...choices.map(item => new Option(item.label, item.id)));
+    const base = defaultBase(version.value);
+    compare.value = choices.some(item => item.id === base) ? base : "";
+    compare.disabled = !choices.length;
+    $("#open-version").disabled = $("#export-index").disabled = !version.value;
+  }
+  function populate(id) {
+    versions.sort((a, b) => b.label.localeCompare(a.label, undefined, { numeric: true }));
+    version.replaceChildren(...versions.map(item => new Option(item.label, item.id)));
+    if (versions.some(item => item.id === id)) version.value = id;
+    populateComparison();
+  }
+  function openManager() {
+    populate(active.id);
+    note.textContent = versions.length ? "" : "Add an installation or import a music index.";
+    dialog.showModal();
+  }
+  // Disable actions while the selected file or installation is being processed.
+  async function run(action) {
+    dialog.inert = true;
+    try { await action(); }
+    catch (e) { note.textContent = e.message; }
+    finally { dialog.inert = false; }
+  }
+  manage.hidden = false;
+  manage.onclick = openManager;
+  version.onchange = populateComparison;
+  $("#close-versions").onclick = () => dialog.close();
+  $("#import-index").onclick = () => file.click();
+  file.onchange = () => run(async () => {
+    const selected = file.files[0];
+    file.value = "";
+    if (!selected) return;
+    const info = await db.save(parseSnapshot(await selected.text()));
+    versions = await db.versions();
+    populate(info.id);
+    note.textContent = "Imported " + info.label;
+  });
+  $("#export-index").onclick = () => run(async () => {
+    const data = await db.get(version.value);
+    const name = version.selectedOptions[0].textContent;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+    download(url, "Music index " + name + ".json");
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
+  function reopen(selection) {
+    localStorage.setItem(activeKey, JSON.stringify(selection));
+    location.reload();
+  }
+  $("#add-install").onclick = () => run(async () => {
+    const source = await api.install(true);
+    if (source) reopen({ folder: source.folder });
+  });
+  async function applyComparison() {
+    const id = defaultBase(active.id);
+    const info = versions.find(item => item.id === id && id !== active.id);
+    const older = info ? await db.get(id) : null;
+    $("#index-comparison").hidden = !older;
+    $("#comparison-label").textContent = info ? "Compared with " + info.label : "";
+    if (!older) $("#added-only").checked = false;
+    onCompare(older);
+  }
+  $("#open-version").onclick = () => run(async () => {
+    localStorage.setItem(comparisonKey(version.value), compare.value);
+    if (version.value !== active.id || !onCompare) return reopen({ id: version.value });
+    await applyComparison();
+    dialog.close();
+  });
+
+  let source;
+  manage.disabled = true;
+  try {
+    await api.mount(null);
+    if (active.id && !active.folder) {
+      for (const install of installs.filter(item => item.id === active.id)) {
+        const candidate = await api.install(install.folder).catch(() => null);
+        if (candidate && identityKey(archiveIdentity(candidate.key)) === active.id) {
+          source = candidate;
+          break;
+        }
+      }
+    } else {
+      source = await api.install(active.folder || false).catch(() => null);
+    }
+    if (source) {
+      const id = identityKey(archiveIdentity(source.key));
+      const known = installs.find(item => item.folder === source.folder);
+      current = await db.get(id);
+      if (!current || known?.id !== id) {
+        current ??= await indexInstall(api, source, status);
+        await db.save(current, { id, folder: source.folder, previous: known?.id === id ? known.previous : known?.id });
+        versions = await db.versions();
+        installs = await db.installs();
+      }
+      await api.mount(source.key, current.catalog.entries);
+      active = { id, folder: source.folder };
+    } else {
+      const id = active.id ?? installs.find(item => item.folder === active.folder)?.id ?? versions[0]?.id;
+      if (id) current = await db.get(id);
+      if (!current) {
+        openManager();
+        throw Error("Add an installation or import a music index to open the Library.");
+      }
+      active = { ...active, id };
+    }
+    localStorage.setItem(activeKey, JSON.stringify(active));
+    return {
+      ...current.catalog, channel: current.channel, audioAvailable: Boolean(source),
+      async setupComparison(change) { onCompare = change; await applyComparison(); },
+    };
+  } finally {
+    manage.disabled = false;
   }
 }

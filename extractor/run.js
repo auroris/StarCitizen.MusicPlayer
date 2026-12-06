@@ -1,7 +1,6 @@
 import { writeStaged } from "./staged-output.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Archive, musicPath } from "./archive.js";
 import { buildCatalog } from "./catalog.js";
@@ -26,13 +25,9 @@ async function main() {
     throw Error("--install must specify the folder containing Data.p4k");
   const folder = path.resolve(values.install),
     indexOnly = values["index-only"];
-  const dest = path.resolve(
-    values.output ??
-      path.join(
-        fileURLToPath(new URL("../../Music/", import.meta.url)),
-        path.basename(folder),
-      ),
-  );
+  if (!values.output?.trim())
+    throw Error("--output must specify an unused destination path");
+  const dest = path.resolve(values.output);
   await writeStaged(dest, async (stage) => {
     let archive, other;
     try {

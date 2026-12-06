@@ -6,9 +6,16 @@ import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(root, "public");
-const catalog = path.resolve(
-  process.env.SC_MUSIC_CATALOG || path.join(root, "../Music/PTU"),
-);
+if (!process.env.SC_MUSIC_CATALOG?.trim()) {
+  console.error("Set SC_MUSIC_CATALOG to the exported folder containing catalog.json.");
+  process.exit(1);
+}
+const catalog = path.resolve(process.env.SC_MUSIC_CATALOG);
+const manifest = await stat(path.join(catalog, "catalog.json")).catch(() => null);
+if (!manifest?.isFile()) {
+  console.error("Expected catalog.json in " + catalog + ". Check SC_MUSIC_CATALOG.");
+  process.exit(1);
+}
 const types = {
   ".wasm": "application/wasm",
   ".html": "text/html",

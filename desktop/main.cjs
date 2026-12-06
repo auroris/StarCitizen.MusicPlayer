@@ -51,13 +51,15 @@ function settings() {
 handle("install", async (choose) => {
   if (indexing) throw Error("Indexing is already running.");
   let dir;
-  if (choose) {
+  if (choose === true) {
     const result = await dialog.showOpenDialog(window, {
       title: "Choose the folder containing Data.p4k",
       properties: ["openDirectory"],
     });
     if (result.canceled) return null;
     dir = result.filePaths[0];
+  } else if (typeof choose === "string") {
+    dir = choose;
   } else {
     try {
       dir = JSON.parse(await fs.readFile(settings(), "utf8"));
@@ -66,7 +68,7 @@ handle("install", async (choose) => {
     }
   }
   const next = await identify(dir);
-  if (choose) await fs.writeFile(settings(), JSON.stringify(dir));
+  if (choose === true) await fs.writeFile(settings(), JSON.stringify(dir));
   install = next;
   audioService.select(next);
   return {
@@ -106,6 +108,11 @@ handle("index", async (key) => {
   }
 });
 handle("mount", (key, map) => {
+  if (key === null) {
+    install = null;
+    audioService.select(null);
+    return true;
+  }
   if (key !== install?.key) throw Error("Archive changed");
   audioService.mount(map);
   return true;

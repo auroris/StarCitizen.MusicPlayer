@@ -28,6 +28,7 @@ import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
 import { followSwitches } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
+import { showOtherCues } from "./other-cues.js";
 import {
   impliedSync,
   initialSync,
@@ -71,6 +72,7 @@ let cues,
   repair = null,
   events = [],
   baseline = { groups: {}, parameters: {} },
+  audioAvailable = true,
   changes = new Map(),
   liveMode = false,
   live = null;
@@ -144,7 +146,7 @@ function resetVarFilter() {
   varFilter.onlySaved = false;
 }
 
-function choose(q) {
+function choose(q, variation = q.choices[0]) {
   stop();
   selected = q;
   metadata = null;
@@ -153,8 +155,8 @@ function choose(q) {
   unlinkedOpen = false;
   resetVarFilter();
   choices = q.choices;
-  setSegment(choices[0], { from: baseline });
-  if (!segment && q.audio) {
+  setSegment(variation, { from: baseline });
+  if (audioAvailable && !segment && q.audio) {
     const audio = new Audio();
     audio.preload = "metadata";
     metadata = new Promise((ready) => {
@@ -576,6 +578,7 @@ function buildMixBar() {
       status("Restored Original mix");
     },
     onSaveNew: saveMixAsNew,
+    onOtherCues: () => showOtherCues(segment, cues, resolve, choose),
     onUpdateLoaded: updateLoadedMix,
     onLoadRecord: loadRecord,
     onRenameRecord: renameLoadedMix,
@@ -611,6 +614,7 @@ function render() {
   const frag = document.createDocumentFragment();
   frag.append(
     transportView(selected, segment, {
+      audioAvailable,
       position: elapsed(),
       running: Boolean(player.current || player.loopVoice || audition || busy),
       onToggle: () =>
@@ -689,6 +693,7 @@ function render() {
 
     frag.append(
       renderTimeline({
+        audioAvailable,
         segment,
         media,
         variants,
@@ -928,7 +933,7 @@ function setupShortcuts(toggleSidebar) {
       document.querySelector("dialog[open]")
     )
       return;
-    if (e.code === "Space" && selected) {
+    if (e.code === "Space" && selected && audioAvailable) {
       e.preventDefault();
       if (player.loopVoice || audition) stop();
       else if (player.current || busy) pause();
@@ -956,7 +961,7 @@ async function init() {
     build,
     gameSync,
     setupComparison,
-    channel = "PTU";
+    channel;
   if (window.desktopMusic) {
     const { desktopCatalog } = await import("./desktop-catalog.js");
     ({
@@ -967,12 +972,13 @@ async function init() {
       gameSync,
       channel,
       setupComparison,
+      audioAvailable,
       build,
     } = await desktopCatalog(status));
   } else {
     const manifest = await get("catalog.json");
     build = manifest.build;
-    channel = manifest.channel ?? channel;
+    channel = manifest.channel;
     [cues, media, nodes, data] = await Promise.all(
       [
         manifest.events,
@@ -984,7 +990,7 @@ async function init() {
     // Catalogs exported before game sync support simply have no controls.
     if (manifest.gameSync) gameSync = await get(manifest.gameSync);
   }
-  $("#build").textContent = channel + " / " + build;
+  $("#build").textContent = [channel, build].filter(value => value != null && value !== "").join(" / ") + (audioAvailable ? "" : " · Index only");
   segments = new Map(data.map((s) => [s.id, s]));
   player = new Player(media, nodes);
   player.settings = gameSync ?? {};
@@ -1004,7 +1010,8 @@ async function init() {
       browse();
     });
   }
-  const refreshLive = setupLive();
+  $("#mode-live").disabled = !audioAvailable;
+  const refreshLive = audioAvailable ? setupLive() : null;
   $("#region").add(new Option("All locations", ""));
   for (const r of [...new Set(cues.flatMap((q) => [...q.locations]))].sort())
     $("#region").add(new Option(r, r));

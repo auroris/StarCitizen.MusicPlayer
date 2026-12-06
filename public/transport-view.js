@@ -3,7 +3,7 @@ import { $, el, button, clock } from "./ui.js";
 export function transportView(
   selected,
   segment,
-  { position, running, looping, onToggle, onStop, onSeek, onDownload },
+  { audioAvailable = true, position, running, looping, onToggle, onStop, onSeek, onDownload },
 ) {
   const bar = el("div", "", "transport");
 
@@ -18,7 +18,7 @@ export function transportView(
     );
   }
   const actions = el("div", "", "transport-actions");
-  actions.append(button("↓ Download", onDownload, "ghost-btn"));
+  if (audioAvailable) actions.append(button("↓ Download", onDownload, "ghost-btn"));
   top.append(titleWrap, actions);
 
   const deck = el("div", "", "transport-deck");
@@ -32,6 +32,8 @@ export function transportView(
   stopBtn.title = "Stop";
   stopBtn.setAttribute("aria-label", "Stop");
 
+  playBtn.disabled = stopBtn.disabled = !audioAvailable;
+  if (!audioAvailable) playBtn.title = "Playback requires the matching game installation.";
   deck.append(playBtn, stopBtn);
 
   const durationSec = (segment?.durationMs || 0) / 1000;

@@ -11,24 +11,26 @@ npm ci
 npm run desktop
 ```
 
-On first launch select **Choose install** and pick the exact folder containing `Data.p4k`. The app remembers your selection. Use **Change install** to switch folders. Electron indexes the installed archive in a JavaScript worker. The first desktop launch may download Electron itself. Once Electron and the decoder are installed, indexing and playback work offline. The indexing bar uses soundbank and recording counts when available and estimates progress during other stages. Keep the game install available during indexing and playback.
+Open **Manage versions** and choose **Add installation**, then pick the folder containing `Data.p4k`. The player remembers your selection. Electron indexes the installed archive in a JavaScript worker. The first desktop launch may download Electron itself. Once Electron and the decoder are installed, indexing and playback work offline. The indexing bar uses soundbank and recording counts when available and estimates progress during other stages. Keep the game install available during indexing and playback.
 
 The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. After a successful update, the player keeps the previous index for that installation and selects it under **Compare with** in the Library. **Added only** shows new cues and cues containing newly indexed recordings. Hover over a recording count to see the recording IDs.
 
-**Export music index** saves the current index as a single JSON file. **Import music index** keeps a snapshot in local storage and makes it available under **Compare with**. You can import before choosing an install to reuse its index when the archive matches, including on another computer. Playback still reads audio from the selected game install.
+**Manage versions** lists every indexed or imported build. Select a Library version and an optional comparison, then choose **Open Library**. You can browse and compare saved builds after removing their installations. Playback requires the matching game archive.
+
+**Export selected index** saves the selected build as a single JSON file. **Import index** adds the file to the local database and selects it in the dialog. The current Library stays open until you choose **Open Library**. Adding a matching installation reuses its saved index. The [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json) can be imported for comparison.
 
 Playing a cue reads the selected recordings from `Data.p4k` and decodes them to PCM WAV on demand. Recently used audio is retained in memory. Downloading the original decoded recording in desktop mode saves WAV, or Ogg for a standalone jukebox recording. The Windows desktop player currently runs from the checkout.
 
 ## Browser player from an exported catalog
 
-Install Node.js 22.15 or later and run this in the checkout:
+After installing dependencies with `npm ci`, select an exported catalog and start the server from the checkout. In PowerShell:
 
-```sh
-npm ci
-npm run start
+```powershell
+$env:SC_MUSIC_CATALOG = Read-Host 'Exported folder containing catalog.json'
+npm start
 ```
 
-Open **http://127.0.0.1:4173**. The encoder is installed locally by npm and loaded only for conversions. By default it reads the catalog at `../Music/PTU`, relative to the repository. To use another folder, set `SC_MUSIC_CATALOG` to the directory containing `catalog.json`. Set `PORT` to change the local port. Stop the server with Ctrl+C.
+Open **http://127.0.0.1:4173**. Set `PORT` to change the local port. Stop the server with Ctrl+C.
 
 ## Extract from a game installation
 
@@ -38,16 +40,13 @@ The same JavaScript reader powers the CLI. During `npm ci`, setup downloads the 
 # Cache the WASM decoder if npm install scripts were skipped
 npm run extract:setup
 
-# Export the selected folder to ../Music/<folder name>
-npm run extract -- --install 'E:\Games\StarCitizen\LIVE'
-
-# Custom install and output folders
-npm run extract -- --install 'E:\Games\StarCitizen\PTU' --output 'E:\Soundtracks\PTU'
-$env:SC_MUSIC_CATALOG = 'E:\Soundtracks\PTU'
-npm run start
+# Choose the installed folder and an unused destination for the export
+$install = Read-Host 'Folder containing Data.p4k'
+$catalog = Read-Host 'New catalog folder'
+npm run extract -- --install "$install" --output "$catalog"
 ```
 
-The install path must directly contain Data.p4k. For a build comparison, pass a second folder explicitly with `--compare`. Extraction reconstructs the catalog, original WEMs, playable FLAC and multichannel WAV files, standalone jukebox recordings, decoded DataCore music logic, XML bindings, per-bank JSON hierarchy, and build diff. Each hierarchy includes the chunk directory, HIRC object offsets, embedded-media locations, and recovered music fields. The original banks are under `sources`. The parser targets the local 5.0 PTU archive layout. Changed game formats may require an extractor update.
+The install path must directly contain Data.p4k. For a build comparison, pass a second folder explicitly with `--compare`. Extraction reconstructs the catalog, original WEMs, playable FLAC and multichannel WAV files, standalone jukebox recordings, decoded DataCore music logic, XML bindings, per-bank JSON hierarchy, and build diff. Each hierarchy includes the chunk directory, HIRC object offsets, embedded-media locations, and recovered music fields. The original banks are under `sources`. The parser targets the archive layout tested with Star Citizen 5.0 PTU. Changed game formats may require an extractor update.
 
 ## Listening
 
@@ -102,5 +101,3 @@ Run `npm test` for the indexer, conversion, desktop audio service, mixer and Wwi
 ## Repository contents
 
 The repository contains the website, local HTTP server and extraction code. Generated catalogs, recordings, game archives and third-party tool binaries stay local. The JavaScript Wwise v154 reader uses format research from [wwiser](https://github.com/bnnm/wwiser). Node workers run the official [vgmstream r2168 WebAssembly decoder](https://github.com/vgmstream/vgmstream/releases/tag/r2168) and the same FFmpeg WebAssembly core as the browser encoder. Star Citizen and its music belong to their respective owners. This is an unofficial project.
-
-To publish the code, create an empty GitHub repository, add its URL as the `origin` remote, and push the local `main` branch.

@@ -325,6 +325,7 @@ export function renderMixBar({
   onMode,
   onReset,
   onSaveNew,
+  onOtherCues,
   onUpdateLoaded,
   onLoadRecord,
   onRenameRecord,
@@ -441,6 +442,7 @@ export function renderMixBar({
   }
 
   bar.append(presets);
+  bar.append(button("Other cues", onOtherCues, "ghost-btn other-cues-button"));
 
   const container = el("div", "", "mix-section");
   container.append(bar);
