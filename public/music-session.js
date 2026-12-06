@@ -232,14 +232,7 @@ export class MusicSession {
     if (later) this.schedule.hold({ kind: "input", ...later, diff, ids, command });
     else this.change(command);
     if (carry) this.mark({ entry: e.index, id: CONTINUE });
-    // In a piece's lead-in the change comes before the piece has entered,
-    // so the log, cut off there, no longer holds it: the log is run on to
-    // its entry and the playhead put back.
-    if (lead && !this.entries[index] && !this.schedule.held) {
-      const T = this.timeline.time;
-      this.advanceTo(lead.enteredAt + 1);
-      this.position(T);
-    }
+    this.keepEntry(lead, index);
     this.settle();
   }
   change(command) {
@@ -250,11 +243,27 @@ export class MusicSession {
   inject(command) {
     this.safely(() => {
       if (!this.timeline) return;
+      const index = this.at().index,
+        lead = this.entries[index];
       this.schedule.release("pick");
       this.branch(this.timeline.time);
       this.apply({ ...command, by: "game" });
+      this.keepEntry(lead, index);
       this.settle();
     });
+  }
+
+  // In a piece's lead-in a change at the playhead comes before the piece has
+  // entered, so the log, cut off there, no longer holds it (`lead`, entry
+  // `index` before the change): the log is run on to its entry and the
+  // playhead put back, unless a scheduled change falls due on the way.
+  keepEntry(lead, index) {
+    if (!lead || this.entries[index]) return;
+    const due = this.dueNext();
+    if (due && due.at <= lead.enteredAt) return;
+    const T = this.timeline.time;
+    this.advanceTo(lead.enteredAt + 1);
+    this.position(T);
   }
 
   // ── Picks ──────────────────────────────────────────────────────────────

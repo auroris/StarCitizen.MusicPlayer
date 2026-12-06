@@ -219,3 +219,15 @@ test("the Library's warning shows when the inputs silence the piece or some of i
   assert.equal(c.phase, "setup");
   assert.equal(c.snapshot().warning, "The game silences this piece at these values.");
 });
+
+test("a game event in a piece's lead-in leaves the piece in the log", async () => {
+  const { c, run } = await setup();
+  run(12);
+  await c.pause();
+  c.seek(1, 0);
+  assert.ok(c.timeline.time < c.entries[1].enteredAt, "before the entry cue");
+  c.inject({ type: "setState", group: "unused", value: "changed" });
+  assert.deepEqual(ids(c), ["a1", "a2"], "the piece is still there");
+  assert.equal(c.snapshot().current.index, 1);
+  assert.equal(c.sync.groups.unused, "changed");
+});
