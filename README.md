@@ -2,6 +2,9 @@
 
 Listen to the music in your Star Citizen installation. Browse tracks by location, mix their individual layers, or set up a flight or combat situation and hear how the game's music responds.
 
+![Windows supported](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/windows.svg)
+![Linux supported](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/linux.svg)
+
 ![The player running Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1, with game-state controls, mixer levels and the 14-layer timeline visible](docs/images/player.png)
 
 ## Play your first track
