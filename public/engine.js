@@ -11,9 +11,6 @@ import {
   syncTime,
 } from "./wwise.js";
 import { cues } from "./music-logic.js";
-export { list };
-// Transition rule lookup is Wwise music logic, not audio; kept importable here.
-export { transition } from "./music-logic.js";
 
 export function timing(clip) {
   const offset = Number(clip.fBeginTrimOffset) / 1000;

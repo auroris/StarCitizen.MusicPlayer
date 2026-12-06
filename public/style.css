@@ -2338,10 +2338,6 @@ dialog::backdrop {
   color: #051621;
 }
 
-.live-entry.locked .live-option:not(.selected) {
-  opacity: 0.72;
-}
-
 /* Initial conditions */
 .live-setup {
   flex: none;

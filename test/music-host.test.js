@@ -431,7 +431,7 @@ test("render reports the piece whose audio can no longer be prepared", async () 
   assert.equal(host.busy, null);
 });
 
-test("render skips cached live buffers with a different sample rate", async () => {
+test("render reuses decoded audio, skipping buffers with a different sample rate", async () => {
   const { host, player } = await setup();
   let decoded = 0;
   player.buffers = new Map([["m.ogg", { sampleRate: 44100, duration: 10 }]]);
@@ -453,6 +453,10 @@ test("render skips cached live buffers with a different sample rate", async () =
   player.buffers = new Map([["m.ogg", { sampleRate: 48000, duration: 10 }]]);
   await host.render({ voices: [rec()], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
   assert.equal(decoded, 1, "a matching buffer is reused");
+  player.buffers = new Map();
+  host.warm.pinned.set("m.ogg", { sampleRate: 48000, duration: 10 });
+  await host.render({ voices: [rec()], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
+  assert.equal(decoded, 1, "so is one decoded ahead");
 });
 
 test("overlapping renders both finish and busy stays set until the latest does", async () => {

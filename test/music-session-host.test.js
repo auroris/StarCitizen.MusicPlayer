@@ -6,12 +6,13 @@ import { MusicSession } from "../public/music-session.js";
 import { MusicHost } from "../public/music-host.js";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeOfflineContext, FakePlayer } from "./helpers/music-host-fakes.js";
-import { EVENTS, near } from "./helpers/music-session-setup.js";
+import { EVENTS, logged, near } from "./helpers/music-session-setup.js";
 
-async function setup({ before } = {}) {
+async function setup({ tweak, before } = {}) {
   const w = world(),
     player = new FakePlayer(),
     errors = [];
+  tweak?.(w);
   player.settings = w.settings;
   let c;
   const host = new MusicHost({ player, ...w, onNote: (text) => c.note("segment", text), onError: (e) => errors.push(e) });
@@ -88,4 +89,17 @@ test("a download goes through the host's offline render", async () => {
   assert.ok(FakeOfflineContext.made[0].sources.length >= 1, "the pieces were scheduled offline");
   assert.equal(c.busy, null);
   assert.deepEqual(errors, []);
+});
+
+test("a piece whose audio fails to load is noted in the log and the music goes on", async () => {
+  const { c, player, run, errors } = await setup({ tweak: (w) => (w.segments.get("a2").broken = true) });
+  run(30);
+  const ids = c.entries.map((e) => e.segmentId);
+  assert.ok(ids.includes("a2"), "the piece still has its entry: " + ids);
+  assert.ok(ids.indexOf("a2") < ids.length - 1, "and the log moves past it: " + ids);
+  assert.ok(logged(c, /Could not load the audio for Part 2 of 2; it plays silently/));
+  assert.equal(c.log.filter((l) => /Could not load/.test(l.text)).length, 1, "noted once");
+  assert.equal(started(player, "a2").length, 0);
+  assert.equal(c.snapshot().phase, "playing");
+  assert.equal(errors.length, 1);
 });

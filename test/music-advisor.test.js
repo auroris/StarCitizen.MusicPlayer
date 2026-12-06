@@ -289,7 +289,7 @@ test("logic-only containers hold nothing but silent filler and event cues", () =
   assert.equal(logicOnly("quiet", nodes, segments, media), true);
 });
 
-test("logic-only treats a recording missing from media as silent, like the conductor", () => {
+test("logic-only treats a recording missing from media as silent, as playback does", () => {
   const clip = (sourceID) => ({ sourceID, eventID: "0" });
   const own = new Map([
     ["filler", { id: "filler", tracks: [{ clips: [clip("gone"), { sourceID: "0", eventID: "SETX" }] }] }],

@@ -448,7 +448,7 @@ export class MusicSession {
     this.parked = null;
     this.epoch = this.newEpoch(MARGIN, { skip: new Set([f.voice]) });
     this.stalled = true;
-    this.note("choice", "Carrying on after " + e.name);
+    this.note("choice", "Continuing after " + e.name);
     this.tick();
   }
   selectedOf(e) {

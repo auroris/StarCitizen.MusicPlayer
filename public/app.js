@@ -37,7 +37,8 @@ import {
   startEvents,
   switchPath,
 } from "./music-advisor.js";
-import { Conductor } from "./conductor.js";
+import { MusicHost } from "./music-host.js";
+import { MusicSession } from "./music-session.js";
 import { createLiveView } from "./live-view.js";
 import { $, el, status, clock, typingTarget } from "./ui.js";
 
@@ -909,7 +910,7 @@ function render() {
       onChange: applyGameSync,
       onPlayInMusicLogic: live?.playFromLibrary ?? null,
       canPlayInMusicLogic: (sync) =>
-        Boolean(live?.conductor?.libraryStart(segment.id, sync)),
+        Boolean(live?.session?.libraryStart(segment.id, sync)),
     });
     if (gameState) frag.append(gameState);
 
@@ -974,8 +975,8 @@ function render() {
 function updateMediaSession() {
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
   const session = navigator.mediaSession;
-  if (liveMode && live?.conductor) {
-    const snap = live.conductor.snapshot();
+  if (liveMode && live?.session) {
+    const snap = live.session.snapshot();
     const title = snap.current?.name || "Music Logic";
     if (typeof MediaMetadata !== "undefined")
       session.metadata = new MediaMetadata({
@@ -1024,15 +1025,15 @@ function setupMediaSession() {
   set("play", () => {
     if (!audioAvailable) return;
     if (liveMode) {
-      if (live?.conductor?.phase !== "playing")
-        live?.conductor?.playPause()?.catch((e) => status(e.message));
+      if (live?.session?.phase !== "playing")
+        live?.session?.playPause()?.catch((e) => status(e.message));
     } else if (selected && !(player?.current || player?.loopVoice || audition || busy)) {
       play().catch((e) => status(e.message));
     }
   });
   set("pause", () => {
     if (liveMode) {
-      live?.conductor?.pause()?.catch((e) => status(e.message));
+      live?.session?.pause()?.catch((e) => status(e.message));
     } else if (player?.loopVoice || audition) {
       stop();
     } else if (player?.current || busy) {
@@ -1040,7 +1041,7 @@ function setupMediaSession() {
     }
   });
   set("stop", () => {
-    if (liveMode) live?.conductor?.stop();
+    if (liveMode) live?.session?.stop();
     else stop();
   });
   set("previoustrack", () => {
@@ -1150,13 +1151,14 @@ function showEmptyDesktop(message) {
   $("#detail")?.replaceChildren(wrap);
 }
 
-// Music Logic: the conductor plays on a player of its own, so neither mode
-// can disturb the other's voices; switching modes stops the one left.
+// Music Logic: the session plays through a host on a player of its own, so
+// neither mode can disturb the other's voices; switching modes stops the one
+// left.
 function setupLive() {
   const refresh = () => {
     if (!live?.view || !liveMode) return;
-    live.conductor.tick();
-    live.view.update(live.conductor.snapshot());
+    live.session.tick();
+    live.view.update(live.session.snapshot());
     updateMediaSession();
   };
   const act =
@@ -1186,21 +1188,35 @@ function setupLive() {
     }
     const names = new Map(cues.map((q) => [q.id, q.name])),
       paths = switchPathNames(nodes, player.settings.names);
+    // The host mixes with the game's state transitions and parameter
+    // defaults, read from its player's settings.
     const livePlayer = new Player(media, nodes);
     livePlayer.settings = player.settings;
-    const conductor = new Conductor({
+    const onError = (e) => console.error(e);
+    const host = new MusicHost({
       player: livePlayer,
+      nodes,
+      segments,
+      media,
+      // Decoded audio kept ready for the options on offer: 1.5 GB where the
+      // machine reports plenty of memory, a third of that otherwise.
+      warmBytes: (navigator.deviceMemory >= 8 ? 1536 : 512) * 1024 * 1024,
+      // Audio that fails to load is a line in the listener's log (only ever
+      // reported once the session below exists).
+      onNote: (text) => session.note("segment", text),
+      onError,
+    });
+    const session = new MusicSession({
+      host,
       nodes,
       segments,
       media,
       events,
       settings: player.settings,
       label: (id) => names.get(id) ?? paths(id).join(" · "),
-      // Decoded audio kept ready for the options on offer: 1.5 GB where the
-      // machine reports plenty of memory, a third of that otherwise.
-      warmBytes: (navigator.deviceMemory >= 8 ? 1536 : 512) * 1024 * 1024,
+      onError,
     });
-    const c = conductor;
+    const c = session;
     const view = createLiveView({
       onBegin: act(() => c.begin()),
       onPlayPause: act(() => c.playPause()),
@@ -1233,11 +1249,11 @@ function setupLive() {
     const playFromLibrary = act(async () => {
       const route = c.libraryStart(segment.id, player.sync);
       if (!route) return;
-      const start = { ...route, sync: structuredClone(player.sync), takes: { ...variants } };
+      const start = { ...route, sync: structuredClone(player.sync) };
       setMode(true);
       await c.begin(start);
     });
-    live = { conductor, view, player: livePlayer, playFromLibrary };
+    live = { session, host, view, player: livePlayer, playFromLibrary };
     $("#live").replaceChildren(view.element);
   }
   function setMode(on) {
@@ -1252,8 +1268,8 @@ function setupLive() {
       mount();
       status("");
     } else {
-      live?.conductor?.pause().catch((e) => status(e.message));
-      live?.conductor?.forget();
+      live?.session?.pause().catch((e) => status(e.message));
+      live?.session?.forget();
       status("");
     }
     refresh();
@@ -1263,8 +1279,11 @@ function setupLive() {
   $("#mode-live").onclick = () => setMode(true);
   // Inspection handle for the desktop checks; read-only use.
   window.scMusic = {
-    get conductor() {
-      return live?.conductor;
+    get session() {
+      return live?.session;
+    },
+    get host() {
+      return live?.host;
     },
     get livePlayer() {
       return live?.player;
@@ -1405,7 +1424,7 @@ async function init() {
   setInterval(() => {
     try {
       if (liveMode) {
-        if (live?.conductor?.phase === "playing") refreshLive();
+        if (live?.session?.phase === "playing") refreshLive();
         return;
       }
       const before = player.current;

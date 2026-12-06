@@ -45,7 +45,7 @@ In Wwise, a music cue's mix changes continuously as the game updates states (suc
 
 State dropdowns (such as **MUS SC TSG Beats** on **Nyx System · TSG · TSG 1 Arrive**) transition at each group's authored sync point (immediate, next beat, next bar, or grid line) over its authored fade duration. When a layer switches recordings in response to a state change, playback restarts at the same playhead position with the new take. If the current values silence some or all layers, a status note in the **Game state** header reports how many layers are silent.
 
-For cues reachable from the game's global music hierarchy, **Play in Music Logic** appears in the **Game state** header. Selecting it switches to [Music Logic mode](music-logic.md) and starts a new log with the current version, selected takes, and game state.
+For cues reachable from the game's global music hierarchy, **Play in Music Logic** appears in the **Game state** header. Selecting it switches to [Music Logic mode](music-logic.md) and starts a new log from the current game state, beginning where the game's music would reach the selected version.
 
 > **Playback scope:** **Original** reconstructs authored clips, static voice levels, inherited gain, clip volume and fade envelopes (including curve shapes), and clip looping when a clip stretches past its recording length. Filters, pitch and playback-speed changes, bus processing, and audio effects are excluded, so the in-game mix can differ in tone.
 

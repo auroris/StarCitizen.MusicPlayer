@@ -120,7 +120,7 @@
 //     source}  source: {type: "command"} | {type: "command"|"cue", event, ...}
 //     | {type: "delayed", event}; a cue source names its lane, root, voice.
 //   stingerScheduled {lane, root, voice, trigger, segment, host}
-//   count {what, total}   the conductor's `stats` counters, also in stats()
+//   count {what, total}   the session's `stats` counters, also in stats()
 import { applyEffects, eventEffects, resolve } from "./music-logic.js";
 import { followSwitches, shape } from "./wwise.js";
 import {

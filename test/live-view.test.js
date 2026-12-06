@@ -188,7 +188,7 @@ test("the log shows newest first and keeps each entry's index", () => {
 
 test("choice buttons rebuild only when the options themselves change", () => {
   const options = [
-    { id: "carry", label: "Carry on", detail: "" },
+    { id: "continue", label: "Continue", detail: "" },
     { id: "c2", label: "Combat 2", detail: "next bar" },
   ];
   assert.equal(optionsKey(options), optionsKey(options.map((o) => ({ ...o }))));
@@ -221,7 +221,7 @@ test("a game-parameter slider survives a range change mid-drag", () =>
     input.dispatch("pointerdown");
     input.value = "0.8";
     input.oninput();
-    // Crossing a threshold widens the range the conductor reports.
+    // Crossing a threshold widens the range the session reports.
     view.update(snapshot({ min: 0, max: 2, value: 0.8, initial: 0.5 }));
     assert.equal(slider(), input, "the slider under the pointer is kept");
     assert.equal(input.dataset.drag, "yes");

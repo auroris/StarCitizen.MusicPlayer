@@ -1,5 +1,5 @@
-// A small interactive-music catalog shared by the music tests (copied from
-// test/conductor.test.js so both describe the same world).
+// A small interactive-music catalog shared by the music tests, so the
+// engine, host and session tests all describe the same world.
 import { cueHash } from "../../public/music-engine-catalog.js";
 
 export const ENTRY = "43573010",

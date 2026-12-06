@@ -1,4 +1,4 @@
-// Fake audio for the music host tests (modelled on test/conductor.test.js).
+// Fake audio for the music host and session tests.
 import { world } from "./music-fixtures.js";
 
 export class Param {

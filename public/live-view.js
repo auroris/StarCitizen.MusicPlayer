@@ -2,12 +2,12 @@ import { el, button, clock } from "./ui.js";
 
 // Music Logic: an audio log. A transport on top, the log below it (newest
 // track first, each with its own seek bar and the choice for what follows),
-// and the initial conditions at the bottom. The conductor calls
+// and the initial conditions at the bottom. The app calls
 // update(snapshot) many times a second; nodes are kept per entry and patched
 // in place, and a new entry is inserted at the top without touching the rest.
 
 const MODES = [
-  ["auto", "Carry on", "If I don't pick, the default option plays next"],
+  ["auto", "Continue", "If I don't pick, the music goes on as the game would play it"],
   ["wait", "Hold", "If I don't pick, the track repeats until I do"],
 ];
 
@@ -408,7 +408,6 @@ export function createLiveView(handlers) {
     r.index = index;
     toggle(r.node, "current", e.state === "current");
     toggle(r.node, "ahead", e.state === "ahead");
-    toggle(r.node, "locked", !!e.locked);
     setText(r.num, String(index + 1));
     setText(r.name, e.name);
     r.name.title = e.name;

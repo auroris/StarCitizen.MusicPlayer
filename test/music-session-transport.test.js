@@ -189,7 +189,7 @@ test("a finish stored in the log ends playback again when replayed", async () =>
   assert.ok(!host.renders[0].voices.some((v) => v.segment === "f2"));
 });
 
-test("stop clears natural finish state so picking afterwards does not carry on", async () => {
+test("stop clears natural finish state so picking afterwards does not continue", async () => {
   const { c, run } = await setup((w) => {
     w.segments.get("a1").durationMs = 15000;
     w.nodes.PA.pPlayList = {

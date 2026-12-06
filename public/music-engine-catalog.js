@@ -1,9 +1,8 @@
 // Static helpers for the music engine (public/music-engine.js): the time
 // base, catalog lookups converted to integer samples once, playlist cursors,
 // keyed random sources and gain envelopes. Nothing here holds runtime state.
-import { createPlaylist, cues, eventCues } from "./music-logic.js";
+import { createPlaylist, cues, eventCues, transition } from "./music-logic.js";
 import { ancestors, meterOf } from "./wwise.js";
-import { transition } from "./engine.js";
 
 export const RATE = 48000; // samples per second of engine time
 export const fromMs = (ms) => Math.round((Number(ms) || 0) * (RATE / 1000));
