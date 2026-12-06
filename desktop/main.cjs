@@ -143,6 +143,11 @@ app.whenReady().then(() => {
   window = new BrowserWindow({
     width: 1240,
     height: 840,
+    ...(process.platform === "win32" && {
+      minWidth: 560,
+      titleBarStyle: "hidden",
+      titleBarOverlay: { color: "#0d1d29", symbolColor: "#e8f3fa", height: 40 },
+    }),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       sandbox: true,
@@ -150,6 +155,7 @@ app.whenReady().then(() => {
       nodeIntegration: false,
     },
   });
+  if (process.platform === "win32") window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(origin + "/")) event.preventDefault();

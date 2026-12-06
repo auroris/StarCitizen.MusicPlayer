@@ -65,6 +65,36 @@ header {
   margin-left: auto;
 }
 
+.windows-titlebar header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-left: env(titlebar-area-x, 0px);
+  width: env(titlebar-area-width, 100%);
+  height: env(titlebar-area-height, 40px);
+  app-region: drag;
+}
+
+.windows-titlebar header button {
+  app-region: no-drag;
+}
+
+.windows-titlebar #build {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 760px) {
+  .windows-titlebar #build,
+  .windows-titlebar .brand {
+    display: none;
+  }
+
+  .windows-titlebar #index-progress {
+    width: 36px;
+  }
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -473,11 +503,6 @@ button:disabled {
   font-weight: 700;
 }
 
-.var-pill.queued {
-  border-color: var(--amber);
-  color: var(--amber);
-}
-
 .var-pill.has-mix::after {
   content: "";
   position: absolute;
@@ -506,19 +531,6 @@ button:disabled {
   width: 58px;
   font: var(--mono);
   text-align: center;
-}
-
-.pending-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: var(--amber-dim);
-  border: 1px solid rgba(245, 185, 81, 0.5);
-  color: var(--amber);
-  font: var(--mono);
 }
 
 .var-browser {
@@ -586,10 +598,6 @@ button:disabled {
   background: var(--surface-3);
   color: #fff;
   box-shadow: inset 2px 0 0 var(--cyan);
-}
-
-.var-row.queued {
-  box-shadow: inset 2px 0 0 var(--amber);
 }
 
 .vr-num {

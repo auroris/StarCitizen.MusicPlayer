@@ -1,0 +1,70 @@
+import { buildLibrary } from "./library.js";
+
+// Install keys include the local folder. Only the other fields identify the index.
+export function archiveIdentity(key) {
+  const [layout, , build, size, hash] = JSON.parse(key);
+  return { layout, build, size, hash };
+}
+
+export function identityKey({ layout, build, size, hash }) {
+  return JSON.stringify([layout, build, size, hash]);
+}
+
+export function snapshot(source, catalog) {
+  return { format: "sc-music-index", version: 1, archive: archiveIdentity(source.key),
+    channel: source.channel, catalog };
+}
+
+const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const natural = (value) => Number.isSafeInteger(value) && value >= 0;
+
+export function snapshotCues({ catalog }) {
+  return buildLibrary(catalog.events, new Map(catalog.segments.map(s => [s.id, s])),
+    catalog.objects, catalog.media, catalog.gameSync?.names);
+}
+
+export function parseSnapshot(text) {
+  const data = JSON.parse(text);
+  const { archive, catalog } = data ?? {};
+  if (data?.format !== "sc-music-index" || data.version !== 1 || archive?.layout !== 5 ||
+      !natural(archive.size) || !/^[a-f0-9]{64}$/.test(archive.hash) ||
+      !(archive.build === null || typeof archive.build === "string" || natural(archive.build)) ||
+      typeof data.channel !== "string" || !object(catalog) ||
+      !(catalog.build === null || typeof catalog.build === "string") ||
+      !Array.isArray(catalog.events) || !Array.isArray(catalog.segments) ||
+      ![catalog.objects, catalog.media, catalog.entries, catalog.gameSync].every(object))
+    throw Error("Invalid or unsupported music index.");
+  for (const entry of Object.values(catalog.entries)) {
+    if (!object(entry) || ![entry.offset, entry.size, entry.packed, entry.method].every(natural) ||
+        entry.offset + entry.packed > archive.size || typeof entry.encrypted !== "boolean" ||
+        ((entry.start !== undefined || entry.length !== undefined) &&
+          !(natural(entry.start) && natural(entry.length) && entry.start + entry.length <= entry.size)))
+      throw Error("Invalid recording offsets in music index.");
+  }
+  for (const rec of [...Object.values(catalog.media), ...catalog.events.filter(e => e.audio)]) {
+    if (!rec || typeof rec.audio !== "string" || !Object.hasOwn(catalog.entries, rec.audio))
+      throw Error("Music index is missing a recording entry.");
+  }
+  snapshotCues(data);
+  return data;
+}
+
+export function libraryDiff(cues, segments, media, older) {
+  const oldCues = new Set(snapshotCues(older).map(q => q.id));
+  const changes = new Map();
+  for (const cue of cues) {
+    const recordings = new Set();
+    function check(id) {
+      if (media[id] && !media[id].silent && !Object.hasOwn(older.catalog.media, id))
+        recordings.add(String(id));
+    }
+    for (const id of cue.choices) {
+      if (id.startsWith("part:")) check(id.slice(5));
+      else for (const track of segments.get(id)?.tracks ?? [])
+        for (const clip of track.clips) check(clip.sourceID);
+    }
+    if (!oldCues.has(cue.id) || recordings.size)
+      changes.set(cue.id, { newCue: !oldCues.has(cue.id), recordings: [...recordings] });
+  }
+  return changes;
+}

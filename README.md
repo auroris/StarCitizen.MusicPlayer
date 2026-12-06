@@ -13,7 +13,9 @@ npm run desktop
 
 On first launch select **Choose install** and pick the exact folder containing `Data.p4k`. The app remembers your selection. Use **Change install** to switch folders. Electron indexes the installed archive in a JavaScript worker. The first desktop launch may download Electron itself. Once Electron and the decoder are installed, indexing and playback work offline. The indexing bar uses soundbank and recording counts when available and estimates progress during other stages. Keep the game install available during indexing and playback.
 
-The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. A changed installation gets a new index, which replaces the previous one for that install after a successful build.
+The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. After a successful update, the player keeps the previous index for that installation and selects it under **Compare with** in the Library. **Added only** shows new cues and cues containing newly indexed recordings. Hover over a recording count to see the recording IDs.
+
+**Export music index** saves the current index as a single JSON file. **Import music index** keeps a snapshot in local storage and makes it available under **Compare with**. You can import before choosing an install to reuse its index when the archive matches, including on another computer. Playback still reads audio from the selected game install.
 
 Playing a cue reads the selected recordings from `Data.p4k` and decodes them to PCM WAV on demand. Recently used audio is retained in memory. Downloading the original decoded recording in desktop mode saves WAV, or Ogg for a standalone jukebox recording. The Windows desktop player currently runs from the checkout.
 
@@ -51,7 +53,7 @@ The install path must directly contain Data.p4k. For a build comparison, pass a 
 
 Search the cue library or choose a location. Each entry opens with a playable default. An entry an event plays directly carries that event's name. Most in-game music instead sits in one large hierarchy that the game steers with switches, so those entries are named for the switch values that lead to them, such as "Nyx System · Prelude · Mission Complete · Combat". Events that point to the same playback structure share an entry, and the location filter includes locations found through those aliases and switch values. Unnamed music is also available. Some Wwise music objects are game logic: timers built from silent recordings that set states such as combat intensity. Segments and sounds with nothing but silence are left out of the library.
 
-Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, a variation change uses a supported authored transition when its timing window is available. Otherwise playback starts at the beginning of the chosen rendition. These are listener-selected previews of recovered arrangements.
+Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, selecting a variation starts the chosen rendition from the beginning. While paused, selecting a variation leaves it ready to play. These are listener-selected previews of recovered arrangements.
 
 Use the transport to pause or seek. **Original** reconstructs the authored clips, static voice levels and inherited gain. Clip volume and fade envelopes follow their catalog points and curve shapes, and a clip stretched beyond its recording repeats it.
 

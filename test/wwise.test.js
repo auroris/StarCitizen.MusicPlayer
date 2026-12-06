@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Player } from "../public/engine.js";
 import { parseObject, parseSettings } from "../extractor/bank.js";
 import {
   Fader,
@@ -447,4 +448,36 @@ test("Init.bnk settings yield transition times, parameter-driven switches and de
     },
     parameters: { 500: 1 },
   });
+});
+
+test("Library strip follows the scheduled state fade and the loudest active clip", () => {
+  const player = new Player({}, nodes);
+  player.settings = settings;
+  player.ctx = { currentTime: 10.5 };
+  player.sync = { groups: { intensity: "calm" } };
+  const param = { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
+  const fader = new Fader(param, 10 ** (-108 / 20));
+  const segment = { id: "segment", durationMs: 30000 };
+  const voice = {
+    id: segment.id, segment, start: 10, offset: 0,
+    layers: new Map([["layer", { gain: { value: 1 } }]]),
+    master: { gain: { value: 1 } },
+    faders: new Map([["layer", fader]]),
+    clipGains: new Map([["layer", [
+      { start: 10, end: 18, gains: [{ value: 0.25 }] },
+      { start: 10, end: 16, gains: [{ value: 0.5 }] },
+    ]]]),
+  };
+  player.current = voice;
+  player.voices.add(voice);
+  player.gameSync({ groups: { intensity: "fight" } });
+  const level = (now) => {
+    player.ctx.currentTime = now;
+    return player.layerDb(segment, { id: "layer" });
+  };
+  near(level(11.9), -108 + 20 * Math.log10(0.5));
+  near(level(13.25), 20 * Math.log10(0.25 * (10 ** (-108 / 20) + 10 ** (-6 / 20))));
+  near(level(15), -6 + 20 * Math.log10(0.5));
+  near(level(16), -6 + 20 * Math.log10(0.25));
+  assert.equal(level(18), -Infinity);
 });

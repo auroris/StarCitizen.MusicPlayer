@@ -18,11 +18,6 @@ export function renderVariationPanel({
   media,
   records,
   drafts,
-  syncTransitions,
-  onToggleSync,
-  pending,
-  onCancelPending,
-  onForcePending,
   browserOpen,
   onToggleBrowser,
   filter,
@@ -39,10 +34,6 @@ export function renderVariationPanel({
     drafts,
   });
   const current = items.find((item) => item.id === segment.id) || items[0];
-  const pendingItem = pending
-    ? items.find((item) => item.id === pending.voice?.id)
-    : null;
-
   const wrap = el("div", "", "var-panel");
   const bar = el("div", "", "var-bar");
 
@@ -69,13 +60,11 @@ export function renderVariationPanel({
     const pills = el("div", "", "var-pills");
     for (const item of items) {
       const isCurrent = item.id === segment.id;
-      const isQueued = pendingItem?.id === item.id;
       const pill = button(
         String(item.number),
         () => onSelect(item.id),
         "var-pill" +
           (isCurrent ? " active" : "") +
-          (isQueued ? " queued" : "") +
           (item.savedCount || item.hasDraft ? " has-mix" : ""),
       );
       pill.title =
@@ -122,30 +111,7 @@ export function renderVariationPanel({
   );
   shuffleBtn.title = "Jump to a random variation";
 
-  const syncBtn = button(
-    syncTransitions ? "Sync: Authored" : "Sync: Instant",
-    () => onToggleSync(!syncTransitions),
-    "ghost-btn" + (syncTransitions ? " active-chip" : ""),
-  );
-  syncBtn.title = syncTransitions
-    ? "Uses Wwise authored transitions (NextBar/ExitMarker) when playing"
-    : "Switches immediately when selecting a variation";
-
-  bar.append(shuffleBtn, syncBtn);
-
-  if (pending && pendingItem) {
-    const badge = el("div", "", "pending-badge");
-    badge.append(
-      el(
-        "span",
-        `Queued → #${pendingItem.number} (${pending.sync || "sync"})`,
-      ),
-      button("Now", () => onForcePending(pendingItem.id), "tiny-btn primary"),
-      button("✕", () => onCancelPending(), "tiny-btn"),
-    );
-    bar.append(badge);
-  }
-
+  bar.append(shuffleBtn);
   wrap.append(bar);
 
   if (choices.length > INLINE_PILL_LIMIT && browserOpen) {
@@ -153,7 +119,6 @@ export function renderVariationPanel({
       buildVariationBrowser({
         items,
         currentId: segment.id,
-        pendingId: pendingItem?.id || null,
         filter,
         onSelect,
         onClose: () => onToggleBrowser(false),
@@ -167,7 +132,6 @@ export function renderVariationPanel({
 function buildVariationBrowser({
   items,
   currentId,
-  pendingId,
   filter,
   onSelect,
   onClose,
@@ -275,9 +239,7 @@ function buildVariationBrowser({
       const row = el(
         "button",
         "",
-        "var-row" +
-          (item.id === currentId ? " active" : "") +
-          (item.id === pendingId ? " queued" : ""),
+        "var-row" + (item.id === currentId ? " active" : ""),
       );
       row.type = "button";
       row.onclick = () => onSelect(item.id);

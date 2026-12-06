@@ -8,6 +8,7 @@ import { adjacentVariation } from "./variation-state.js";
 import { TransportPosition } from "./transport.js";
 import { mixerStrip } from "./mixer-view.js";
 import { transportView } from "./transport-view.js";
+import { libraryDiff } from "./index-snapshot.js";
 import { renderLibrary } from "./library-view.js";
 import { renderTimeline } from "./parts-view.js";
 import {
@@ -24,7 +25,7 @@ import {
 import { savedMixes, storeMix, deleteMix } from "./variations.js";
 import { download, openDownload } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
-import { Player, authoredDb, peak, transition } from "./engine.js";
+import { Player, authoredDb, peak } from "./engine.js";
 import { followSwitches } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
 import {
@@ -64,14 +65,13 @@ let cues,
   choices = [],
   audition = null,
   activeRun = 0,
-  transitionReq = 0,
   timelineOpen = true,
   browserOpen = false,
   unlinkedOpen = false,
-  syncTransitions = false,
   repair = null,
   events = [],
   baseline = { groups: {}, parameters: {} },
+  changes = new Map(),
   liveMode = false,
   live = null;
 
@@ -91,7 +91,6 @@ function stop() {
   cursor.position = 0;
   busy = false;
   activeRun++;
-  transitionReq++;
   player?.stop();
   if (audition) {
     audition.pause();
@@ -133,7 +132,7 @@ function resolve(id) {
 }
 
 function browse() {
-  renderLibrary(cues, selected, choose, records);
+  renderLibrary(cues, selected, choose, records, changes, $("#added-only").checked);
 }
 
 function resetVarFilter() {
@@ -312,6 +311,7 @@ function applyMix(mode = true) {
 
 const layerDisplays = new Map();
 function refreshLayerLevels() {
+  if (!layerDisplays.size) return;
   const mix = currentMix(), position = elapsed();
   for (const [track, display] of layerDisplays) {
     const id = track.id;
@@ -635,19 +635,6 @@ function render() {
     media,
     records,
     drafts,
-    syncTransitions,
-    onToggleSync: (val) => {
-      syncTransitions = val;
-      if (!val && player.cancelPending()) status("Cancelled queued transition");
-      render();
-    },
-    pending: player.pending,
-    onCancelPending: () => {
-      player.cancelPending();
-      render();
-      status("Transition cancelled");
-    },
-    onForcePending: (id) => changeVariation(id, { immediate: true }),
     browserOpen,
     onToggleBrowser: (open) => {
       browserOpen = open;
@@ -759,58 +746,16 @@ function render() {
   }
 }
 
-async function changeVariation(id, { immediate = false } = {}) {
-  if (!id || !segment) return;
-  if (!immediate && segment.id === id && !player.pending) return;
-
-  const shouldPlay = Boolean(player.current || busy);
-
-  // Instant mode (default), forced switch, or not currently playing
-  if (immediate || !syncTransitions || !player.current) {
-    player.cancelPending();
-    if (shouldPlay) {
-      setSegment(id, { renderNow: false });
-      await play(0);
-    } else {
-      stop();
-      setSegment(id);
-      status("");
-    }
-    return;
+async function changeVariation(id) {
+  if (!id || !segment || segment.id === id) return;
+  if (player.current || busy) {
+    setSegment(id, { renderNow: false });
+    await play(0);
+  } else {
+    stop();
+    setSegment(id);
+    status("");
   }
-
-  // Authored Wwise sync mode while playing
-  const rule = transition(segment.id, id, nodes);
-  if (rule?.supported) {
-    const req = ++transitionReq;
-    const run = activeRun;
-    status("Preparing transition…");
-    try {
-      const target = resolve(id);
-      const destDraft = drafts.get(JSON.stringify([selected.id, id]));
-      const defaults = takes(target, destDraft, destDraft?.custom);
-      const res = await player.change(
-        target,
-        defaults,
-        rule,
-        nodes[segment.id]?.AkMeterInfo,
-        mixSettings(destDraft, destDraft?.custom, []),
-      );
-      if (run !== activeRun || req !== transitionReq || res?.cancelled) return;
-      if (res?.queued) {
-        render();
-        status("Queued · " + res.sync);
-        return;
-      }
-      // Fallback: window passed, missing tempo, or old track ended during load
-    } catch (e) {
-      if (run !== activeRun || req !== transitionReq) return;
-      status(e.message);
-    }
-  }
-
-  setSegment(id, { renderNow: false });
-  await play(0);
 }
 
 function setupSidebar() {
@@ -1010,6 +955,7 @@ async function init() {
   let data,
     build,
     gameSync,
+    setupComparison,
     channel = "PTU";
   if (window.desktopMusic) {
     const { desktopCatalog } = await import("./desktop-catalog.js");
@@ -1020,6 +966,7 @@ async function init() {
       segments: data,
       gameSync,
       channel,
+      setupComparison,
       build,
     } = await desktopCatalog(status));
   } else {
@@ -1050,6 +997,13 @@ async function init() {
   player.sync = structuredClone(baseline);
   records = await savedMixes();
   cues = buildLibrary(cues, segments, nodes, media, gameSync?.names);
+  if (setupComparison) {
+    $("#added-only").onchange = browse;
+    await setupComparison(older => {
+      changes = older ? libraryDiff(cues, segments, media, older) : new Map();
+      browse();
+    });
+  }
   const refreshLive = setupLive();
   $("#region").add(new Option("All locations", ""));
   for (const r of [...new Set(cues.flatMap((q) => [...q.locations]))].sort())
@@ -1065,13 +1019,7 @@ async function init() {
     const before = player.current;
     player.tick();
     const v = player.current;
-    if (v && before !== v && v.id !== segment?.id) {
-      if (!choices.includes(v.id)) choices.push(v.id);
-      setSegment(v.id);
-      player.mix(currentMix());
-      status("Playing");
-    }
-    if (before && !v && !player.pending) {
+    if (before && !v) {
       cursor.position = 0;
       render();
       status("Playback finished");

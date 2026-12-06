@@ -113,7 +113,6 @@ export class Player {
     this.nodes = nodes;
     this.media = media;
     this.generation = 0;
-    this.pendingGeneration = 0;
     this.voices = new Set();
     this.buffers = new Map();
     this.inFlight = new Map();
@@ -129,26 +128,9 @@ export class Player {
   }
   stop() {
     this.generation++;
-    this.pendingGeneration++;
     for (const v of this.voices) this.end(v);
     this.current = null;
-    this.pending = null;
     this.loopVoice = null;
-  }
-  cancelPending() {
-    this.pendingGeneration++;
-    const pending = this.pending;
-    if (!pending) return false;
-    this.pending = null;
-    this.end(pending.voice);
-    const old = pending.from;
-    if (old && this.voices.has(old) && this.ctx) {
-      const now = this.ctx.currentTime;
-      old.master.gain.cancelScheduledValues(now);
-      old.master.gain.setValueAtTime(1, now);
-      old.end = old.originalEnd;
-    }
-    return true;
   }
   end(v) {
     for (const s of v.sources) {
@@ -276,7 +258,6 @@ export class Player {
       sources: [],
       layers: new Map(),
       end: start + segment.durationMs / 1000 - offset,
-      originalEnd: start + segment.durationMs / 1000 - offset,
     };
     for (const c of clips) {
       const buffer = buffers.get(c.path),
@@ -379,84 +360,11 @@ export class Player {
     };
     this.voices.add(this.loopVoice);
   }
-  async change(segment, variants, rule, meter, mix = {}) {
-    this.cancelPending();
-    if (!this.current || !rule?.supported) return { fallback: true };
-    const old = this.current,
-      gen = this.generation,
-      pGen = ++this.pendingGeneration;
-    const key = JSON.stringify([segment.id, variants]);
-    const prepared =
-      this.last?.key === key
-        ? this.last.prepared
-        : await this.prepare(segment, variants);
-    if (gen !== this.generation || pGen !== this.pendingGeneration)
-      return { cancelled: true };
-    this.last = { key, prepared };
-    if (this.current !== old || !this.voices.has(old))
-      return { fallback: true };
-    const now = this.ctx.currentTime + 0.05,
-      mark = markers(old.segment);
-    const entry = markers(segment).entry,
-      pre = +rule.b.bPlayPreEntry ? entry : 0;
-    let boundary = now + pre;
-    if (rule.sync === "ExitMarker")
-      boundary = old.start + mark.exit - old.offset;
-    if (["NextBeat", "NextBar"].includes(rule.sync)) {
-      // A segment keeps its parent's tempo unless it overrides it.
-      meter = meterOf(old.id, this.nodes) ?? meter;
-      const beat =
-        ((60 / Number(meter?.fTempo)) * 4) / Number(meter?.uTimeSigBeatValue);
-      const unit =
-        beat *
-        (rule.sync === "NextBar" ? Number(meter?.uTimeSigNumBeatsBar) : 1);
-      if (!(unit > 0)) return { fallback: true, prepared, key };
-      const origin = old.start + mark.entry - old.offset;
-      boundary = origin + Math.ceil((now + pre - origin) / unit) * unit;
-    }
-    if (boundary > old.originalEnd && boundary <= old.originalEnd + 0.005)
-      boundary = old.originalEnd;
-    if (boundary - pre < now - 0.001 || boundary > old.originalEnd)
-      return { fallback: true, prepared, key };
-    const fadeOut = Number(rule.a.transitionTime) / 1000;
-    const cutoff = fadeOut
-      ? boundary + fadeOut
-      : +rule.a.bPlayPostExit && rule.sync === "ExitMarker"
-        ? old.originalEnd
-        : boundary;
-    if (fadeOut) {
-      old.master.gain.setValueAtTime(1, boundary);
-      old.master.gain.linearRampToValueAtTime(0, cutoff);
-    } else {
-      old.master.gain.setValueAtTime(0, cutoff);
-    }
-    old.end = Math.min(old.originalEnd, cutoff);
-    this.last = { key, prepared };
-    const next = this.schedule(prepared, boundary - pre, entry - pre, 0, mix);
-    const fadeIn = Number(rule.b.transitionTime) / 1000;
-    if (fadeIn) {
-      next.master.gain.setValueAtTime(0, boundary - pre);
-      next.master.gain.setValueAtTime(0, boundary);
-      next.master.gain.linearRampToValueAtTime(1, boundary + fadeIn);
-    }
-    this.pending = { voice: next, from: old, boundary, sync: rule.sync };
-    return { queued: true, boundary, sync: rule.sync };
-  }
   tick() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (
-      this.pending &&
-      (now >= this.pending.boundary ||
-        (this.pending.from &&
-          now >= this.pending.from.end &&
-          this.pending.boundary <= this.pending.from.end + 0.01))
-    ) {
-      this.current = this.pending.voice;
-      this.pending = null;
-    }
     for (const v of [...this.voices])
-      if (v !== this.pending?.voice && now >= v.end) {
+      if (now >= v.end) {
         this.end(v);
         if (this.current === v) this.current = null;
       }

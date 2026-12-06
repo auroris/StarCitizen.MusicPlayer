@@ -99,59 +99,16 @@ test("isMixDirty detects changes against a saved preset and resetDraft clears cu
   assert.equal(isMixDirty(draft, null), false);
 });
 
-test("Player.cancelPending restores current voice and tick promotes pending cleanly at track end", () => {
+test("Library playback finishes at the end of the selected variation", () => {
   const player = new Player({}, {});
-  let disconnected = false;
-  let cancelledAt = null;
-  let restoredGain = null;
-  const oldVoice = {
-    id: "v1",
-    sources: [],
-    end: 10,
-    originalEnd: 12,
-    master: {
-      disconnect() {},
-      gain: {
-        cancelScheduledValues(t) {
-          cancelledAt = t;
-        },
-        setValueAtTime(v) {
-          restoredGain = v;
-        },
-      },
-    },
-  };
-  const pendingVoice = {
-    id: "v2",
-    sources: [],
-    end: 25,
-    originalEnd: 25,
-    master: {
-      disconnect() {
-        disconnected = true;
-      },
-    },
-  };
-  player.ctx = { currentTime: 5 };
-  player.voices.add(oldVoice);
-  player.voices.add(pendingVoice);
-  player.current = oldVoice;
-  player.pending = { voice: pendingVoice, from: oldVoice, boundary: 10, sync: "ExitMarker" };
-
-  assert.equal(player.cancelPending(), true);
-  assert.equal(disconnected, true);
-  assert.equal(player.pending, null);
-  assert.equal(oldVoice.end, 12);
-  assert.equal(cancelledAt, 5);
-  assert.equal(restoredGain, 1);
-
-  // Now simulate oldVoice reaching end right as pending boundary arrives
-  const nextVoice = { id: "v3", sources: [], end: 30, master: { disconnect() {} } };
-  player.voices.add(nextVoice);
-  player.pending = { voice: nextVoice, from: oldVoice, boundary: 12.004, sync: "ExitMarker" };
-  player.ctx.currentTime = 12.001;
+  const voice = { sources: [], end: 10, master: { disconnect() {} } };
+  player.ctx = { currentTime: 9 };
+  player.current = voice;
+  player.voices.add(voice);
   player.tick();
-  assert.equal(player.current, nextVoice);
-  assert.equal(player.pending, null);
-  assert.equal(player.voices.has(oldVoice), false);
+  assert.equal(player.current, voice);
+  player.ctx.currentTime = 10;
+  player.tick();
+  assert.equal(player.current, null);
+  assert.equal(player.voices.size, 0);
 });
