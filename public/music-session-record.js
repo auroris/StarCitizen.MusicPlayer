@@ -1,0 +1,328 @@
+// What the Music Logic view shows, derived from a run of the music engine:
+// the log entries ("bricks") from pieceEntered on the music lane, their
+// history lines from transitions and game-sync changes, the final record of
+// every voice that sounded, and the listener's picks (session marks). The
+// same commands and marks always derive the same record.
+import { RATE } from "./music-engine.js";
+import { groupValue, parameterValue } from "./wwise.js";
+import { choices, groupName, valueName } from "./music-advisor.js";
+import { playlistPieces } from "./music-logic.js";
+import { spaced } from "./library.js";
+
+export const CONTINUE = "continue",
+  FINISH = "finish";
+export const INVALID = "Invalid or incompatible Music Logic log.";
+const sec = (t) => t / RATE;
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const clone = (s) => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });
+const entersMusic = (root) => (n) => n.kind === "pieceEntered" && n.root === root && n.voiceKind === "segment";
+
+export class Record {
+  // s: the session (catalog, settings, musicRoot, label, names, notes).
+  constructor(s, { floor = 0, layers = new Map(), live = false } = {}) {
+    Object.assign(this, { s, floor, layers, live });
+    this.entries = [];
+    this.sync = { groups: {}, parameters: {} };
+    this.syncChanges = [];
+    this.voices = new Map();
+    this.done = new Map();
+    this.owners = new Map();
+    this.bridge = null;
+    this.line = null;
+    this.gestures = new Map();
+    this.memo = null;
+  }
+  current() {
+    return this.entries.at(-1) ?? null;
+  }
+  owner(voiceId) {
+    return this.owners.get(voiceId) ?? null;
+  }
+  voice(id) {
+    return this.voices.get(id) ?? this.done.get(id) ?? null;
+  }
+  // One timeline step: a logged command with its notifications, or a batch
+  // of internal events.
+  feed({ at, command, notes }, engine) {
+    this.command = command ?? null;
+    if (command?.by === "pick" && this.entries[command.entry]) this.chosen(this.entries[command.entry], command.option, at);
+    for (const n of notes) this.note(n, engine);
+    const e = this.current();
+    if (command && e) this.label(e, engine);
+    this.track(engine, at);
+    this.command = null;
+  }
+  mark(m) {
+    const e = this.entries[m.entry];
+    if (!e || !e.options.some((o) => o.id === m.id)) throw Error(INVALID);
+    e.pick = m.id;
+    e.picked = true;
+    if (m.resume) e.playedOut = true;
+  }
+  note(n, engine) {
+    const s = this.s,
+      music = s.musicRoot;
+    switch (n.kind) {
+      case "pieceEntered":
+        if (n.root !== music) {
+          if (this.live && n.role === "start" && n.voiceKind === "segment")
+            this.say("transition", "Game logic · " + s.segmentName(n.segment));
+          return;
+        }
+        if (n.at < this.floor) return;
+        if (n.voiceKind === "bridge") this.bridge = n.voice;
+        else this.enter(n, engine);
+        return;
+      case "stingerScheduled":
+        if (this.current()) this.attach(n.voice, this.current(), engine);
+        return;
+      case "gameSyncChanged":
+        return this.changed(n, engine);
+      case "transitionPlanned":
+        if (n.root === music) this.planned(n, engine);
+        return;
+      case "transitionCancelled":
+        if (n.root === music && this.line) {
+          if (!this.line.text.endsWith("(cancelled)")) this.line.text += " (cancelled)";
+          this.line = null;
+        }
+        return;
+      case "transitionCommitted":
+        if (n.root === music) this.line = null;
+        return;
+      case "cueFired":
+        if (this.live) this.say("event", s.eventLabel(n.event));
+        return;
+      case "nothingToPlay":
+        if (this.live && n.root === music) this.say("segment", "Music: nothing to play for this situation");
+        return;
+    }
+  }
+  enter(n, engine) {
+    const s = this.s,
+      v = engine.voices().find((x) => x.id === n.voice),
+      seg = s.catalog.segment(n.segment),
+      index = this.entries.length,
+      prev = this.current();
+    const shortlist = this.shortlist(index, n.segment, engine.gameSync());
+    const e = {
+      id: "e" + index + "@" + n.at,
+      index,
+      segmentId: n.segment,
+      target: n.target,
+      name: s.trackName(n.target, n.segment),
+      path: this.pathOf(n.steps),
+      duration: sec(seg.length),
+      entry: sec(seg.entry),
+      exit: sec(seg.exit),
+      origin: v?.origin ?? n.at,
+      enteredAt: n.at,
+      voice: n.voice,
+      records: new Map(),
+      choices: new Map(shortlist.map((c) => [c.id, c])),
+      options: [],
+      shortlist,
+      next: null,
+      repeats: false,
+      record: { sync: clone(engine.gameSync()), takes: v?.takes ? { ...v.takes } : null },
+      history: [],
+      changes: [],
+      pick: null,
+      picked: false,
+      playedOut: false,
+      ended: false,
+      layers: this.layers.get(index),
+    };
+    if (prev) {
+      prev.ended = true;
+      prev.endPos = clamp(sec(n.at - prev.origin), 0, prev.duration);
+      if (this.live) prev.layers = s.layersOf(prev.voice) ?? prev.layers;
+    }
+    this.entries.push(e);
+    this.attach(n.voice, e, engine);
+    if (this.bridge && n.transition) this.attach(this.bridge, e, engine);
+    this.bridge = null;
+    this.label(e, engine);
+    if (this.live) this.say(n.transition ? "transition" : "segment", "Now: " + e.name);
+  }
+  // "Continue" names what the system would play next, when that is another
+  // piece; an outro of a second or more offers "Finish".
+  label(e, engine) {
+    const s = this.s,
+      v = this.voice(e.voice) ?? engine.voices().find((x) => x.id === e.voice);
+    if (!v) return;
+    const p = engine.preview([], { until: Math.max(engine.time, v.exitAt) + 2 * RATE, stop: (n) => entersMusic(s.musicRoot)(n) && n.voice !== e.voice });
+    const next = p.notes.find((n) => entersMusic(s.musicRoot)(n) && n.voice !== e.voice);
+    e.next = next ? { segment: next.segment, target: next.target } : null;
+    e.repeats = next?.segment === e.segmentId;
+    const label = !next || e.repeats ? "Continue" : "Continue · " + s.segmentName(next.segment);
+    const outro = e.duration - e.exit >= 1;
+    e.options = [
+      { id: CONTINUE, label, detail: "" },
+      ...(outro ? [{ id: FINISH, label: "Finish", detail: "" }] : []),
+      ...e.shortlist.map((c) => ({
+        id: c.id,
+        label: c.groupName + ": " + c.label,
+        status: c.historyLabel,
+        detail: [s.label(c.target), c.historyLabel, ...c.changes.slice(1).map(([g, x]) => groupName(g, s.settings) + ": " + valueName(x, g, s.settings))]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    ];
+  }
+  attach(id, e, engine) {
+    this.owners.set(id, e);
+    const v = this.voice(id) ?? engine.voices().find((x) => x.id === id);
+    if (v) e.records.set(id, v);
+  }
+  // Voice records follow the engine; a voice that leaves the schedule after
+  // it started is final as it was, cut where it left.
+  track(engine, at) {
+    const seen = new Set();
+    for (const v of engine.voices()) {
+      if (v.silent) continue;
+      seen.add(v.id);
+      this.voices.set(v.id, v);
+      this.owners.get(v.id)?.records.set(v.id, v);
+    }
+    for (const [id, v] of this.voices) {
+      if (seen.has(id)) continue;
+      this.voices.delete(id);
+      const e = this.owners.get(id);
+      if (v.committed && v.start < at) {
+        const done = { ...v, stopAt: Math.min(v.stopAt, at) };
+        this.done.set(id, done);
+        e?.records.set(id, done);
+      } else {
+        e?.records.delete(id);
+        this.owners.delete(id);
+      }
+    }
+  }
+  // Every voice that sounded up to `end`.
+  sounded(end) {
+    return [...this.done.values(), ...[...this.voices.values()].filter((v) => v.committed && v.start < end)].sort(
+      (a, b) => a.start - b.start,
+    );
+  }
+  secondsAt(e, t) {
+    return clamp(sec(t - e.origin), 0, e.duration);
+  }
+  changed(n, engine) {
+    const before = this.sync,
+      after = clone(before);
+    for (const c of n.changes) {
+      const key = c.type === "group" ? "groups" : "parameters";
+      if (c.after == null) delete after[key][c.id];
+      else after[key][c.id] = c.after;
+    }
+    this.sync = after;
+    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1).sync = clone(after);
+    else this.syncChanges.push({ at: n.at, sync: clone(after) });
+    const s = this.s,
+      e = this.current();
+    if (this.live)
+      for (const c of n.changes)
+        if (c.type === "group")
+          this.say(s.settings?.stateGroups?.[c.id] ? "state" : "switch", groupName(c.id, s.settings) + " → " + valueName(c.after, c.id, s.settings));
+    if (!e) return;
+    const seconds = this.secondsAt(e, n.at);
+    if (e.changes.at(-1)?.at === seconds) e.changes.at(-1).sync = clone(after);
+    else e.changes.push({ at: seconds, sync: clone(after) });
+    const cmd = this.command;
+    if (cmd?.by === "start" || cmd?.by === "pick") return;
+    let source = "Game",
+      ids = n.changes.map((c) => c.id),
+      gesture = null;
+    if (cmd?.by === "input") {
+      source = "You set";
+      if (cmd.input) ids = ids.filter((id) => cmd.input.includes(id));
+      gesture = cmd.gesture ?? null;
+    } else if (!cmd && n.source?.event) source = s.eventLabel(n.source.event);
+    for (const c of n.changes) if (ids.includes(c.id)) this.history(e, seconds, source, c.id, c.type, before, after, gesture);
+  }
+  history(e, seconds, source, id, kind, before, after, gesture) {
+    const settings = this.s.settings;
+    const display = (sync) =>
+      kind === "parameter"
+        ? String(Number(parameterValue(id, sync, settings).toFixed(2)))
+        : valueName(groupValue(id, sync, settings), id, settings);
+    const b = display(before),
+      a = display(after);
+    if (b === a) return;
+    const prefix = source + " · " + groupName(id, settings) + " " + b + " → ";
+    const held = gesture != null && this.gestures.get(gesture + "|" + id);
+    if (held && held.entry === e) return void (held.line.text = held.prefix + a);
+    const line = { at: seconds, text: prefix + a };
+    e.history.push(line);
+    if (gesture != null) this.gestures.set(gesture + "|" + id, { line, prefix, entry: e });
+  }
+  chosen(e, option, at) {
+    const c = e.choices.get(option);
+    if (c) e.history.push({ at: this.secondsAt(e, at), text: "Chosen: " + c.groupName + ": " + c.label });
+  }
+  planned(n) {
+    const e = this.current();
+    if (!e) return;
+    const name = n.target ? this.s.label(n.target) || "another piece" : "silence";
+    const rule = n.fallback ? "available boundary" : n.cue || spaced(n.sync);
+    this.line = { at: this.secondsAt(e, n.at), text: "Transition to " + name + " · " + rule, when: Math.max(0, sec(n.boundary - e.origin)) };
+    e.history.push(this.line);
+  }
+  pathOf(steps) {
+    const labels = [];
+    for (const step of steps ?? [])
+      for (const [g, v] of step.values)
+        if (v !== "0") {
+          const text = valueName(v, g, this.s.settings);
+          if (!labels.includes(text)) labels.push(text);
+        }
+    return labels;
+  }
+  alternatives(sync) {
+    const s = this.s,
+      key = JSON.stringify([s.musicRoot, sync]);
+    if (this.memo?.key !== key)
+      this.memo = {
+        key,
+        list: s.musicRoot
+          ? choices(s.musicRoot, s.nodes, sync, s.settings, { audible: (t) => s.catalog.audible(t), bundles: s.bundles, local: true })
+          : [],
+      };
+    return this.memo.list;
+  }
+  // Options ranked by listening history: unheard music first, then mixes,
+  // unknowns, music heard before; earlier offers after fresh ones.
+  shortlist(index, segmentId, sync) {
+    const s = this.s,
+      heard = new Set([segmentId]),
+      offered = new Set();
+    for (const entry of this.entries.slice(0, index)) {
+      heard.add(entry.segmentId);
+      for (const r of entry.records?.values() ?? []) if (!r.silent) heard.add(r.segment ?? r.segmentId);
+      for (const [id, c] of entry.choices ?? []) offered.add(id + "|" + c.target);
+    }
+    const ranked = this.alternatives(sync)
+      .map((choice) => {
+        const pieces = playlistPieces(choice.target, s.nodes).filter((id) => s.catalog.audible(id));
+        const fresh = pieces.filter((id) => !heard.has(id)).length;
+        let rank = 2;
+        if (pieces.length) rank = fresh === pieces.length ? 0 : fresh ? 1 : 3;
+        const previous = offered.has(choice.id + "|" + choice.target);
+        const status = ["Unheard music", "Includes unheard music", "Music unknown", "Heard before"][rank];
+        return { ...choice, rank, previous, historyLabel: status + (previous ? " · Offered before" : "") };
+      })
+      .sort((a, b) => a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
+    // Configurations that share music stay: they can unlock different later choices.
+    const seen = new Set();
+    for (const choice of ranked) {
+      const key = [choice.rank, choice.previous, choice.target].join("|");
+      choice.sameMusic = seen.has(key);
+      seen.add(key);
+    }
+    return ranked.sort((a, b) => a.rank - b.rank || a.previous - b.previous || a.sameMusic - b.sameMusic);
+  }
+  say(kind, text) {
+    this.s.note(kind, text);
+  }
+}
