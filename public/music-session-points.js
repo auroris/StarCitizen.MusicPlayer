@@ -1,7 +1,7 @@
 // Decision points: where a piece lets the music leave it. A change of game
 // input is heard at the next point its transition rule waits for, so the
 // view marks them on the piece's seek bar. Read from the catalog only; the
-// engine decides the real boundary (see MusicSession.landing).
+// engine decides the real boundary (see landings in music-session-view.js).
 import { cueHash, sourceRule } from "./music-engine-catalog.js";
 import { playlistPieces } from "./music-logic.js";
 

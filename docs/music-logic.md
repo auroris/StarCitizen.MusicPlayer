@@ -93,7 +93,7 @@ Seeking back into an earlier entry restarts playback from that timestamp and rep
 To explore an alternate path from any earlier point:
 
 - **Pick a different option** on an earlier entry, from its row or from **Where next** opened on that row: playback seeks to that entry's start and applies your pick there. Or **change a Game Input** while the playhead sits inside an earlier entry: it applies at the playhead. Either way the player removes the entries and recorded input changes that followed that point and continues live from your new decision.
-- **Undo** (`Ctrl+Z`) takes back the last thing that changed the log's course: a pick, a game input change (a whole slider drag counts as one), a **Reset** or a loaded log. The log returns to how it stood and playback to the moment the change was made, still playing if it was. **Redo** (`Ctrl+Y` or `Ctrl+Shift+Z`) brings it back. A change still being held back is undone the same way. The last hundred changes are kept until you start a new session.
+- **Undo** (`Ctrl+Z`) takes back the last thing that changed the log's course: a pick, a game input change (a whole slider drag counts as one), a **Reset** or a loaded log. The log returns to how it stood and playback to the moment the change was made, still playing if it was. **Redo** (`Ctrl+Y` or `Ctrl+Shift+Z`) brings it back. A change still being held back is undone and redone the same way. The last hundred changes are kept until you start a new session.
 - **Switch to Library mode** at any time to pause Music Logic while preserving its log, controller timers, and pending transitions. Return to **Music Logic** and press **Play** to resume.
 
 ## Save, load, and download logs

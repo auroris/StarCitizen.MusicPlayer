@@ -18,7 +18,8 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const entersMusic = (root) => (n) => n.kind === "pieceEntered" && n.root === root && n.voiceKind === "segment";
 
 export class Record {
-  // s: the session (catalog, settings, musicRoot, label, names, notes).
+  // s: the session, for its catalog, nodes, settings, bundles and music root,
+  // its names (label, trackName, segmentName, eventLabel), layersOf and note.
   constructor(s, { floor = 0, layers = new Map(), live = false } = {}) {
     Object.assign(this, { s, floor, layers, live });
     this.entries = [];
@@ -129,7 +130,6 @@ export class Record {
       rankedFor: null,
       taken: null,
       points: null,
-      next: null,
       repeats: false,
       record: { sync: copySync(engine.gameSync()), takes: v?.takes ? { ...v.takes } : null },
       history: [],
@@ -137,11 +137,9 @@ export class Record {
       pick: null,
       picked: false,
       playedOut: false,
-      ended: false,
       layers: this.layers.get(index),
     };
     if (prev) {
-      prev.ended = true;
       prev.endPos = clamp(sec(n.at - prev.origin), 0, prev.duration);
       if (this.live) prev.layers = s.layersOf(prev.voice) ?? prev.layers;
     }
@@ -160,7 +158,6 @@ export class Record {
     if (!v) return;
     const p = engine.preview([], { until: Math.max(engine.time, v.exitAt) + 2 * RATE, stop: (n) => entersMusic(s.musicRoot)(n) && n.voice !== e.voice });
     const next = p.notes.find((n) => entersMusic(s.musicRoot)(n) && n.voice !== e.voice);
-    e.next = next ? { segment: next.segment, target: next.target } : null;
     e.repeats = next?.segment === e.segmentId;
     const label = !next || e.repeats ? "Continue" : "Continue · " + s.segmentName(next.segment);
     const outro = e.duration - e.exit >= 1;
