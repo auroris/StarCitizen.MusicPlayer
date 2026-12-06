@@ -11,6 +11,8 @@ You can begin in either of two ways:
 - **Configure conditions directly:** Switch to **Music Logic** in the header, choose your starting conditions under **Game Inputs**, and click **Begin**.
 - **Launch from Library mode:** Open any eligible cue in [Library mode](library.md) — such as **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1** — adjust its **Game state** sliders if desired, and click **Play in Music Logic**. The player sets up the cue's switch path and the current game state, simulates the game forward from its start event to where the chosen piece comes up, and starts playback there (the piece's pre-entry included). If the piece never comes up under those inputs, playback starts from the top and the log says so. Takes are drawn by the music system as the game would draw them; the takes picked in the Library are not carried over.
 
+Either way, the values you start with describe the situation you want to hear, so they hold through the game's own start-up logic. The start event's delayed actions and the silent controllers' opening cues put the music where a game begins (for example, they set **Combat Intensity** to `Ambient`); each value of yours they change is set again at once, and the entry's history shows it as **Your start setting kept**. Where start-up would move the music before that can happen, it is left to finish unheard, your values are set again, and playback begins where they are first heard. After start-up the game's logic acts on the inputs as it would in game.
+
 ### Example: setting up TSG in Game Inputs
 
 To configure the TSG infiltration scenario manually in **Game Inputs**:
@@ -45,20 +47,32 @@ Each entry card shows the exact state of that segment in the session:
 
 - **Header:** Entry number (`1`, `2`, …), track name, resolved Wwise switch path (for example, `PU › Star Systems › Nyx System › Cutscene Inactive › Mission Active › TSG Solo › Combat 2 › FPS`), and active layer count (`14/14 layers`).
 - **Status tags:** `holding` appears when **Hold** mode is repeating the track; `FADING OUT` appears on a previous entry while its authored fade-out overlaps the newly entered piece.
-- **Entry seek bar and cue markers:** Scrub within that piece. Vertical markers show the authored **Entry cue** and **Exit cue** positions where transitions align.
+- **Entry seek bar and cue markers:** Scrub within that piece. The blue marker is the **entry cue**, where the piece's main body starts; what comes before it is lead-in played over the end of the previous piece. The yellow marker is the **exit cue**, where the next piece comes in; what follows it is the tail or outro.
+- **Decision points:** The smaller yellow ticks between the two cues mark every other point where the piece can be left: the bars, beats, grid points or custom cues that the transitions on offer wait for. A change of game input is heard at the next of them its transition uses. Where a transition can leave at any moment (or its points are too dense to draw), the stretch between the cues is shaded instead.
+- **Where a change lands:** When you change a game input or pick a way on, a bright marker shows the point at which the music will move. Pointing at an option in **Where next** shows an outlined marker where it would land, before you pick it.
 - **Predicted next track banner:** Appears above the current entry whenever the next transition target is resolved.
 - **Timestamped history:** Lists every input change you made (`0:02.1 You set · Combat Intensity Combat 1 → Combat 2`), every manual branch choice, every game-timer decision, and every scheduled transition with its sync point (`Next Bar at 0:05.2`, `Exit Marker`, etc.).
 
 ### Choose what happens next
 
-Below each entry’s seek bar, the first nine buttons have keyboard shortcuts. All buttons can be clicked.
+Below each entry’s seek bar are the things the music does with the inputs as they are, and a button that opens every other way on:
 
 - **Continue** (or **Continue · Part 2 of 3** when the music system would move on to another piece) lets the music go on with the current inputs.
 - **Finish**, offered when the piece has an outro of a second or more past its exit cue; picking **Finish** plays the outro out to silence and stops. Picking **Continue** afterwards resumes from the exit cue.
-- **Local configurations** come from the current music tree. Recognized mode, system and mission selectors keep the choices inside the active branch. A matching music setup event can supply companion settings such as a mission beat. Hover over a choice for the destination and companion settings.
-- **Listening history** uses segment IDs in the session through this entry. Unheard destinations appear first, followed by playlists mixing heard and unheard music. Previously offered choices stay available. Within each history tier, distinct playlists appear before alternate configurations for the same playlist.
+- **Where next · N** opens a floating window listing all N places the music can go from that piece. Once you have picked one, the row shows it beside the button.
 
-Click an option or press keys `1` through `9`. Any option other than **Continue** and **Finish** is a plain game-input change, applied at once, exactly as if you had set those values under **Game Inputs**. The music then moves the way the game's rules say, with the authored transition's sync point, fades, and transition segments (for example, switching **Combat Intensity** from `Combat 1` to `Combat 2` on TSG Solo schedules a `Next Bar` transition into **Combat 2/Combat 3**). There is no separate decision point: you can pick again, or change any input, at any time, and the newest input wins. Picking **Continue** leaves the inputs as they are and cancels a **Finish** or **Hold**.
+### The Where next window
+
+The window lists every destination the decisions ahead allow. Each row names the music it leads to, the game inputs it would set, whether you have heard that music in this session, and when its transition is heard (`at once`, `at the next bar`, `at the exit cue`, and so on).
+
+- **Order:** Changes that stay inside the current game mode, star system and mission come first, ranked by listening history: unheard destinations, then playlists mixing heard and unheard music, with previously offered choices after fresh ones and distinct playlists before alternate configurations for the same playlist. Changes that leave the current mode, system or mission follow under **Elsewhere in the game**, ranked the same way. A matching music setup event can supply companion settings such as a mission beat; they are listed with the inputs the row sets.
+- **Filter:** With many rows, type part of a piece name, an input or a status (`unheard`) to narrow the list.
+- **Change:** Choose when a pick takes effect. **As soon as the music allows** makes the change now, and the music moves at the next decision point its transition waits for. **At the last decision point** lets the piece play on and makes the change just in time for its last decision point, so the piece is heard up to its exit cue (or its last bar or cue) before the music moves. A pick held back this way shows on its row and as a marker on the seek bar; seeking, picking something else or changing a game input cancels it.
+- **Keep open:** Tick it to keep the window open after a pick. It then follows playback and shows the new options as each piece arrives. The window can be dragged by its title bar and remembers its place and settings.
+- **Pointing at a row** highlights the **Game Inputs** it would set, with their new values, and shows on the seek bar where the change would be heard.
+- **Earlier pieces:** Opened from an earlier row, the window lists that piece's options; **Follow playback** returns it to the piece playing.
+
+Click a row or press keys `1` through `9` for the first nine options, in the order listed (**Continue** and **Finish** first). Any option other than **Continue** and **Finish** is a plain game-input change, exactly as if you had set those values under **Game Inputs**. The music then moves the way the game's rules say, with the authored transition's sync point, fades, and transition segments (for example, switching **Combat Intensity** from `Combat 1` to `Combat 2` on TSG Solo schedules a `Next Bar` transition into **Combat 2/Combat 3**). You can pick again, or change any input, at any time, and the newest input wins. Picking **Continue** leaves the inputs as they are and cancels a **Finish**, a **Hold** or a pick held back.
 
 ## Seek, replay, and branch
 
@@ -71,7 +85,7 @@ Seeking back into an earlier entry restarts playback from that timestamp and rep
 
 To explore an alternate path from any earlier point:
 
-- **Pick a different option** on an earlier entry: playback seeks to that entry's start and applies your pick there. Or **change a Game Input** while the playhead sits inside an earlier entry: it applies at the playhead. Either way the player removes the entries and recorded input changes that followed that point and continues live from your new decision.
+- **Pick a different option** on an earlier entry, from its row or from **Where next** opened on that row: playback seeks to that entry's start and applies your pick there. Or **change a Game Input** while the playhead sits inside an earlier entry: it applies at the playhead. Either way the player removes the entries and recorded input changes that followed that point and continues live from your new decision.
 - **Switch to Library mode** at any time to pause Music Logic while preserving its log, controller timers, and pending transitions. Return to **Music Logic** and press **Play** to resume.
 
 ## Save, load, and download logs
@@ -85,14 +99,15 @@ The transport actions at the top right manage the session log:
 | **Load Log** | Opens a saved `.json` log against the matching catalog and pauses at the first entry. Seek to any entry before pressing **Play**. |
 | **↓ Download** | Renders the entire log as a single 48 kHz stereo mix in the same formats as Library mode (WAV, MP3 128/192/320 kbps, Ogg Vorbis quality 4/7, or Ogg Opus 96/160 kbps). The mix follows the simulation, mid-piece input changes included. **Hold** loops are not repeated in it, and a session started from the Library begins at the chosen piece. |
 
-While a piece plays, the player pre-decodes the first segment of every offered option one recording at a time so transitions start immediately when chosen. It retains up to 1.5 GB of decoded audio in memory for lookahead (or 0.5 GB when the environment reports less than 8 GB of device memory).
+While a piece plays, the player pre-decodes the first segment of a pick held back and of the twelve best-ranked options, one recording at a time, so transitions start immediately when chosen. It retains up to 1.5 GB of decoded audio in memory for lookahead (or 0.5 GB when the environment reports less than 8 GB of device memory).
 
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
 | `Space` | Begin, play, or pause Music Logic playback |
-| `1`–`9` | Select the corresponding next-track option on the current entry |
+| `1`–`9` | Pick the corresponding option of the piece playing, in the order **Where next** lists them |
+| `W` | Open or close **Where next** for the piece playing |
 
 ## Playback scope and limits
 

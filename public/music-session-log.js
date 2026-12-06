@@ -81,7 +81,7 @@ export function readLog(text, s) {
     Object.keys(c).every((k) => meta.includes(k) || keys[c.type].includes(k)) &&
     time(c.at) &&
     commands[c.type](c) &&
-    opt(c.by, (b) => ["start", "input", "pick", "game"].includes(b)) &&
+    opt(c.by, (b) => ["start", "keep", "input", "pick", "game"].includes(b)) &&
     opt(c.input, (v) => every(v, string)) &&
     opt(c.gesture, count) &&
     opt(c.entry, count) &&

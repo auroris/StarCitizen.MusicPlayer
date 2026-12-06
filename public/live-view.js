@@ -1,4 +1,5 @@
 import { el, button, clock } from "./ui.js";
+import { createOptionsWindow } from "./live-options.js";
 
 // Music Logic: an audio log. A transport on top, the log below it (newest
 // track first, each with its own seek bar and the choice for what follows),
@@ -49,6 +50,31 @@ export const optionsKey = (options) =>
 // Index of the entry the number keys act on, or -1.
 export const currentIndex = (entries) =>
   entries.findIndex((e) => e.state === "current");
+
+// What an entry's row shows of its options: Continue and Finish as buttons
+// (with their number keys), how many changes of game input the "Where next"
+// window lists, and the one picked, if any.
+export function rowOptions(e) {
+  const quick = [],
+    inputs = [];
+  e.options.forEach((o, i) =>
+    (o.kind === "input" ? inputs : quick).push({ ...o, key: i < 9 ? i + 1 : 0 }),
+  );
+  return {
+    quick,
+    ways: inputs.length,
+    picked: inputs.find((o) => o.id === e.selected) ?? null,
+  };
+}
+
+export const pickedLabel = (e, picked) =>
+  !picked
+    ? ""
+    : "→ " + (picked.music || picked.label) +
+      (e.waiting ? " · at the last decision point" : picked.sync ? " · " + picked.sync : "");
+
+// The kinds of mark that show where a change is heard, one tick each.
+const LANDINGS = ["planned", "held", "pointed"];
 
 // ── DOM helpers ────────────────────────────────────────────────────────
 
@@ -249,7 +275,19 @@ export function createLiveView(handlers) {
   const renderGrid = keyed(grid);
   setup.append(setupHead, grid);
 
-  root.append(top, setup, log, announce);
+  // ── Where next: every way on from a piece, in a window of its own ──
+  // The inputs the option pointed at would set, shown on the Game Inputs.
+  let pointed = new Map();
+  const ways = createOptionsWindow({
+    onChoose: (index, id, when) => handlers.onChoose(index, id, when),
+    onPoint: (p) => {
+      pointed = new Map((p?.needs ?? []).map((n) => [n.group, n.valueName]));
+      if (handlers.onPoint) handlers.onPoint(p && { index: p.index, id: p.id, when: p.when });
+      else if (snap) update(snap);
+    },
+  });
+
+  root.append(top, setup, log, announce, ways.element);
 
   function patchIdleToggle() {
     const idle = (snap?.conditions ?? []).filter((c) => c.relevant === false);
@@ -282,6 +320,11 @@ export function createLiveView(handlers) {
     const { node, input } = r;
     toggle(node, "idle", c.relevant === false);
     toggle(node, "unset", !c.value);
+    // The option pointed at in "Where next" would set this input.
+    const would = pointed.get(c.id) ?? "";
+    toggle(node, "would-set", !!would);
+    const name = node.firstElementChild;
+    if (name && (name.dataset.would ?? "") !== would) name.dataset.would = would;
     // The game can set a value this container never tests; show it, not "—".
     const extra = c.value && !c.options.some((o) => o.id === c.value) ? c.value : "";
     const swapped = (r.extra?.value ?? "") !== extra;
@@ -365,44 +408,84 @@ export function createLiveView(handlers) {
       (s) => handlers.onSeek(r.index, s),
       (s) => setText(r.time, timeLabel(s, Number(r.seek.max))),
     );
+    // Where the piece can be left: its entry and exit cues, the decision
+    // points between them, and where a change is (or would be) heard.
     r.entryTick = el("span", "", "live-tick entry");
     r.exitTick = el("span", "", "live-tick exit");
-    r.entryTick.title = "Entry cue";
-    r.exitTick.title = "Exit cue";
+    r.anywhere = el("span", "", "live-anywhere");
+    r.points = el("span", "", "live-points");
+    r.pointsSig = null;
+    r.landings = LANDINGS.map((kind) => el("span", "", "live-tick landing " + kind));
     const ticks = el("div", "", "live-ticks");
-    ticks.append(r.entryTick, r.exitTick);
+    ticks.append(r.anywhere, r.points, r.entryTick, r.exitTick, ...r.landings);
     track.append(r.seek, ticks);
+    track.title = "Blue: entry cue · Yellow: exit cue · Small yellow: decision points, where a change of game input can be heard";
     seekRow.append(track, r.time);
     r.options = el("div", "", "live-options");
     r.options.setAttribute("role", "group");
     r.options.setAttribute("aria-label", "Next");
     r.optionsSig = null;
     r.buttons = [];
+    r.quick = el("span", "", "live-quick");
+    r.more = button("", () => {
+      const mine = snap?.entries[r.index];
+      if (!mine) return;
+      const following = mine.state === "current";
+      if (ways.open && (following ? ways.pinned == null : ways.pinned === mine.id)) ways.hide();
+      else ways.show(following ? null : mine.id);
+    }, "live-option live-more");
+    r.more.type = "button";
+    r.more.title = "Every place the music can go from this piece (W)";
+    r.picked = el("span", "", "live-picked");
+    r.options.append(r.quick, r.more, r.picked);
     r.history = el("ul", "", "live-history");
     r.history.setAttribute("aria-label", "Input changes and decisions");
     node.append(head, seekRow, r.options, r.history);
     return r;
   }
+  // Continue and Finish stay on the row; every change of game input is in
+  // the "Where next" window.
   function buildOptions(r, options) {
-    r.buttons = options.map((o, i) => {
+    r.buttons = options.map((o) => {
       const b = el("button", "", "live-option");
       b.type = "button";
-      if (i < 9) {
-        const key = el("span", String(i + 1), "live-option-key");
+      if (o.key) {
+        const key = el("span", String(o.key), "live-option-key");
         key.setAttribute("aria-hidden", "true");
         b.append(key);
       }
-      const label = el("span", o.label, "live-option-label");
-      if (o.status) label.append(el("small", o.status, "live-option-status"));
-      b.append(label);
+      b.append(el("span", o.label, "live-option-label"));
       b.title = o.label + (o.detail ? " — " + o.detail : "");
-      b.onclick = () => handlers.onChoose(r.index, o.id);
+      b.onclick = () => handlers.onChoose(r.index, o.id, "soon");
       return { b, id: o.id };
     });
     place(
-      r.options,
+      r.quick,
       r.buttons.map((x) => x.b),
     );
+  }
+  function patchTicks(r, e) {
+    const at = (seconds) => fraction(seconds, e.duration);
+    const points = e.points?.at ?? [],
+      sig = e.duration + "|" + points.join(",");
+    if (sig !== r.pointsSig) {
+      r.pointsSig = sig;
+      r.points.replaceChildren(
+        ...points.map((t) => {
+          const tick = el("span", "", "live-tick point");
+          tick.style.left = (at(t) * 100).toFixed(2) + "%";
+          return tick;
+        }),
+      );
+    }
+    r.anywhere.hidden = !(e.points?.anywhere && e.duration);
+    setPercent(r.anywhere, "left", at(e.entry));
+    setPercent(r.anywhere, "width", Math.max(0, at(e.exit || e.duration) - at(e.entry)));
+    LANDINGS.forEach((kind, i) => {
+      const hit = (e.landings ?? []).find((l) => l.kind === kind);
+      r.landings[i].hidden = !hit;
+      if (hit) setPercent(r.landings[i], "left", at(hit.at));
+    });
   }
   function patchEntry(r, { entry: e, index }) {
     r.index = index;
@@ -432,16 +515,27 @@ export function createLiveView(handlers) {
         (line.when == null ? "" : " at " + historyTime(line.when)));
     }
     while (r.history.children.length > history.length) r.history.lastChild.remove();
-    const sig = optionsKey(e.options);
+    patchTicks(r, e);
+    const { quick, ways: count, picked } = rowOptions(e);
+    const sig = optionsKey(quick);
     if (sig !== r.optionsSig) {
       r.optionsSig = sig;
-      buildOptions(r, e.options);
+      buildOptions(r, quick);
     }
     for (const o of r.buttons) {
       const on = e.selected === o.id;
       toggle(o.b, "selected", on);
       setAttr(o.b, "aria-pressed", String(on));
     }
+    r.more.hidden = !count;
+    setText(r.more, "Where next · " + count);
+    const open = ways.open && (e.state === "current" ? ways.pinned == null : ways.pinned === e.id);
+    setAttr(r.more, "aria-expanded", String(open));
+    toggle(r.more, "selected", open);
+    r.picked.hidden = !picked;
+    setText(r.picked, pickedLabel(e, picked));
+    r.picked.title = picked ? picked.label + (picked.detail ? " — " + picked.detail : "") : "";
+    toggle(r.picked, "waiting", !!e.waiting);
   }
 
   // ── Keyboard: Space plays/pauses; 1–9 picks an option of the current entry ──
@@ -461,10 +555,17 @@ export function createLiveView(handlers) {
     const index = currentIndex(snap.entries);
     const e = snap.entries[index];
     if (!e) return;
+    if (ev.key === "w" || ev.key === "W") {
+      ev.preventDefault();
+      if (ways.open && ways.pinned == null) ways.hide();
+      else ways.show();
+      return update(snap);
+    }
     const i = optionIndex(ev.key, e.options.length);
     if (i < 0) return;
     ev.preventDefault();
-    handlers.onChoose(index, e.options[i].id);
+    const o = e.options[i];
+    handlers.onChoose(index, o.id, o.kind === "input" ? ways.when : "soon");
   });
 
   function update(s) {
@@ -516,6 +617,8 @@ export function createLiveView(handlers) {
       },
     );
     log.hidden = !s.entries.length;
+    if (!s.entries.length) ways.hide();
+    ways.update(s);
 
     mode.set(s.decisionMode ?? "auto");
     startWrap.hidden = s.startEvents.length < 2;

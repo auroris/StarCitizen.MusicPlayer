@@ -8,6 +8,7 @@ import { groupValue, parameterValue } from "./wwise.js";
 import { choices, groupName, valueName } from "./music-advisor.js";
 import { playlistPieces } from "./music-logic.js";
 import { spaced } from "./library.js";
+import { SYNC_LABEL, decisionPoints, leaveBy } from "./music-session-points.js";
 
 export const CONTINUE = "continue",
   FINISH = "finish";
@@ -158,17 +159,31 @@ export class Record {
     const label = !next || e.repeats ? "Continue" : "Continue · " + s.segmentName(next.segment);
     const outro = e.duration - e.exit >= 1;
     e.options = [
-      { id: CONTINUE, label, detail: "" },
-      ...(outro ? [{ id: FINISH, label: "Finish", detail: "" }] : []),
-      ...e.shortlist.map((c) => ({
-        id: c.id,
-        label: c.groupName + ": " + c.label,
-        status: c.historyLabel,
-        detail: [s.label(c.target), c.historyLabel, ...c.changes.slice(1).map(([g, x]) => groupName(g, s.settings) + ": " + valueName(x, g, s.settings))]
-          .filter(Boolean)
-          .join(" · "),
-      })),
+      { id: CONTINUE, kind: "own", label, detail: "" },
+      ...(outro ? [{ id: FINISH, kind: "own", label: "Finish", detail: "" }] : []),
+      ...e.shortlist.map((c) => {
+        const needs = c.changes.map(([g, x]) => ({ group: g, name: groupName(g, s.settings), value: x, valueName: valueName(x, g, s.settings) }));
+        return {
+          id: c.id,
+          kind: "input",
+          label: c.groupName + ": " + c.label,
+          music: s.label(c.target) || "Music",
+          needs,
+          elsewhere: c.elsewhere,
+          sync: SYNC_LABEL[c.leave.sync],
+          status: c.historyLabel,
+          detail: [s.label(c.target), c.historyLabel, ...needs.slice(1).map((n) => n.name + ": " + n.valueName)].filter(Boolean).join(" · "),
+        };
+      }),
     ];
+  }
+  // Where the piece can be left for the destinations on offer (those that
+  // fit where the music is, when there are any), in seconds into the piece.
+  points(e) {
+    const s = this.s,
+      near = e.shortlist.filter((c) => !c.elsewhere),
+      d = decisionPoints(s.catalog, e.segmentId, (near.length ? near : e.shortlist).map((c) => c.leave));
+    return { anywhere: d.anywhere, at: d.points.map(sec) };
   }
   attach(id, e, engine) {
     this.owners.set(id, e);
@@ -234,7 +249,8 @@ export class Record {
     let source = "Game",
       ids = n.changes.map((c) => c.id),
       gesture = null;
-    if (cmd?.by === "input") {
+    if (cmd?.by === "keep") source = "Your start setting kept";
+    else if (cmd?.by === "input") {
       source = "You set";
       if (cmd.input) ids = ids.filter((id) => cmd.input.includes(id));
       gesture = cmd.gesture ?? null;
@@ -259,7 +275,9 @@ export class Record {
   }
   chosen(e, option, at) {
     const c = e.choices.get(option);
-    if (c) e.history.push({ at: this.secondsAt(e, at), text: "Chosen: " + c.groupName + ": " + c.label });
+    if (!c) return;
+    const music = this.s.label(c.target);
+    e.history.push({ at: this.secondsAt(e, at), text: "Chosen: " + (music ? music + " · " : "") + c.groupName + ": " + c.label });
   }
   planned(n) {
     const e = this.current();
@@ -282,17 +300,19 @@ export class Record {
   alternatives(sync) {
     const s = this.s,
       key = JSON.stringify([s.musicRoot, sync]);
-    if (this.memo?.key !== key)
-      this.memo = {
-        key,
-        list: s.musicRoot
-          ? choices(s.musicRoot, s.nodes, sync, s.settings, { audible: (t) => s.catalog.audible(t), bundles: s.bundles, local: true })
-          : [],
-      };
+    if (this.memo?.key !== key) {
+      const find = (local) => choices(s.musicRoot, s.nodes, sync, s.settings, { audible: (t) => s.catalog.audible(t), bundles: s.bundles, local });
+      // Every change that leads somewhere; those that leave the current
+      // game mode, place or mission are "elsewhere".
+      const near = new Set(s.musicRoot ? find(true).map((c) => c.id) : []);
+      this.memo = { key, list: s.musicRoot ? find(false).map((c) => ({ ...c, elsewhere: !near.has(c.id) })) : [] };
+    }
     return this.memo.list;
   }
-  // Options ranked by listening history: unheard music first, then mixes,
-  // unknowns, music heard before; earlier offers after fresh ones.
+  // Options ranked by how well they fit the piece playing: changes within
+  // the current scene before the rest of the game, then by listening
+  // history: unheard music first, then mixes, unknowns, music heard before;
+  // earlier offers after fresh ones.
   shortlist(index, segmentId, sync) {
     const s = this.s,
       heard = new Set([segmentId]),
@@ -310,17 +330,18 @@ export class Record {
         if (pieces.length) rank = fresh === pieces.length ? 0 : fresh ? 1 : 3;
         const previous = offered.has(choice.id + "|" + choice.target);
         const status = ["Unheard music", "Includes unheard music", "Music unknown", "Heard before"][rank];
-        return { ...choice, rank, previous, historyLabel: status + (previous ? " · Offered before" : "") };
+        const leave = leaveBy(s.catalog, segmentId, choice.target);
+        return { ...choice, rank, previous, leave, historyLabel: status + (previous ? " · Offered before" : "") };
       })
-      .sort((a, b) => a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
+      .sort((a, b) => a.elsewhere - b.elsewhere || a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
     // Configurations that share music stay: they can unlock different later choices.
     const seen = new Set();
     for (const choice of ranked) {
-      const key = [choice.rank, choice.previous, choice.target].join("|");
+      const key = [choice.elsewhere, choice.rank, choice.previous, choice.target].join("|");
       choice.sameMusic = seen.has(key);
       seen.add(key);
     }
-    return ranked.sort((a, b) => a.rank - b.rank || a.previous - b.previous || a.sameMusic - b.sameMusic);
+    return ranked.sort((a, b) => a.elsewhere - b.elsewhere || a.rank - b.rank || a.previous - b.previous || a.sameMusic - b.sameMusic);
   }
   say(kind, text) {
     this.s.note(kind, text);

@@ -397,14 +397,29 @@ test("a Library handoff to a random playlist tries seeds and allows an authored 
   assert.ok(ids(c).includes("b1"));
 });
 
-test("a Library handoff plays the controller's opening cue as the game would", async () => {
-  const { c, run } = await setup();
+test("a Library handoff keeps the chosen situation past the controller's opening cue", async () => {
+  const { c, host, run } = await setup();
   const sync = { groups: { G: "A", I: "High" }, parameters: {} };
   await c.begin({ ...c.libraryStart("a1", sync), sync, takes: {} });
   run(1);
+  // The controller's cue moves the music to B at once, too soon to be
+  // answered: start-up is left to finish unheard (5.5 s: the start event's
+  // last timer and a little), the chosen value is set again, and playback
+  // begins where the chosen piece comes back.
   assert.deepEqual(ids(c), ["a1"]);
-  assert.equal(c.sync.groups.G, "B", "the controller's cue set it");
+  assert.equal(c.sync.groups.G, "A");
+  const keeps = c.timeline.commands.filter((x) => x.by === "keep");
+  assert.deepEqual(keeps.map((x) => [x.at, x.groups]), [[S(5.5), { G: "A" }]]);
+  assert.equal(voicesOf(host, "a1").length, 2, "once for the plain start in the set-up, once now");
+  near(voicesOf(host, "a1")[1].start, 0.05, "heard at once");
+  near(voicesOf(host, "a1")[1].offset, 0, "from its own start");
+  assert.equal(voicesOf(host, "b1").length, 0, "nothing of start-up is played");
+  assert.ok(c.handoff.at > S(5.5), "the log starts where it comes back");
   run(6);
+  assert.deepEqual(ids(c), ["a1"], "the chosen piece plays on");
+  // After start-up the game's logic acts as it would.
+  c.inject({ type: "postEvent", event: "SET_B" });
+  run(9);
   assert.ok(ids(c).includes("b1"));
 });
 

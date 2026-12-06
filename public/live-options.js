@@ -1,0 +1,331 @@
+import { el, button } from "./ui.js";
+
+// Music Logic's "Where next" window: every place the music can go from the
+// piece it belongs to, as the decisions ahead allow, ranked the way the
+// session ranks them. It floats over the log, follows the piece playing
+// unless it was opened from another row, and stays open after a pick when
+// "Keep open" is ticked.
+
+const STORE = "sc-music.where-next";
+const WHEN = [
+  ["soon", "as soon as the music allows", "The change is made now; the music moves at the next decision point its transition waits for"],
+  ["last", "at the last decision point", "The piece plays on; the change is made in time for its last decision point"],
+];
+
+// ── Pure helpers (unit-tested) ─────────────────────────────────────────
+
+const text = (o) =>
+  [o.label, o.music, o.status, ...(o.needs ?? []).flatMap((n) => [n.name, n.valueName])]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+// The options as the window lists them: what the music does on its own,
+// the changes that fit where it is, and the rest of the game. `key` is the
+// number key that picks the option (its place among all of them), or 0.
+export function optionSections(options, query = "") {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = { own: [], here: [], elsewhere: [], total: 0 };
+  options.forEach((o, i) => {
+    const row = { ...o, key: i < 9 ? i + 1 : 0 };
+    if (o.kind !== "input") return void out.own.push(row);
+    out.total++;
+    const t = text(o);
+    if (!words.every((w) => t.includes(w))) return;
+    (o.elsewhere ? out.elsewhere : out.here).push(row);
+  });
+  return out;
+}
+
+// What a row says under its name: the inputs it sets, most telling first.
+export const needsLabel = (o) =>
+  (o.needs ?? []).map((n) => n.name + ": " + n.valueName).join(" · ");
+
+// Which entry the window shows: the row it was opened from while that row
+// exists, else the piece playing, else the newest.
+export function shownIndex(entries, pinned) {
+  if (pinned != null && entries.some((e) => e.id === pinned))
+    return entries.findIndex((e) => e.id === pinned);
+  const current = entries.findIndex((e) => e.state === "current");
+  return current >= 0 ? current : entries.length - 1;
+}
+
+export const windowKey = (entry, query) =>
+  JSON.stringify([
+    entry?.id,
+    query,
+    (entry?.options ?? []).map((o) => [o.id, o.label, o.music, o.status, o.sync, o.elsewhere, needsLabel(o)]),
+  ]);
+
+// Keeps a box of the given size on screen.
+export function clampTo(x, y, width, height, viewWidth, viewHeight, margin = 8) {
+  return {
+    x: Math.max(margin, Math.min(x, viewWidth - width - margin)),
+    y: Math.max(margin, Math.min(y, viewHeight - height - margin)),
+  };
+}
+
+// ── The window ─────────────────────────────────────────────────────────
+
+const toggle = (node, cls, on) => {
+  if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
+};
+const setText = (node, value) => {
+  if (node.textContent !== value) node.textContent = value;
+};
+
+function remembered() {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(STORE) || "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+// handlers: onChoose(index, optionId), onPoint(option | null) as the pointer
+// or focus moves over a row, so the view can show which inputs it would set.
+export function createOptionsWindow(handlers) {
+  const saved = remembered();
+  let snap = null,
+    pinned = null,
+    sig = null,
+    rows = [],
+    query = "",
+    place = saved.x != null ? { x: saved.x, y: saved.y } : null;
+  const remember = () => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ keep: keep.checked, when: when(), ...place }));
+    } catch {}
+  };
+
+  const root = el("section", "", "where-next");
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "Where next");
+  root.hidden = true;
+
+  const head = el("div", "", "where-next-head");
+  const titles = el("div", "", "where-next-titles");
+  const title = el("h2", "Where next");
+  const from = el("span", "", "where-next-from");
+  titles.append(title, from);
+  const follow = button("Follow playback", () => {
+    pinned = null;
+    update(snap);
+  }, "tiny-btn");
+  follow.title = "Show the options of the piece playing";
+  const close = button("×", () => hide(), "icon-btn where-next-close");
+  close.title = "Close (Esc)";
+  close.setAttribute("aria-label", "Close");
+  head.append(titles, follow, close);
+
+  const filter = el("input", "", "where-next-filter");
+  filter.type = "search";
+  filter.placeholder = "Filter by music or game input";
+  filter.setAttribute("aria-label", "Filter options");
+  filter.oninput = () => {
+    query = filter.value;
+    update(snap);
+  };
+
+  const body = el("div", "", "where-next-body");
+  const own = el("div", "", "where-next-own");
+  const here = el("ol", "", "where-next-list");
+  here.setAttribute("aria-label", "Fits where the music is");
+  const elsewhereHead = el("h3", "Elsewhere in the game", "where-next-divider");
+  elsewhereHead.title = "Changes that leave the current game mode, place or mission";
+  const elsewhere = el("ol", "", "where-next-list");
+  elsewhere.setAttribute("aria-label", "Elsewhere in the game");
+  const empty = el("p", "", "where-next-empty");
+  body.append(own, here, elsewhereHead, elsewhere, empty);
+
+  const foot = el("div", "", "where-next-foot");
+  const keepWrap = el("label", "", "where-next-keep");
+  const keep = el("input");
+  keep.type = "checkbox";
+  keep.checked = !!saved.keep;
+  keep.onchange = remember;
+  keepWrap.append(keep, el("span", "Keep open"));
+  keepWrap.title = "Stay open after a pick and show the new options as the music moves";
+  const count = el("span", "", "where-next-count");
+  // When a pick takes effect: at the first point its rule allows, or held
+  // back so the piece plays up to its last one.
+  const timing = el("fieldset", "", "where-next-timing");
+  timing.append(el("legend", "Change"));
+  const whenInputs = WHEN.map(([id, label, hint]) => {
+    const wrap = el("label", "", "where-next-when");
+    const input = el("input");
+    input.type = "radio";
+    input.name = "where-next-when";
+    input.value = id;
+    input.checked = id === (saved.when === "last" ? "last" : "soon");
+    input.onchange = remember;
+    wrap.title = hint;
+    wrap.append(input, el("span", label));
+    timing.append(wrap);
+    return input;
+  });
+  const when = () => whenInputs.find((i) => i.checked)?.value ?? "soon";
+  foot.append(timing, keepWrap, count);
+
+  root.append(head, filter, body, foot);
+
+  // ── Moving it ──
+  function settle() {
+    if (root.hidden) return;
+    const box = root.getBoundingClientRect();
+    const at = place ?? { x: innerWidth - box.width - 20, y: innerHeight - box.height - 20 };
+    const p = clampTo(at.x, at.y, box.width, box.height, innerWidth, innerHeight);
+    root.style.left = p.x + "px";
+    root.style.top = p.y + "px";
+  }
+  head.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.target.closest("button")) return;
+    const box = root.getBoundingClientRect(),
+      dx = ev.clientX - box.left,
+      dy = ev.clientY - box.top;
+    head.setPointerCapture(ev.pointerId);
+    const move = (e) => {
+      place = { x: e.clientX - dx, y: e.clientY - dy };
+      settle();
+    };
+    const done = () => {
+      head.removeEventListener("pointermove", move);
+      remember();
+    };
+    head.addEventListener("pointermove", move);
+    head.addEventListener("pointerup", done, { once: true });
+    head.addEventListener("pointercancel", done, { once: true });
+  });
+  globalThis.addEventListener?.("resize", settle);
+  root.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.stopPropagation();
+    if (filter.value && ev.target === filter) {
+      filter.value = query = "";
+      return update(snap);
+    }
+    hide();
+  });
+
+  // ── Rows ──
+  let pointing = false;
+  function point(option, index) {
+    if (!option && !pointing) return;
+    pointing = !!option;
+    handlers.onPoint?.(option ? { index, id: option.id, when: when(), needs: option.needs ?? [] } : null);
+  }
+  function buildRow(o, index, quick) {
+    const b = el("button", "", quick ? "live-option" : "where-next-option");
+    b.type = "button";
+    if (o.key) {
+      const key = el("span", String(o.key), "live-option-key");
+      key.setAttribute("aria-hidden", "true");
+      b.append(key);
+    }
+    if (quick) b.append(el("span", o.label, "live-option-label"));
+    else {
+      const main = el("span", "", "where-next-main");
+      const meta = el("span", "", "where-next-meta");
+      if (o.status) meta.append(el("span", o.status, "where-next-status"));
+      if (o.sync) meta.append(el("span", o.sync, "where-next-sync"));
+      main.append(el("strong", o.music || o.label), el("span", needsLabel(o) || o.label, "where-next-needs"), meta);
+      b.append(main);
+    }
+    b.title = o.label + (o.detail ? " — " + o.detail : "");
+    b.onclick = () => {
+      point(null);
+      // Continue and Finish act on the piece as it is; only a change waits.
+      handlers.onChoose(index, o.id, quick ? "soon" : when());
+      pinned = null;
+      if (!keep.checked) hide();
+    };
+    b.onpointerenter = b.onfocus = () => point(quick ? null : o, index);
+    b.onpointerleave = b.onblur = () => point(null);
+    if (quick) return { node: b, b, id: o.id };
+    const li = el("li");
+    li.append(b);
+    return { node: li, b, id: o.id };
+  }
+
+  function update(s) {
+    snap = s;
+    if (root.hidden || !s) return;
+    const index = shownIndex(s.entries, pinned),
+      e = s.entries[index];
+    if (pinned != null && e?.id !== pinned) pinned = null;
+    follow.hidden = pinned == null || e?.state === "current";
+    setText(from, e ? "from #" + (index + 1) + " · " + e.name : "");
+    from.title = e?.name ?? "";
+    const key = windowKey(e, query);
+    if (key !== sig) {
+      sig = key;
+      // The row under the pointer is about to go, and takes its leave event with it.
+      if (pointing) queueMicrotask(() => point(null));
+      const sections = optionSections(e?.options ?? [], query);
+      const build = (list, quick) => list.map((o) => buildRow(o, index, quick));
+      const quick = build(sections.own, true),
+        fits = build(sections.here, false),
+        far = build(sections.elsewhere, false);
+      rows = [...quick, ...fits, ...far];
+      own.replaceChildren(...quick.map((r) => r.node));
+      here.replaceChildren(...fits.map((r) => r.node));
+      elsewhere.replaceChildren(...far.map((r) => r.node));
+      here.hidden = !fits.length;
+      elsewhereHead.hidden = elsewhere.hidden = !far.length;
+      filter.hidden = sections.total < 8 && !query;
+      const shown = fits.length + far.length;
+      empty.hidden = shown > 0;
+      setText(
+        empty,
+        !e
+          ? "The options appear with the first piece."
+          : sections.total
+            ? "Nothing matches the filter."
+            : "No game input leads anywhere else from here.",
+      );
+      setText(count, sections.total ? (shown === sections.total ? shown : shown + " of " + sections.total) + " ways on" : "");
+    }
+    for (const r of rows) {
+      const on = e?.selected === r.id;
+      toggle(r.b, "selected", on);
+      if (r.b.getAttribute("aria-pressed") !== String(on)) r.b.setAttribute("aria-pressed", String(on));
+    }
+  }
+
+  function show(entryId = null) {
+    pinned = entryId;
+    const opening = root.hidden;
+    root.hidden = false;
+    sig = null;
+    update(snap);
+    settle();
+    // Focus stays where it was, so the number keys go on picking.
+    if (opening) body.scrollTop = 0;
+  }
+  function hide() {
+    if (root.hidden) return;
+    root.hidden = true;
+    pinned = null;
+    point(null);
+  }
+
+  return {
+    element: root,
+    update,
+    show,
+    hide,
+    get open() {
+      return !root.hidden;
+    },
+    // "soon" or "last": when a pick takes effect.
+    get when() {
+      return when();
+    },
+    // The entry it was opened from, or null while it follows playback.
+    get pinned() {
+      return pinned;
+    },
+  };
+}
