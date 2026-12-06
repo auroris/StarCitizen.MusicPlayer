@@ -52,15 +52,16 @@ function download(url, name) {
   a.remove();
 }
 async function mix(t) {
-  const renderer = new Player(t.media);
+  const renderer = new Player(t.media, t.nodes);
   renderer.ctx = new OfflineAudioContext(
     2,
     Math.max(1, Math.round(t.segment.durationMs * 48)),
     48000,
   );
-  const prepared = await renderer.prepare(t.segment, t.variants);
-  renderer.schedule(prepared, 0);
-  renderer.mix(t.mutes, t.solo);
+  const prepared =
+    t.prepared ?? (await renderer.prepare(t.segment, t.variants));
+  const voice = renderer.schedule(prepared, 0);
+  renderer.mix(t.mix, voice);
   const buffer = await renderer.ctx.startRendering();
   return [
     buffer.getChannelData(0).slice().buffer,

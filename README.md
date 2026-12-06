@@ -53,7 +53,11 @@ Search the cue library or choose a location. Each entry opens with a playable de
 
 Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, a variation change uses a supported authored transition when its timing window is available. Otherwise playback starts at the beginning of the chosen rendition. These are listener-selected previews of recovered arrangements.
 
-Expand **Parts** for the layer timeline, solo and mute controls, individual recording auditions and embedded loops.
+Use the transport to pause or seek. **Original** reconstructs the authored clips, static voice levels and inherited gain. Clip volume and fade envelopes use their catalog points, with linear approximations for curved ramps. Runtime game-state mixing, bus processing and effects can change the in-game result.
+
+The mixing desk shows layer levels and stereo master output. Touching a fader, mute, solo or take switches to **My mix**. Switch between Original and My mix at the same position. Double-click a gain fader to restore its original level. Multiple solos can be active. **Save as variation** stores the base segment, chosen takes, levels and mutes in a separate local IndexedDB database. Solo is audition-only. Recall a named mix under **My variations**. Browser and desktop profiles keep separate collections.
+
+Expand **Parts** for the layer timeline, individual recording auditions and embedded loops.
 
 Use **Download** beside Play for the selected variation or **Download part** under Parts for a complete recording. Original files retain their decoded format and channels. A cue mix renders one stereo pass at 48 kHz with the current takes, mutes and solo. Downloads support float WAV mixes, MP3 (128/192/320 kbps), Ogg Vorbis (quality 4/7), and Ogg Opus (96/160 kbps). Compressed multichannel exports are mixed to stereo.
 

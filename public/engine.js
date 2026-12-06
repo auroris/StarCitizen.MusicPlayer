@@ -65,8 +65,36 @@ export function markers(segment) {
       ) / 1000,
   };
 }
+// Wwise stores static voice volume in dB; runtime RTPCs may change it in game.
+export function authoredDb(id, nodes) {
+  let db = 0;
+  for (const prop of list(nodes[id]?.pProps).flatMap((p) =>
+    list(p.AkPropBundle),
+  )) {
+    if (
+      ["Volume", "MakeUpGain"].includes(prop.pID?.label) &&
+      Number.isFinite(Number(prop.pValue))
+    )
+      db += Number(prop.pValue);
+  }
+  return db;
+}
+const amplitude = (db) => 10 ** (db / 20);
+function analyser(ctx) {
+  const node = ctx.createAnalyser();
+  node.fftSize = 2048;
+  return { node, data: new Float32Array(node.fftSize) };
+}
+export function peak(meter) {
+  if (!meter) return 0;
+  meter.node.getFloatTimeDomainData(meter.data);
+  let max = 0;
+  for (const x of meter.data) max = Math.max(max, Math.abs(x));
+  return max;
+}
 export class Player {
-  constructor(media) {
+  constructor(media, nodes = {}) {
+    this.nodes = nodes;
     this.media = media;
     this.generation = 0;
     this.voices = new Set();
@@ -107,7 +135,12 @@ export class Player {
       const sub = variants[t.id] ?? t.clips[0]?.trackID;
       for (const c of t.clips.filter((c) => c.trackID === sub)) {
         const path = c.audio || this.media[c.sourceID]?.audio;
-        if (path) clips.push({ ...timing(c), path, track: t.id });
+        if (path) {
+          const envelopes = list(
+            this.nodes[t.id]?.pItems?.AkClipAutomation,
+          ).filter((a) => Number(a.uClipIndex) === t.clips.indexOf(c));
+          clips.push({ ...timing(c), path, track: t.id, envelopes });
+        }
       }
     }
     if (!clips.length) throw Error("This selection has no resolved audio.");
@@ -125,7 +158,19 @@ export class Player {
     const { segment, clips, buffers } = prepared,
       ctx = this.ctx,
       master = ctx.createGain();
-    master.connect(ctx.destination);
+    if (!this.output) {
+      this.output = ctx.createGain();
+      this.output.channelCount = 2;
+      this.output.channelCountMode = "explicit";
+      this.output.connect(ctx.destination);
+      if (ctx instanceof AudioContext) {
+        const splitter = ctx.createChannelSplitter(2);
+        this.output.connect(splitter);
+        this.stereo = [analyser(ctx), analyser(ctx)];
+        this.stereo.forEach((m, i) => splitter.connect(m.node, i));
+      }
+    }
+    master.connect(this.output);
     master.gain.setValueAtTime(fade ? 0 : 1, start);
     if (fade) master.gain.linearRampToValueAtTime(1, start + fade);
     const v = {
@@ -134,6 +179,8 @@ export class Player {
       start,
       offset,
       master,
+      prepared,
+      meters: new Map(),
       sources: [],
       layers: new Map(),
       end: start + segment.durationMs / 1000 - offset,
@@ -151,24 +198,81 @@ export class Player {
       if (!v.layers.has(c.track)) {
         const gain = ctx.createGain();
         gain.connect(master);
+        gain.gain.value = amplitude(authoredDb(c.track, this.nodes));
+        if (this.stereo) {
+          const m = analyser(ctx);
+          gain.connect(m.node);
+          v.meters.set(c.track, m);
+        }
         v.layers.set(c.track, gain);
       }
       const s = ctx.createBufferSource();
       s.buffer = buffer;
-      s.connect(v.layers.get(c.track));
+      const inherited = ancestors(segment.id, this.nodes).reduce(
+        (sum, id) => sum + authoredDb(id, this.nodes),
+        0,
+      );
+      let tail = s;
+      if (inherited) {
+        const trim = ctx.createGain();
+        trim.gain.value = amplitude(inherited);
+        tail = tail.connect(trim);
+      }
+      const when = start + Math.max(0, c.at - offset);
+      for (const automation of c.envelopes) {
+        const type = automation.eAutoType?.label;
+        if (!["Volume", "FadeIn", "FadeOut"].includes(type)) continue;
+        const points = list(automation.pArrayGraphPoints?.AkRTPCGraphPoint);
+        if (!points.length) continue;
+        const envelope = ctx.createGain(),
+          param = envelope.gain;
+        const level = (p) =>
+          Math.max(0, Number(p.To) + (type === "Volume" ? 1 : 0));
+        let previous = points[0];
+        param.setValueAtTime(level(previous), when);
+        for (const point of points.slice(1)) {
+          const t = Number(point.From) - skip,
+            prev = Number(previous.From) - skip;
+          if (t <= 0) param.setValueAtTime(level(point), when);
+          else {
+            if (prev > 0) param.setValueAtTime(level(previous), when + prev);
+            else if (previous.Interp?.label !== "Constant" && prev < 0)
+              param.setValueAtTime(
+                level(previous) +
+                  ((level(point) - level(previous)) * -prev) / (t - prev),
+                when,
+              );
+            if (previous.Interp?.label === "Constant")
+              param.setValueAtTime(level(point), when + t);
+            else param.linearRampToValueAtTime(level(point), when + t);
+          }
+          previous = point;
+        }
+        tail = tail.connect(envelope);
+      }
+      tail.connect(v.layers.get(c.track));
       s.start(start + Math.max(0, c.at - offset), pos, len);
       v.sources.push(s);
     }
     this.voices.add(v);
     return v;
   }
-  async play(segment, variants = {}) {
+  async play(segment, variants = {}, offset = 0) {
     this.stop();
     const gen = this.generation;
     await this.activate();
-    const prepared = await this.prepare(segment, variants);
+    const key = JSON.stringify([segment.id, variants]);
+    const prepared =
+      this.last?.key === key
+        ? this.last.prepared
+        : await this.prepare(segment, variants);
+    if (gen === this.generation) this.last = { key, prepared };
     if (gen === this.generation)
-      this.current = this.schedule(prepared, this.ctx.currentTime + 0.04);
+      this.current = this.schedule(
+        prepared,
+        this.ctx.currentTime + 0.04,
+        offset,
+      );
   }
   async loop(id) {
     this.stop();
@@ -249,9 +353,18 @@ export class Player {
         if (this.current === v) this.current = null;
       }
   }
-  mix(mutes, solo) {
-    for (const v of this.voices)
-      for (const [id, g] of v.layers)
-        g.gain.value = !mutes.has(id) && (!solo || id === solo) ? 1 : 0;
+  mix(
+    { levels = {}, master = 0, mutes = [], solos = [] } = {},
+    voice = this.current,
+  ) {
+    if (this.output) this.output.gain.value = amplitude(master);
+    if (!voice) return;
+    for (const [id, g] of voice.layers) {
+      const audible =
+        !mutes.includes(id) && (!solos.length || solos.includes(id));
+      g.gain.value = audible
+        ? amplitude(levels[id] ?? authoredDb(id, this.nodes))
+        : 0;
+    }
   }
 }

@@ -45,6 +45,20 @@
         </div>
       </form>
     </dialog>
+    <dialog id="save-mix" aria-labelledby="save-heading">
+      <form>
+        <h2 id="save-heading">Save variation</h2>
+        <label class="choice"
+          >Name<input required maxlength="90" autocomplete="off"
+        /></label>
+        <div class="controls">
+          <button type="submit" class="primary">Save</button
+          ><button type="button" onclick="this.closest('dialog').close()">
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

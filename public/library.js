@@ -31,7 +31,7 @@ export function buildLibrary(events, segments, nodes, media) {
     if (!choices.length && !audio) return;
     let entry = entries.get(key);
     if (!entry) {
-      entry = { name, choices, locations: new Set(), audio };
+      entry = { id: key, name, choices, locations: new Set(), audio };
       entries.set(key, entry);
       for (const id of choices) {
         if (segments.has(id)) {

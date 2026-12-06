@@ -4,11 +4,11 @@
     15px "Segoe UI",
     system-ui,
     sans-serif;
-  color: #eaf0ec;
-  background: #101617;
-  --line: #344042;
-  --muted: #a3b2b0;
-  --mint: #a7ebbc;
+  color: #f0f7fc;
+  background: #091b27;
+  --line: #25485f;
+  --muted: #a7c6db;
+  --cyan: #52baff;
 }
 * {
   box-sizing: border-box;
@@ -31,7 +31,7 @@ header {
   border-bottom: 1px solid var(--line);
   padding: 0 4vw;
   justify-content: space-between;
-  background: #141c1e;
+  background: #102d40;
 }
 .brand,
 small,
@@ -44,14 +44,14 @@ small,
   letter-spacing: 0.09em;
 }
 .brand span {
-  color: #657673;
+  color: #5d8aa6;
 }
 .logo {
   font: 30px Georgia;
-  color: var(--mint);
+  color: var(--cyan);
 }
 small {
-  color: var(--mint);
+  color: var(--cyan);
 }
 main {
   display: grid;
@@ -90,7 +90,7 @@ input,
 select {
   font: inherit;
   border: 1px solid var(--line);
-  background: #1a2325;
+  background: #102b3d;
   color: inherit;
   border-radius: 5px;
   padding: 9px 12px;
@@ -102,7 +102,7 @@ button:hover,
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  border-color: var(--mint);
+  border-color: var(--cyan);
 }
 button:disabled {
   opacity: 0.5;
@@ -118,9 +118,9 @@ button:disabled {
 }
 .on,
 .primary {
-  background: var(--mint);
-  color: #11241b;
-  border-color: var(--mint);
+  background: var(--cyan);
+  color: #061b29;
+  border-color: var(--cyan);
 }
 #count,
 .kicker {
@@ -136,18 +136,18 @@ button:disabled {
   background: none;
   border: 0;
   border-radius: 0;
-  border-top: 1px solid #2a3536;
+  border-top: 1px solid #18384c;
   font-size: 14px;
   padding: 12px 9px;
   overflow-wrap: anywhere;
 }
 .result.active {
-  background: #263b32;
-  border-left: 3px solid var(--mint);
+  background: #123d57;
+  border-left: 3px solid var(--cyan);
 }
 .hero {
   background:
-    radial-gradient(ellipse at top right, #2a4940, transparent 65%), #182222;
+    radial-gradient(ellipse at top right, #164565, transparent 65%), #0c2535;
   padding: clamp(20px, 3vw, 42px);
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -186,7 +186,7 @@ select {
   min-width: 0;
 }
 .lane {
-  background: #222e30;
+  background: #15394e;
   height: 8px;
   position: relative;
   margin: 8px 0;
@@ -195,12 +195,12 @@ select {
 }
 .clip {
   position: absolute;
-  background: #91cca5;
+  background: #4ab3f5;
   height: 100%;
   min-width: 2px;
 }
 .time {
-  color: var(--mint);
+  color: var(--cyan);
 }
 .choice {
   display: grid;
@@ -223,7 +223,7 @@ pre {
 progress {
   width: 100%;
   height: 6px;
-  accent-color: var(--mint);
+  accent-color: var(--cyan);
 }
 @media (max-width: 760px) {
   main {
@@ -259,7 +259,7 @@ dialog {
   width: min(400px, 90vw);
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #182222;
+  background: #0c2535;
   color: inherit;
   padding: 24px;
 }
@@ -268,4 +268,83 @@ dialog h2 {
 }
 dialog::backdrop {
   background: #0009;
+}
+#seek {
+  width: 100%;
+  accent-color: var(--cyan);
+  padding: 0;
+  margin: 18px 0 0;
+}
+.mix-desk {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  margin: 16px 0;
+  align-items: stretch;
+  padding-bottom: 6px;
+}
+.strip {
+  flex: 1 0 75px;
+  display: grid;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  align-content: start;
+  gap: 9px;
+  padding: 14px 5px;
+  background: #0e2839;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.strip.master {
+  position: sticky;
+  right: 0;
+  background: #153a50;
+}
+.strip strong,
+.strip output,
+.clip-light {
+  font:
+    12px Consolas,
+    monospace;
+}
+.strip input[type="range"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 30px;
+  height: 110px;
+  padding: 0;
+  accent-color: var(--cyan);
+}
+.strip-buttons {
+  display: flex;
+  gap: 2px;
+}
+.strip-buttons button {
+  font-size: 11px;
+  padding: 4px;
+}
+.meters {
+  width: 90%;
+}
+.meters meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+}
+.clip-light {
+  color: #a7c6db;
+}
+.clip-light.over {
+  background: #fcb4a2;
+  color: #321;
+}
+
+#index-progress {
+  accent-color: #a38aff;
+}
+.meters meter::-webkit-meter-optimum-value {
+  background: var(--cyan);
+}
+.strip input[type="range"] {
+  cursor: ns-resize;
 }
