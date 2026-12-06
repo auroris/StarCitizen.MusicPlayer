@@ -158,15 +158,6 @@ handle("install", async (choose) => {
         "Roberts Space Industries",
         "StarCitizen",
       );
-      try {
-        await fs.access(dir);
-      } catch {
-        const alternate = String.raw`D:\Star Citizen\StarCitizen`;
-        try {
-          await fs.access(alternate);
-          dir = alternate;
-        } catch {}
-      }
     }
   }
   const next = await identify(dir);

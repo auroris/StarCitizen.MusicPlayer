@@ -11,7 +11,7 @@ npm ci
 npm run desktop
 ```
 
-The standard LIVE installation is `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. The desktop app checks the standard StarCitizen parent first and uses `D:\Star Citizen\StarCitizen` as a fallback. Selecting a parent prefers PTU when available. Use **Choose install** and select LIVE or PTU directly to use that channel. The first run downloads the local parsing tools if needed and indexes the installed archive. Keep the game install available during indexing and playback.
+The standard LIVE installation is `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. On first launch the desktop app checks the standard StarCitizen folder. For a custom location, use **Choose install**. Selecting a parent prefers PTU when available. Use **Choose install** and select LIVE or PTU directly to use that channel. The first run downloads the local parsing tools if needed and indexes the installed archive. Keep the game install available during indexing and playback.
 
 The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. A changed installation gets a new index, which replaces the previous one for that install after a successful build.
 

@@ -18,14 +18,7 @@ standard_install = (
     / "Roberts Space Industries"
     / "StarCitizen"
 )
-alternate_install = Path(r"D:\Star Citizen\StarCitizen")
-default_install = standard_install
-if (
-    not (standard_install / "PTU/Data.p4k").exists()
-    and (alternate_install / "PTU/Data.p4k").exists()
-):
-    default_install = alternate_install
-parser.add_argument("--install", type=Path, default=default_install)
+parser.add_argument("--install", type=Path, default=standard_install)
 parser.add_argument(
     "--output", type=Path, default=source.parent.parent / "Music" / "PTU"
 )
