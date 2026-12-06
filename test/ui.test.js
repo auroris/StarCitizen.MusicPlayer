@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { typingTarget } from "../public/ui.js";
+import { gameSyncView } from "../public/game-sync-view.js";
 
 test("player shortcuts yield to text entry but not to rows, checkboxes or sliders", () => {
   const input = (type) => ({ tagName: "INPUT", type });
@@ -14,4 +15,25 @@ test("player shortcuts yield to text entry but not to rows, checkboxes or slider
   assert.equal(typingTarget({ tagName: "BUTTON" }), false);
   assert.equal(typingTarget({ tagName: "BODY" }), false);
   assert.equal(typingTarget(null), false);
+});
+
+test("gameSyncView checks Music Logic eligibility with initial sync when a segment has no controls", () => {
+  const sync = { groups: { g1: "s1" }, parameters: {} };
+  let seen = null;
+  const result = gameSyncView(
+    { id: "seg", tracks: [] },
+    {
+      nodes: { seg: {} },
+      settings: {},
+      sync,
+      onChange: () => {},
+      onPlayInMusicLogic: () => {},
+      canPlayInMusicLogic: (s) => {
+        seen = s;
+        return false;
+      },
+    },
+  );
+  assert.equal(result, null);
+  assert.equal(seen, sync);
 });

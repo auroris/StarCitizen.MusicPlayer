@@ -21,9 +21,9 @@ export function gameSyncView(
 ) {
   const { groups, parameters } = syncControls(segment, nodes, settings);
   const hasControls = groups.length || parameters.length;
+  let current = sync;
   const canPlay = () => Boolean(onPlayInMusicLogic && canPlayInMusicLogic(current));
   if (!hasControls && !canPlay()) return null;
-  let current = sync;
   const panel = el("div", "", "game-sync"),
     note = el("span", "", "game-sync-note");
   note.hidden = Boolean(custom);
