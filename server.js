@@ -10,6 +10,7 @@ const catalog = path.resolve(
   process.env.SC_MUSIC_CATALOG || path.join(root, "../Music/PTU"),
 );
 const types = {
+  ".wasm": "application/wasm",
   ".html": "text/html",
   ".js": "text/javascript",
   ".css": "text/css",
@@ -28,8 +29,22 @@ const server = http.createServer(async (req, res) => {
       new URL(req.url, "http://localhost").pathname,
     );
     const data = url.startsWith("/data/");
-    const base = await realpath(data ? catalog : publicDir);
-    const name = data ? url.slice(6) : url.slice(1) || "index.html";
+    const encoder = [
+      "/encoder/ffmpeg-core.js",
+      "/encoder/ffmpeg-core.wasm",
+    ].includes(url);
+    const base = await realpath(
+      encoder
+        ? path.join(root, "node_modules/@ffmpeg/core/dist/umd")
+        : data
+          ? catalog
+          : publicDir,
+    );
+    const name = encoder
+      ? path.basename(url)
+      : data
+        ? url.slice(6)
+        : url.slice(1) || "index.html";
     if (
       data &&
       !/^(?:[\w-]+\.json|audio\/[\w-]+\.(?:flac|wav)|sources\/mods\/JukeboxMusic\/[\w-]+\.ogg)$/i.test(

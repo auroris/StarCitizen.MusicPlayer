@@ -255,3 +255,17 @@ progress {
     padding: 5px 8px;
   }
 }
+dialog {
+  width: min(400px, 90vw);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #182222;
+  color: inherit;
+  padding: 24px;
+}
+dialog h2 {
+  font-size: 26px;
+}
+dialog::backdrop {
+  background: #0009;
+}

@@ -1,3 +1,4 @@
+import { openDownload } from "./downloads.js";
 import { buildLibrary } from "./library.js";
 import { Player, list, timing, transition } from "./engine.js";
 const $ = (s) => document.querySelector(s);
@@ -206,6 +207,13 @@ function attachLayer(panel, t, index) {
     const path = c.audio || info?.audio;
     if (path)
       panel.append(
+        button("Download part", () =>
+          openDownload({
+            name: selected.name + " - " + c.sourceID,
+            path,
+            channels: info?.channels,
+          }),
+        ),
         button("▷ " + c.sourceID + " · " + tm.at.toFixed(2) + "s", () =>
           listen(path),
         ),
@@ -239,6 +247,26 @@ function render() {
   controls.append(
     button("▶ Play", play, "primary"),
     button("■ Stop", stop),
+    button("Download", () => {
+      const part =
+        segment?.id.startsWith("part:") && !mutes.size
+          ? media[segment.id.slice(5)]
+          : null;
+      openDownload({
+        name:
+          selected.name +
+          (choices.length > 1
+            ? " - Variation " + (choices.indexOf(segment.id) + 1)
+            : ""),
+        path: selected.audio || part?.audio,
+        channels: part?.channels,
+        segment,
+        media,
+        variants: { ...variants },
+        mutes: new Set(mutes),
+        solo,
+      });
+    }),
     el("span", "", "time"),
   );
   hero.append(controls, el("progress"));
@@ -398,4 +426,3 @@ async function init() {
   }, 100);
 }
 init().catch((e) => status(e.message));
-

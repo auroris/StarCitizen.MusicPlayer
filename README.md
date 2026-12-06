@@ -7,10 +7,11 @@ A local browser for the PTU soundtrack. Browse location and event bindings, play
 Install Node.js 20 or later and run this in the checkout:
 
 ```sh
+npm ci
 npm run start
 ```
 
-Open **http://127.0.0.1:4173**. The player has no npm dependencies. By default it reads the catalog at `../Music/PTU`, relative to the repository. To use another folder, set `SC_MUSIC_CATALOG` to the directory containing `catalog.json`. Set `PORT` to change the local port. Stop the server with Ctrl+C.
+Open **http://127.0.0.1:4173**. The encoder is installed locally by npm and loaded only for conversions. By default it reads the catalog at `../Music/PTU`, relative to the repository. To use another folder, set `SC_MUSIC_CATALOG` to the directory containing `catalog.json`. Set `PORT` to change the local port. Stop the server with Ctrl+C.
 
 ## Extract from a game installation
 
@@ -38,6 +39,8 @@ Search the cue library or choose a location. Each entry opens with a playable de
 Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, a variation change uses a supported authored transition when its timing window is available. Otherwise playback starts at the beginning of the chosen rendition. These are listener-selected previews of recovered arrangements.
 
 Expand **Parts** for the layer timeline, solo and mute controls, individual recording auditions and embedded loops.
+
+Use **Download** beside Play for the selected variation or **Download part** under Parts for a complete recording. Original files retain their decoded format and channels. A cue mix renders one stereo pass at 48 kHz with the current takes, mutes and solo. Downloads support float WAV mixes, MP3 (128/192/320 kbps), Ogg Vorbis (quality 4/7), and Ogg Opus (96/160 kbps). Compressed multichannel exports are mixed to stereo.
 
 ## Repository contents
 

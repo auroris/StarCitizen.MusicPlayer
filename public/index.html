@@ -32,6 +32,19 @@
         <p role="status" id="status">Loading PTU catalog…</p>
       </section>
     </main>
+    <dialog id="export-dialog" aria-labelledby="export-title">
+      <form method="dialog">
+        <h2 id="export-title">Download</h2>
+        <p id="export-name"></p>
+        <label class="choice">Format<select id="export-format"></select></label>
+        <p id="export-status" role="status"></p>
+        <div class="controls">
+          <button type="button" class="primary" id="export-save">
+            Save file</button
+          ><button>Close</button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
