@@ -12,7 +12,7 @@
 // here sets timers, so tests drive it with tick(now) and a fake player.
 import { captureScheduler, restoreScheduler } from "./controller-state.js";
 import { readMusicLog, saveMusicLog } from "./music-log.js";
-import { Player, transition as ruleFor } from "./engine.js";
+import { Player } from "./engine.js";
 import {
   followSwitches,
   groupValue,
@@ -23,33 +23,36 @@ import {
   syncTime,
   syncDb,
   ancestors,
+  list,
 } from "./wwise.js";
 import {
+  MUSIC,
+  PLAYLIST,
+  SEGMENT,
   applyEffects,
-  choices,
-  completeSync,
-  conditions,
   createPlaylist,
   cues,
   eventCues,
   eventEffects,
+  playlistContains,
+  playlistPieces,
+  resolve,
+  transition as ruleFor,
+} from "./music-logic.js";
+import {
+  choices,
+  completeSync,
+  conditions,
   groupName,
   initialSync,
   logicOnly,
   impliedSync,
-  playlistContains,
-  playlistPieces,
   setupBundles,
-  resolve,
   startEvents,
   valueName,
-} from "./music-logic.js";
+} from "./music-advisor.js";
 import { spaced } from "./library.js";
 
-const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
-const PLAYLIST = "CAkMusicRanSeqCntr",
-  SEGMENT = "CAkMusicSegment",
-  MUSIC = new Set(["CAkMusicSwitchCntr", PLAYLIST, SEGMENT]);
 const LEAD = 1, // audio nodes are created this long before they sound
   MARGIN = 0.05, // the soonest anything new can start
   LOADING = 0.25, // extra room asked for when a piece is still loading

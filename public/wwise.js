@@ -1,7 +1,7 @@
 // Wwise runtime maths shared by the player, the exporter and the tests.
 // Curve shapes and RTPC scaling follow bnnm's wwiser research; the value
 // ranges were checked against a v154 Star Citizen catalog.
-const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+export const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
 export const amplitude = (db) => 10 ** (db / 20);
 export const NONE = "748895195"; // FNV-1 of "none": a state group with no state set
 const GAIN = ["Volume", "MakeUpGain"];

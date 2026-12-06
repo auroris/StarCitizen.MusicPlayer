@@ -1,4 +1,4 @@
-const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+import { list } from "./wwise.js";
 export const spaced = (s) =>
   s.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
 // Words that open most switch value names without saying anything.

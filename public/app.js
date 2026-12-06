@@ -30,13 +30,13 @@ import { Player, authoredDb, peak } from "./engine.js";
 import { followSwitches } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
 import { matchingCues } from "./other-cues.js";
+import { resolve as resolveMusic } from "./music-logic.js";
 import {
   impliedSync,
   initialSync,
-  resolve as resolveMusic,
   startEvents,
   switchPath,
-} from "./music-logic.js";
+} from "./music-advisor.js";
 import { Conductor } from "./conductor.js";
 import { createLiveView } from "./live-view.js";
 import { $, el, status, clock, typingTarget } from "./ui.js";

@@ -98,8 +98,8 @@ While a piece plays, the player pre-decodes the first segment of every offered o
 
 Music Logic follows the game's music switch containers, playlists, transition rules, entry/exit cues, in-music events, and silent controller timers. Keep these boundaries in mind:
 
-- **Unplayed audio features:** Stingers, Wwise seek actions, sound effects outside the music hierarchy, filters, pitch/speed changes, bus processing, and effects are omitted.
+- **Unplayed audio features:** Wwise seek actions, sound effects outside the music hierarchy, filters, pitch/speed changes, bus processing, and effects are omitted.
 - **Switch tracks:** A switch track retains the take it started with until its piece ends.
-- **Transition edge cases:** Transitions authored to enter at the source's last exit time start at the target's entry cue instead. A jump to a playlist item absent from the catalog restarts that playlist from the top.
+- **Transition edge cases:** A jump to a playlist item absent from the catalog restarts that playlist from the top.
 - **Older saved logs:** Current logs save controller checkpoints (playlists, timers, delayed cues, and transition boundaries) so seeking or branching restores schedules relative to the playhead. Logs saved before checkpoints restart silent timers from each entry's starting game state; logs saved before timed input recording use each entry's starting values.
 - **Log downloads:** **↓ Download** renders each piece using the game state it started with; mid-piece parameter or state changes are excluded from offline log renders.

@@ -1,13 +1,19 @@
 import {
   Fader,
+  amplitude,
+  ancestors,
   envelope,
   hasGameSync,
+  list,
   meterOf,
   syncChange,
   syncDb,
   syncTime,
 } from "./wwise.js";
-export const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+import { cues } from "./music-logic.js";
+export { list };
+// Transition rule lookup is Wwise music logic, not audio; kept importable here.
+export { transition } from "./music-logic.js";
 
 export function timing(clip) {
   const offset = Number(clip.fBeginTrimOffset) / 1000;
@@ -24,57 +30,6 @@ export function timing(clip) {
     source: Number(clip.fSrcDuration) / 1000,
   };
 }
-function ancestors(id, nodes) {
-  const result = [];
-  while (id && nodes[id] && !result.includes(id)) {
-    result.push(id);
-    id = nodes[id].parent?.[0];
-  }
-  return result;
-}
-export function transition(from, to, nodes) {
-  const src = ancestors(from, nodes),
-    dst = ancestors(to, nodes);
-  for (const id of src.filter((k) => dst.includes(k))) {
-    const rules = list(nodes[id].pRules?.AkMusicTransitionRule);
-    const matches = (ids, branch) =>
-      list(ids).some((i) => i === "-1" || branch.includes(i));
-    const rule = rules
-      .slice()
-      .reverse()
-      .find((r) => matches(r.srcID, src) && matches(r.dstID, dst));
-    if (!rule) continue;
-    const a = rule.AkMusicTransSrcRule,
-      b = rule.AkMusicTransDstRule;
-    const sync = a.eSyncType?.label;
-    const supported =
-      ["Immediate", "ExitMarker", "NextBeat", "NextBar"].includes(sync) &&
-      b.eEntryType?.label === "EntryMarker" &&
-      +rule.AllocTransObjectFlag === 0 &&
-      !+a.iFadeOffset &&
-      !+b.iFadeOffset &&
-      !+a.uCueFilterHash &&
-      !+b.uCueFilterHash &&
-      !+b.uJumpToID &&
-      !+b.bDestMatchSourceCueName &&
-      [a, b].every(
-        (x) => !+x.transitionTime || x.eFadeCurve?.label === "Linear",
-      );
-    return { rule, supported, sync, a, b, container: id };
-  }
-  return null;
-}
-export function markers(segment) {
-  const rows = list(segment.markers?.AkMusicMarkerWwise);
-  return {
-    entry: Number(rows.find((x) => x.id === "43573010")?.fPosition || 0) / 1000,
-    exit:
-      Number(
-        rows.find((x) => x.id === "1539036744")?.fPosition ??
-          segment.durationMs,
-      ) / 1000,
-  };
-}
 // Wwise stores static voice volume in dB; runtime RTPCs may change it in game.
 export function authoredDb(id, nodes) {
   let db = 0;
@@ -89,7 +44,6 @@ export function authoredDb(id, nodes) {
   }
   return db;
 }
-const amplitude = (db) => 10 ** (db / 20);
 function clipAutomation(node, index) {
   return list(node?.pItems?.AkClipAutomation).filter(
     (a) => Number(a.uClipIndex) === index &&
@@ -389,7 +343,7 @@ export class Player {
       for (const [id, fader] of v.faders ?? []) {
         const change = syncChange(id, this.nodes, before, next, this.settings);
         if (!change) continue;
-        const origin = v.start + markers(v.segment).entry - v.offset;
+        const origin = v.start + cues(v.segment).entry / 1000 - v.offset;
         fader.set(
           amplitude(change.db),
           now,
