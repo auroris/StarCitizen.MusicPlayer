@@ -1,0 +1,178 @@
+// DataCore stores structure definitions, typed value pools, then instances.
+export function musicRecords(b) {
+  const u16 = (p) => b.readUInt16LE(p),
+    u32 = (p) => b.readUInt32LE(p),
+    s32 = (p) => b.readInt32LE(p);
+  const hex = (p, n) => b.toString("hex", p, p + n);
+  function string(base, i) {
+    const p = base + i,
+      end = b.indexOf(0, p);
+    if (p >= b.length || end < 0) throw Error("Invalid DataCore string");
+    return b.toString("utf8", p, end);
+  }
+  const h = Array.from({ length: 30 }, (_, i) => u32(4 * i));
+  const [ns, np, ne, nm, nr] = h.slice(4, 9);
+  const types = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 10, 13, 15, 272, 528, 784,
+  ];
+  const size = Object.fromEntries(
+    types.map((t, i) => [
+      t,
+      [1, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8, 16, 4, 4, 4, 8, 8, 20][i],
+    ]),
+  );
+  const structBase = 120,
+    propBase = structBase + 16 * ns,
+    mapBase = propBase + 12 * np + 8 * ne,
+    recordBase = mapBase + 8 * nm;
+  const pool = {};
+  let values, names, data, recordSize;
+  for (recordSize of [32, 36]) {
+    let off = recordBase + recordSize * nr;
+    for (const t of [...types.slice(1, 9), 1, ...types.slice(9)]) {
+      pool[t] = off;
+      off += h[9 + types.indexOf(t)] * size[t];
+    }
+    values = off + h[27] * 4;
+    names = values + h[28];
+    data = names + h[29];
+    if (
+      names < b.length &&
+      /^[A-Za-z_]\w*$/.test(string(names, u32(structBase)))
+    )
+      break;
+  }
+  const records = new Map(),
+    refs = new Map(),
+    widths = new Map(),
+    fields = new Map(),
+    starts = new Map();
+  for (let i = 0; i < nr; i++) {
+    const p = recordBase + i * recordSize,
+      q = p + recordSize - 24,
+      t = u32(q),
+      k = u16(q + 20);
+    const record = {
+      name: string(names, u32(p)),
+      source: string(values, u32(p + 4)),
+      guidBytes: hex(q + 4, 16),
+    };
+    records.set(t + "/" + k, record);
+    refs.set(record.guidBytes, record.name);
+    widths.set(t, u16(q + 22));
+  }
+  function props(t) {
+    if (fields.has(t)) return fields.get(t);
+    const p = structBase + t * 16,
+      parent = s32(p + 4),
+      a = parent < 0 ? [] : [...props(parent)];
+    for (let i = 0; i < u16(p + 8); i++) {
+      const q = propBase + 12 * (u16(p + 10) + i);
+      a.push({
+        name: string(names, u32(q)),
+        index: u16(q + 4),
+        type: u16(q + 6),
+        array: u16(q + 8),
+      });
+    }
+    fields.set(t, a);
+    return a;
+  }
+  function width(t) {
+    if (!widths.has(t))
+      widths.set(
+        t,
+        props(t).reduce(
+          (n, f) =>
+            n + (f.array ? 8 : f.type === 16 ? width(f.index) : size[f.type]),
+          0,
+        ),
+      );
+    return widths.get(t);
+  }
+  for (let i = 0; i < nm; i++) {
+    const p = mapBase + i * 8,
+      count = u32(p),
+      t = u32(p + 4);
+    starts.set(t, data);
+    if (count) data += width(t) * count;
+  }
+  if (data !== b.length) throw Error("Unsupported DataCore layout");
+  function scalar(t, index, p, depth) {
+    switch (t) {
+      case 1:
+      case 6:
+        return b[p];
+      case 2:
+        return b.readInt8(p);
+      case 3:
+        return b.readInt16LE(p);
+      case 4:
+        return s32(p);
+      case 5:
+        return JSON.rawJSON(String(b.readBigInt64LE(p)));
+      case 7:
+        return u16(p);
+      case 8:
+        return u32(p);
+      case 9:
+        return JSON.rawJSON(String(b.readBigUInt64LE(p)));
+      case 11:
+        return b.readFloatLE(p);
+      case 12:
+        return b.readDoubleLE(p);
+      case 10:
+      case 13:
+      case 15:
+        return string(values, u32(p));
+      case 14:
+        return hex(p, 16);
+      case 784: {
+        const guid = hex(p + 4, 16);
+        return refs.get(guid) ?? guid;
+      }
+      case 16:
+        return object(index, p, depth + 1);
+      case 272:
+      case 528: {
+        const k = u32(p),
+          j = u32(p + 4);
+        if (k >= ns || j === 0xffffffff) return null;
+        return (
+          records.get(k + "/" + j)?.name ??
+          (depth > 7
+            ? [k, j]
+            : object(k, starts.get(k) + j * width(k), depth + 1))
+        );
+      }
+      default:
+        throw Error("Unsupported DataCore value " + t);
+    }
+  }
+  function object(t, p, depth) {
+    const o = { $type: string(names, u32(structBase + t * 16)) };
+    for (const f of props(t)) {
+      const stride = f.type === 16 ? width(f.index) : size[f.type];
+      if (f.array) {
+        const count = u32(p),
+          start = u32(p + 4),
+          base = f.type === 16 ? starts.get(f.index) : pool[f.type];
+        o[f.name] = Array.from({ length: count }, (_, i) =>
+          scalar(f.type, f.index, base + (start + i) * stride, depth),
+        );
+        p += 8;
+      } else {
+        o[f.name] = scalar(f.type, f.index, p, depth);
+        p += stride;
+      }
+    }
+    return o;
+  }
+  const result = [];
+  for (const [key, r] of records)
+    if (/musiclogic/i.test(r.name + r.source) || /\/music\//i.test(r.source)) {
+      const [t, i] = key.split("/").map(Number);
+      result.push({ ...r, fields: object(t, starts.get(t) + i * width(t), 0) });
+    }
+  return result;
+}

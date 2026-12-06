@@ -1,0 +1,38 @@
+import { Worker } from "node:worker_threads";
+import { ensureDecoder } from "./decoder.js";
+export async function audioWorker(onExit) {
+  const worker = new Worker(new URL("./audio-worker.js", import.meta.url), {
+    workerData: await ensureDecoder(),
+  });
+  const requests = new Map();
+  let next = 0,
+    failure;
+  function fail(error) {
+    failure = error;
+    for (const { reject } of requests.values()) reject(error);
+    requests.clear();
+  }
+  worker.on("error", fail);
+  worker.on("exit", (code) => {
+    fail(Error("Audio worker exited (" + code + ")"));
+    onExit?.();
+  });
+  worker.on("message", ({ id, wav, error }) => {
+    const request = requests.get(id);
+    if (!request) return;
+    requests.delete(id);
+    if (error) request.reject(Error(error));
+    else request.resolve(wav);
+  });
+  return {
+    request(job) {
+      if (failure) return Promise.reject(failure);
+      return new Promise((resolve, reject) => {
+        const id = ++next;
+        requests.set(id, { resolve, reject });
+        worker.postMessage({ id, ...job });
+      });
+    },
+    close: () => worker.terminate(),
+  };
+}

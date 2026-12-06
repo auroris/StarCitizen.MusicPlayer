@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { zstdCompressSync } from "node:zlib";
+import { createCipheriv } from "node:crypto";
+import { unpack } from "../extractor/archive.js";
+import { parseSoundbank } from "../extractor/soundbanks.js";
+import { inspectWem, indexRecordings } from "../extractor/recordings.js";
+
+function chunk(tag, payload) {
+  const header = Buffer.alloc(8);
+  header.write(tag);
+  header.writeUInt32LE(payload.length, 4);
+  return Buffer.concat([header, payload]);
+}
+
+test("encrypted P4K frames discard alignment padding before selecting embedded audio", () => {
+  const raw = Buffer.from("0123456789".repeat(100)),
+    frame = Buffer.concat([
+      zstdCompressSync(raw.subarray(0, 25)),
+      zstdCompressSync(raw.subarray(25)),
+    ]);
+  const padded = Buffer.alloc(Math.ceil(frame.length / 16) * 16);
+  frame.copy(padded);
+  const cipher = createCipheriv(
+    "aes-128-cbc",
+    Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"),
+    Buffer.alloc(16),
+  );
+  cipher.setAutoPadding(false);
+  const encrypted = Buffer.concat([cipher.update(padded), cipher.final()]);
+  assert.deepEqual(
+    unpack(encrypted, {
+      encrypted: true,
+      method: 100,
+      size: raw.length,
+      start: 19,
+      length: 25,
+    }),
+    raw.subarray(19, 44),
+  );
+});
+
+test("a Wwise state action retains both IDs used to resolve conditional branches", () => {
+  const payload = Buffer.alloc(21);
+  payload.writeUInt32LE(42);
+  payload.writeUInt16LE(0x1204, 4);
+  payload.writeUInt32LE(99, 6);
+  payload.writeUInt32LE(701, 13);
+  payload.writeUInt32LE(702, 17);
+  const header = Buffer.alloc(9);
+  header.writeUInt32LE(1);
+  header[4] = 3;
+  header.writeUInt32LE(payload.length, 5);
+  const result = parseSoundbank(
+    "test.bnk",
+    chunk("HIRC", Buffer.concat([header, payload])),
+    true,
+  );
+  const nodes = result.objects;
+  assert.equal(result.hierarchy.objects[0].length, payload.length);
+  assert.deepEqual(nodes, [
+    [
+      "42",
+      {
+        bank: "test",
+        type: "CAkActionSetState",
+        action: { idExt: "99", ulStateGroupID: "701", ulTargetStateID: "702" },
+      },
+    ],
+  ]);
+});
+
+function vorbisHeader() {
+  const fmt = Buffer.alloc(66);
+  fmt.writeUInt16LE(65535);
+  fmt.writeUInt16LE(2, 2);
+  fmt.writeUInt32LE(48000, 4);
+  fmt.writeUInt32LE(3 << 12, 20);
+  fmt.writeUInt32LE(96000, 24);
+  const smpl = Buffer.alloc(60);
+  smpl.writeUInt32LE(1, 28);
+  smpl.writeUInt32LE(1000, 44);
+  smpl.writeUInt32LE(47999, 48);
+  return chunk(
+    "RIFF",
+    Buffer.concat([
+      Buffer.from("WAVE"),
+      chunk("fmt ", fmt),
+      chunk("smpl", smpl),
+    ]),
+  );
+}
+test("Wwise Vorbis headers yield sample-accurate duration and exclusive loop end", () => {
+  assert.deepEqual(inspectWem(vorbisHeader()), {
+    channels: 2,
+    channelLayout: 3,
+    samples: 96000,
+    sampleRate: 48000,
+    durationSeconds: 2,
+    loopingInfo: { start: 1000, end: 48000 },
+  });
+});
+
+test("embedded audio retains its bank offset and exports only the selected recording", () => {
+  const wem = vorbisHeader();
+  const bytes = Buffer.concat([Buffer.alloc(15), wem, Buffer.alloc(12)]);
+  const entry = {
+    offset: 77,
+    packed: bytes.length,
+    size: bytes.length,
+    method: 0,
+  };
+  const archive = {
+    read: (file) => {
+      assert.equal(file, "bank");
+      return bytes;
+    },
+    descriptor: () => entry,
+  };
+  const source = {
+    wem: new Map(),
+    embedded: new Map([
+      ["42", { file: "bank", start: 15, length: wem.length }],
+    ]),
+    standalone: [],
+  };
+  const writes = [];
+  const { media, entries, recordings } = indexRecordings(
+    archive,
+    new Set(["42", "unresolved"]),
+    source,
+    () => {},
+    { recording: (id, b) => writes.push([id, b]) },
+  );
+  assert.deepEqual(writes, [["42", wem]]);
+  assert.deepEqual(recordings.get("42").loopingInfo, {
+    start: 1000,
+    end: 48000,
+  });
+  assert.deepEqual(Object.keys(media), ["42"]);
+  assert.deepEqual(entries[media["42"].audio], {
+    ...entry,
+    start: 15,
+    length: wem.length,
+  });
+});

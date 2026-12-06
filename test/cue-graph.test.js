@@ -1,0 +1,87 @@
+import { buildCatalog } from "../extractor/catalog.js";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { assembleCues } from "../extractor/cue-graph.js";
+
+test("bank completion order preserves suite overrides, switch branches, and layer order", () => {
+  const bindings = new Map([["event", [{ name: "Test cue" }]]]);
+  const clip = { sourceID: "wem", trackID: "0", fPlayAt: "25" };
+  const rules = { AkMusicTransitionRule: { srcID: "segment", dstID: "outro" } };
+  const suite = {
+    file: "MUS_Test.bnk",
+    objects: [
+      ["event", { actions: ["switch", "play"] }],
+      [
+        "switch",
+        {
+          type: "CAkActionSetSwitch",
+          action: { ulSwitchGroupID: "state", ulSwitchStateID: "high" },
+        },
+      ],
+      ["play", { type: "CAkActionPlay", action: { idExt: "container" } }],
+      [
+        "container",
+        {
+          children: ["segment"],
+          pRules: rules,
+          pArguments: { AkGameSync: { ulGroup: "state" } },
+          AkDecisionTree: {
+            pNodes: {
+              Node: {
+                key: "0",
+                pNodes: { Node: { key: "high", audioNodeId: "segment" } },
+              },
+            },
+          },
+        },
+      ],
+      [
+        "segment",
+        {
+          type: "CAkMusicSegment",
+          bank: "MUS_Test",
+          children: ["layer2", "layer1"],
+          fDuration: "1000",
+        },
+      ],
+      ["layer1", { media: ["wem"], pPlaylist: { AkTrackSrcInfo: clip } }],
+      ["layer2", { media: ["intro"] }],
+    ],
+  };
+  const other = {
+    file: "Other.bnk",
+    objects: [["layer1", { media: ["wrong"] }]],
+  };
+  const run = (banks) => assembleCues(bindings, banks);
+  const a = run([other, suite]);
+  assert.deepEqual(a, run([suite, other]));
+  assert.deepEqual(a.events[0].conditionalBranches, [
+    {
+      container: "container",
+      node: "segment",
+      conditions: [["state", "high"]],
+    },
+  ]);
+  assert.deepEqual(a.events[0].directMedia, ["intro", "wem"]);
+  assert.deepEqual(
+    a.segments[0].tracks.map((t) => t.id),
+    ["layer2", "layer1"],
+  );
+  assert.deepEqual(a.segments[0].tracks[1].clips, [clip]);
+  assert.deepEqual(a.objects.container.pRules, rules);
+});
+
+test("the indexing entry point accepts an in-memory archive without creating export files", () => {
+  const archive = {
+    build: "fixture",
+    files: new Map([["mods/JukeboxMusic/sample.ogg", {}]]),
+    descriptor: () => ({ offset: 123, packed: 4, size: 4, method: 0 }),
+  };
+  const { catalog } = buildCatalog(archive);
+  assert.equal(catalog.build, "fixture");
+  assert.deepEqual(
+    catalog.entries["sources/mods/JukeboxMusic/sample.ogg"],
+    archive.descriptor(),
+  );
+  assert.equal(catalog.events[0].name, "sample");
+});

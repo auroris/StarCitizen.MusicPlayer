@@ -1,0 +1,17 @@
+import fs from "node:fs";
+import path from "node:path";
+export async function writeStaged(dest, write) {
+  if (fs.existsSync(dest)) throw Error("Choose an unused output path: " + dest);
+  const parent = path.dirname(dest);
+  fs.mkdirSync(parent, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(parent, ".music-extract-"));
+  try {
+    const stage = path.join(tmp, "result");
+    await write(stage);
+    if (fs.existsSync(dest))
+      throw Error("Destination was created during extraction: " + dest);
+    fs.renameSync(stage, dest);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}

@@ -5,15 +5,19 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "extract:setup": "python extractor/run.py --setup",
-    "extract": "python extractor/run.py",
-    "desktop": "electron ."
+    "extract:setup": "node extractor/run.js --setup",
+    "extract": "node extractor/run.js",
+    "desktop": "electron .",
+    "postinstall": "node extractor/run.js --setup",
+    "test": "node --test"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.15.0"
   },
   "dependencies": {
-    "@ffmpeg/core": "0.12.10"
+    "@ffmpeg/core": "0.12.10",
+    "fast-xml-parser": "5.12.1",
+    "fflate": "0.8.3"
   },
   "devDependencies": {
     "electron": "45.6.1"

@@ -1,43 +1,27 @@
+import {
+  renderLayerChoices,
+  renderVariationSelector,
+  openSaveVariation,
+} from "./variation-view.js";
+import { TransportPosition } from "./transport.js";
+import { mixerStrip } from "./mixer-view.js";
+import { transportView } from "./transport-view.js";
+import { renderLibrary } from "./library-view.js";
+import { attachLayer } from "./parts-view.js";
+import {
+  selectedTakes,
+  mixSettings,
+  setLevel,
+  toggleMute,
+  toggleSolo,
+  setTake,
+  reassignLayer,
+} from "./mix-state.js";
 import { savedMixes, storeMix } from "./variations.js";
 import { openDownload } from "./downloads.js";
 import { buildLibrary } from "./library.js";
-import { Player, authoredDb, peak, timing, transition } from "./engine.js";
-const $ = (s) => document.querySelector(s);
-function el(tag, text = "", cls = "") {
-  const e = document.createElement(tag);
-  e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
-}
-function button(text, fn, cls = "") {
-  const b = el("button", text, cls);
-  b.onclick = () =>
-    Promise.resolve()
-      .then(fn)
-      .catch((err) => status(err.message));
-  return b;
-}
-function select(label, options, initial, change) {
-  const wrap = el("label", label, "choice"),
-    s = el("select");
-  s.setAttribute("aria-label", label);
-  for (const [id, name] of options) s.add(new Option(name, id));
-  s.value = initial;
-  s.onchange = () =>
-    Promise.resolve(change(s.value)).catch((e) => status(e.message));
-  wrap.append(s);
-  return wrap;
-}
-const status = (text) => ($("#status").textContent = text);
-const clean = (s) =>
-  String(s)
-    .replace(/^MUS_Enter_Location_|^Play_|^MUS_/i, "")
-    .replaceAll("_", " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2");
-const clock = (s) =>
-  Math.floor(Math.max(0, s) / 60) +
-  ":" +
-  String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0");
+import { Player, authoredDb, peak, transition } from "./engine.js";
+import { $, el, button, select, status, clock } from "./ui.js";
 const get = async (name) => {
   const r = await fetch("/data/" + name);
   if (!r.ok)
@@ -54,8 +38,6 @@ let cues,
   selected,
   segment,
   variants = {},
-  position = 0,
-  custom = false,
   solos = new Set(),
   records = [],
   loadedName = "",
@@ -67,9 +49,10 @@ let cues,
   activeRun = 0,
   partsOpen = false,
   changing = false;
+const cursor = new TransportPosition();
 const drafts = new Map();
 function stop() {
-  position = 0;
+  cursor.position = 0;
   busy = false;
   activeRun++;
   player?.stop();
@@ -112,36 +95,10 @@ function resolve(id) {
 }
 function browse(reset = false) {
   if (reset) limit = 100;
-  const input = $("#search").value.trim().toLowerCase(),
-    r = $("#region").value;
-  const found = cues.filter(
-    (q) =>
-      (!r || q.locations.has(r)) &&
-      (!input ||
-        (q.name + " " + [...q.locations].join(" "))
-          .toLowerCase()
-          .includes(input)),
-  );
-  $("#count").textContent = found.length.toLocaleString() + " cues";
-  $("#results").replaceChildren(
-    ...found.slice(0, limit).map((q) => {
-      const b = button(
-        clean(q.name),
-        () => choose(q),
-        "result" + (selected === q ? " active" : ""),
-      );
-      b.title = q.name;
-      return b;
-    }),
-  );
-  if (limit < found.length)
-    $("#results").append(
-      button("Show more", () => {
-        limit += 100;
-        browse();
-      }),
-    );
-  if (!found.length) $("#results").append(el("p", "No matching entries."));
+  renderLibrary(cues, selected, limit, choose, () => {
+    limit += 100;
+    browse();
+  });
 }
 function choose(q) {
   stop();
@@ -168,7 +125,7 @@ function choose(q) {
 }
 function setSegment(id) {
   segment = id ? resolve(id) : null;
-  position = 0;
+  cursor.position = 0;
   solos.clear();
   loadedName = "";
   const key = JSON.stringify([selected.id, id]);
@@ -180,7 +137,6 @@ function setSegment(id) {
     custom: false,
   };
   drafts.set(key, draft);
-  custom = draft.custom;
   variants = takes();
   render();
 }
@@ -194,78 +150,20 @@ async function listen(path) {
   await audition.play();
   if (run === activeRun) status("Auditioning individual recording");
 }
-function attachLayer(panel, t, index) {
-  const row = el("div", "", "track");
-  row.append(el("strong", "Layer " + (index + 1) + " · " + t.id));
-  panel.append(row);
-  const subs = [
-    ...new Set(
-      t.clips.filter((c) => c.audio || media[c.sourceID]).map((c) => c.trackID),
-    ),
-  ];
-  const lane = el("div", "", "lane");
-  panel.append(lane);
-  for (const c of t.clips.filter(
-    (c) => c.trackID === (variants[t.id] ?? subs[0]),
-  )) {
-    const tm = timing(c),
-      bar = el("span", "", "clip");
-    bar.style.left = (100000 * tm.at) / segment.durationMs + "%";
-    bar.style.width = (100000 * tm.length) / segment.durationMs + "%";
-    lane.append(bar);
-    const info = media[c.sourceID];
-    if (info?.loopingInfo)
-      panel.append(
-        button("Loop " + c.sourceID, async () => {
-          stop();
-          await player.loop(c.sourceID);
-          status("Repeating authored loop · " + c.sourceID);
-        }),
-      );
-    const path = c.audio || info?.audio;
-    if (path)
-      panel.append(
-        button("Download part", () =>
-          openDownload({
-            name: selected.name + " - " + c.sourceID,
-            path,
-            channels: info?.channels,
-          }),
-        ),
-        button("▷ " + c.sourceID + " · " + tm.at.toFixed(2) + "s", () =>
-          listen(path),
-        ),
-      );
-  }
-}
-function takes(base = segment, settings = draft, customTakes = custom) {
-  const result = {};
-  for (const track of base?.tracks || []) {
-    const ids = track.clips
-      .filter((c) => c.audio || media[c.sourceID])
-      .map((c) => c.trackID);
-    const choice = customTakes ? settings?.takes[track.id] : null;
-    result[track.id] = ids.includes(choice) ? choice : ids[0];
-  }
-  return result;
+function takes(
+  base = segment,
+  settings = draft,
+  customTakes = settings?.custom,
+) {
+  return selectedTakes(base, media, settings, customTakes);
 }
 function currentMix() {
-  return custom
-    ? {
-        levels: draft.levels,
-        mutes: draft.mutes,
-        master: draft.master,
-        solos: [...solos],
-      }
-    : {};
+  return mixSettings(draft, draft.custom, solos);
 }
 function elapsed() {
-  const v = player.current;
-  return v
-    ? Math.max(0, player.ctx.currentTime - v.start + v.offset)
-    : position;
+  return cursor.elapsed(player.current, player.ctx?.currentTime);
 }
-async function play(at = position) {
+async function play(at = cursor.position) {
   if (!segment) {
     if (selected.audio) await listen(selected.audio);
     return;
@@ -273,7 +171,7 @@ async function play(at = position) {
   const duration = segment.durationMs / 1000;
   at = at >= duration ? 0 : at;
   stop();
-  position = at;
+  cursor.position = at;
   busy = true;
   const run = activeRun;
   status("Loading layers…");
@@ -294,12 +192,12 @@ async function play(at = position) {
 function pause() {
   const at = elapsed();
   stop();
-  position = at;
+  cursor.position = at;
   render();
   status("Paused");
 }
 function applyMix(mode = true) {
-  custom = draft.custom = mode;
+  draft.custom = mode;
   const next = takes(),
     changed = JSON.stringify(next) !== JSON.stringify(variants);
   variants = next;
@@ -312,143 +210,69 @@ function applyMix(mode = true) {
 function strip(label, id) {
   const master = id === null;
   const base = master ? 0 : authoredDb(id, nodes);
-  const level = custom
+  const level = draft.custom
     ? master
       ? draft.master
       : (draft.levels[id] ?? base)
     : base;
-  const card = el("div", "", "strip" + (master ? " master" : ""));
-  const value = el("output", level + " dB"),
-    slider = el("input");
-  slider.type = "range";
-  slider.min = Math.min(-96, base);
-  slider.max = Math.max(12, base);
-  slider.step = 0.5;
-  slider.value = level;
-  slider.setAttribute("aria-label", label + " gain");
-  const meters = el("div", "", "meters");
-  for (const k of master ? ["left", "right"] : [id]) {
-    const meter = el("meter");
-    meter.min = 0;
-    meter.max = 1;
-    meter.dataset.signal = k;
-    meter.setAttribute("aria-label", label + " level " + k);
-    meters.append(meter);
-  }
-  const setLevel = () => {
-    const v = Number(slider.value);
-    if (master) draft.master = v;
-    else draft.levels[id] = v;
-    applyMix();
-    value.textContent = v + " dB";
-    syncMode();
-  };
-  slider.oninput = setLevel;
-  slider.onchange = () => render();
-  slider.ondblclick = () => {
-    slider.value = base;
-    setLevel();
-  };
-  card.append(el("strong", label), meters, slider, value);
-  if (master) {
-    const clip = el("span", "Clip", "clip-light");
-    clip.id = "clip-light";
-    card.append(clip);
-  } else {
-    const buttons = el("div", "", "strip-buttons");
-    for (const [text, active, action] of [
-      [
-        "Mute",
-        draft.mutes.includes(id),
-        () => {
-          draft.mutes = draft.mutes.includes(id)
-            ? draft.mutes.filter((x) => x !== id)
-            : [...draft.mutes, id];
-        },
-      ],
-      [
-        "Solo",
-        solos.has(id),
-        () => {
-          solos.has(id) ? solos.delete(id) : solos.add(id);
-        },
-      ],
-    ]) {
-      const b = button(
-        text,
-        () => {
-          action();
-          applyMix();
-          render();
-        },
-        custom && active ? "on" : "",
-      );
-      b.setAttribute("aria-label", label + " " + text);
-      b.setAttribute("aria-pressed", custom && active);
-      buttons.append(b);
-    }
-    card.append(buttons);
-  }
-  return card;
+  return mixerStrip(label, id, {
+    base,
+    level,
+    custom: draft.custom,
+    muted: draft.mutes.includes(id),
+    solo: solos.has(id),
+    onLevel: (v) => {
+      setLevel(draft, id, v);
+      applyMix();
+      syncMode();
+    },
+    onMute: () => {
+      toggleMute(draft, id);
+      applyMix();
+    },
+    onSolo: () => {
+      toggleSolo(solos, id);
+      applyMix();
+    },
+    refresh: render,
+  });
 }
 function syncMode() {
   for (const b of document.querySelectorAll("[data-mode]")) {
-    const on = (b.dataset.mode === "custom") === custom;
+    const on = (b.dataset.mode === "custom") === draft.custom;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on);
   }
 }
-async function saveMix() {
-  const dialog = $("#save-mix"),
-    input = dialog.querySelector("input");
-  input.value = loadedName;
-  input.setCustomValidity("");
+function saveMix() {
   const target = selected,
     base = segment;
-  dialog.showModal();
-  input.focus();
-  dialog.querySelector("form").onsubmit = async (e) => {
-    e.preventDefault();
-    const name = input.value.trim();
-    if (!name) return;
-    if (selected !== target || segment !== base) {
-      dialog.close();
-      return;
-    }
-    const existing = records.find(
-      (r) => r.cue === target.id && r.name === name,
-    );
-    if (existing && existing.name !== loadedName) {
-      input.setCustomValidity(
-        "Choose another name or open the existing variation to update it.",
-      );
-      input.reportValidity();
-      input.oninput = () => input.setCustomValidity("");
-      return;
-    }
-    const record = {
-      tracks: base.tracks.map((t) => t.id),
-      id: existing?.id ?? crypto.randomUUID(),
-      cue: target.id,
-      cueName: target.name,
-      base: base.id,
-      name,
-      mix: structuredClone(
-        custom ? draft : { levels: {}, takes: {}, mutes: [], master: 0 },
-      ),
-    };
-    try {
+  openSaveVariation({
+    initialName: loadedName,
+    isCurrent: () => target === selected && base === segment,
+    lookup: (name) =>
+      records.find((r) => r.cue === target.id && r.name === name),
+    async save(name, existing) {
+      const record = {
+        tracks: base.tracks.map((t) => t.id),
+        id: existing?.id ?? crypto.randomUUID(),
+        cue: target.id,
+        cueName: target.name,
+        base: base.id,
+        name,
+        mix: structuredClone(
+          draft.custom
+            ? draft
+            : { levels: {}, takes: {}, mutes: [], master: 0 },
+        ),
+      };
       await storeMix(record);
       records = await savedMixes();
       loadedName = name;
-      dialog.close();
       render();
       status("Saved " + name);
-    } catch (err) {
-      status(err.message);
-      dialog.close();
-    }
-  };
+    },
+  });
 }
 function loadRecord(r) {
   const target = cues.find((q) => q.id === r.cue);
@@ -469,11 +293,11 @@ function loadRecord(r) {
   setSegment(r.base);
   Object.assign(draft, structuredClone(r.mix));
   draft.sourceTracks = [...(r.tracks || [])];
-  custom = draft.custom = true;
+  draft.custom = true;
   loadedName = r.name;
   solos.clear();
   variants = takes();
-  position = at;
+  cursor.position = at;
   render();
   if (wasPlaying) play(at).catch((e) => status(e.message));
 }
@@ -490,97 +314,57 @@ async function rebase(r) {
   repair = null;
   loadRecord(record);
 }
+function downloadSelection() {
+  const part = segment?.id.startsWith("part:")
+    ? media[segment.id.slice(5)]
+    : null;
+  openDownload({
+    name:
+      loadedName ||
+      selected.name +
+        (choices.length > 1
+          ? " - Variation " + (choices.indexOf(segment?.id) + 1)
+          : ""),
+    path: draft.custom ? null : selected.audio || part?.audio,
+    channels: part?.channels,
+    segment,
+    media,
+    nodes,
+    variants: { ...variants },
+    mix: structuredClone(currentMix()),
+    prepared:
+      player.last?.key === JSON.stringify([segment?.id, variants])
+        ? player.last.prepared
+        : null,
+  });
+}
+function seekTo(seconds) {
+  cursor
+    .seek(seconds, player.current || busy, play)
+    ?.catch((e) => status(e.message));
+}
 function render() {
   const panel = $("#detail");
   panel.replaceChildren();
   if (!selected) return;
-  const hero = el("div", "", "hero");
-  hero.append(
-    el("div", [...selected.locations].join(" · "), "kicker"),
-    el("h2", selected.name),
-  );
-  const controls = el("div", "", "controls");
-  const running = !!player.current || busy;
-  controls.append(
-    button(
-      running ? "Pause" : "▶ Play",
-      () => (running ? pause() : play()),
-      "primary",
-    ),
-    button("Stop", stop),
-    button("Download", () => {
-      const part = segment?.id.startsWith("part:")
-        ? media[segment.id.slice(5)]
-        : null;
-      openDownload({
-        name:
-          loadedName ||
-          selected.name +
-            (choices.length > 1
-              ? " - Variation " + (choices.indexOf(segment?.id) + 1)
-              : ""),
-        path: custom ? null : selected.audio || part?.audio,
-        channels: part?.channels,
-        segment,
-        media,
-        nodes,
-        variants: { ...variants },
-        mix: structuredClone(currentMix()),
-        prepared:
-          player.last?.key === JSON.stringify([segment?.id, variants])
-            ? player.last.prepared
-            : null,
-      });
+  panel.append(
+    transportView(selected, segment, {
+      position: elapsed(),
+      running: !!player.current || busy,
+      onToggle: () => (player.current || busy ? pause() : play()),
+      onStop: stop,
+      onSeek: seekTo,
+      onDownload: downloadSelection,
     }),
-    el("span", "", "time"),
   );
-  hero.append(controls);
-  if (segment) {
-    const seek = el("input");
-    seek.id = "seek";
-    seek.type = "range";
-    seek.min = 0;
-    seek.max = segment.durationMs / 1000;
-    seek.step = 0.01;
-    seek.value = elapsed();
-    seek.setAttribute("aria-label", "Seek");
-    seek.oninput = () => {
-      seek.dataset.drag = "yes";
-      $(".time").textContent = clock(+seek.value) + " / " + clock(+seek.max);
-    };
-    seek.onchange = () => {
-      delete seek.dataset.drag;
-      position = +seek.value;
-      if (player.current || busy)
-        play(position).catch((e) => status(e.message));
-    };
-    hero.append(seek);
-  }
-  panel.append(hero);
-  if (choices.length > 1) {
-    const selector = select(
-      "Variation",
-      choices.map((id, i) => [
-        id,
-        "Variation " + (i + 1) + " · " + clock(resolve(id).durationMs / 1000),
-      ]),
-      segment.id,
-      changeVariation,
-    );
-    const shuffle = button("Shuffle variations", () =>
-      changeVariation(
-        choices[
-          (choices.indexOf(segment.id) +
-            1 +
-            Math.floor(Math.random() * (choices.length - 1))) %
-            choices.length
-        ],
-      ),
-    );
-    selector.querySelector("select").disabled = shuffle.disabled =
-      changing || !!player.pending;
-    panel.append(selector, shuffle);
-  }
+  renderVariationSelector(
+    panel,
+    choices,
+    segment,
+    resolve,
+    changeVariation,
+    changing || !!player.pending,
+  );
   if (segment) {
     const toolbar = el("div", "", "controls");
     for (const [label, mode] of [
@@ -630,74 +414,23 @@ function render() {
     );
     desk.append(strip("Master", null));
     panel.append(desk);
-    const ids = new Set(segment.tracks.map((t) => t.id));
-    const missing = [
-      ...new Set([
-        ...(draft.sourceTracks || []),
-        ...Object.keys(draft.levels),
-        ...Object.keys(draft.takes),
-        ...draft.mutes,
-      ]),
-    ].filter((id) => !ids.has(id));
-    for (const id of missing)
-      panel.append(
-        select(
-          "Missing layer " + id,
-          [
-            ["", "Assign edits to a layer"],
-            ...segment.tracks.map((t, i) => [t.id, "Layer " + (i + 1)]),
-          ],
-          "",
-          (dest) => {
-            if (!dest) return;
-            for (const field of ["levels", "takes"])
-              if (id in draft[field]) {
-                draft[field][dest] = draft[field][id];
-                delete draft[field][id];
-              }
-            draft.sourceTracks = (draft.sourceTracks || []).filter(
-              (k) => k !== id,
-            );
-            draft.mutes = draft.mutes.map((k) => (k === id ? dest : k));
-            applyMix();
-            render();
-            status("Save the variation to keep this repair.");
-          },
-        ),
-      );
-    segment.tracks.forEach((track, index) => {
-      const subs = [
-        ...new Set(
-          track.clips
-            .filter((c) => c.audio || media[c.sourceID])
-            .map((c) => c.trackID),
-        ),
-      ];
-      if (track.id in draft.takes && !subs.includes(draft.takes[track.id])) {
-        panel.append(
-          button("Repair missing take on layer " + (index + 1), () => {
-            delete draft.takes[track.id];
-            applyMix();
-            render();
-            status("Save the variation to keep this repair.");
-          }),
-        );
-      }
-      if (subs.length < 2) return;
-      panel.append(
-        select(
-          segment.tracks.length > 1
-            ? "Layer " + (index + 1) + " variation"
-            : "Take",
-          subs.map((id, i) => [id, "Take " + (i + 1)]),
-          variants[track.id] ?? subs[0],
-          async (id) => {
-            draft.takes[track.id] = id;
-            applyMix();
-            render();
-          },
-        ),
-      );
+    renderLayerChoices(panel, {
+      segment,
+      draft,
+      media,
+      variants,
+      onReassign(id, dest) {
+        reassignLayer(draft, id, dest);
+        applyMix();
+        render();
+        status("Save the variation to keep this repair.");
+      },
+      onTake(track, id) {
+        setTake(draft, track, id);
+        applyMix();
+        render();
+        if (id === undefined) status("Save the variation to keep this repair.");
+      },
     });
     const details = el("details");
     details.open = partsOpen;
@@ -705,7 +438,20 @@ function render() {
       if (details.isConnected) partsOpen = details.open;
     };
     details.append(el("summary", "Parts"));
-    segment.tracks.forEach((t, i) => attachLayer(details, t, i));
+    segment.tracks.forEach((t, i) =>
+      attachLayer(details, t, i, {
+        media,
+        variants,
+        segment,
+        name: selected.name,
+        listen,
+        loop: async (id) => {
+          stop();
+          await player.loop(id);
+          status("Repeating authored loop · " + id);
+        },
+      }),
+    );
     panel.append(details);
   }
 }
@@ -803,7 +549,7 @@ async function init() {
       status("Playing");
     }
     if (before && !v) {
-      position = 0;
+      cursor.position = 0;
       render();
       status("Playback finished");
     }

@@ -1,0 +1,36 @@
+export const $ = (s) => document.querySelector(s);
+export function el(tag, text = "", cls = "") {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+export function button(text, fn, cls = "") {
+  const b = el("button", text, cls);
+  b.onclick = () =>
+    Promise.resolve()
+      .then(fn)
+      .catch((err) => status(err.message));
+  return b;
+}
+export function select(label, options, initial, change) {
+  const wrap = el("label", label, "choice"),
+    s = el("select");
+  s.setAttribute("aria-label", label);
+  for (const [id, name] of options) s.add(new Option(name, id));
+  s.value = initial;
+  s.onchange = () =>
+    Promise.resolve(change(s.value)).catch((e) => status(e.message));
+  wrap.append(s);
+  return wrap;
+}
+export const status = (text) => ($("#status").textContent = text);
+export const clean = (s) =>
+  String(s)
+    .replace(/^MUS_Enter_Location_|^Play_|^MUS_/i, "")
+    .replaceAll("_", " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2");
+export const clock = (s) =>
+  Math.floor(Math.max(0, s) / 60) +
+  ":" +
+  String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0");
