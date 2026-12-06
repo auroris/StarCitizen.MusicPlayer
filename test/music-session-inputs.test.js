@@ -141,7 +141,8 @@ test("a pick while paused or stopped shows at once where the music would go", as
   const { c, run } = await setup(undefined, loopWorld({ label: (id) => id }));
   run(2);
   await c.pause();
-  assert.equal(c.snapshot().nextTrackName, null, "Finish is preselected: nothing follows");
+  c.choose(0, "finish");
+  assert.equal(c.snapshot().nextTrackName, null, "nothing follows a Finish");
   c.choose(0, "continue");
   assert.match(c.snapshot().nextTrackName, /Part 1/);
   c.choose(0, "G=B");

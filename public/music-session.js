@@ -208,20 +208,21 @@ export class MusicSession {
     });
   }
   // A game input at the playhead, or held back by the listener's timing
-  // (with whatever was already held back). Changing one while Finish is
-  // about to repeat-stop a piece means the listener wants the music to go on.
+  // (with whatever was already held back). One that moves the music takes
+  // the place of a Finish picked for the piece: the music is to go on.
   edit(diff, ids, gesture) {
-    const at = this.at(),
-      e = this.entries[at.index];
-    const carry = e && this.selectedOf(e) === FINISH && e.repeats;
-    if (carry && this.finishing) this.unfinish();
+    const index = this.at().index,
+      command = { type: "setGameSync", ...diff };
     ids = [...new Set([...(this.queued?.ids ?? []), ...ids])];
     this.armed = null;
     this.queued = null;
     // A start setting waiting to be kept gives way to a newer value.
     for (const d of this.due) for (const id of ids) delete d.command.groups?.[id];
     this.branch(this.timeline.time);
-    const later = this.timing({ type: "setGameSync", ...diff });
+    const e = this.entries[index],
+      carry = !!e && this.selectedOf(e) === FINISH && !!this.planOf(command, this.timeline.time);
+    if (carry && this.finishing) this.unfinish();
+    const later = this.timing(command);
     if (later) this.queued = { diff, ids, gesture, at: later.at, heard: later.heard };
     else this.change(diff, ids, gesture);
     if (carry) this.mark({ entry: e.index, id: CONTINUE });
@@ -725,11 +726,10 @@ export class MusicSession {
     if (this.armed?.index === e.index) return this.armed.id;
     return e.picked ? e.pick : this.defaultOf(e);
   }
-  // Left alone the music continues; only when that would repeat the same
-  // piece does its outro win.
-  defaultOf(e) {
-    if (this.mode !== "auto") return null;
-    return e.repeats && this.hasFinish(e) ? FINISH : CONTINUE;
+  // Left alone the music continues, doing whatever the music system would
+  // (a piece its playlist repeats goes round again); Finish is only picked.
+  defaultOf() {
+    return this.mode === "auto" ? CONTINUE : null;
   }
   hasFinish(e) {
     return e.options.some((o) => o.id === FINISH);

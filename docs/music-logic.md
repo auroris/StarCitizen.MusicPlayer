@@ -27,7 +27,7 @@ To configure the TSG infiltration scenario manually in **Game Inputs**:
 ### Game Inputs controls
 
 - **If I don't pick:**
-  - **Continue** preselects **Continue**: the music system goes on doing whatever it would do with the current inputs (or **Finish** when its playlist would only repeat the same piece and the track has an outro past its exit cue).
+  - **Continue** preselects **Continue**: the music system goes on doing whatever it would do with the current inputs. A piece its playlist repeats comes round again until you pick something else.
   - **Hold** selects nothing and loops the current piece: when it reaches its exit cue, playback jumps back to its entry cue. The pre-entry is not repeated, the tail past the exit cue rings out under the next round, and any inputs you changed during the piece stay in force. The loop ends when you pick an option or a game input change moves the music elsewhere.
 - **Changes apply** (shown once the music has started) sets when a change you make under **Game Inputs** takes effect:
   - **At once** changes the input now. The music then moves when its transition allows.
@@ -64,7 +64,7 @@ Each entry card shows the exact state of that segment in the session:
 Below each entry’s seek bar are the things the music does with the inputs as they are, and a button that opens every other way on:
 
 - **Continue** (or **Continue · Part 2 of 3** when the music system would move on to another piece) lets the music go on with the current inputs.
-- **Finish**, offered when the piece has an outro of a second or more past its exit cue; picking **Finish** plays the outro out to silence and stops. Picking **Continue** afterwards resumes from the exit cue.
+- **Finish**, offered when the piece has an outro of a second or more past its exit cue; picking **Finish** plays the outro out to silence and stops. It is never preselected. Picking **Continue** afterwards resumes from the exit cue, and a game input change that moves the music takes the place of a **Finish** you picked.
 - **Where next · N** opens a floating window listing all N places the music can go from that piece. Once you have picked one, the row shows it beside the button.
 
 ### The Where next window

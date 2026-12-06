@@ -32,6 +32,7 @@ test("the preview follows inputs and options and matches the random handoff", as
 test("Finish hides the preview and Continue previews the same name", async () => {
   const { c, run } = await setup(null, loopWorld());
   run(1);
+  c.choose(0, "finish");
   assert.equal(c.snapshot().nextTrackName, null);
   c.choose(0, "continue");
   const expected = c.snapshot().current.name;
@@ -55,15 +56,17 @@ test("the first pieces of the options on offer are handed to the host to decode 
 // ── Finish ───────────────────────────────────────────────────────────────
 
 for (const paused of [false, true]) {
-  test(`a manual game input replaces a default Finish while ${paused ? "paused" : "playing"}`, async () => {
+  test(`a game input that moves the music replaces a picked Finish while ${paused ? "paused" : "playing"}`, async () => {
     const { c, run } = await setup(null, loopWorld());
-    run(5);
+    run(1);
+    c.choose(0, "finish");
+    run(3);
     if (paused) await c.pause();
-    game(c, "unused", "original");
-    c.setCondition("unused", "original");
+    // One that only changes the mix leaves the Finish alone.
+    c.setCondition("unused", "changed");
+    c.setParameter("intensity", 8);
     assert.equal(c.snapshot().entries[0].selected, "finish");
-    if (paused) c.setParameter("intensity", 8);
-    else c.setCondition("unused", "changed");
+    c.setCondition("G", "B");
     assert.equal(c.snapshot().entries[0].selected, "continue");
     if (paused) {
       assert.equal(c.phase, "paused");
@@ -71,7 +74,7 @@ for (const paused of [false, true]) {
     }
     run(11);
     assert.equal(c.finishing, null);
-    assert.deepEqual(ids(c), ["g1", "g1"]);
+    assert.deepEqual(ids(c), ["g1", "b1"]);
   });
 }
 
@@ -89,8 +92,10 @@ test("switching from Finish to Continue during the outro starts the next piece c
   assert.equal(voicesOf(host, "f1").length, 1, "the outro is not played twice");
 });
 
-test("a natural finish in the previous log cannot restart a manually stopped entry", async () => {
+test("a finish in the previous log cannot restart a manually stopped entry", async () => {
   const { c, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
   run(12);
   assert.equal(c.phase, "stopped");
   c.reset();
@@ -117,17 +122,22 @@ test("finish sits right after Continue, only where there is an outro, and Contin
   assert.equal(e.selected, "continue");
 });
 
-test("finish is the default over playing a piece again", async () => {
+test("Continue is the default even where the playlist plays the piece again", async () => {
   const { c, run } = await setup(null, loopWorld());
   run(1);
   const e = c.snapshot().entries[0];
   assert.deepEqual(e.options.slice(0, 2).map((o) => o.label), ["Continue", "Finish"]);
-  assert.equal(e.selected, "finish");
+  assert.equal(e.selected, "continue");
   assert.equal(e.isDefault, true);
+  run(13);
+  assert.equal(c.phase, "playing", "the music system goes on as it would");
+  assert.deepEqual(ids(c), ["g1", "g1", "g1"]);
 });
 
-test("left alone, a looping piece with an outro plays it out and stops", async () => {
+test("Finish plays a looping piece's outro out and stops", async () => {
   const { c, host, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
   run(9.5);
   assert.equal(c.snapshot().phase, "playing", "still in the outro");
   assert.equal(voicesOf(host, "g1").length, 1, "nothing follows");
@@ -148,6 +158,8 @@ test("left alone, a looping piece with an outro plays it out and stops", async (
 
 test("after a finish, Continue goes on from the exit cue and another option applies there", async () => {
   const { c, host, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
   run(12);
   assert.equal(c.snapshot().phase, "stopped");
   c.choose(0, "continue");
@@ -163,6 +175,8 @@ test("after a finish, Continue goes on from the exit cue and another option appl
   assert.deepEqual(s.entries.map((e) => e.state), ["past", "current"]);
   near(c.records()[1].at, 6, "the download follows the simulation: the next piece at the exit cue");
   const two = await setup(null, loopWorld());
+  two.run(1);
+  two.c.choose(0, "finish");
   two.run(12);
   two.c.choose(0, "G=B");
   two.run(14.5);
@@ -189,7 +203,7 @@ test("a finish stored in the log ends playback again when replayed", async () =>
   assert.ok(!host.renders[0].voices.some((v) => v.segment === "f2"));
 });
 
-test("stop clears natural finish state so picking afterwards does not continue", async () => {
+test("stop clears finish state so picking afterwards does not continue", async () => {
   const { c, run } = await setup((w) => {
     w.segments.get("a1").durationMs = 15000;
     w.nodes.PA.pPlayList = {
@@ -202,6 +216,8 @@ test("stop clears natural finish state so picking afterwards does not continue",
       },
     };
   });
+  run(1);
+  c.choose(0, "finish");
   run(16);
   assert.equal(c.phase, "stopped");
   assert.equal(c.finishedAt, 0);
