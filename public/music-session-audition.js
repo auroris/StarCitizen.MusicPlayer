@@ -6,6 +6,7 @@
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
 import { valueAt } from "./music-engine-catalog.js";
 import { present } from "./music-session-voices.js";
+import { hostSync } from "./music-session-sync.js";
 import { latest, pickCommand } from "./music-session-schedule.js";
 import { clock, newEpoch } from "./music-session-playback.js";
 
@@ -92,7 +93,7 @@ export async function startAudition(s, index, id, when) {
     told: false,
     epoch: { n: ++s.epochs, from: plan.from, offset: clock(s) + MARGIN - plan.from },
   };
-  s.host.gameSync(plan.before, { immediate: true });
+  s.host.gameSync(hostSync(plan.before, s.trial.epoch.offset), { immediate: true });
   tickAudition(s);
 }
 
@@ -113,7 +114,7 @@ export function tickAudition(s, now = s.clock()) {
   s.host.sync(records(t), p);
   if (!t.told && p >= t.at + t.epoch.offset) {
     t.told = true;
-    s.host.gameSync(t.after);
+    s.host.gameSync(hostSync(t.after, t.epoch.offset));
   }
   if (p >= t.end + t.epoch.offset) endAudition(s);
   return true;

@@ -8,7 +8,7 @@
 // waits for it. Functions of the session `s`.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
 import { FINISH } from "./music-session-record.js";
-import { noChange } from "./music-session-sync.js";
+import { hostSync, noChange } from "./music-session-sync.js";
 import { present } from "./music-session-voices.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
@@ -213,12 +213,13 @@ function firstReady(s) {
 export function feedHost(s, p = (s.p = clock(s))) {
   s.ringing = s.ringing.filter((r) => r.stopAt > p);
   s.host.sync(voicesNow(s), p);
+  // Glides are in simulation time: a new stretch of playback sends them again.
   const sync = s.timeline.engine.gameSync(),
-    key = JSON.stringify(sync);
+    key = JSON.stringify([sync, sync.glides && s.epoch.n]);
   if (key !== s.told) {
     const immediate = s.told == null;
     s.told = key;
-    s.host.gameSync(sync, { immediate });
+    s.host.gameSync(hostSync(sync, s.epoch.offset), { immediate });
   }
   lookahead(s);
   prewarm(s);

@@ -38,7 +38,7 @@ import { spaced } from "./library.js";
 import { CONTINUE, FINISH, Record } from "./music-session-record.js";
 import { readLog, writeLog } from "./music-session-log.js";
 import { natural, shift } from "./music-session-voices.js";
-import { copySync, diffSync, sameSync } from "./music-session-sync.js";
+import { copySync, diffSync, hostSync, sameSync } from "./music-session-sync.js";
 import { Schedule, inputTiming, latest, pickCommand, planOf } from "./music-session-schedule.js";
 import { libraryRoute } from "./music-session-start.js";
 import * as transport from "./music-session-transport.js";
@@ -543,7 +543,7 @@ export class MusicSession {
       const initial = changes.findLast((c) => c.at <= this.floor)?.sync ?? { groups: {}, parameters: {} };
       return await this.host.render({
         voices,
-        syncChanges: changes.filter((c) => c.at > this.floor).map((c) => ({ ...c, at: c.at - this.floor })),
+        syncChanges: changes.filter((c) => c.at > this.floor).map((c) => ({ at: c.at - this.floor, sync: hostSync(c.sync, -this.floor) })),
         initialSync: initial,
         Context,
         Renderer,
@@ -562,7 +562,7 @@ export class MusicSession {
     return view.records(this.entries);
   }
   get sync() {
-    return this.timeline ? this.timeline.engine.gameSync() : copySync(this.setupState);
+    return copySync(this.timeline ? this.timeline.engine.gameSync() : this.setupState);
   }
   get entries() {
     return this.record?.entries ?? [];

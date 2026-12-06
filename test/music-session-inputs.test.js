@@ -247,3 +247,24 @@ test("a piece with a Library entry can be opened there with the game state it ha
   assert.deepEqual([piece.sync.groups.G, piece.sync.groups.unused], ["B", "early"], "as the inputs last stood during it");
   assert.equal(c.libraryPiece(7), null);
 });
+test("a parameter gliding to its value reaches the host on the playback clock and the download", async () => {
+  const { c, host, run } = await setup();
+  run(12);
+  // After a seek the playback clock and the simulation's no longer agree.
+  c.seek(0, 2);
+  run(13);
+  const offset = c.epoch.offset,
+    made = c.timeline.time;
+  assert.notEqual(offset, 0);
+  c.inject({ type: "setParameter", parameter: "level", value: 5, transitionMs: 1000 });
+  assert.equal(c.sync.parameters.level, 5, "the session's values are where it is going");
+  assert.equal(c.sync.glides, undefined);
+  const told = host.syncs.at(-1);
+  assert.deepEqual([told.glides.level.start, told.glides.level.end], [made + offset, made + offset + 48000], "one second, on the host's clock");
+  const logged = c.timeline.length;
+  c.setCondition("G", "A");
+  assert.equal(c.timeline.length, logged, "a glide under way does not make an unchanged input a change");
+  await c.render();
+  const change = host.renders[0].syncChanges.find((x) => x.sync.glides);
+  assert.deepEqual([change.at, change.sync.glides.level.start, change.sync.glides.level.end], [made, made, made + 48000], "in the download, from the log's start");
+});

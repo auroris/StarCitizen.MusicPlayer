@@ -164,7 +164,7 @@ export class Record {
     // The ways on are ranked for the inputs as they stand: a change during
     // the piece re-ranks them. Every way ever offered stays a valid pick,
     // and the one taken stays listed (first) so the row can still show it.
-    const sync = engine.gameSync(),
+    const sync = copySync(engine.gameSync()),
       key = JSON.stringify(sync);
     if (e.rankedFor !== key) {
       e.rankedFor = key;
@@ -247,8 +247,11 @@ export class Record {
       else after[key][c.id] = c.after;
     }
     this.sync = after;
-    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1).sync = copySync(after);
-    else this.syncChanges.push({ at: n.at, sync: copySync(after) });
+    // For the download's mix: the values, with the parameters still gliding.
+    const glides = engine.gameSync().glides,
+      mix = glides ? { ...copySync(after), glides } : copySync(after);
+    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1).sync = mix;
+    else this.syncChanges.push({ at: n.at, sync: mix });
     const s = this.s,
       e = this.current();
     if (this.live)
