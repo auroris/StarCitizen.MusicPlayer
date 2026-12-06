@@ -645,7 +645,11 @@ export class Conductor {
       this.finishedAt = null;
       this.index = index - 1;
       this.sync = this.stateAt(e, seconds);
-      this.replay = e.heardTo == null && !e.changes ? null : { entry: e, from: seconds };
+      // Past what was heard of the last entry nothing is recorded to replay;
+      // delayed changes due by then must apply as they fire.
+      this.replay = (e.heardTo == null && !e.changes) ||
+        (index === this.entries.length - 1 && seconds >= (e.heardTo ?? 0))
+        ? null : { entry: e, from: seconds };
       this.resumingAt = { index, seconds };
       this.player.sync = this.sync;
       const checkpoint = e.controller?.findLast((point) => point.at <= seconds);

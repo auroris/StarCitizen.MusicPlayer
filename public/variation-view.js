@@ -192,7 +192,7 @@ export function renderVariationPanel({
   return wrap;
 }
 
-export function renderVersionsPane({
+export function renderVersionsPane(pane, {
   choices,
   segment,
   cueId,
@@ -214,7 +214,8 @@ export function renderVersionsPane({
   onSharedQuery,
 }) {
   const frag = document.createDocumentFragment();
-  if (!segment) return frag;
+  if (!segment) return pane.replaceChildren();
+  const scrollTop = pane.querySelector(".vp-list")?.scrollTop ?? 0;
 
   const items = describeVariations(choices, {
     resolve,
@@ -283,18 +284,31 @@ export function renderVersionsPane({
       }),
     );
   } else {
-    frag.append(
-      buildCueTab({
-        items,
-        current,
-        currentId: segment.id,
-        filter,
-        onSelect,
-      }),
-    );
+    const key = JSON.stringify([cueId, items]);
+    const body = pane.querySelector(".vp-body");
+    if (body?.cueKey === key && body.filterKey === JSON.stringify(filter)) {
+      for (const child of [...pane.children]) {
+        if (child !== body) child.remove();
+      }
+      pane.prepend(frag);
+      body.selectVersion(segment.id);
+      body.querySelector(".vp-list").scrollTop = scrollTop;
+      return;
+    }
+    const next = buildCueTab({ items, currentId: segment.id, filter, onSelect });
+    next.cueKey = key;
+    frag.append(next);
   }
 
-  return frag;
+  const controls = ".shared-item, .shared-group-head, .shared-ver-row";
+  const visibleControls = () => [...pane.querySelectorAll(controls)].filter(e => e.checkVisibility());
+  const index = pane.contains(document.activeElement) ? visibleControls().indexOf(document.activeElement) : -1;
+  pane.replaceChildren(frag);
+  pane.querySelector(".vp-list").scrollTop = scrollTop;
+  if (index >= 0) {
+    const next = visibleControls();
+    next[Math.min(index, next.length - 1)]?.focus({ preventScroll: true });
+  }
 }
 
 function hasActiveFilter(filter) {
@@ -308,7 +322,7 @@ function hasActiveFilter(filter) {
   );
 }
 
-function buildCueTab({ items, current, currentId, filter, onSelect }) {
+function buildCueTab({ items, currentId, filter, onSelect }) {
   const wrap = el("div", "", "vp-body");
   const listWrap = el("div", "", "vp-list var-list");
 
@@ -326,7 +340,7 @@ function buildCueTab({ items, current, currentId, filter, onSelect }) {
     "",
     () => {
       listWrap
-        .querySelector(".var-row.active")
+        .querySelector(".var-row:has(:checked)")
         ?.scrollIntoView({ block: "center" });
     },
     "tiny-btn",
@@ -444,12 +458,28 @@ function buildCueTab({ items, current, currentId, filter, onSelect }) {
 
   let latestMatched = items;
 
+  function updateLocate() {
+    const activeItem = latestMatched.find((x) => x.id === currentId);
+    jumpActiveBtn.hidden = !activeItem;
+    if (activeItem) jumpActiveBtn.textContent = "Locate #" + activeItem.number;
+  }
+
+  wrap.selectVersion = (id) => {
+    currentId = id;
+    const radio = listWrap.querySelector(`input[value="${CSS.escape(String(id))}"]`);
+    if (radio) radio.checked = true;
+    else {
+      const previous = listWrap.querySelector(":checked");
+      if (previous) previous.checked = false;
+    }
+    updateLocate();
+  };
+
   function renderRows() {
     const matched = filterVariations(items, filter);
     latestMatched = matched;
-    const activeItem = matched.find((x) => x.id === currentId) || null;
-    jumpActiveBtn.hidden = !activeItem;
-    if (activeItem) jumpActiveBtn.textContent = "Locate #" + activeItem.number;
+    wrap.filterKey = JSON.stringify(filter);
+    updateLocate();
     if (clearBtn) clearBtn.hidden = !hasActiveFilter(filter);
 
     countEl.textContent =
@@ -459,13 +489,14 @@ function buildCueTab({ items, current, currentId, filter, onSelect }) {
 
     const frag = document.createDocumentFragment();
     for (const item of matched) {
-      const row = el(
-        "button",
-        "",
-        "var-row" + (item.id === currentId ? " active" : ""),
-      );
-      row.type = "button";
-      row.onclick = () => onSelect(item.id);
+      const row = el("label", "", "var-row");
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "cue-version";
+      radio.value = item.id;
+      radio.checked = item.id === currentId;
+      radio.onchange = () => onSelect(item.id);
+      row.append(radio);
       row.title =
         `Version #${item.number} · ${formatSummary(item)}` +
         (item.shortBank ? ` · ${item.shortBank}` : "") +

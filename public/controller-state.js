@@ -54,7 +54,10 @@ export function restoreScheduler(c, state, entry, origin, seconds, ruleFor, plai
   entry.anchor = origin;
   Object.assign(entry, { locked: state.locked, applied: state.applied,
     before: state.before, holding: state.holding, lead: null });
-  c.delayed = state.delayed.map((d) => ({ ...d, due: origin + d.due }));
+  // Delayed stingers due before the seek position are skipped like cues;
+  // delayed state and lane changes still fire, so the game ends up as heard.
+  c.delayed = state.delayed.filter((d) => d.effect.kind !== "trigger" || d.due >= seconds - 1e-6)
+    .map((d) => ({ ...d, due: origin + d.due }));
   for (const s of state.lanes) {
     c.startLane(s.root);
     const lane = c.lanes.at(-1);

@@ -12,6 +12,7 @@ const path = require("node:path");
 const { identify, selectInstall } = require("./install.cjs");
 const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
+const { createInstallService } = require("./install-service.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
@@ -31,9 +32,7 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-let window,
-  install,
-  indexing = null;
+let window;
 function handle(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
     if (
@@ -52,82 +51,27 @@ function settings() {
 function localEntries(key) {
   return entryDigest(path.join(app.getPath("userData"), "recording-indexes"), key);
 }
-handle("install", async (choose) => {
-  if (indexing) throw Error("Indexing is already running.");
-  const next = await selectInstall(settings(), choose, async () => {
-    const result = await dialog.showOpenDialog(window, {
-      title: "Choose the folder containing Data.p4k",
-      properties: ["openDirectory"],
-    });
-    return result.canceled ? null : result.filePaths[0];
-  });
-  if (!next) return null;
-  if (indexing) throw Error("Indexing is already running.");
-  install = next;
-  audioService.select(next);
-  return {
-    key: next.key,
-    build: next.build,
-    channel: next.channel,
-    folder: next.folder,
-  };
-});
-handle("index", async (key) => {
-  const target = install;
-  if (indexing || key !== target?.key) throw Error("Invalid index request");
-  let finish;
-  const job = (indexing = {
-    worker: null,
-    cancelled: false,
-    finished: new Promise((resolve) => (finish = resolve)),
-  });
-  try {
-    const catalog = await new Promise((resolve, reject) => {
-      job.worker = new Worker(path.join(__dirname, "index-worker.js"), {
-        workerData: target.folder,
+const installService = createInstallService({
+  select: (choose) =>
+    selectInstall(settings(), choose, async () => {
+      const result = await dialog.showOpenDialog(window, {
+        title: "Choose the folder containing Data.p4k",
+        properties: ["openDirectory"],
       });
-      job.worker.on("message", ({ progress, catalog }) => {
-        if (catalog) resolve(catalog);
-        else if (!window.isDestroyed())
-          window.webContents.send("progress", progress);
-      });
-      job.worker.once("error", reject);
-      job.worker.once("exit", (code) =>
-        reject(
-          Error("Indexer exited before returning a catalog (" + code + ")"),
-        ),
-      );
-    });
-    if ((await identify(target.folder)).key !== key)
-      throw Error("The game updated while indexing. Reopen the player.");
-    if (job.cancelled) throw Error("Indexing was cancelled.");
-    await localEntries(key).record(catalog.entries);
-    return catalog;
-  } finally {
-    await job.worker?.terminate();
-    indexing = null;
-    finish();
-  }
+      return result.canceled ? null : result.filePaths[0];
+    }),
+  identify,
+  startWorker: (folder) =>
+    new Worker(path.join(__dirname, "index-worker.js"), { workerData: folder }),
+  localEntries,
+  audioService,
+  onProgress(progress) {
+    if (!window.isDestroyed()) window.webContents.send("progress", progress);
+  },
 });
-handle("mount", async (key, map) => {
-  if (key === null) {
-    // The renderer sends this only on startup, so a running index belongs to
-    // a page that reloaded and can no longer receive its catalog.
-    if (indexing) {
-      indexing.cancelled = true;
-      indexing.worker?.terminate();
-      await indexing.finished;
-    }
-    install = null;
-    audioService.select(null);
-    return true;
-  }
-  if (key !== install?.key) throw Error("Archive changed");
-  if (!(await localEntries(key).matches(map))) return false;
-  if (key !== install?.key) throw Error("Archive changed");
-  audioService.mount(map);
-  return true;
-});
+handle("install", installService.install);
+handle("index", installService.index);
+handle("mount", installService.mount);
 app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
@@ -190,6 +134,6 @@ app.whenReady().then(() => {
 });
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => {
-  indexing?.worker?.terminate();
+  installService.close();
   audioService.close();
 });

@@ -284,12 +284,14 @@ export function createLiveView(handlers) {
     toggle(node, "unset", !c.value);
     // The game can set a value this container never tests; show it, not "—".
     const extra = c.value && !c.options.some((o) => o.id === c.value) ? c.value : "";
-    if ((r.extra?.value ?? "") !== extra) {
+    const swapped = (r.extra?.value ?? "") !== extra;
+    if (swapped) {
       r.extra?.remove();
       r.extra = extra ? new Option(c.valueName, extra) : null;
       if (r.extra) input.add(r.extra);
     }
-    if (input.value !== (c.value ?? "") && document.activeElement !== input)
+    // A focused select is left alone, unless the option it showed just went.
+    if (input.value !== (c.value ?? "") && (swapped || document.activeElement !== input))
       input.value = c.value ?? "";
   }
   function buildParameter(p) {

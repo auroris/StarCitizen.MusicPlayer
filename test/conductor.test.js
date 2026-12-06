@@ -1660,3 +1660,77 @@ test("a switch change while a change waits for audio plays the new take", async 
   const [b1] = voicesOf(player, "b1");
   assert.equal(b1?.takes.tb1, "1");
 });
+
+// START sets H to X five seconds in; these add a stinger four seconds in and
+// stop or start the controller four seconds in.
+const delayedTrigger = (w) => {
+  w.nodes.START.actions.push("dt");
+  w.nodes.dt = action("CAkActionTrigger", { idExt: "accent" }, "4000");
+  w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1",
+    SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: "0" } };
+};
+const delayedLane = (kind) => (w) => {
+  if (kind === "Play") w.nodes.START.actions = w.nodes.START.actions.filter((a) => a !== "p2");
+  w.nodes.START.actions.push("dl");
+  w.nodes.dl = action("CAkAction" + kind, { idExt: "CTRL" }, "4000");
+};
+const roots = (c) => c.lanes.map((l) => l.root);
+
+test("seeking forward past what was heard applies delayed state changes due before it", async () => {
+  const { c, run, player } = await setup();
+  run(3);
+  c.seek(0, 8);
+  assert.equal(c.sync.groups.H, "X");
+  run(3.2);
+  assert.equal(c.sync.groups.H, "X");
+  assert.equal(player.syncs.at(-1).groups.H, "X", "layers told");
+  assert.equal(c.entries[0].changes?.at(-1).sync.groups.H, "X", "recorded");
+});
+
+test("seeking forward drops delayed stingers due before the seek position", async () => {
+  const played = await setup(delayedTrigger);
+  played.run(5);
+  assert.equal(voicesOf(played.player, "d1").length, 1, "the delayed stinger plays");
+  const { c, run, player } = await setup(delayedTrigger);
+  run(3);
+  c.seek(0, 8);
+  run(3.2);
+  assert.equal(voicesOf(player, "d1").length, 0);
+  const later = await setup(delayedTrigger);
+  later.run(1.5);
+  later.c.seek(0, 1);
+  later.run(4.5);
+  assert.equal(voicesOf(later.player, "d1").length, 1, "one due after the seek position still plays");
+});
+
+test("seeking forward leaves lanes as delayed play and stop actions would", async () => {
+  const stop = await setup(delayedLane("Stop"));
+  stop.run(3);
+  assert.ok(roots(stop.c).includes("CTRL"));
+  stop.c.seek(0, 8);
+  stop.run(3.2);
+  assert.ok(!roots(stop.c).includes("CTRL"), "stopped");
+  const play = await setup(delayedLane("Play"));
+  play.run(3);
+  assert.ok(!roots(play.c).includes("CTRL"));
+  play.c.seek(0, 8);
+  play.run(3.2);
+  assert.ok(roots(play.c).includes("CTRL"), "started");
+});
+
+// Each delayed effect that fires changes the checkpoint, so a seek inside the
+// heard part restores one taken after it; a stinger then sounding resumes.
+test("seeking forward inside the heard part keeps delayed changes as heard", async () => {
+  const { c, run, player } = await setup(delayedTrigger);
+  run(8);
+  c.seek(0, 0.5);
+  run(8.2);
+  const heard = voicesOf(player, "d1").length;
+  c.seek(0, 6);
+  assert.equal(c.sync.groups.H, "X");
+  run(8.5);
+  assert.equal(c.sync.groups.H, "X");
+  const resumed = voicesOf(player, "d1").slice(heard);
+  assert.equal(resumed.length, 1);
+  assert.ok(resumed[0].offset > 1, "the sounding stinger resumes part-way, not from its start");
+});

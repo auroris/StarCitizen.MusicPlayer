@@ -1,4 +1,13 @@
-import { $, button, clean, el } from "./ui.js";
+import { $, clean, el, status } from "./ui.js";
+
+export function selectLibraryCue(q) {
+  const radio = $(`#results input[value="${CSS.escape(String(q.id))}"]`);
+  if (radio) radio.checked = true;
+  else {
+    const previous = $("#results input:checked");
+    if (previous) previous.checked = false;
+  }
+}
 
 export function renderLibrary(cues, selected, choose, records = [], changes = new Map(), addedOnly = false) {
   const input = $("#search").value.trim().toLowerCase(),
@@ -19,11 +28,14 @@ export function renderLibrary(cues, selected, choose, records = [], changes = ne
   $("#count").textContent = found.length.toLocaleString();
   const frag = document.createDocumentFragment();
   for (const q of found) {
-    const b = button(
-      "",
-      () => choose(q),
-      "result" + (selected === q ? " active" : ""),
-    );
+    const b = el("label", "", "result");
+    const radio = el("input");
+    radio.type = "radio";
+    radio.name = "library-track";
+    radio.value = q.id;
+    radio.checked = selected === q;
+    radio.onclick = () => Promise.resolve().then(() => choose(q)).catch(err => status(err.message));
+    b.append(radio);
     b.title = q.name;
     b.append(el("span", clean(q.name), "result-name"));
     const badges = el("span", "", "result-badges");

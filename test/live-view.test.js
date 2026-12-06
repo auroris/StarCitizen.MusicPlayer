@@ -106,10 +106,11 @@ class FakeNode {
   }
 }
 
-// Like a real <select>, a value no option carries leaves nothing selected.
+// Like a real <select>, a value no option carries leaves nothing selected,
+// and so does removing the selected option.
 class FakeSelect extends FakeNode {
   get value() {
-    return this.picked;
+    return this.children.some((o) => o.value === this.picked) ? this.picked : "";
   }
   set value(v) {
     this.picked = this.children.some((o) => o.value === String(v)) ? String(v) : "";
@@ -268,4 +269,13 @@ test("a condition set to a value its container does not test still shows that va
     assert.deepEqual([input.children.length, input.value], [2, "A"]);
     view.update(snapshot("", ""));
     assert.deepEqual([input.children.length, input.value], [2, ""]);
+
+    // A focused select keeps what the listener is choosing, but cannot keep
+    // showing an option that has just been taken away.
+    view.update(snapshot("X", "Escort"));
+    document.activeElement = input;
+    view.update(snapshot("A", "Combat"));
+    assert.deepEqual([input.children.length, input.value], [2, "A"]);
+    view.update(snapshot("", ""));
+    assert.equal(input.value, "A", "a listed value is left alone while focused");
   }));

@@ -10,7 +10,7 @@ import { TransportPosition } from "./transport.js";
 import { mixerStrip } from "./mixer-view.js";
 import { transportView } from "./transport-view.js";
 import { libraryDiff } from "./index-snapshot.js";
-import { renderLibrary } from "./library-view.js";
+import { renderLibrary, selectLibraryCue } from "./library-view.js";
 import { renderTimeline } from "./parts-view.js";
 import {
   availableTakes,
@@ -133,7 +133,7 @@ function openVersionsPane(tab) {
   applyVersionsPaneState();
   render();
   if (paneOpen && paneTab === "cue") {
-    $("#versions-pane .var-row.active")?.scrollIntoView({ block: "nearest" });
+    $("#versions-pane .var-row:has(:checked)")?.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -274,7 +274,7 @@ function choose(
     });
     audio.src = "/data/" + q.audio;
   }
-  browse();
+  selectLibraryCue(q);
   status("");
   if (wasPlaying && (segment || metadata)) {
     play(0).catch((e) => status(e.message));
@@ -725,7 +725,6 @@ function render() {
   const deskEl = $("#desk");
   const versionsPane = $("#versions-pane");
   const deskTop = deskEl?.scrollTop ?? 0;
-  const paneListTop = versionsPane?.querySelector(".vp-list")?.scrollTop ?? null;
   const mixLeft = panel.querySelector(".mix-desk")?.scrollLeft ?? 0;
   const activeEl = document.activeElement;
   const focusedSearchClass = activeEl?.classList?.contains("var-search")
@@ -872,46 +871,39 @@ function render() {
   applyVersionsPaneState();
   if (versionsPane) {
     if (paneOpen && segment) {
-      versionsPane.replaceChildren(
-        renderVersionsPane({
-          choices,
-          segment,
-          cueId: selected.id,
-          resolve,
-          nodes,
-          media,
-          records,
-          drafts,
-          tab: paneTab,
-          shared,
-          sharedQuery,
-          expandedShared,
-          history: historyProps,
-          filter: varFilter,
-          onSelectTab: (tab) => {
-            if (paneTab === tab) return;
-            paneTab = tab;
-            savePanePrefs();
-            render();
-          },
-          onClose: closeVersionsPane,
-          onSelect: selectVariation,
-          onOpenCue: (cue, versionId) => choose(cue, versionId),
-          onSharedQuery: (q) => {
-            sharedQuery = q;
-          },
-        }),
-      );
+      renderVersionsPane(versionsPane, {
+        choices,
+        segment,
+        cueId: selected.id,
+        resolve,
+        nodes,
+        media,
+        records,
+        drafts,
+        tab: paneTab,
+        shared,
+        sharedQuery,
+        expandedShared,
+        history: historyProps,
+        filter: varFilter,
+        onSelectTab: (tab) => {
+          if (paneTab === tab) return;
+          paneTab = tab;
+          savePanePrefs();
+          render();
+        },
+        onClose: closeVersionsPane,
+        onSelect: selectVariation,
+        onOpenCue: (cue, versionId) => choose(cue, versionId),
+        onSharedQuery: (q) => {
+          sharedQuery = q;
+        },
+      });
     } else {
       versionsPane.replaceChildren();
     }
   }
   refreshLayerLevels();
-  const nextPaneList = versionsPane?.querySelector(".vp-list");
-  if (nextPaneList && paneListTop !== null) {
-    void nextPaneList.offsetHeight;
-    nextPaneList.scrollTop = paneListTop;
-  }
   const nextMix = panel.querySelector(".mix-desk");
   if (nextMix && mixLeft) {
     void nextMix.offsetWidth;
@@ -1214,6 +1206,7 @@ async function init() {
     $("#region").add(new Option(r, r));
   $("#region").onchange = () => browse();
   $("#search").oninput = () => browse();
+  browse();
   if (cues.length)
     choose(cues.find((q) => q.name.includes("Moonlight Sonata")) || cues[0]);
 

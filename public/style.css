@@ -253,6 +253,8 @@ main.sidebar-collapsed .sidebar-restore-btn {
 }
 
 .result {
+  position: relative;
+  cursor: pointer;
   width: 100%;
   display: flex;
   align-items: center;
@@ -269,14 +271,29 @@ main.sidebar-collapsed .sidebar-restore-btn {
   line-height: 1.25;
   color: var(--text);
   content-visibility: auto;
-  contain-intrinsic-size: auto 27px;
+  height: 26px;
 }
 
 .result:hover {
   background: var(--surface-2);
 }
 
-.result.active {
+.result input[type="radio"],
+.var-row input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.result:has(:focus-visible),
+.var-row:has(:focus-visible) {
+  outline: 1px solid var(--cyan);
+  outline-offset: -2px;
+}
+
+.result:has(:checked) {
   background: var(--surface-3);
   border-left-color: var(--cyan);
   color: #fff;
@@ -810,6 +827,8 @@ button:disabled {
 }
 
 .var-row {
+  position: relative;
+  cursor: pointer;
   flex: none;
   width: 100%;
   display: flex;
@@ -823,15 +842,13 @@ button:disabled {
   background: transparent;
   font: var(--mono);
   color: var(--text);
-  content-visibility: auto;
-  contain-intrinsic-size: auto 29px;
 }
 
 .var-row:hover {
   background: var(--surface-2);
 }
 
-.var-row.active {
+.var-row:has(:checked) {
   background: var(--surface-3);
   color: #fff;
   box-shadow: inset 2px 0 0 var(--cyan);
