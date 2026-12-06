@@ -361,6 +361,24 @@ const near = (a, b, msg) =>
   assert.ok(Math.abs(a - b) < 1e-6, msg + ": " + a + " vs " + b);
 const logged = (c, re) => c.log.some((e) => re.test(e.text));
 const ids = (c) => c.entries.map((e) => e.segmentId);
+
+test("brick choices rank unheard segments, then prior offers, using only preceding entries", async () => {
+  const { c, run } = await setup();
+  run(1);
+  const first = c.entries[0];
+  const b = first.choices.get("G=B");
+  first.choices = new Map([[b.id, b]]);
+  first.records.set("bridge", { segmentId: "c1" });
+  first.records.set("another", { segmentId: "r1" });
+  c.entries.push({ segmentId: "d1" }); // Ahead of the brick being built.
+  const choices = c.shortlist(1, first.segmentId);
+  const ids = choices.map(c => c.id);
+  assert.ok(ids.indexOf("G=D") < ids.indexOf("G=B"));
+  assert.ok(ids.indexOf("G=B") < ids.indexOf("G=R"));
+  assert.ok(ids.indexOf("G=R") < ids.indexOf("G=C"));
+  assert.equal(choices.find(c => c.id === "G=D").historyLabel, "Unheard music");
+  assert.match(choices.find(c => c.id === "G=B").historyLabel, /Offered before/);
+});
 // What the game does on its own, as an event would.
 const game = (c, group, value) =>
   c.apply([{ kind: "group", id: group, value, delayMs: 0 }]);

@@ -51,11 +51,12 @@ Each entry card shows the exact state of that segment in the session:
 
 ### Choose what happens next
 
-Below each entry's seek bar sits a row of numbered option buttons (`1`–`9`), offering:
+Below each entry’s seek bar, the first nine buttons have keyboard shortcuts. All buttons can be clicked.
 
 - **Playlist continuation** (such as **Play it again** or the next playlist item).
 - **Finish**, offered whenever the piece extends beyond its exit cue; picking **Finish** plays the ending out to silence and stops.
-- **Reachable situations** from the current hierarchy — for example, `Global State: Flight`, `Combat Intensity: Ambient`, `Nyx Missions: Prelude`, or another TSG progress stage.
+- **Local configurations** come from the current music tree. Recognized mode, system and mission selectors keep the choices inside the active branch. A matching music setup event can supply companion settings such as a mission beat. Hover over a choice for the destination and companion settings.
+- **Listening history** uses segment IDs in the session through this entry. Unheard destinations appear first, followed by playlists mixing heard and unheard music. Previously offered choices stay available. Within each history tier, distinct playlists appear before alternate configurations for the same playlist.
 
 Click an option or press keys `1` through `9` to pick what follows the current entry. The chosen transition takes effect when the current piece reaches its authored exit point with its authored fades and transition segments. You can change your pick at any time before playback moves on; picking after a transition is already queued switches right away. Changing a dropdown or slider in **Game Inputs** during playback also keeps the log intact and schedules any transition the game's rules require (for example, switching **Combat Intensity** from `Combat 1` to `Combat 2` on TSG Solo schedules a `Next Bar` transition into **Combat 2/Combat 3**).
 

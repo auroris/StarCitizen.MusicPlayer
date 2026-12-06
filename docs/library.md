@@ -111,7 +111,7 @@ Click **Shared** (showing the count of matching cues, such as `Shared 10` on **N
 
 ![Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1 with the docked Other cues pane listing 10 TSG cues that share stems, marked as Exact or partial overlap](images/library-shared-cues.png)
 
-Each entry reports how many stems it shares with the open version — either **Exact** (every stem matches) or a fraction such as `12/14` or `10/14`. Cues with multiple matching versions group into expandable rows. Click any matching cue or version to open it directly, then use the contextual **←** back bar (or `Alt+←`) to return.
+Each entry reports how many stems it shares with the open version — either **Exact** (every stem matches) or a fraction such as `12/14` or `10/14`. Cues with multiple matching versions group into expandable rows. Click any matching cue or version to open it directly, then press `Alt+←` to return.
 
 ## Timeline & Clips
 

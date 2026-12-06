@@ -387,9 +387,14 @@ export function createLiveView(handlers) {
     r.buttons = options.map((o, i) => {
       const b = el("button", "", "live-option");
       b.type = "button";
-      const key = el("span", i < 9 ? String(i + 1) : "", "live-option-key");
-      key.setAttribute("aria-hidden", "true");
-      b.append(key, el("span", o.label, "live-option-label"));
+      if (i < 9) {
+        const key = el("span", String(i + 1), "live-option-key");
+        key.setAttribute("aria-hidden", "true");
+        b.append(key);
+      }
+      const label = el("span", o.label, "live-option-label");
+      if (o.status) label.append(el("small", o.status, "live-option-status"));
+      b.append(label);
       b.title = o.label + (o.detail ? " — " + o.detail : "");
       b.onclick = () => handlers.onChoose(r.index, o.id);
       return { b, id: o.id };

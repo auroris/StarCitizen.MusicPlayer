@@ -38,6 +38,8 @@ import {
   logicOnly,
   impliedSync,
   playlistContains,
+  playlistPieces,
+  setupBundles,
   resolve,
   startEvents,
   valueName,
@@ -184,6 +186,7 @@ export class Conductor {
     this.clock = clock ?? (() => player?.ctx?.currentTime ?? 0);
     this.label = label ?? (() => "");
     this.eventNames = new Map(list(events).map((e) => [e.id, e.name]));
+    this.bundles = setupBundles(events, nodes);
     this.starts = startEvents(events, nodes);
     this.startEvent = this.starts[0]?.id ?? null;
     this.mode = "auto";
@@ -1256,7 +1259,7 @@ export class Conductor {
       const plans = new Map(),
         wanted = new Map();
       let total = 0;
-      for (const option of this.shortlist()) {
+      for (const option of this.entries[this.index]?.choices.values() ?? []) {
         if (plans.has(option.target)) continue;
         const sync = clone(this.sync);
         for (const [group, value] of option.changes) sync.groups[group] = value;
@@ -1877,7 +1880,7 @@ export class Conductor {
     );
   }
   newEntry(lane, n, index) {
-    const shortlist = this.shortlist();
+    const shortlist = this.shortlist(index, n.segment.id);
     const name = this.trackName(lane.target, n.segment);
     return {
       id: "e" + ++this.uid,
@@ -1900,14 +1903,11 @@ export class Conductor {
         ...shortlist.map((c) => ({
           id: c.id,
           label: c.groupName + ": " + c.label,
-          detail:
-            c.changes.length > 1
-              ? "also sets " +
-                groupName(c.changes[1][0], this.settings) +
-                (c.changes.length > 2
-                  ? " and " + (c.changes.length - 2) + " more"
-                  : "")
-              : "",
+          status: c.historyLabel,
+          detail: [this.label(c.target), c.historyLabel,
+            ...c.changes.slice(1).map(([g, v]) =>
+              groupName(g, this.settings) + ": " + valueName(v, g, this.settings)),
+          ].filter(Boolean).join(" · "),
         })),
       ],
       selected: null,
@@ -2427,35 +2427,52 @@ export class Conductor {
         }
     return labels;
   }
-  // The alternatives an entry offers: a few, spread across the groups.
+  // Cache tree resolution separately from the listening history of each entry.
   alternatives() {
-    const key = JSON.stringify(this.sync);
+    const key = JSON.stringify([this.musicRoot, this.sync]);
     if (this.memo.alternatives?.key !== key)
       this.memo.alternatives = {
         key,
         list: this.musicRoot
           ? choices(this.musicRoot, this.nodes, this.sync, this.settings, {
               audible: (t) => this.audible(t),
+              bundles: this.bundles,
+              local: true,
             })
           : [],
       };
     return this.memo.alternatives.list;
   }
-  shortlist() {
-    const key = JSON.stringify(this.sync);
-    if (this.memo.shortlist?.key !== key) {
-      const groups = new Map();
-      for (const c of this.alternatives()) {
-        if (!groups.has(c.group)) groups.set(c.group, []);
-        groups.get(c.group).push(c);
-      }
-      const list = [];
-      while (list.length < 7 && [...groups.values()].some((g) => g.length))
-        for (const g of groups.values())
-          if (g.length && list.length < 7) list.push(g.shift());
-      this.memo.shortlist = { key, list };
+  shortlist(index, segmentId) {
+    const heard = new Set([segmentId]);
+    const offered = new Set();
+    for (const entry of this.entries.slice(0, index)) {
+      heard.add(entry.segmentId);
+      for (const record of entry.records?.values() ?? [])
+        if (!record.virtual) heard.add(record.segmentId);
+      for (const [id, choice] of entry.choices) offered.add(id + "|" + choice.target);
     }
-    return this.memo.shortlist.list;
+    const ranked = this.alternatives().map(choice => {
+      const pieces = playlistPieces(choice.target, this.nodes).filter(id => this.audible(id));
+      const fresh = pieces.filter(id => !heard.has(id)).length;
+      let rank = 2;
+      if (pieces.length) {
+        if (fresh === pieces.length) rank = 0;
+        else if (fresh) rank = 1;
+        else rank = 3;
+      }
+      const previous = offered.has(choice.id + "|" + choice.target);
+      const status = ["Unheard music", "Includes unheard music", "Music unknown", "Heard before"][rank];
+      return { ...choice, rank, previous, historyLabel: status + (previous ? " · Offered before" : "") };
+    }).sort((a, b) => a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
+    // Keep configurations that share music: they can unlock different later choices.
+    const seen = new Set();
+    for (const choice of ranked) {
+      const key = [choice.rank, choice.previous, choice.target].join("|");
+      choice.sameMusic = seen.has(key);
+      seen.add(key);
+    }
+    return ranked.sort((a, b) => a.rank - b.rank || a.previous - b.previous || a.sameMusic - b.sameMusic);
   }
   parameterList(activeConditions) {
     const segs = [];

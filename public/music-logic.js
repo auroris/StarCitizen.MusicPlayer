@@ -156,6 +156,18 @@ export function playlistContains(node, id) {
   return containsSegment(rootItem(node), id);
 }
 
+export function playlistPieces(target, nodes) {
+  if (nodes[target]?.type === SEGMENT) return [target];
+  const ids = new Set();
+  function visit(item) {
+    if (!item) return;
+    if (item.SegmentID !== "0") ids.add(item.SegmentID);
+    else itemsOf(item).forEach(visit);
+  }
+  visit(rootItem(nodes[target]));
+  return [...ids];
+}
+
 export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment) {
   const root = rootItem(nodes[playlistId]),
     states = new Map(),
@@ -389,10 +401,37 @@ export function completeSync(rootId, nodes, sync, settings, { audible } = {}) {
   );
 }
 
-export function choices(rootId, nodes, sync, settings, { audible } = {}) {
+// A named setup event can set companion states (for example the mission beat).
+// Only substitute a bundle when its primary assignment identifies one configuration.
+export function setupBundles(events, nodes) {
+  const bundles = new Map();
+  for (const event of events ?? []) {
+    if (!/^MUS_(Set|Enter)/i.test(event.name)) continue;
+    const effects = eventEffects(event.id, nodes);
+    if (!effects.length || effects.some(e => e.delayMs || e.kind !== "group")) continue;
+    const key = effects[0].id + "=" + effects[0].value;
+    const groups = Object.fromEntries(effects.map(e => [e.id, e.value]));
+    if (!bundles.has(key)) bundles.set(key, groups);
+    else if (JSON.stringify(bundles.get(key)) !== JSON.stringify(groups)) bundles.set(key, null);
+  }
+  return bundles;
+}
+
+// These catalog selectors identify the active game mode, system and mission.
+// The deepest applicable selection owns the local branches beneath it.
+const scopeSelectors = new Set([
+  "SC_Music_Master", "SC_Music_PU_SystemOrShared", "SC_Music_PU_StarSystem",
+  "MUS_SC_Ingame_Mission", "SC_Music_PU_Missions", "MUS_PU_Nyx_Missions",
+]);
+
+export function choices(rootId, nodes, sync, settings, { audible, bundles, local = false } = {}) {
   const current = resolve(rootId, nodes, sync, settings),
     found = [],
     seen = new Set();
+  const scopeDepth = local ? current.steps.findLastIndex(step => step.values.some(
+    ([group, value]) => value !== "0" && scopeSelectors.has(settings?.names?.[group]),
+  )) : -1;
+  const activeGroups = new Set(current.steps.flatMap(step => step.values.map(([g]) => g)));
   current.steps.forEach((step, depth) => {
     const node = nodes[step.container];
     groupsOf(node).forEach((group, level) => {
@@ -400,20 +439,30 @@ export function choices(rootId, nodes, sync, settings, { audible } = {}) {
       for (const value of keysAt(node, level)) {
         const id = group + "=" + value;
         if (value === now || seen.has(id)) continue;
-        let next = withGroup(sync, group, value),
-          target = resolve(rootId, nodes, next, settings).target;
+        const bundle = bundles?.get(id);
+        let next = bundle
+            ? { ...sync, groups: { ...sync?.groups, ...bundle } }
+            : withGroup(sync, group, value),
+          dest = resolve(rootId, nodes, next, settings);
         // A branch whose deeper switches the game has not set yet still
         // counts, together with the extra values it needs.
-        if (!target || (audible && !audible(target))) {
+        if (!dest.target || (audible && !audible(dest.target))) {
           next = completeSync(rootId, nodes, next, settings, { audible });
-          target = resolve(rootId, nodes, next, settings).target;
+          dest = resolve(rootId, nodes, next, settings);
           if (next.groups[group] !== value) continue;
         }
+        const target = dest.target;
         if (!target || target === current.target) continue;
         if (audible && !audible(target)) continue;
+        if (scopeDepth >= 0 && current.steps.slice(0, scopeDepth + 1).some(
+          (step, i) => dest.steps[i]?.child !== step.child,
+        )) continue;
+        if (bundle && Object.entries(bundle).some(([g, v]) => next.groups[g] !== v)) continue;
+        const overlap = new Set(dest.steps.flatMap(step =>
+          step.values.map(([g]) => g).filter(g => activeGroups.has(g)))).size;
         seen.add(id);
         const changes = Object.keys(next.groups)
-          .filter((g) => g !== group && next.groups[g] !== sync?.groups?.[g])
+          .filter((g) => g !== group && (Object.hasOwn(bundle ?? {}, g) || next.groups[g] !== sync?.groups?.[g]))
           .map((g) => [g, next.groups[g]]);
         found.push({
           id,
@@ -421,6 +470,7 @@ export function choices(rootId, nodes, sync, settings, { audible } = {}) {
           value,
           groupName: groupName(group, settings),
           label: valueName(value, group, settings),
+          overlap,
           target,
           depth,
           changes: [[group, value], ...changes],

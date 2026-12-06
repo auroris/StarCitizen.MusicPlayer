@@ -15,6 +15,7 @@ import {
   initialSync,
   logicOnly,
   resolve,
+  setupBundles,
   startEvents,
   switchPath,
 } from "../public/music-logic.js";
@@ -479,6 +480,22 @@ test("choices into unset deeper switches carry the extra values they need", () =
   const filled = completeSync("T", nodes, { groups: { G0: "S2" } });
   assert.equal(resolve("T", nodes, filled).target, "P4");
   assert.deepEqual(completeSync("T", nodes, sync), sync);
+});
+
+test("local choices keep the mission subtree and use its authored companion state", () => {
+  const nodes = link({
+    root: sw(["mission"], [["tsg", "progress"], ["other", "outside"]]),
+    progress: sw(["stage", "beat"], [["arrive", "0", "intro"], ["relays", "0", "intro"], ["relays", "two", "power"]]),
+    intro: playlist(seg("s1")), power: playlist(seg("s2")), outside: playlist(seg("s3")),
+    event: { type: "CAkEvent", actions: ["stageAction", "beatAction"] },
+    stageAction: action("CAkActionSetState", { ulStateGroupID: "stage", ulTargetStateID: "relays" }),
+    beatAction: action("CAkActionSetState", { ulStateGroupID: "beat", ulTargetStateID: "two" }),
+  });
+  const bundles = setupBundles([{ id: "event", name: "MUS_Set_TSGProgress_2_PowerRelays" }], nodes);
+  const sync = { groups: { mission: "tsg", stage: "arrive" } };
+  const result = choices("root", nodes, sync, { names: { mission: "MUS_PU_Nyx_Missions" } }, { bundles, local: true });
+  assert.deepEqual(result.map(c => c.target), ["power"]);
+  assert.deepEqual(result[0].changes, [["stage", "relays"], ["beat", "two"]]);
 });
 
 test("implied sync changes only what the path to a node needs", () => {

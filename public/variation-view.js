@@ -205,7 +205,6 @@ export function renderVersionsPane(pane, {
   shared,
   sharedQuery,
   expandedShared,
-  history,
   filter,
   onSelectTab,
   onClose,
@@ -251,29 +250,6 @@ export function renderVersionsPane(pane, {
   closeBtn.setAttribute("aria-label", "Collapse Versions panel");
   head.append(tabs, closeBtn);
   frag.append(head);
-
-  // ── Contextual Back / Forward strip when navigating between cues ──
-  if (history && (history.canBack || history.canForward)) {
-    const backBar = el("div", "", "vp-back-bar");
-    if (history.previous) {
-      const backBtn = button("", history.onBack, "vp-back-btn");
-      backBtn.title = `Back to ${formatHistoryLabel(history.previous)} (Alt+←)`;
-      backBtn.append(
-        el("span", "←", "vp-back-arrow"),
-        el("span", formatHistoryLabel(history.previous), "vp-back-label"),
-      );
-      backBar.append(backBtn);
-    } else {
-      backBar.append(el("span", "History", "vp-back-placeholder"));
-    }
-    if (history.canForward) {
-      const fwdBtn = button("→", history.onForward, "icon-btn vp-fwd-btn");
-      fwdBtn.title = `Forward to ${formatHistoryLabel(history.next)} (Alt+→)`;
-      fwdBtn.setAttribute("aria-label", "Forward cue in history");
-      backBar.append(fwdBtn);
-    }
-    frag.append(backBar);
-  }
 
   if (tab === "shared") {
     frag.append(

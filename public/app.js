@@ -933,7 +933,6 @@ function render() {
         shared,
         sharedQuery,
         expandedShared,
-        history: historyProps,
         filter: varFilter,
         onSelectTab: (tab) => {
           if (paneTab === tab) return;

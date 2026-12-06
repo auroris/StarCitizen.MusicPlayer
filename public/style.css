@@ -789,53 +789,6 @@ button:disabled {
   flex: none;
 }
 
-.vp-back-bar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--line);
-}
-
-.vp-back-btn {
-  flex: 1;
-  min-width: 0;
-  height: 24px;
-  padding: 0 7px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  text-align: left;
-  font-size: 11.5px;
-  background: var(--surface);
-}
-
-.vp-back-arrow {
-  color: var(--cyan);
-  flex: none;
-}
-
-.vp-back-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.vp-back-placeholder {
-  flex: 1;
-  font: var(--mono);
-  color: var(--muted);
-}
-
-.vp-fwd-btn {
-  height: 24px;
-  min-width: 24px;
-  flex: none;
-}
-
 .vp-body {
   flex: 1;
   min-height: 0;
@@ -2366,6 +2319,17 @@ dialog::backdrop {
   background: var(--cyan-dim);
   border-color: var(--cyan);
   color: #fff;
+}
+
+.live-option:has(.live-option-status) {
+  height: auto;
+  padding-block: 4px;
+  text-align: left;
+}
+
+.live-option-status {
+  display: block;
+  color: var(--muted);
 }
 
 .live-option.selected .live-option-key {
