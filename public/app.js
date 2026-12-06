@@ -1,3 +1,4 @@
+import { buildLibrary } from "./library.js";
 import { Player, list, timing, transition } from "./engine.js";
 const $ = (s) => document.querySelector(s);
 function el(tag, text = "", cls = "") {
@@ -17,9 +18,11 @@ function button(text, fn, cls = "") {
 function select(label, options, initial, change) {
   const wrap = el("label", label, "choice"),
     s = el("select");
+  s.setAttribute("aria-label", label);
   for (const [id, name] of options) s.add(new Option(name, id));
   s.value = initial;
-  s.onchange = () => change(s.value);
+  s.onchange = () =>
+    Promise.resolve(change(s.value)).catch((e) => status(e.message));
   wrap.append(s);
   return wrap;
 }
@@ -41,9 +44,7 @@ const get = async (name) => {
     );
   return r.json();
 };
-const modes = ["Locations", "Events", "Parts"];
-let mode = "Locations",
-  cues,
+let cues,
   media,
   nodes,
   segments,
@@ -53,14 +54,12 @@ let mode = "Locations",
   variants = {},
   mutes = new Set(),
   solo = "",
-  rows = [],
-  limit = 100;
-let branch = "all",
-  nextId = "",
+  limit = 100,
   choices = [],
   audition = null,
-  activeRun = 0;
-
+  activeRun = 0,
+  partsOpen = false,
+  changing = false;
 function stop() {
   activeRun++;
   player?.stop();
@@ -68,22 +67,9 @@ function stop() {
     audition.pause();
     audition = null;
   }
+  changing = false;
   status("Stopped");
-}
-function region(q) {
-  const path = q.bindings?.map((b) => b.path).join(" ") || "";
-  return (
-    ["Nyx", "Pyro", "Stanton"].find(
-      (x) =>
-        path.toLowerCase().includes(x.toLowerCase()) ||
-        q.name.toLowerCase().includes(x.toLowerCase()),
-    ) || "Other locations"
-  );
-}
-function isLocation(q) {
-  return /location|levski|arccorp|orison|lorville|new_babbage|outpost|area18|barter_stall/i.test(
-    q.name + " " + (q.bindings?.[0]?.path || ""),
-  );
+  if (selected) render();
 }
 function directPart(id, path, duration) {
   return {
@@ -107,30 +93,6 @@ function directPart(id, path, duration) {
     ],
   };
 }
-function descendants(id, result, seen = new Set()) {
-  if (!id || seen.has(id)) return;
-  seen.add(id);
-  if (segments.has(id)) {
-    result.add(id);
-    return;
-  }
-  for (const j of nodes[id]?.children || []) descendants(j, result, seen);
-}
-function possible(q) {
-  if (mode === "Parts") return [q.id];
-  const result = new Set();
-  for (const b of q.conditionalBranches || [])
-    if (branch === "all" || branch === b.node) descendants(b.node, result);
-  if (branch === "all") {
-    for (const a of q.actions || [])
-      if (a.type === "CAkActionPlay") descendants(a.idExt, result);
-    for (const s of q.stingers || []) descendants(s.SegmentID, result);
-    if (!result.size)
-      for (const i of q.directMedia || [])
-        if (media[i]) result.add("part:" + i);
-  }
-  return [...result];
-}
 function resolve(id) {
   if (segments.has(id)) return segments.get(id);
   const i = id.replace(/^part:/, "");
@@ -138,45 +100,19 @@ function resolve(id) {
     ? directPart(i, media[i].audio, media[i].durationSeconds)
     : null;
 }
-function title(id) {
-  const s = resolve(id);
-  return (
-    (id.startsWith("part:") ? "Recording " + id.slice(5) : "Segment " + id) +
-    (s
-      ? " · " +
-        clock(s.durationMs / 1000) +
-        " · " +
-        s.tracks.length +
-        " layer" +
-        (s.tracks.length === 1 ? "" : "s")
-      : "")
-  );
-}
 function browse(reset = false) {
   if (reset) limit = 100;
   const input = $("#search").value.trim().toLowerCase(),
     r = $("#region").value;
-  let source = mode === "Parts" ? rows : cues;
-  const found = source.filter(
+  const found = cues.filter(
     (q) =>
-      (mode !== "Locations" || (isLocation(q) && (!r || region(q) === r))) &&
+      (!r || q.locations.has(r)) &&
       (!input ||
-        (
-          clean(q.name) +
-          " " +
-          q.name +
-          " " +
-          q.id +
-          " " +
-          (q.bindings?.[0]?.path || "")
-        )
+        (q.name + " " + [...q.locations].join(" "))
           .toLowerCase()
           .includes(input)),
   );
-  $("#count").textContent =
-    found.length.toLocaleString() +
-    " " +
-    (mode === "Parts" ? "parts" : "events");
+  $("#count").textContent = found.length.toLocaleString() + " cues";
   $("#results").replaceChildren(
     ...found.slice(0, limit).map((q) => {
       const b = button(
@@ -200,8 +136,9 @@ function browse(reset = false) {
 function choose(q) {
   stop();
   selected = q;
-  branch = "all";
-  choices = possible(q);
+  partsOpen = false;
+  changing = false;
+  choices = q.choices;
   setSegment(choices[0]);
   browse();
   status("");
@@ -211,26 +148,11 @@ function setSegment(id) {
   variants = {};
   mutes.clear();
   solo = "";
-  nextId = "";
+  for (const t of segment?.tracks || []) {
+    const clip = t.clips.find((c) => c.audio || media[c.sourceID]);
+    if (clip) variants[t.id] = clip.trackID;
+  }
   render();
-}
-function setMode(m) {
-  mode = m;
-  $("#search").value = "";
-  $("#region").hidden = m !== "Locations";
-  $("#region").value = "";
-  $("#tabs").replaceChildren(
-    ...modes.map((x) => button(x, () => setMode(x), x === m ? "on" : "")),
-  );
-  const q =
-    m === "Parts"
-      ? rows.find((q) => q.id === "64910245") || rows[0]
-      : m === "Locations"
-        ? cues.find((q) => q.name === "MUS_Enter_Location_Nyx1") ||
-          cues.find(isLocation)
-        : cues.find((q) => q.directMedia?.length) || cues[0];
-  if (q) choose(q);
-  browse(true);
 }
 async function listen(path) {
   stop();
@@ -257,20 +179,11 @@ function attachLayer(panel, t, index) {
   });
   row.append(mute, single);
   panel.append(row);
-  const subs = [...new Set(t.clips.map((c) => c.trackID))];
-  if (subs.length > 1)
-    panel.append(
-      select(
-        "Subtrack · " + (t.trackType?.label || "variant"),
-        subs.map((k) => [k, k]),
-        variants[t.id] ?? subs[0],
-        (v) => {
-          stop();
-          variants[t.id] = v;
-          render();
-        },
-      ),
-    );
+  const subs = [
+    ...new Set(
+      t.clips.filter((c) => c.audio || media[c.sourceID]).map((c) => c.trackID),
+    ),
+  ];
   const lane = el("div", "", "lane");
   panel.append(lane);
   for (const c of t.clips.filter(
@@ -299,18 +212,6 @@ function attachLayer(panel, t, index) {
       );
   }
 }
-function neighboring() {
-  const options = new Set(choices);
-  if (!segments.has(segment.id)) return [];
-  let id = segment.id;
-  for (let i = 0; i < 6 && options.size < 2; i++) {
-    id = nodes[id]?.parent?.[0];
-    if (!id) break;
-    descendants(id, options);
-  }
-  options.delete(segment.id);
-  return [...options].filter((x) => segments.has(x));
-}
 async function play() {
   if (!segment) {
     if (selected.audio) await listen(selected.audio);
@@ -322,7 +223,7 @@ async function play() {
   await player.play(segment, variants);
   if (run === activeRun) {
     player.mix(mutes, solo);
-    status("Playing " + segment.id);
+    status("Playing");
   }
 }
 function render() {
@@ -331,137 +232,123 @@ function render() {
   if (!selected) return;
   const hero = el("div", "", "hero");
   hero.append(
-    el(
-      "div",
-      mode === "Parts"
-        ? "INDIVIDUAL PART"
-        : region(selected).toUpperCase() + " / EVENT",
-      "kicker",
-    ),
-    el("h2", clean(selected.name)),
-    el("div", selected.name, "meta"),
+    el("div", [...selected.locations].join(" · "), "kicker"),
+    el("h2", selected.name),
   );
-  const controls = el("div", "", "controls"),
-    p = button(
-      "▶ Play " + (mode === "Parts" ? "part" : "cue"),
-      play,
-      "primary",
-    );
-  p.disabled = !segment && !selected.audio;
-  controls.append(p, button("■ Stop", stop), el("span", "", "time"));
+  const controls = el("div", "", "controls");
+  controls.append(
+    button("▶ Play", play, "primary"),
+    button("■ Stop", stop),
+    el("span", "", "time"),
+  );
   hero.append(controls, el("progress"));
   panel.append(hero);
-  const bs = [
-    ...new Map(
-      (selected.conditionalBranches || []).map((b) => [b.node, b]),
-    ).values(),
-  ];
-  if (bs.length)
-    panel.append(
-      select(
-        "Conditional branch",
-        [
-          ["all", "Explore all candidate segments"],
-          ...bs.map((b) => [
-            b.node,
-            b.node +
-              " · " +
-              b.conditions.map(([g, v]) => g + " = " + v).join(", "),
-          ]),
+  if (choices.length > 1) {
+    const selector = select(
+      "Variation",
+      choices.map((id, i) => [
+        id,
+        "Variation " + (i + 1) + " · " + clock(resolve(id).durationMs / 1000),
+      ]),
+      segment.id,
+      changeVariation,
+    );
+    const shuffle = button("Shuffle variations", () =>
+      changeVariation(
+        choices[
+          (choices.indexOf(segment.id) +
+            1 +
+            Math.floor(Math.random() * (choices.length - 1))) %
+            choices.length
         ],
-        branch,
-        (v) => {
-          stop();
-          branch = v;
-          choices = possible(selected);
-          setSegment(choices[0]);
-        },
       ),
     );
-  if (choices.length > 1)
-    panel.append(
-      select(
-        "Cue rendition",
-        choices.map((i) => [i, title(i)]),
-        segment?.id,
-        (i) => {
-          stop();
-          setSegment(i);
-        },
-      ),
-    );
+    selector.querySelector("select").disabled = shuffle.disabled =
+      changing || !!player.pending;
+    panel.append(selector, shuffle);
+  }
   if (segment) {
-    panel.append(el("h3", "Layers & parts"));
-    segment.tracks.forEach((t, i) => attachLayer(panel, t, i));
-    const targets = neighboring();
-    if (targets.length) {
-      nextId = targets.includes(nextId) ? nextId : targets[0];
+    segment.tracks.forEach((track, index) => {
+      const subs = [
+        ...new Set(
+          track.clips
+            .filter((c) => c.audio || media[c.sourceID])
+            .map((c) => c.trackID),
+        ),
+      ];
+      if (subs.length < 2) return;
       panel.append(
-        el("h3", "Transition"),
         select(
-          "Destination segment",
-          targets.map((i) => [i, title(i)]),
-          nextId,
-          (i) => {
-            nextId = i;
+          segment.tracks.length > 1
+            ? "Layer " + (index + 1) + " variation"
+            : "Take",
+          subs.map((id, i) => [id, "Take " + (i + 1)]),
+          variants[track.id] ?? subs[0],
+          async (id) => {
+            const playing = !!player.current;
+            variants[track.id] = id;
+            if (playing) await play();
             render();
           },
         ),
       );
-      const rule = transition(segment.id, nextId, nodes);
-      panel.append(
-        el(
-          "p",
-          rule?.supported
-            ? "Authored sync · " + rule.sync
-            : rule
-              ? "This rule needs runtime behavior. The destination can be auditioned separately."
-              : "No matching transition rule. The destination can be auditioned separately.",
-        ),
-      );
-      if (rule?.supported)
-        panel.append(
-          button("Queue transition", async () => {
-            if (!player.current || player.current.id !== segment.id)
-              throw Error("Play this segment before queuing a transition.");
-            await player.change(
-              resolve(nextId),
-              {},
-              rule,
-              nodes[segment.id]?.AkMeterInfo,
-            );
-            if (player.pending) status("Transition queued · " + rule.sync);
-          }),
-        );
-      panel.append(
-        button("Open destination", () => {
-          stop();
-          if (!choices.includes(nextId)) choices.push(nextId);
-          setSegment(nextId);
-        }),
-      );
-    }
-  } else if (!selected.audio)
-    panel.append(el("p", "This control has no resolved playable segment."));
-  if (selected.bindings) {
-    const d = el("details");
-    d.append(
-      el("summary", "Event bindings & actions"),
-      el(
-        "pre",
-        JSON.stringify(
-          {
-            bindings: selected.bindings,
-            actions: selected.actions,
-            stingers: selected.stingers,
-          },
-          null,
-          2,
-        ),
-      ),
-    );
-    panel.append(d);
+    });
+    const details = el("details");
+    details.open = partsOpen;
+    details.ontoggle = () => {
+      if (details.isConnected) partsOpen = details.open;
+    };
+    details.append(el("summary", "Parts"));
+    segment.tracks.forEach((t, i) => attachLayer(details, t, i));
+    panel.append(details);
   }
+}
+async function changeVariation(id) {
+  if (changing || player.pending || segment.id === id) return;
+  const run = activeRun;
+  if (player.current) {
+    const rule = transition(segment.id, id, nodes);
+    if (rule?.supported) {
+      changing = true;
+      render();
+      try {
+        const target = resolve(id),
+          defaults = {};
+        for (const t of target.tracks) {
+          const c = t.clips.find((c) => c.audio || media[c.sourceID]);
+          if (c) defaults[t.id] = c.trackID;
+        }
+        await player.change(
+          target,
+          defaults,
+          rule,
+          nodes[segment.id]?.AkMeterInfo,
+        );
+        if (run !== activeRun) return;
+        if (player.pending) {
+          status("Variation queued · " + rule.sync);
+          return;
+        }
+      } catch (e) {
+        if (run !== activeRun) return;
+        if (!e.message.includes("window has passed")) {
+          status(e.message);
+          return;
+        }
+      } finally {
+        if (run === activeRun) {
+          changing = false;
+          render();
+        }
+      }
+    }
+    setSegment(id);
+    await play();
+    return;
+  }
+  stop();
+  setSegment(id);
+  status("");
 }
 async function init() {
   const manifest = await get("catalog.json");
@@ -474,19 +361,14 @@ async function init() {
   );
   segments = new Map(data.map((s) => [s.id, s]));
   player = new Player(media);
-  rows = [
-    ...data.map((s) => ({ id: s.id, name: "Segment " + s.id })),
-    ...Object.keys(media).map((id) => ({
-      id: "part:" + id,
-      name: "Recording " + id,
-    })),
-  ];
+  cues = buildLibrary(cues, segments, nodes, media);
   $("#region").add(new Option("All locations", ""));
-  for (const r of ["Nyx", "Pyro", "Stanton", "Other locations"])
+  for (const r of [...new Set(cues.flatMap((q) => [...q.locations]))].sort())
     $("#region").add(new Option(r, r));
   $("#region").onchange = () => browse(true);
   $("#search").oninput = () => browse(true);
-  setMode("Locations");
+  if (cues.length)
+    choose(cues.find((q) => q.name.includes("Moonlight Sonata")) || cues[0]);
   setInterval(() => {
     const before = player.current;
     player.tick();
@@ -494,19 +376,26 @@ async function init() {
     if (v && before !== v && v.id !== segment?.id) {
       if (!choices.includes(v.id)) choices.push(v.id);
       setSegment(v.id);
-      status("Playing " + v.id);
+      status("Playing");
     }
     if (before && !v) status("Playback finished");
-    const dt = v ? Math.max(0, player.ctx.currentTime - v.start + v.offset) : 0;
+    const dt = audition
+      ? audition.currentTime
+      : v
+        ? Math.max(0, player.ctx.currentTime - v.start + v.offset)
+        : 0;
     const time = $(".time"),
       bar = $("progress");
     if (time)
       time.textContent =
-        clock(dt) + " / " + clock((segment?.durationMs || 0) / 1000);
+        clock(dt) +
+        " / " +
+        clock((segment?.durationMs || (audition?.duration || 0) * 1000) / 1000);
     if (bar) {
-      bar.max = segment?.durationMs || 1;
+      bar.max = segment?.durationMs || (audition?.duration || 0) * 1000 || 1;
       bar.value = dt * 1000;
     }
   }, 100);
 }
 init().catch((e) => status(e.message));
+

@@ -33,11 +33,11 @@ The install path can point to the parent of PTU or PTU itself. A sibling LIVE ar
 
 ## Listening
 
-- **Locations** filters events by system and searches location names and binding paths. **Events** includes controls such as switching state and stopping music. Playable events expose recordings or candidate segments.
-- Select a branch and rendition when the outcome depends on game state. Track rows show the clip position in the segment. **Mute** and **Solo** keep the playback clock running. Use the recording button to hear a complete source or **Loop** to audition its embedded loop points.
-- **Parts** searches all segments and media IDs. Segment `64910245` is a two-layer example. Its second layer enters at 4.8 seconds.
-- While playing a segment, choose a destination and **Queue transition**. Supported rules synchronize at an exit marker, immediately, or on the next beat or bar. The player handles marker entry, pre-entry, post-exit and zero-offset linear fades. When a rule needs a transition segment, a custom cue, a different fade shape or another unsupported condition, the interface offers the destination for separate audition.
-- This is a listening interface for the recovered graph. The listener selects runtime branches, variants and transitions. In-game state simulation, automatic traversal of arbitrary nested random playlists, RTPC mix curves and game effects are outside the current player.
+Search the cue library or choose a location. Each entry opens with a playable default. Events that point to the same playback structure share an entry, and the location filter includes locations found through those aliases. Unnamed music is also available.
+
+Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, a variation change uses a supported authored transition when its timing window is available. Otherwise playback starts at the beginning of the chosen rendition. These are listener-selected previews of recovered arrangements.
+
+Expand **Parts** for the layer timeline, solo and mute controls, individual recording auditions and embedded loops.
 
 ## Repository contents
 
