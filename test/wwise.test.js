@@ -451,12 +451,18 @@ test("Init.bnk settings yield transition times, parameter-driven switches and de
     ["f32", 0.5],
     ["u32", 402],
     ["u32", 9],
-    ["u32", 1], // game parameters
+    ["u32", 2], // game parameters
     ["u32", 500],
     ["f32", 1],
-    ["u32", 2],
+    ["u32", 2], // filtering over time, 4 s up, 10 s down
     ["f32", 4],
-    ["f32", 4],
+    ["f32", 10],
+    ["u8", 0],
+    ["u32", 501],
+    ["f32", 0],
+    ["u32", 0], // no interpolation
+    ["f32", 0],
+    ["f32", 0],
     ["u8", 0],
     ["u32", 0],
   );
@@ -473,7 +479,8 @@ test("Init.bnk settings yield transition times, parameter-driven switches and de
         ],
       },
     },
-    parameters: { 500: 1 },
+    parameters: { 500: 1, 501: 0 },
+    ramps: { 500: { type: "FilteringOverTime", up: 4, down: 10 } },
   });
 });
 
