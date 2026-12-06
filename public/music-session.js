@@ -740,9 +740,11 @@ export class MusicSession {
   // ── Undo ───────────────────────────────────────────────────────────────
   // Whatever changes the log's course (a pick, a game input, a reset, a
   // loaded log) can be taken back: the log as it stood is kept with where
-  // the playhead was, and undo returns to both.
+  // the playhead was and the changes then scheduled, and undo returns to all
+  // three.
   state() {
-    return { log: writeLog(this), key: JSON.stringify([this.timeline.log, this.marks]), at: this.timeline.time };
+    const changes = this.schedule.saved();
+    return { log: writeLog(this), key: JSON.stringify([this.timeline.log, this.marks, changes]), at: this.timeline.time, changes };
   }
   checkpoint() {
     if (!this.timeline) return;
@@ -758,8 +760,8 @@ export class MusicSession {
   }
   revert(from, to) {
     const now = this.timeline ? this.state() : null,
-      // Nothing held back and the same log: that step changed nothing.
-      idle = (s) => now && s.key === now.key && !this.schedule.held;
+      // The same log and the same changes scheduled: that step changed nothing.
+      idle = (s) => now && s.key === now.key;
     let s = from.pop();
     while (s && idle(s)) s = from.pop();
     if (!s) return;
@@ -767,6 +769,7 @@ export class MusicSession {
     const playing = this.phase === "playing",
       mode = this.mode;
     this.adopt(readLog(s.log, this));
+    this.schedule = new Schedule(s.changes);
     this.mode = mode;
     this.position(s.at);
     if (!playing) return;

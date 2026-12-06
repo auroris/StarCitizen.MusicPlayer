@@ -2,6 +2,8 @@
 // the log as it stood and the moment it was changed.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fromSeconds as S } from "../public/music-engine.js";
+import { setState } from "./helpers/music-fixtures.js";
 import { ids, near, setup } from "./helpers/music-session-setup.js";
 
 const can = (c) => [c.snapshot().canUndo, c.snapshot().canRedo];
@@ -126,4 +128,49 @@ test("starting again starts a new history", async () => {
   c.reset();
   await c.begin();
   assert.deepEqual(can(c), [false, false]);
+});
+
+test("redo brings back a pick still held back", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  await c.pause();
+  c.choose(0, "G=B", "last");
+  c.undo();
+  assert.equal(c.snapshot().entries[0].waiting, false);
+  c.redo();
+  assert.equal(c.snapshot().entries[0].waiting, true, "held back again");
+  assert.equal(c.snapshot().entries[0].selected, "G=B");
+  assert.deepEqual(can(c), [true, false]);
+  await c.playPause();
+  run(12);
+  assert.deepEqual(ids(c), ["a1", "b1"], "and made at its decision point");
+});
+
+test("redo brings back game input changes still held back", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  c.setInputTiming("last");
+  c.setCondition("H", "X");
+  c.undo();
+  assert.equal(c.effective().groups.H, undefined);
+  c.redo();
+  assert.equal(c.effective().groups.H, "X", "held back again");
+  assert.equal(c.sync.groups.H, undefined, "not made yet");
+});
+
+test("undo during start-up keeps the start settings still to be kept", async () => {
+  const late = (w) => {
+    w.nodes.s5 = setState("G", "A", "900");
+    w.nodes.START.actions.push("s5");
+  };
+  const { c, run } = await setup(late, { before: (s) => s.setCondition("G", "B") });
+  run(0.5);
+  c.setCondition("H", "X");
+  c.undo();
+  run(3);
+  assert.equal(c.sync.groups.G, "B", "the start-up timer's value is answered");
+  assert.deepEqual(
+    c.timeline.commands.filter((x) => x.by === "keep").map((x) => x.at),
+    [S(0.9) + 1],
+  );
 });
