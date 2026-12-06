@@ -13,10 +13,11 @@
 // never changes the simulation: the host gets voice records per playback
 // "epoch" (music-session-voices.js), and only a stall before anything sounds
 // waits for it.
-import { LEAD, MARGIN, RATE, fromMs, fromSeconds, toSeconds as sec } from "./music-engine.js";
+import { LEAD, MARGIN, RATE, fromSeconds, toSeconds as sec } from "./music-engine.js";
 import { Catalog } from "./music-engine-catalog.js";
 import { MusicTimeline } from "./music-engine-timeline.js";
-import { MUSIC, SEGMENT, createPlaylist, eventEffects, playlistContains, resolve } from "./music-logic.js";
+import { MUSIC, SEGMENT, createPlaylist, eventEffects, resolve } from "./music-logic.js";
+import { arrival, handoffStart, libraryRoute, startCommands, startPlan } from "./music-session-start.js";
 import {
   completeSync,
   conditions,
@@ -36,12 +37,8 @@ import { copySync, diffSync, noChange, sameSync } from "./music-session-sync.js"
 import { Schedule, inputTiming, lastPlan, latest, planOf } from "./music-session-schedule.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
-  SEEDS = 8, // seeds tried for a Library handoff
-  SEARCH = 20 * 60 * RATE, // how far each is simulated looking for the piece
   INTERVAL = 10 * RATE, // timeline snapshot spacing
   WARM = 12, // options whose first pieces are decoded ahead
-  STARTUP = 2 * RATE, // how long the game's start-up logic is answered
-  KEEPS = 16, // at most this many answers
   SHOWN = 3 * RATE, // how long the mark of a change just made stays
   UNDOS = 100, // changes that can be taken back
   LOG_SIZE = 400;
@@ -233,18 +230,15 @@ export class MusicSession {
   }
 
   // ── Transport ──────────────────────────────────────────────────────────
+  // The start event and route that reach a Library piece, or null.
   libraryStart(segmentId, sync) {
     if (!this.segments.has(segmentId) || !this.nodes[segmentId] || this.catalog.silent(segmentId)) return null;
     const implied = impliedSync(segmentId, this.nodes, sync, this.settings);
-    for (const [event, roots] of this.startRoots) {
-      const root = roots.find((id) => !this.isLogic(id));
-      if (!root) continue;
-      for (const state of [sync, implied]) {
-        const route = resolve(root, this.nodes, state, this.settings);
-        if (route.target === segmentId || playlistContains(this.nodes[route.target], segmentId)) return { event, segmentId, ...route };
-      }
-    }
-    return null;
+    return libraryRoute(this.nodes, this.settings, this.startMusic(), segmentId, [sync, implied]);
+  }
+  // Each start event with the music root it plays, looked up as needed.
+  *startMusic() {
+    for (const [event, roots] of this.startRoots) yield [event, roots.find((id) => !this.isLogic(id))];
   }
   async begin(start) {
     if (start) {
@@ -270,81 +264,6 @@ export class MusicSession {
       if (gen === this.transportGen) this.transitioning = false;
     }
   }
-  // The start event, then the setup values in the same batch so they win
-  // over its immediate actions; its delayed actions are the game's.
-  startCommands() {
-    const sync = this.library ? impliedSync(this.library.segmentId, this.nodes, this.library.sync, this.settings) : this.setupState;
-    return [
-      { type: "postEvent", event: this.startEvent, by: "start" },
-      { type: "setGameSync", groups: { ...sync.groups }, parameters: { ...sync.parameters }, by: "start" },
-    ];
-  }
-  // The game's start-up logic (the start event's delayed actions, the logic
-  // controllers' opening cues) puts the music where a game begins, which
-  // would undo the values the listener set for the start. Those describe the
-  // situation to play, so they are set again. Found by running the start
-  // without audio: { keeps: [{ at, command }], hidden }.
-  //   Usually each value is set again the moment start-up changes it, before
-  //   the music has moved (hidden: null). Where start-up moves the music
-  //   sooner than that, it is left to finish, the values are set again once,
-  //   and playback begins where they are first heard: `hidden` is the time
-  //   before which nothing is played.
-  startup(seed, commands) {
-    const sync = commands[1].groups,
-      mine = this.library ? sync : this.chosen.groups,
-      want = Object.entries(sync).filter(([g, v]) => v != null && Object.hasOwn(mine, g)),
-      plain = { keeps: [], hidden: null };
-    if (!want.length) return plain;
-    const late = Math.max(0, ...eventEffects(this.startEvent, this.nodes).map((e) => e.delayMs || 0)),
-      until = Math.max(STARTUP, fromMs(late) + STARTUP / 4),
-      onMusic = (kind) => (n) => n.kind === kind && n.root === this.musicRoot;
-    const run = () => {
-      const tl = new MusicTimeline({ catalog: this.catalog, seed });
-      for (const c of commands) tl.command(c);
-      return tl;
-    };
-    const undone = (tl) => {
-      const now = tl.engine.gameSync().groups,
-        groups = want.filter(([g, v]) => now[g] !== v);
-      return groups.length ? { type: "setGameSync", groups: Object.fromEntries(groups), by: "keep" } : null;
-    };
-    let tl = run(),
-      moved = false;
-    const keeps = [],
-      saw = (notes) => (moved ||= notes.some(onMusic("transitionCommitted")));
-    for (let t; !moved && (t = tl.next()) != null && t <= until; ) {
-      saw(tl.step().notes);
-      const command = undone(tl);
-      if (!command) continue;
-      if (keeps.length >= KEEPS) moved = true;
-      else {
-        saw(tl.command(command));
-        keeps.push({ kind: "keep", at: tl.time, command });
-      }
-    }
-    if (!moved) return { keeps, hidden: null };
-    tl = run();
-    tl.advance(until);
-    const command = undone(tl);
-    if (!command) return plain;
-    const heard = tl.command(command).some(onMusic("transitionPlanned"));
-    return { keeps: [{ kind: "keep", at: until, command }], hidden: heard ? until : null };
-  }
-  // Where a start is first heard: the chosen piece of a Library handoff, or
-  // the first piece after a hidden start-up. { at, entered, first } or null.
-  arrival(seed, commands, plan, target = null) {
-    const entering = (n) => n.kind === "pieceEntered" && n.root === this.musicRoot && n.voiceKind === "segment",
-      hit = (n) => entering(n) && (target == null || n.segment === target) && (plan.hidden == null || n.at >= plan.hidden);
-    const tl = new MusicTimeline({
-      catalog: this.catalog,
-      seed,
-      commands: [...commands.map((c) => ({ ...c, at: 0 })), ...plan.keeps.map((d) => ({ ...d.command, at: d.at }))],
-    });
-    const p = tl.preview([], { until: (plan.hidden ?? 0) + SEARCH, stop: hit }),
-      n = p.notes.find(hit);
-    if (!n) return null;
-    return { at: p.voices.find((x) => x.id === n.voice).start, entered: n.at, first: !p.notes.some((x) => entering(x) && x !== n) };
-  }
   // Advances to T, making the changes that fall due on the way.
   reach(T) {
     for (let d; (d = this.dueNext()) && d.at <= T; ) {
@@ -366,10 +285,13 @@ export class MusicSession {
     return this.schedule.next(this.record.current());
   }
   open(seed) {
-    const commands = this.startCommands(),
-      found = this.library ? this.search(seed, commands) : null,
-      plan = found?.plan ?? this.startup(seed, commands),
-      at = found ? (found.missed ? null : found) : plan.hidden != null ? this.arrival(seed, commands, plan) : null;
+    const start = { catalog: this.catalog, nodes: this.nodes, event: this.startEvent, root: this.musicRoot },
+      sync = this.library ? impliedSync(this.library.segmentId, this.nodes, this.library.sync, this.settings) : this.setupState,
+      commands = startCommands(this.startEvent, sync),
+      mine = this.library ? commands[1].groups : this.chosen.groups,
+      found = this.library ? handoffStart(start, seed, commands, mine, this.library.segmentId) : null,
+      plan = found?.plan ?? startPlan(start, seed, commands, mine),
+      at = found ? (found.missed ? null : found) : plan.hidden != null ? arrival(start, seed, commands, plan) : null;
     this.clear();
     this.undos = [];
     this.redos = [];
@@ -394,23 +316,6 @@ export class MusicSession {
     else if (this.timeline.next() === this.timeline.time) this.advanceTo(this.timeline.time + 1);
     this.stalled = true;
     this.tick();
-  }
-  // A Library handoff starts where the chosen piece comes up: each seed is
-  // simulated without audio and the soonest wins.
-  search(seed0, commands) {
-    let best = null;
-    for (let k = 0; k < SEEDS; k++) {
-      const seed = (seed0 + k) >>> 0,
-        plan = this.startup(seed, commands),
-        a = this.arrival(seed, commands, plan, this.library.segmentId);
-      if (!a) continue;
-      if (!best || a.at < best.at) best = { seed, plan, at: a.at, entered: a.entered };
-      if (a.first) break;
-    }
-    if (best) return best;
-    // From the top: start-up is heard, so nothing of it may be hidden.
-    const plan = this.startup(seed0, commands);
-    return { seed: seed0, missed: true, plan: plan.hidden == null ? plan : { keeps: [], hidden: null } };
   }
   async playPause() {
     if (this.phase === "setup") return this.begin();
