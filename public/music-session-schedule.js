@@ -1,0 +1,159 @@
+// Scheduled changes: what the session will do itself at a known simulation
+// time, instead of at the playhead now. One shape for three kinds:
+//   { kind, at, heard, command, ... }
+//     at       when the session makes the change (the run loop fires it,
+//              inside a Hold loop or a Finish too)
+//     heard    when the listener hears it: where its transition lands, or
+//              the point itself for a change that only alters the mix
+//     command  the logged command it makes, as previews run it
+//   "pick"   a way on held back for the last decision point of its piece
+//            (entry, option). It belongs to its entry: when the music has
+//            left that entry it goes.
+//   "input"  Game Input changes held back for the next beat, bar or last
+//            decision point (diff, ids: the inputs shown as waiting). A
+//            further change merges into it.
+//   "keep"   a start setting set again where start-up changes it. A newer
+//            edit of the same group takes its place.
+// The listener holds back at most one change, a pick or inputs: the next
+// one, or any move of the playhead, takes its place. Kept start settings
+// stay until they are made or give way. The timing searches below find `at`
+// and `heard` by previewing the change at different times.
+import { MARGIN } from "./music-engine.js";
+import { applySync } from "./music-session-sync.js";
+
+const FINE = 1; // a held-back change is timed to the sample, so it lands on its point
+const byTime = (a, b) => a.at - b.at;
+
+export class Schedule {
+  constructor(changes = []) {
+    this.changes = [...changes].sort(byTime);
+  }
+  // The listener's change held back, or null.
+  get held() {
+    return this.changes.find((c) => c.kind !== "keep") ?? null;
+  }
+  hold(change) {
+    this.release();
+    // Ahead of a kept setting due at the same moment.
+    this.changes = [change, ...this.changes].sort(byTime);
+  }
+  // Drops the listener's change (only if it is of `kind`, when given).
+  release(kind) {
+    const h = this.held;
+    if (h && (!kind || h.kind === kind)) this.take(h);
+  }
+  take(change) {
+    this.changes = this.changes.filter((c) => c !== change);
+  }
+  // Kept start settings give way to a newer value of the same group.
+  giveWay(ids) {
+    this.changes = this.changes.flatMap((c) => {
+      if (c.kind !== "keep") return [c];
+      const groups = Object.entries(c.command.groups).filter(([g]) => !ids.includes(g));
+      return groups.length ? [{ ...c, command: { ...c.command, groups: Object.fromEntries(groups) } }] : [];
+    });
+  }
+  // The next change due, once a pick for an entry the music has left
+  // (`current` is the entry playing) has gone.
+  next(current) {
+    const h = this.held;
+    if (h?.kind === "pick" && current?.index !== h.entry) this.take(h);
+    return this.changes[0] ?? null;
+  }
+  // The option held back for an entry, or null.
+  pickFor(index) {
+    const h = this.held;
+    return h?.kind === "pick" && h.entry === index ? h.option : null;
+  }
+  // The inputs whose change is held back.
+  waiting() {
+    const h = this.held;
+    return new Set(h?.kind === "input" ? h.ids : []);
+  }
+  // `sync` as it will stand once the inputs held back are changed.
+  over(sync) {
+    const h = this.held;
+    return h?.kind === "input" ? applySync(sync, h.diff) : sync;
+  }
+  // The changes due before `until`, as commands a preview can run.
+  preview(until = Infinity) {
+    return this.changes.filter((c) => c.kind !== "keep" && c.at < until).map((c) => ({ ...c.command, at: c.at }));
+  }
+  saved() {
+    return structuredClone(this.changes);
+  }
+}
+
+// ── Timing ───────────────────────────────────────────────────────────────
+// The transition a change made at t would plan on the music lane `root`
+// (where it is heard: `boundary`), or null when it plans none.
+export function planOf(tl, root, command, t) {
+  return (
+    tl.preview([{ ...command, at: t }], { until: t + 1 }).notes.findLast((x) => x.kind === "transitionPlanned" && x.root === root && x.at === t) ??
+    null
+  );
+}
+
+// The last moment a change can be made and still be heard by `limit`,
+// with the transition it then plans; null when now is already too late.
+export function lastPlan(tl, root, command, limit) {
+  const ok = (t) => {
+    const p = planOf(tl, root, command, t);
+    return p && p.boundary <= limit ? p : null;
+  };
+  let lo = tl.time,
+    hi = limit,
+    plan = ok(lo);
+  if (!plan) return null;
+  const top = hi > lo ? ok(hi) : null;
+  if (top) return { at: hi, plan: top };
+  while (hi - lo > FINE) {
+    const mid = Math.floor((lo + hi) / 2),
+      p = ok(mid);
+    if (p) [lo, plan] = [mid, p];
+    else hi = mid;
+  }
+  return { at: lo, plan };
+}
+
+// When to make a change so it is heard at the last point before `limit`:
+// within the stretch that lands there, as near the transition's commit
+// point as it gets, so its audio has its usual time to load. { at, heard },
+// or null when waiting gains nothing.
+export function latest(tl, root, command, limit) {
+  const last = lastPlan(tl, root, command, limit),
+    now = tl.time;
+  if (!last) return null;
+  const B = last.plan.boundary;
+  let a = now,
+    b = last.at;
+  if (planOf(tl, root, command, a)?.boundary === B) b = a;
+  while (b - a > FINE) {
+    const mid = Math.floor((a + b) / 2);
+    if (planOf(tl, root, command, mid)?.boundary >= B) b = mid;
+    else a = mid;
+  }
+  const at = Math.max(b, Math.min(last.at, last.plan.commitAt));
+  return at > now ? { at, heard: B } : null;
+}
+
+// When to make a Game Input change so it is heard at the point `when`
+// names ("beat", "bar", "last"; "now" never waits): { at, heard }, or null
+// for now. A change that moves the music is timed so its transition lands
+// there (one whose rule waits longer anyway is made now); one that only
+// changes the mix is made on the point itself.
+export function inputTiming(tl, root, catalog, when, command) {
+  const now = tl.time,
+    lane = tl.engine.lanes().find((l) => l.root === root),
+    v = lane?.cur ? tl.engine.voices().find((x) => x.id === lane.cur) : null;
+  if (when === "now" || v?.kind !== "segment") return null;
+  const limit = Math.min(v.exitAt, v.stopAt);
+  let point = limit;
+  if (when !== "last")
+    point = Math.min(limit, catalog.gridPoint(v.segment, when === "beat" ? "NextBeat" : "NextBar", v.entryAt, Math.max(now + MARGIN, v.entryAt)));
+  if (point <= now) return null;
+  const plan = planOf(tl, root, command, now);
+  if (!plan) return { at: point, heard: point };
+  if (plan.boundary >= point) return null;
+  return latest(tl, root, command, point);
+}
