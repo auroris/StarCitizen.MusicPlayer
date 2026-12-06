@@ -5,7 +5,7 @@
 // predictions are cached in s.memo.
 import { RATE, toSeconds as sec } from "./music-engine.js";
 import { SEGMENT, createPlaylist, resolve } from "./music-logic.js";
-import { conditions, groupName } from "./music-advisor.js";
+import { conditions, groupName, silenceAt, silenceNote } from "./music-advisor.js";
 import { parameterValue, syncControls } from "./wwise.js";
 import { spaced } from "./library.js";
 import { FINISH } from "./music-session-record.js";
@@ -63,6 +63,7 @@ export function snapshot(s) {
     startEvent: s.startEvent,
     decisionMode: s.mode,
     inputTiming: s.inputWhen,
+    warning: warning(s, sync),
     canUndo: s.undos.length > 0,
     canRedo: s.redos.length > 0,
     conditions: activeConditions.filter((c) => !s.settings.switchGroups?.[c.id]?.points?.length).map((c) => ({ ...c, waiting: waiting.has(c.id) })),
@@ -131,17 +132,32 @@ export function records(entries) {
   }));
 }
 
-// The game levels (parameters) the piece playing, or the first the music
-// would play, responds to, with the ranges of the switches they drive.
-function parameterList(s, activeConditions, sync) {
-  const segs = [];
+// The piece the Game Inputs are about: the one at the playhead, or before
+// the start the first one the set-up leads to.
+function shownSegment(s, sync = s.sync) {
   const e = s.entries[s.at().index];
-  if (e) segs.push(s.segments.get(e.segmentId));
-  else if (s.musicRoot) {
-    const target = resolve(s.musicRoot, s.nodes, s.sync, s.settings).target,
-      first = target && (s.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, s.nodes, () => 0).next());
-    if (first && s.segments.get(first)) segs.push(s.segments.get(first));
-  }
+  if (e) return s.segments.get(e.segmentId) ?? null;
+  if (!s.musicRoot) return null;
+  const target = resolve(s.musicRoot, s.nodes, sync, s.settings).target,
+    first = target && (s.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, s.nodes, () => 0).next());
+  return (first && s.segments.get(first)) || null;
+}
+
+// What the Library says of a cue the game's values silence, for that piece.
+function warning(s, sync) {
+  const segment = shownSegment(s, sync);
+  if (!segment) return "";
+  const key = segment.id + JSON.stringify(sync);
+  if (s.memo.warning?.key !== key) s.memo.warning = { key, text: silenceNote(silenceAt(segment, s.nodes, sync, s.settings), "piece") };
+  return s.memo.warning.text;
+}
+
+// The game levels (parameters) the piece shown responds to, with the ranges
+// of the switches they drive.
+function parameterList(s, activeConditions, sync) {
+  const segs = [],
+    shown = shownSegment(s);
+  if (shown) segs.push(shown);
   const drivers = activeConditions.map((c) => s.settings.switchGroups?.[c.id]).filter((d) => d?.points?.length);
   const key = JSON.stringify([segs.map((x) => x.id), activeConditions.map((c) => c.id)]);
   if (s.memo.parameters?.key !== key) {

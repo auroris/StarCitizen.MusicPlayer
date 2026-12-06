@@ -165,3 +165,57 @@ test("a pick held back shows in the prediction before it is made", async () => {
   assert.equal(c.sync.groups.G, "A");
   assert.notEqual(c.snapshot().nextTrackName, before);
 });
+test("a game input changed in a piece's lead-in leaves the piece in the log", async () => {
+  // a2 follows a1 with half a second of lead-in before its entry cue.
+  for (const playing of [false, true]) {
+    const { c, run, at } = await setup();
+    run(12);
+    assert.deepEqual(ids(c), ["a1", "a2"]);
+    if (!playing) await c.pause();
+    c.seek(1, 0);
+    assert.ok(c.timeline.time < c.entries[1].enteredAt, "before the entry cue");
+    c.setCondition("unused", "changed");
+    assert.deepEqual(ids(c), ["a1", "a2"], "the piece is still there");
+    const s = c.snapshot();
+    assert.equal(s.current.index, 1);
+    near(s.current.position, 0, "and the playhead where it was", 0.06);
+    assert.equal(c.sync.groups.unused, "changed", "with the change made there");
+    assert.equal(commandsBy(c, "input")[0].at < c.entries[1].enteredAt, true);
+    c.setCondition("unused", "again");
+    assert.deepEqual(ids(c), ["a1", "a2"], "a second change too");
+    if (!playing) await c.playPause();
+    run(at() + 3);
+    assert.deepEqual(ids(c), ["a1", "a2"], "and it enters once when played");
+    assert.equal(c.snapshot().current.index, 1);
+  }
+});
+test("the Library's warning shows when the inputs silence the piece or some of its layers", async () => {
+  const volume = (group, state, db) => ({
+    AkStateGroupChunk: {
+      ulStateGroupID: group,
+      pStates: { AkState: [{ ulStateID: state, "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: String(db) } } } }] },
+    },
+  });
+  const muting = (w) => {
+    w.nodes.PA.pStateChunks = volume("Z", "mute", -96);
+    w.nodes.ta1 = { pStateChunks: volume("Y", "thin", -96) };
+  };
+  // The inputs the session starts with silence its first piece.
+  const { c, run } = await setup(muting, { before: (s) => s.setCondition("Z", "mute") });
+  assert.equal(c.snapshot().warning, "The game silences this piece at these values.");
+  run(1);
+  c.setCondition("Z", null);
+  assert.equal(c.snapshot().warning, "");
+  c.setCondition("Y", "thin");
+  assert.equal(c.snapshot().warning, "1 of 1 layers silent at these values");
+  // A change still held back already counts: it is what the inputs will be.
+  c.setCondition("Y", null);
+  c.setInputTiming("bar");
+  c.setCondition("Z", "mute");
+  assert.equal(c.sync.groups.Z, undefined);
+  assert.equal(c.snapshot().warning, "The game silences this piece at these values.");
+  // Before the start it is about the first piece the set-up leads to.
+  c.reset();
+  assert.equal(c.phase, "setup");
+  assert.equal(c.snapshot().warning, "The game silences this piece at these values.");
+});

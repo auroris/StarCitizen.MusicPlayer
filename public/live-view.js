@@ -289,8 +289,12 @@ export function createLiveView(handlers) {
     patchIdleToggle();
   };
   const begin = button("Begin", () => handlers.onBegin(), "primary live-begin");
+  // As in the Library: the game's values silence the piece, or some layers.
+  const warning = el("span", "", "live-setup-note");
+  warning.setAttribute("role", "status");
   setupHead.append(
     el("h2", "Game Inputs"),
+    warning,
     modeWrap,
     timingWrap,
     startWrap,
@@ -658,6 +662,8 @@ export function createLiveView(handlers) {
     if (!s.entries.length) ways.hide();
     ways.update(s);
 
+    setText(warning, s.warning ?? "");
+    warning.hidden = !s.warning;
     mode.set(s.decisionMode ?? "auto");
     timing.set(s.inputTiming ?? "now");
     timingWrap.hidden = s.phase === "setup";
