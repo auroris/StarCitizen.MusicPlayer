@@ -1,7 +1,7 @@
 from lib import *
 import re, json
 
-f = open(base / "PTU/Data.p4k", "rb")
+f = open(base / channel / "Data.p4k", "rb")
 e = z._EndRecData(f)
 f.seek(e[6])
 b = f.read(e[5])

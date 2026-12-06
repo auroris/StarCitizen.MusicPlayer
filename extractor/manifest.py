@@ -45,7 +45,8 @@ def version(build):
 standalone = [q for q in c if "audio" in q]
 manifest = dict(
     build=version(channel),
-    comparisonBuild=version("LIVE"),
+    channel=channel,
+    comparisonBuild=version(comparison) if comparison else None,
     events="cues.json",
     segments="segments.json",
     objects="nodes.json",

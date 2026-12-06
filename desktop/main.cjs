@@ -50,10 +50,19 @@ function run(command, args, progress) {
     child.stderr.on("data", (chunk) => {
       tail = (tail + chunk).slice(-1800);
     });
-    child.stdout.on("data", (chunk) => {
-      for (const line of String(chunk).split(/\r?\n/))
-        if (line.startsWith("Extracting:")) progress?.(line.slice(11));
-    });
+    require("node:readline")
+      .createInterface({ input: child.stdout })
+      .on("line", (line) => {
+        if (line.startsWith("Extracting: "))
+          progress?.({ step: line.slice("Extracting: ".length) });
+        const match = /^Recordings: (\d+)\/(\d+)$/.exec(line);
+        if (match)
+          progress?.({
+            step: "desktop_media",
+            done: Number(match[1]),
+            total: Number(match[2]),
+          });
+      });
     child.on("error", reject);
     child.on("close", (code) => {
       children.delete(child);
@@ -93,17 +102,7 @@ async function directoryHash(file, size) {
     await f.close();
   }
 }
-async function identify(dir) {
-  const channel = path.basename(dir).toUpperCase();
-  let folder = dir;
-  if (!["LIVE", "PTU"].includes(channel)) {
-    folder = path.join(dir, "PTU");
-    try {
-      await fs.access(path.join(folder, "Data.p4k"));
-    } catch {
-      folder = path.join(dir, "LIVE");
-    }
-  }
+async function identify(folder) {
   const archive = path.join(folder, "Data.p4k");
   const [stat, manifest] = await Promise.all([
     fs.stat(archive),
@@ -144,7 +143,7 @@ handle("install", async (choose) => {
   let dir;
   if (choose) {
     const result = await dialog.showOpenDialog(window, {
-      title: "Choose StarCitizen, LIVE or PTU",
+      title: "Choose the folder containing Data.p4k",
       properties: ["openDirectory"],
     });
     if (result.canceled) return null;
@@ -153,11 +152,7 @@ handle("install", async (choose) => {
     try {
       dir = JSON.parse(await fs.readFile(settings(), "utf8"));
     } catch {
-      dir = path.join(
-        process.env.ProgramFiles || String.raw`C:\Program Files`,
-        "Roberts Space Industries",
-        "StarCitizen",
-      );
+      return null;
     }
   }
   const next = await identify(dir);
@@ -193,8 +188,7 @@ handle("index", async (key) => {
         dest,
       ],
       (step) => {
-        if (!window.isDestroyed())
-          window.webContents.send("progress", step.trim());
+        if (!window.isDestroyed()) window.webContents.send("progress", step);
       },
     );
     if ((await identify(install.folder)).key !== key)

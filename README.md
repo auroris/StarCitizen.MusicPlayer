@@ -11,7 +11,7 @@ npm ci
 npm run desktop
 ```
 
-The standard LIVE installation is `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. On first launch the desktop app checks the standard StarCitizen folder. For a custom location, use **Choose install**. Selecting a parent prefers PTU when available. Use **Choose install** and select LIVE or PTU directly to use that channel. The first run downloads the local parsing tools if needed and indexes the installed archive. Keep the game install available during indexing and playback.
+On first launch select **Choose install** and pick the exact folder containing `Data.p4k`. The app remembers your selection. Use **Change install** to switch folders. The first run downloads the local parsing tools if needed and indexes the installed archive. The indexing bar shows completed stages and the recording count. Keep the game install available during indexing and playback.
 
 The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. A changed installation gets a new index, which replaces the previous one for that install after a successful build.
 
@@ -36,16 +36,16 @@ The extraction commands target **Windows x64** and require Python 3.12 on PATH a
 # Optional: download the pinned extraction tools ahead of time
 npm run extract:setup
 
-# Auto-detect PTU and export to ../Music/PTU
-npm run extract
+# Export the selected folder to ../Music/<folder name>
+npm run extract -- --install 'E:\Games\StarCitizen\LIVE'
 
 # Custom install and output folders
-npm run extract -- --install 'E:\Games\StarCitizen' --output 'E:\Soundtracks\PTU'
+npm run extract -- --install 'E:\Games\StarCitizen\PTU' --output 'E:\Soundtracks\PTU'
 $env:SC_MUSIC_CATALOG = 'E:\Soundtracks\PTU'
 npm run start
 ```
 
-The install path can point to the parent of PTU or PTU itself. A sibling LIVE archive supplies a comparison when present. Extraction reconstructs the catalog, original WEMs, playable FLAC and multichannel WAV files, standalone jukebox recordings, decoded DataCore music logic, XML bindings, soundbank hierarchy, and build diff. The parser targets the local 5.0 PTU archive layout. Changed game formats may require an extractor update.
+The install path must directly contain Data.p4k. For a build comparison, pass a second folder explicitly with `--compare`. Extraction reconstructs the catalog, original WEMs, playable FLAC and multichannel WAV files, standalone jukebox recordings, decoded DataCore music logic, XML bindings, soundbank hierarchy, and build diff. The parser targets the local 5.0 PTU archive layout. Changed game formats may require an extractor update.
 
 ## Listening
 

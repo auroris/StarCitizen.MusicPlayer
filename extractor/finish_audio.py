@@ -2,7 +2,7 @@ from lib import *
 import json, subprocess, concurrent.futures as cf, wave, shutil
 
 f, a = index()
-lf, live = index("LIVE") if (base / "LIVE/Data.p4k").is_file() else (None, {})
+lf, live = index(comparison) if comparison else (None, {})
 by = {
     pathlib.PurePosixPath(p).stem: p for p in a if p.endswith(".wem") and "/Media/" in p
 }

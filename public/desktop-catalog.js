@@ -15,20 +15,18 @@ export async function desktopCatalog(status) {
     try {
       if (await api.install(true)) location.reload();
     } catch (e) {
-      status(
-        "Choose StarCitizen or a LIVE or PTU folder containing Data.p4k. " +
-          e.message,
-      );
+      status("Select the folder that directly contains Data.p4k. " + e.message);
     }
   };
   let source;
   try {
     source = await api.install(false);
   } catch {
-    throw Error(
-      "Choose your StarCitizen, LIVE or PTU folder to open its music library.",
-    );
+    throw Error("Choose the folder that directly contains Data.p4k.");
   }
+  if (!source)
+    throw Error("Choose the folder that directly contains Data.p4k.");
+  choose.textContent = "Change install";
   choose.disabled = true;
   const steps = {
     unpack: "Reading music definitions",
@@ -41,9 +39,32 @@ export async function desktopCatalog(status) {
     finalize: "Resolving triggers",
     manifest: "Saving the library",
   };
-  api.progress((step) =>
-    status(source.channel + " · " + (steps[step] || step)),
-  );
+  const bar = document.createElement("progress");
+  bar.id = "index-progress";
+  bar.setAttribute("aria-label", "Indexing music library");
+  const stages = Object.keys(steps);
+  bar.max = stages.length;
+  api.progress(({ step, done, total }) => {
+    const completed = stages.indexOf(step);
+    if (completed < 0) return;
+    bar.value = completed + (total ? done / total : 0);
+    const count = Number.isInteger(done)
+      ? " · " +
+        done.toLocaleString() +
+        " of " +
+        total.toLocaleString() +
+        " recordings"
+      : "";
+    status(
+      steps[step] +
+        " · " +
+        completed +
+        " of " +
+        stages.length +
+        " stages finished" +
+        count,
+    );
+  });
   let db;
   try {
     db = await openIndex();
@@ -58,7 +79,10 @@ export async function desktopCatalog(status) {
     let catalog = cached?.key === source.key ? cached.catalog : null;
     if (!catalog) {
       status("Building the " + source.channel + " music index…");
+      document.querySelector("#status").before(bar);
       catalog = await api.index(source.key);
+      bar.value = bar.max;
+      status("Saving the index");
       await new Promise((resolve, reject) => {
         const tx = db.transaction("catalog", "readwrite"),
           store = tx.objectStore("catalog");
@@ -70,6 +94,7 @@ export async function desktopCatalog(status) {
     await api.mount(source.key, catalog.entries);
     return { ...catalog, channel: source.channel };
   } finally {
+    bar.remove();
     db?.close();
     choose.disabled = false;
   }

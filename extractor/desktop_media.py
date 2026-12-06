@@ -69,7 +69,11 @@ for id in json.loads(pathlib.Path("selectedmedia.json").read_text()):
     entries["audio/" + id + ".wav"] = entry
     jobs.append((id, path, entry))
 with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-    metadata.update(pool.map(inspect, jobs))
+    print(f"Recordings: 0/{len(jobs)}", flush=True)
+    for done, (id, info) in enumerate(pool.map(inspect, jobs), 1):
+        metadata[id] = info
+        if done % 10 == 0 or done == len(jobs):
+            print(f"Recordings: {done}/{len(jobs)}", flush=True)
 for p in files:
     if p.startswith("mods/JukeboxMusic/") and p.endswith(".ogg"):
         entries["sources/" + p] = descriptor(p)

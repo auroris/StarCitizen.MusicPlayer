@@ -58,7 +58,7 @@ save("cues.json", c)
 if os.getenv("SC_INDEX_ONLY"):
     sys.exit(0)
 f, a = index()
-lf, la = index("LIVE") if (base / "LIVE/Data.p4k").is_file() else (None, {})
+lf, la = index(comparison) if comparison else (None, {})
 
 
 def items(data):

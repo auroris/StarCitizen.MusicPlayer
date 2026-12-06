@@ -1,4 +1,4 @@
-"""Prepare pinned extraction tools and publish a fresh PTU catalog."""
+"""Prepare pinned extraction tools and build a catalog from the selected game install."""
 
 import argparse
 import hashlib
@@ -13,18 +13,14 @@ from zipfile import ZipFile
 source = Path(__file__).resolve().parent
 tools = source.parent / ".extract-tools"
 parser = argparse.ArgumentParser(description=__doc__)
-standard_install = (
-    Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-    / "Roberts Space Industries"
-    / "StarCitizen"
-)
-parser.add_argument("--install", type=Path, default=standard_install)
-parser.add_argument(
-    "--output", type=Path, default=source.parent.parent / "Music" / "PTU"
-)
+parser.add_argument("--install", type=Path, help="Folder containing Data.p4k")
+parser.add_argument("--output", type=Path)
 parser.add_argument("--setup", action="store_true")
 parser.add_argument(
     "--index-only", action="store_true", help="Build a desktop playback index"
+)
+parser.add_argument(
+    "--compare", type=Path, help="Optional second install folder for export diffs"
 )
 args = parser.parse_args()
 tools.mkdir(exist_ok=True)
@@ -76,17 +72,16 @@ def setup():
 if args.setup:
     setup()
     sys.exit()
-install = args.install.resolve()
-channel = "PTU"
-if args.index_only and install.name.upper() in {"PTU", "LIVE"}:
-    channel, install = install.name.upper(), install.parent
-elif install.name.upper() == "PTU":
-    install = install.parent
-elif args.index_only and not (install / "PTU/Data.p4k").is_file():
-    channel = "LIVE"
-if not (install / channel / "Data.p4k").is_file():
-    sys.exit(f"Expected {channel}/Data.p4k under --install")
-dest = args.output.resolve()
+if args.install is None:
+    parser.error("--install must specify the folder containing Data.p4k")
+folder = args.install.resolve()
+if not (folder / "Data.p4k").is_file():
+    parser.error(f"Data.p4k was not found in {folder}")
+comparison = args.compare.resolve() if args.compare else None
+if comparison and not (comparison / "Data.p4k").is_file():
+    parser.error(f"Data.p4k was not found in {comparison}")
+channel, install = folder.name, folder.parent
+dest = (args.output or source.parent.parent / "Music" / channel).resolve()
 if dest.exists():
     sys.exit(
         f"Catalog destination already exists: {dest}. Choose an unused --output folder."
@@ -102,6 +97,7 @@ with tempfile.TemporaryDirectory(prefix=".music-extract-", dir=dest.parent) as t
         os.environ,
         SC_INSTALL=str(install),
         SC_CHANNEL=channel,
+        SC_COMPARE=str(comparison) if comparison else "",
         SC_OUTPUT=str(stage),
         PYTHONPATH=str(tools / "deps"),
         SC_TOOLS=str(tools),

@@ -5,7 +5,8 @@ base = pathlib.Path(os.environ["SC_INSTALL"])
 out = pathlib.Path(os.environ["SC_OUTPUT"])
 
 
-channel = os.environ.get("SC_CHANNEL", "PTU")
+channel = os.environ["SC_CHANNEL"]
+comparison = os.environ.get("SC_COMPARE")
 
 
 def index(build=channel):

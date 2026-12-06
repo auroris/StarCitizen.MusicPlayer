@@ -395,6 +395,7 @@ async function init() {
   } else {
     const manifest = await get("catalog.json");
     build = manifest.build;
+    channel = manifest.channel ?? channel;
     [cues, media, nodes, data] = await Promise.all(
       [
         manifest.events,
@@ -431,7 +432,7 @@ async function init() {
         ? Math.max(0, player.ctx.currentTime - v.start + v.offset)
         : 0;
     const time = $(".time"),
-      bar = $("progress");
+      bar = $("#detail progress");
     if (time)
       time.textContent =
         clock(dt) +
