@@ -12,10 +12,12 @@
 //                          null (the latest render call clears it)
 //
 // The mix settings (state transitions, parameter defaults) are read from
-// player.settings, the game sync in force from player.sync.
+// player.settings, the game sync in force from player.sync. A game sync's
+// glides (parameters moving over time, MusicEngine.gameSync()) reach the
+// player with their times on the audio clock, as Player.gameSync expects.
 import { Player } from "./engine.js";
 import { LEAD, MARGIN, RATE, toSeconds } from "./music-engine.js";
-import { amplitude, ancestors, syncDb } from "./wwise.js";
+import { amplitude, ancestors, syncAt, syncDb } from "./wwise.js";
 
 const AHEAD = toSeconds(LEAD), // audio nodes are created this long before they sound
   SOONEST = toSeconds(MARGIN), // how soon after now a late voice starts
@@ -51,6 +53,13 @@ function automate(param, points, now) {
     if (t > t0)
       if (jump) param.setValueAtTime(v, t);
       else param.linearRampToValueAtTime(v, t);
+}
+// A game sync with its glide times (samples) mapped through `time`.
+function timedGlides(sync, time) {
+  if (!sync?.glides) return sync;
+  const glides = {};
+  for (const [id, g] of Object.entries(sync.glides)) glides[id] = { ...g, start: time(g.start), end: time(g.end) };
+  return { ...sync, glides };
 }
 // A voice's envelope in samples, silent from its stop when that cuts the piece.
 function envelope(v) {
@@ -233,16 +242,21 @@ export class MusicHost {
   }
 
   // ── The mix ────────────────────────────────────────────────────────────
+  // `sync` as MusicEngine.gameSync() gives it; glide times become audio time.
   gameSync(sync, { immediate = false } = {}) {
     try {
+      sync = timedGlides(sync, (t) => this.seconds(t));
       if (!immediate) return void this.player.gameSync(sync);
       this.player.sync = sync;
       const now = this.now(),
         settings = this.player.settings;
       for (const { voice } of this.sounding.values()) {
         if (voice.custom) continue;
-        for (const [id, fader] of voice.faders ?? [])
-          fader.set(amplitude(syncDb(id, this.nodes, sync, settings)), now);
+        for (const [id, fader] of voice.faders ?? []) {
+          fader.set(amplitude(syncDb(id, this.nodes, syncAt(sync, now), settings)), now);
+          const path = this.player.glidePath?.(id, sync, now);
+          if (path) fader.follow(path, now);
+        }
       }
     } catch (e) {
       this.report(e, null, "Something went wrong: " + (e?.message ?? e));
@@ -251,7 +265,7 @@ export class MusicHost {
   layers(voiceId) {
     const s = this.sounding.get(voiceId);
     if (!s?.voice) return null;
-    const sync = this.player.sync,
+    const sync = syncAt(this.player.sync, this.now()),
       settings = this.player.settings;
     const lineage = ancestors(s.segment, this.nodes).reduce(
       (sum, id) => sum + syncDb(id, this.nodes, sync, settings),
@@ -372,7 +386,7 @@ export class MusicHost {
         k = 0;
       r.sync = running;
       const change = ({ at: t, sync }) => {
-        running = sync;
+        running = sync = timedGlides(sync, at);
         if (typeof r.gameSync === "function") r.gameSync(sync, at(t));
         else r.sync = sync;
       };
