@@ -3,7 +3,7 @@
 // offers, sync values that reach a chosen piece, CIG's silent logic
 // controllers, setup events, scope selectors and the global start event.
 // None of this is something Wwise itself does; that lives in music-logic.js.
-import { NONE, ancestors, groupValue, list } from "./wwise.js";
+import { NONE, ancestors, groupValue, list, syncDb } from "./wwise.js";
 import { valueLabel } from "./library.js";
 import {
   MUSIC,
@@ -17,6 +17,25 @@ import {
   groupsOf,
   resolve,
 } from "./music-logic.js";
+
+// How much of a piece the game's values silence: everything (a volume on its
+// lineage is at the floor), or some of the layers that have audio.
+const SILENT = -90;
+export function silenceAt(segment, nodes, sync, settings) {
+  const playing = (segment?.tracks ?? []).filter((t) => t.clips.length),
+    lineage = ancestors(segment.id, nodes).reduce((sum, id) => sum + syncDb(id, nodes, sync, settings), 0);
+  return {
+    silenced: lineage <= SILENT,
+    silent: playing.filter((t) => syncDb(t.id, nodes, sync, settings) <= SILENT).length,
+    total: playing.length,
+  };
+}
+export const silenceNote = (s, what = "cue") =>
+  s.silenced
+    ? "The game silences this " + what + " at these values."
+    : s.silent
+      ? s.silent + " of " + s.total + " layers silent at these values"
+      : "";
 
 export function groupName(id, settings) {
   const name = settings?.names?.[id];

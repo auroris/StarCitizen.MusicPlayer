@@ -25,6 +25,8 @@ import {
   initialSync,
   logicOnly,
   setupBundles,
+  silenceAt,
+  silenceNote,
   startEvents,
 } from "./music-advisor.js";
 import { list, parameterValue, syncControls } from "./wwise.js";
@@ -1339,15 +1341,28 @@ export class MusicSession {
       })),
     }));
   }
-  parameterList(activeConditions) {
-    const segs = [];
+  // The piece the Game Inputs are about: the one at the playhead, or before
+  // the start the first one the set-up leads to.
+  shownSegment(sync = this.sync) {
     const e = this.entries[this.at().index];
-    if (e) segs.push(this.segments.get(e.segmentId));
-    else if (this.musicRoot) {
-      const target = resolve(this.musicRoot, this.nodes, this.sync, this.settings).target,
-        first = target && (this.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, this.nodes, () => 0).next());
-      if (first && this.segments.get(first)) segs.push(this.segments.get(first));
-    }
+    if (e) return this.segments.get(e.segmentId) ?? null;
+    if (!this.musicRoot) return null;
+    const target = resolve(this.musicRoot, this.nodes, sync, this.settings).target,
+      first = target && (this.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, this.nodes, () => 0).next());
+    return (first && this.segments.get(first)) || null;
+  }
+  // What the Library says of a cue the game's values silence, for that piece.
+  warning(sync) {
+    const segment = this.shownSegment(sync);
+    if (!segment) return "";
+    const key = segment.id + JSON.stringify(sync);
+    if (this.memo.warning?.key !== key) this.memo.warning = { key, text: silenceNote(silenceAt(segment, this.nodes, sync, this.settings), "piece") };
+    return this.memo.warning.text;
+  }
+  parameterList(activeConditions) {
+    const segs = [],
+      shown = this.shownSegment();
+    if (shown) segs.push(shown);
     const drivers = activeConditions.map((c) => this.settings.switchGroups?.[c.id]).filter((d) => d?.points?.length);
     const key = JSON.stringify([segs.map((s) => s.id), activeConditions.map((c) => c.id)]);
     if (this.memo.parameters?.key !== key) {
@@ -1425,6 +1440,7 @@ export class MusicSession {
       startEvent: this.startEvent,
       decisionMode: this.mode,
       inputTiming: this.inputWhen,
+      warning: this.warning(sync),
       canUndo: this.undos.length > 0,
       canRedo: this.redos.length > 0,
       conditions: activeConditions

@@ -1,7 +1,7 @@
 import { el, button, clean } from "./ui.js";
-import { ancestors, syncControls, syncDb } from "./wwise.js";
+import { syncControls } from "./wwise.js";
+import { silenceAt, silenceNote } from "./music-advisor.js";
 
-const SILENT = -90;
 const trim = (value) => String(Number(value.toPrecision(4)));
 
 // The controls for what the game changes while this segment plays: its state
@@ -30,22 +30,9 @@ export function gameSyncView(
   const playLiveBtn = onPlayInMusicLogic
     ? button("Play in Music Logic", onPlayInMusicLogic)
     : null;
-  const playing = (segment.tracks ?? []).filter((t) => t.clips.length);
   function describe() {
     if (playLiveBtn) playLiveBtn.hidden = !canPlay();
-    const lineage = ancestors(segment.id, nodes).reduce(
-      (sum, id) => sum + syncDb(id, nodes, current, settings),
-      0,
-    );
-    const silent = playing.filter(
-      (t) => syncDb(t.id, nodes, current, settings) <= SILENT,
-    ).length;
-    note.textContent =
-      lineage <= SILENT
-        ? "The game silences this cue at these values."
-        : silent
-          ? silent + " of " + playing.length + " layers silent at these values"
-          : "";
+    note.textContent = silenceNote(silenceAt(segment, nodes, current, settings));
   }
   function change(kind, id, value) {
     const next = {
