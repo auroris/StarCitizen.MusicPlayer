@@ -334,8 +334,9 @@ export function createLiveView(handlers) {
     r.tags = el("span", "", "live-tags");
     r.holding = el("span", "holding", "live-tag hold");
     r.holding.title = "Repeating until you pick";
+    r.fading = el("span", "Fading out", "live-tag");
     r.layers = el("span", "", "live-layers");
-    r.tags.append(r.holding, r.layers);
+    r.tags.append(r.holding, r.fading, r.layers);
     head.append(r.num, r.name, r.path, r.tags);
     const seekRow = el("div", "", "live-entry-seek");
     const track = el("div", "", "live-seek-wrap");
@@ -391,6 +392,7 @@ export function createLiveView(handlers) {
     setText(r.path, path);
     r.path.title = path;
     r.holding.hidden = !e.holding;
+    r.fading.hidden = !e.fading;
     setText(r.layers, layersLabel(e.layers));
     if (r.seek.set(e.position, e.duration))
       setText(r.time, timeLabel(e.position, e.duration));

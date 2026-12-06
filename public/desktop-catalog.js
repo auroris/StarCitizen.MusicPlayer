@@ -1,5 +1,6 @@
 import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "./index-snapshot.js";
 import { versionStore } from "./version-store.js";
+import { renderVersionManager, sortVersions } from "./version-manager-view.js";
 import { download } from "./downloads.js";
 import { $ } from "./ui.js";
 
@@ -74,88 +75,262 @@ async function indexInstall(api, source, status) {
 export async function desktopCatalog(status) {
   const api = window.desktopMusic;
   const db = await versionStore();
-  const dialog = $("#version-manager"), version = $("#library-version"), compare = $("#compare-index");
-  const note = $("#version-status"), manage = $("#manage-versions"), file = $("#index-file");
+  const dialog = $("#version-manager");
+  const manage = $("#manage-versions");
+  const buildBadge = $("#build");
+  const file = $("#index-file");
+  const els = {
+    count: $("#version-count"),
+    populated: $("#vm-populated"),
+    empty: $("#vm-empty"),
+    list: $("#version-list"),
+    compareSummary: $("#vm-compare-summary"),
+    clearCompare: $("#clear-compare"),
+    openBtn: $("#open-version"),
+    status: $("#version-status"),
+  };
   const activeKey = "sc-music-active-version";
-  const comparisonKey = id => "sc-music-compare-" + id;
+  const comparisonKey = (id) => "sc-music-compare-" + id;
   let active = JSON.parse(localStorage.getItem(activeKey) || "{}");
-  let versions = await db.versions(), installs = await db.installs();
-  let current, onCompare;
-  const defaultBase = id => localStorage.getItem(comparisonKey(id)) ??
-    installs.find(item => item.id === id && item.previous)?.previous ?? "";
-  function populateComparison() {
-    const choices = versions.filter(item => item.id !== version.value);
-    compare.replaceChildren(new Option("No comparison", ""),
-      ...choices.map(item => new Option(item.label, item.id)));
-    const base = defaultBase(version.value);
-    compare.value = choices.some(item => item.id === base) ? base : "";
-    compare.disabled = !choices.length;
-    $("#open-version").disabled = $("#export-index").disabled = !version.value;
+  let versions = await db.versions(),
+    installs = await db.installs();
+  let current,
+    onCompare,
+    source;
+  let selectedId = "",
+    compareId = "",
+    appliedCompareId = "",
+    statusMessage = "",
+    statusTone = "";
+
+  const defaultBase = (id) => {
+    if (!id) return "";
+    const stored = localStorage.getItem(comparisonKey(id));
+    if (stored !== null) return stored;
+    return installs.find((item) => item.id === id && item.previous)?.previous ?? "";
+  };
+
+  function resolvedCompareFor(id) {
+    const base = defaultBase(id);
+    return versions.some((item) => item.id === base && item.id !== id) ? base : "";
   }
-  function populate(id) {
-    versions.sort((a, b) => b.label.localeCompare(a.label, undefined, { numeric: true }));
-    version.replaceChildren(...versions.map(item => new Option(item.label, item.id)));
-    if (versions.some(item => item.id === id)) version.value = id;
-    populateComparison();
+
+  function setDialogStatus(message, tone = "") {
+    statusMessage = message;
+    statusTone = tone;
   }
+
+  function renderDialog() {
+    renderVersionManager(
+      els,
+      {
+        versions,
+        installs,
+        activeId: active.id || "",
+        activeFolder: active.folder || "",
+        audioAvailable: Boolean(source),
+        selectedId,
+        compareId,
+        appliedCompareId,
+        hasLibrary: Boolean(onCompare),
+        statusMessage,
+        statusTone,
+      },
+      {
+        onSelect(id) {
+          if (selectedId === id) return;
+          selectedId = id;
+          compareId = resolvedCompareFor(id);
+          setDialogStatus("");
+          renderDialog();
+        },
+        onActivate(id) {
+          selectedId = id;
+          compareId = resolvedCompareFor(id);
+          commitSelection();
+        },
+        onToggleCompare(id) {
+          if (id === selectedId) return;
+          compareId = compareId === id ? "" : id;
+          setDialogStatus("");
+          renderDialog();
+        },
+        onExport(id, label) {
+          run(async () => {
+            const data = await db.get(id);
+            if (!data) throw Error("Saved music index is unavailable.");
+            const url = URL.createObjectURL(
+              new Blob([JSON.stringify(data)], { type: "application/json" }),
+            );
+            download(url, "Music index " + label + ".json");
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            setDialogStatus("Exported " + label, "info");
+            renderDialog();
+          });
+        },
+        onRemove(id, label) {
+          if (id === active.id) return;
+          run(async () => {
+            await db.remove(id);
+            localStorage.removeItem(comparisonKey(id));
+            for (const item of versions) {
+              if (localStorage.getItem(comparisonKey(item.id)) === id) {
+                localStorage.removeItem(comparisonKey(item.id));
+              }
+            }
+            versions = await db.versions();
+            installs = await db.installs();
+            if (compareId === id) compareId = "";
+            if (selectedId === id) {
+              const sorted = sortVersions(versions);
+              selectedId =
+                versions.some((v) => v.id === active.id)
+                  ? active.id
+                  : (sorted[0]?.id ?? "");
+              compareId = resolvedCompareFor(selectedId);
+            }
+            if (appliedCompareId === id && onCompare) {
+              await applyComparison();
+            }
+            setDialogStatus("Removed " + label);
+            renderDialog();
+          });
+        },
+      },
+    );
+  }
+
   function openManager() {
-    populate(active.id);
-    note.textContent = versions.length ? "" : "Add an installation or import a music index.";
-    dialog.showModal();
+    const sorted = sortVersions(versions);
+    selectedId = versions.some((item) => item.id === active.id)
+      ? active.id
+      : (sorted[0]?.id ?? "");
+    compareId = resolvedCompareFor(selectedId);
+    setDialogStatus("");
+    renderDialog();
+    if (!dialog.open) dialog.showModal();
   }
+
   // Disable actions while the selected file or installation is being processed.
   async function run(action) {
     dialog.inert = true;
-    try { await action(); }
-    catch (e) { note.textContent = e.message; }
-    finally { dialog.inert = false; }
+    try {
+      await action();
+    } catch (e) {
+      setDialogStatus(e.message, "error");
+      renderDialog();
+    } finally {
+      dialog.inert = false;
+    }
   }
-  manage.hidden = false;
-  manage.onclick = openManager;
-  version.onchange = populateComparison;
-  $("#close-versions").onclick = () => dialog.close();
-  $("#import-index").onclick = () => file.click();
-  file.onchange = () => run(async () => {
-    const selected = file.files[0];
-    file.value = "";
-    if (!selected) return;
-    const info = await db.save(parseSnapshot(await selected.text()));
+
+  async function importFile(selectedFile) {
+    if (!selectedFile) return;
+    const info = await db.save(parseSnapshot(await selectedFile.text()));
     versions = await db.versions();
-    populate(info.id);
-    note.textContent = "Imported " + info.label;
-  });
-  $("#export-index").onclick = () => run(async () => {
-    const data = await db.get(version.value);
-    const name = version.selectedOptions[0].textContent;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
-    download(url, "Music index " + name + ".json");
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  });
+    selectedId = info.id;
+    compareId = resolvedCompareFor(info.id);
+    setDialogStatus("Imported " + info.label, "info");
+    renderDialog();
+  }
+
   function reopen(selection) {
     localStorage.setItem(activeKey, JSON.stringify(selection));
     location.reload();
   }
-  $("#add-install").onclick = () => run(async () => {
-    const source = await api.install(true);
-    if (source) reopen({ folder: source.folder });
-  });
+
+  function addInstall() {
+    return run(async () => {
+      const picked = await api.install(true);
+      if (picked) reopen({ folder: picked.folder });
+    });
+  }
+
   async function applyComparison() {
-    const id = defaultBase(active.id);
-    const info = versions.find(item => item.id === id && id !== active.id);
+    const id = resolvedCompareFor(active.id);
+    const info = versions.find((item) => item.id === id && id !== active.id);
     const older = info ? await db.get(id) : null;
+    appliedCompareId = older ? id : "";
     $("#index-comparison").hidden = !older;
-    $("#comparison-label").textContent = info ? "Compared with " + info.label : "";
+    $("#comparison-label").textContent = info
+      ? "Compared with " + info.label
+      : "";
     if (!older) $("#added-only").checked = false;
     onCompare(older);
   }
-  $("#open-version").onclick = () => run(async () => {
-    localStorage.setItem(comparisonKey(version.value), compare.value);
-    if (version.value !== active.id || !onCompare) return reopen({ id: version.value });
-    await applyComparison();
-    dialog.close();
+
+  function commitSelection() {
+    return run(async () => {
+      if (!selectedId) return;
+      localStorage.setItem(comparisonKey(selectedId), compareId);
+      if (selectedId !== active.id || !onCompare) {
+        return reopen({ id: selectedId });
+      }
+      if (compareId !== appliedCompareId) {
+        await applyComparison();
+      }
+      dialog.close();
+    });
+  }
+
+  manage.hidden = false;
+  manage.onclick = openManager;
+  if (buildBadge) {
+    buildBadge.classList.add("version-trigger");
+    buildBadge.title = "Manage versions";
+    buildBadge.onclick = () => {
+      if (!manage.disabled) openManager();
+    };
+  }
+
+  $("#close-versions").onclick = () => dialog.close();
+  $("#close-versions-x").onclick = () => dialog.close();
+  $("#add-install").onclick = addInstall;
+  $("#empty-add-install").onclick = addInstall;
+  $("#import-index").onclick = () => file.click();
+  $("#empty-import-index").onclick = () => file.click();
+  $("#clear-compare").onclick = () => {
+    compareId = "";
+    setDialogStatus("");
+    renderDialog();
+  };
+  $("#open-version").onclick = commitSelection;
+
+  file.onchange = () =>
+    run(async () => {
+      const selected = file.files[0];
+      file.value = "";
+      await importFile(selected);
+    });
+
+  let dragDepth = 0;
+  dialog.addEventListener("dragenter", (event) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    dragDepth++;
+    dialog.classList.add("is-drop-target");
+  });
+  dialog.addEventListener("dragover", (event) => {
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+  });
+  dialog.addEventListener("dragleave", () => {
+    if (dragDepth > 0) dragDepth--;
+    if (!dragDepth) dialog.classList.remove("is-drop-target");
+  });
+  dialog.addEventListener("drop", (event) => {
+    dragDepth = 0;
+    dialog.classList.remove("is-drop-target");
+    const dropped = event.dataTransfer?.files?.[0];
+    if (!dropped) return;
+    event.preventDefault();
+    run(() => importFile(dropped));
+  });
+  dialog.addEventListener("close", () => {
+    dragDepth = 0;
+    dialog.classList.remove("is-drop-target");
   });
 
-  let source;
   manage.disabled = true;
   try {
     await api.mount(null);

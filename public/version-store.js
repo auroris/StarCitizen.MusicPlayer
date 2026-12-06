@@ -1,9 +1,16 @@
-import { identityKey, snapshot } from "./index-snapshot.js";
+import { identityKey, snapshot, snapshotCues } from "./index-snapshot.js";
 
 function summary(data) {
+  const build = String(
+    data.catalog.build ?? data.archive.build ?? data.archive.hash.slice(0, 8),
+  );
   return {
     id: identityKey(data.archive),
-    label: data.channel + " / " + (data.catalog.build ?? data.archive.build ?? data.archive.hash.slice(0, 8)),
+    channel: data.channel,
+    build,
+    label: data.channel + " / " + build,
+    cues: snapshotCues(data).length,
+    recordings: Object.keys(data.catalog.media || {}).length,
   };
 }
 
@@ -63,6 +70,25 @@ export async function versionStore() {
         tx.onabort = () => reject(tx.error);
       });
       return info;
+    },
+    async remove(id) {
+      const tx = db.transaction(["snapshots", "versions", "installs"], "readwrite");
+      tx.objectStore("snapshots").delete(id);
+      tx.objectStore("versions").delete(id);
+      const installStore = tx.objectStore("installs");
+      const cursorReq = installStore.openCursor();
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) return;
+        const row = cursor.value;
+        if (row.id === id) cursor.delete();
+        else if (row.previous === id) cursor.update({ ...row, previous: undefined });
+        cursor.continue();
+      };
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+      });
     },
   };
 }

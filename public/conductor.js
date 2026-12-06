@@ -1360,7 +1360,9 @@ export class Conductor {
   layout(lane, p) {
     const B = p.boundary.at;
     p.items = [];
-    if (!p.target) return void (p.startAt = B);
+    const fade = num(p.a.transitionTime) / 1000;
+    const sourceStart = fade > 0 ? B + num(p.a.iFadeOffset) / 1000 - fade : B;
+    if (!p.target) return void (p.startAt = Math.min(B, sourceStart));
     let anchor = B;
     if (p.bridge) {
       const { segment, obj, load } = p.bridge,
@@ -1416,7 +1418,7 @@ export class Conductor {
     dest.fromCursor = true;
     this.fadeIn(dest, anchor, p.b);
     p.items.push(dest);
-    p.startAt = Math.min(...p.items.map((i) => i.start));
+    p.startAt = Math.min(sourceStart, ...p.items.map((i) => i.start));
   }
   fadeIn(item, anchor, params) {
     const T = num(params?.transitionTime) / 1000;
@@ -1436,14 +1438,16 @@ export class Conductor {
     let stop;
     const keep = (t) => item.points.filter(([at]) => at < t);
     if (T > 0) {
-      const from = Math.max(B + off, item.start);
-      stop = Math.min(item.endAt, B + off + T);
+      // A source offset places the end of the fade relative to the sync point.
+      const end = B + off, from = end - T;
+      stop = Math.min(item.endAt, end);
       if (from >= item.stopAt) return;
+      item.fadeOutAt = from;
       const points = keep(from);
       fadePoints(
         points,
         from,
-        B + off + T - from,
+        T,
         valueAt(item.points, from),
         0,
         params.eFadeCurve?.label,
@@ -1454,7 +1458,7 @@ export class Conductor {
       if (stop >= item.stopAt) return;
       item.points = [...keep(stop), [stop, 0, true]];
     }
-    item.stopAt = Math.min(item.stopAt, stop);
+    item.stopAt = Math.max(item.start, Math.min(item.stopAt, stop));
     if (item.voice) automate(item.voice.master.gain, item.points, this.now);
     this.snap(item);
   }
@@ -2381,6 +2385,10 @@ export class Conductor {
         i < at.index ? "past" : i === at.index ? "current" : "ahead";
       const playingHere =
         state === "current" && this.phase === "playing" && cur?.entryRef === e;
+      const outgoing = state === "past" && e.main?.voice && !this.pendingSeek;
+      const pastPosition = outgoing
+        ? Math.min(this.now, e.main.stopAt) - e.main.origin
+        : (e.records?.get("main")?.stop ?? e.endPos ?? e.duration);
       return {
         id: e.id,
         name: e.name,
@@ -2392,9 +2400,10 @@ export class Conductor {
           state === "current"
             ? at.seconds
             : state === "past"
-              ? (e.endPos ?? e.duration)
+              ? Math.max(0, Math.min(e.duration, pastPosition))
               : 0,
         state,
+        fading: !!outgoing && this.now >= e.main.fadeOutAt && this.now < e.main.stopAt,
         history: e.history ?? [],
         layers: playingHere
           ? this.layersOf(cur)

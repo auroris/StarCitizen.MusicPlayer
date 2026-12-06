@@ -81,19 +81,87 @@
     </main>
     <section id="live" aria-label="Music Logic" hidden></section>
     <dialog id="version-manager" aria-labelledby="version-heading">
-      <h2 id="version-heading">Manage versions</h2>
-      <label class="choice">Library version <select id="library-version"></select></label>
-      <label class="choice">Compare with <select id="compare-index"></select></label>
-      <div class="controls">
-        <button id="add-install">Add installation</button>
-        <button id="import-index">Import index</button>
-        <input id="index-file" type="file" accept=".json" hidden />
-        <button id="export-index">Export selected index</button>
+      <div class="vm-head">
+        <div class="vm-title-wrap">
+          <h2 id="version-heading">Manage versions</h2>
+          <span id="version-count" class="vm-count"></span>
+        </div>
+        <div class="vm-head-actions">
+          <button
+            type="button"
+            id="add-install"
+            title="Choose a Star Citizen folder containing Data.p4k"
+          >
+            + Add install…
+          </button>
+          <button
+            type="button"
+            id="import-index"
+            title="Import an exported .json music index"
+          >
+            ↑ Import index…
+          </button>
+          <input id="index-file" type="file" accept=".json" hidden />
+          <button
+            type="button"
+            id="close-versions-x"
+            class="icon-btn ghost-btn"
+            aria-label="Close"
+            title="Close"
+          >
+            ✕
+          </button>
+        </div>
       </div>
-      <p id="version-status" role="status"></p>
-      <div class="controls">
-        <button id="open-version" class="primary">Open Library</button>
-        <button id="close-versions">Close</button>
+      <div class="vm-body">
+        <div id="vm-populated" class="vm-populated">
+          <div class="vm-list-caption">
+            <span>Select a library version to open</span>
+            <span class="vm-hint">Double-click to open · Drop .json to import</span>
+          </div>
+          <div
+            id="version-list"
+            class="vm-list"
+            role="radiogroup"
+            aria-label="Saved versions"
+          ></div>
+          <div id="vm-compare-bar" class="vm-compare-bar">
+            <div id="vm-compare-summary" class="vm-compare-summary"></div>
+            <button
+              type="button"
+              id="clear-compare"
+              class="tiny-btn ghost-btn"
+              hidden
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+        <div id="vm-empty" class="vm-empty" hidden>
+          <p class="vm-empty-title">No music libraries indexed yet</p>
+          <p class="vm-empty-copy">
+            Choose a Star Citizen installation folder to play audio and use
+            Music Logic, or import a shared index to browse tracks and compare
+            builds.
+          </p>
+          <div class="vm-empty-actions">
+            <button type="button" id="empty-add-install" class="primary">
+              + Add game installation…
+            </button>
+            <button type="button" id="empty-import-index">
+              ↑ Import music index (.json)
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="vm-footer">
+        <p id="version-status" role="status"></p>
+        <div class="vm-footer-actions">
+          <button type="button" id="close-versions">Close</button>
+          <button type="button" id="open-version" class="primary">
+            Open Library
+          </button>
+        </div>
       </div>
     </dialog>
     <dialog id="export-dialog" aria-labelledby="export-title">

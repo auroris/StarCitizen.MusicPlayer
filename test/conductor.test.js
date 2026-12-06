@@ -610,6 +610,41 @@ test("pause freezes playback; stop keeps the log and play restarts the entry", a
   near(a1.offset, 3, "plays from the seek");
 });
 
+test("the outgoing row follows a grid transition's fade through its scheduled end", async () => {
+  const { c, run } = await setup((w) => {
+    const r = rule("PB", "NextGrid", { fadeOut: 2000 });
+    r.AkMusicTransSrcRule.iFadeOffset = "2000";
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
+  });
+  run(3.2);
+  game(c, "G", "B");
+  run(4.5);
+  const source = c.entries[0];
+  const record = source.records.get("main");
+  near(record.points.at(-17)[0], source.endPos, "fade begins at handoff");
+  near(record.stop, source.endPos + 2, "fade ends at offset");
+  const row = () => c.snapshot().entries[0];
+  assert.equal(row().fading, true);
+  near(row().position, 4.5 - source.anchor, "outgoing row advances");
+  run(7);
+  assert.equal(row().fading, false);
+  near(row().position, record.stop, "outgoing row stops at silence");
+});
+
+test("a zero-offset source fade finishes on the handoff grid point", async () => {
+  const { c, run } = await setup((w) => {
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "NextBar", { fadeOut: 1000 });
+  });
+  run(3.2);
+  game(c, "G", "B");
+  run(4.4);
+  const record = c.entries[0].records.get("main");
+  near(record.stop, 5, "stop on the bar");
+  near(record.points.at(-17)[0], 4, "fade starts before the bar");
+  run(6);
+  near(c.snapshot().entries[0].position, 5, "row stops at the handoff");
+});
+
 test("download records keep each entry's timing, overlaps and cuts", async () => {
   const { c, run } = await setup();
   run(3.2);
@@ -624,6 +659,7 @@ test("download records keep each entry's timing, overlaps and cuts", async () =>
   near(d.at, 12.5, "c1's entry lands on b1's exit");
   const main = (r) => r.items.find((x) => x.rel === 0 && x.kind === "segment");
   near(main(a).end, 5, "a1 cut at the bar");
+  near(c.snapshot().entries[0].position, 5, "cut row stops at the bar");
   near(main(b).start, 5, "b1 start");
   near(main(b).end, 13, "b1 plays its post-exit");
   near(main(d).start, 12.5, "c1 pre-entry overlaps");
