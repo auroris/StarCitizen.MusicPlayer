@@ -1189,6 +1189,12 @@ function setupLive(catalog) {
       }
       after();
     };
+  // The Library entry a piece belongs to, if it has one.
+  const cueOf = new Map();
+  const libraryCue = (id) => {
+    if (!cueOf.has(id)) cueOf.set(id, cues.find((q) => q.choices?.includes(id)) ?? null);
+    return cueOf.get(id);
+  };
   function mount() {
     if (live) return;
     if (!player.settings?.names) {
@@ -1230,6 +1236,7 @@ function setupLive(catalog) {
       events,
       settings: player.settings,
       label: (id) => names.get(id) ?? paths(id).join(" · "),
+      inLibrary: (id) => Boolean(libraryCue(id)),
       onError,
     });
     const c = session;
@@ -1258,6 +1265,18 @@ function setupLive(catalog) {
       onSeekLog: act((seconds) => c.seekLog(seconds)),
       onChoose: act((index, id, when) => c.choose(index, id, when)),
       onPoint: act((option) => c.point(option)),
+      onAudition: act((index, id, when) => c.audition(index, id, when)),
+      // The other way from "Play in Music Logic": the piece, in the Library,
+      // with the game state it had in the log.
+      onOpenInLibrary: act((index) => {
+        const piece = c.libraryPiece(index),
+          cue = piece && libraryCue(piece.segmentId);
+        if (!cue) return;
+        setMode(false);
+        choose(cue, piece.segmentId, { autoPlay: false });
+        player.gameSync(piece.sync);
+        render();
+      }),
       onCondition: act((group, value) => c.setCondition(group, value)),
       onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
       onUndo: act(() => c.undo()),
@@ -1446,7 +1465,7 @@ async function init() {
   setInterval(() => {
     try {
       if (liveMode) {
-        if (live?.session?.phase === "playing") refreshLive();
+        if (live?.session?.sounding) refreshLive();
         return;
       }
       const before = player.current;

@@ -219,3 +219,18 @@ test("the Library's warning shows when the inputs silence the piece or some of i
   assert.equal(c.phase, "setup");
   assert.equal(c.snapshot().warning, "The game silences this piece at these values.");
 });
+test("a piece with a Library entry can be opened there with the game state it had", async () => {
+  const { c, run } = await setup(undefined, { inLibrary: (id) => id !== "b1" });
+  run(1.5);
+  c.setCondition("unused", "early");
+  c.choose(0, "G=B");
+  run(5);
+  c.setCondition("unused", "late");
+  const [a1, b1] = c.snapshot().entries;
+  assert.deepEqual([a1.inLibrary, b1.inLibrary], [true, false]);
+  assert.equal(c.libraryPiece(1), null, "nothing to open for a piece the Library does not list");
+  const piece = c.libraryPiece(0);
+  assert.equal(piece.segmentId, "a1");
+  assert.deepEqual([piece.sync.groups.G, piece.sync.groups.unused], ["B", "early"], "as the inputs last stood during it");
+  assert.equal(c.libraryPiece(7), null);
+});

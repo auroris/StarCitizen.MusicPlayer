@@ -34,6 +34,7 @@ import { spaced } from "./library.js";
 import { CONTINUE, FINISH, INVALID, Record } from "./music-session-record.js";
 import { readLog, writeLog } from "./music-session-log.js";
 import { fadeStart, natural, present, shift } from "./music-session-voices.js";
+import { endAudition, startAudition, tickAudition } from "./music-session-audition.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
   SEEDS = 8, // seeds tried for a Library handoff
@@ -62,8 +63,8 @@ function diffSync(from, to) {
 }
 
 export class MusicSession {
-  constructor({ host, nodes, segments, media, events = [], settings = {}, label, random = Math.random, clock, onError = (e) => console.error(e) }) {
-    Object.assign(this, { host, nodes, segments, media, settings, random, onError });
+  constructor({ host, nodes, segments, media, events = [], settings = {}, label, inLibrary = () => false, random = Math.random, clock, onError = (e) => console.error(e) }) {
+    Object.assign(this, { host, nodes, segments, media, settings, inLibrary, random, onError });
     this.catalog = new Catalog({ nodes, segments, media, settings });
     this.clock = clock ?? (() => host.now());
     this.label = label ?? (() => "");
@@ -114,6 +115,7 @@ export class MusicSession {
       armed: null,
       queued: null,
       applied: null,
+      trial: null,
       pointed: null,
       due: [],
       parked: null,
@@ -217,6 +219,7 @@ export class MusicSession {
   // (with whatever was already held back). One that moves the music takes
   // the place of a Finish picked for the piece: the music is to go on.
   edit(diff, ids, gesture) {
+    endAudition(this);
     const index = this.at().index,
       command = { type: "setGameSync", ...diff };
     if (gesture == null || gesture !== this.lastGesture) this.checkpoint();
@@ -296,7 +299,18 @@ export class MusicSession {
     }
     return null;
   }
+  // Hears where a way on leads, the log left as it is (see
+  // music-session-audition.js). Asking again for the one playing stops it;
+  // anything else the listener does ends it first.
+  audition(index, id, when) {
+    return startAudition(this, index, id, when);
+  }
+  // True while there is something to keep ticking for.
+  get sounding() {
+    return this.phase === "playing" || !!this.trial;
+  }
   async begin(start) {
+    endAudition(this);
     if (start) {
       this.reset();
       // Supersedes a start still activating (reset leaves setup alone).
@@ -474,6 +488,12 @@ export class MusicSession {
     return { seed: seed0, missed: true, plan: plan.hidden == null ? plan : { keeps: [], hidden: null } };
   }
   async playPause() {
+    // Play during an audition goes back to the log.
+    if (this.trial) {
+      const resumes = this.trial.resume;
+      endAudition(this);
+      if (resumes) return;
+    }
     if (this.phase === "setup") return this.begin();
     if (this.phase === "playing") return this.pause();
     if (this.transitioning) return;
@@ -508,6 +528,8 @@ export class MusicSession {
     }
   }
   async pause() {
+    if (this.trial) this.trial.resume = false;
+    endAudition(this);
     if (this.phase !== "playing" && !this.transitioning) return;
     const gen = ++this.transportGen;
     this.transitioning = true;
@@ -519,6 +541,7 @@ export class MusicSession {
     }
   }
   stop() {
+    endAudition(this);
     if (this.phase === "setup") return;
     this.transportGen++;
     this.transitioning = false;
@@ -533,6 +556,7 @@ export class MusicSession {
   }
   // Clears the log back to the situation the listener set.
   reset() {
+    endAudition(this);
     if (this.phase === "setup") return;
     this.checkpoint();
     this.transportGen++;
@@ -550,6 +574,7 @@ export class MusicSession {
     Object.assign(this, { ringing: [], loop: null, finishing: null, finished: null, armed: null, queued: null, applied: null, told: null });
   }
   seek(index, seconds = 0) {
+    endAudition(this);
     const e = this.entries[index];
     if (!e || this.phase === "setup") return;
     seconds = clamp(Number(seconds) || 0, 0, e.duration);
@@ -588,6 +613,7 @@ export class MusicSession {
     this.safely(() => this.pick(index, id, when));
   }
   pick(index, id, when = "soon", again = false) {
+    endAudition(this);
     const e = this.entries[index];
     if (!e || !e.options.some((o) => o.id === id)) return;
     const current = this.phase === "setup" ? -1 : this.at().index;
@@ -871,6 +897,7 @@ export class MusicSession {
     this.safely(() => this.revert(this.redos, this.undos));
   }
   revert(from, to) {
+    endAudition(this);
     const now = this.timeline ? this.state() : null,
       // Nothing held back and the same log: that step changed nothing.
       idle = (s) => now && s.key === now.key && !this.armed && !this.queued;
@@ -892,6 +919,7 @@ export class MusicSession {
   }
   // Takes on a saved log, re-simulated, paused; the caller places the playhead.
   adopt(data) {
+    endAudition(this);
     const before = this.startEvent;
     this.startEvent = data.startEvent;
     this.setupRoots();
@@ -966,6 +994,7 @@ export class MusicSession {
     return { n: ++this.epochs, from: t, offset: this.playback() + lead - t, lead, ...extra };
   }
   tick(now = this.clock()) {
+    if (this.trial) return void this.safely(() => tickAudition(this, now));
     if (this.phase !== "playing" || !this.timeline) return;
     this.safely(() => {
       const p = (this.p = this.playback(now));
@@ -1341,6 +1370,14 @@ export class MusicSession {
       })),
     }));
   }
+  // What the Library needs to open an entry's piece as it was heard here:
+  // the piece and the game state last in force during it.
+  libraryPiece(index) {
+    const e = this.entries[index];
+    if (!e || !this.inLibrary(e.segmentId)) return null;
+    const live = index === this.at().index && this.phase !== "setup";
+    return { segmentId: e.segmentId, sync: live ? this.sync : clone(e.changes.at(-1)?.sync ?? e.record.sync) };
+  }
   // The piece the Game Inputs are about: the one at the playhead, or before
   // the start the first one the set-up leads to.
   shownSegment(sync = this.sync) {
@@ -1424,6 +1461,7 @@ export class MusicSession {
         locked: false,
         holding: state === "current" && this.mode === "wait" && selected == null,
         waiting: this.armed?.index === i,
+        inLibrary: !!this.inLibrary(e.segmentId),
         points: (e.points ??= this.record.points(e)),
         landings: this.landings(e, state === "current"),
       };
@@ -1441,6 +1479,7 @@ export class MusicSession {
       decisionMode: this.mode,
       inputTiming: this.inputWhen,
       warning: this.warning(sync),
+      audition: this.trial ? { index: this.trial.index, id: this.trial.id } : null,
       canUndo: this.undos.length > 0,
       canRedo: this.redos.length > 0,
       conditions: activeConditions

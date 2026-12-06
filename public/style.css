@@ -2697,6 +2697,33 @@ dialog::backdrop {
   background: var(--surface-2);
 }
 
+.where-next-row {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.where-next-row .where-next-option {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.where-next-audition {
+  flex: none;
+  width: 32px;
+  padding: 0;
+  font-size: 11px;
+  color: var(--cyan);
+  background: var(--surface-2);
+}
+
+.where-next-audition.playing {
+  background: var(--cyan-dim);
+  border-color: var(--cyan);
+  color: #fff;
+}
+
 .where-next-option .live-option-key {
   visibility: visible;
 }
