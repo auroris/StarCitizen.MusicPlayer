@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 
 export const musicPath = (name) =>
-  /wwise|music|gameaudio|\.ogg|soundbank|jukebox|soundtrack/i.test(name);
+  /wwise|music|gameaudio|\.ogg|soundbank|jukebox|soundtrack|\.(?:bnk|wem)$/i.test(name);
 
 function readAt(fd, offset, length) {
   const bytes = Buffer.allocUnsafe(length);

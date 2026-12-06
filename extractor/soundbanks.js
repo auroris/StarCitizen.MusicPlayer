@@ -13,8 +13,8 @@ export function parseSoundbank(file, bytes, diagnostics = false, onMedia) {
           embeddedMedia: [],
         }
       : null;
-  const catalogBank = !["Init", "AUXB_VERB_Music_Surround"].includes(bank);
-  if (onMedia || diagnostics || catalogBank || bank === "Init")
+  const catalogBank = !["init", "auxb_verb_music_surround"].includes(bank.toLowerCase());
+  if (onMedia || diagnostics || catalogBank || bank.toLowerCase() === "init")
     scanBank(bytes, {
       parseHierarchy: catalogBank,
       // Only Init.bnk carries the project's state and game parameter defaults.

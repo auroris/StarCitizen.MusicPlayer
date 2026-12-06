@@ -4,6 +4,7 @@ const {
   dialog,
   ipcMain,
   protocol,
+  screen,
   session,
   net,
 } = require("electron");
@@ -13,6 +14,7 @@ const { identify, selectInstall } = require("./install.cjs");
 const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
 const { createInstallService } = require("./install-service.cjs");
+const { loadWindowState, saveWindowState } = require("./window-state.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
@@ -33,6 +35,15 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 let window;
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (!window || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+}
 function handle(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
     if (
@@ -47,6 +58,9 @@ function handle(name, fn) {
 }
 function settings() {
   return path.join(app.getPath("userData"), "install.json");
+}
+function windowStatePath() {
+  return path.join(app.getPath("userData"), "window-state.json");
 }
 function localEntries(key) {
   return entryDigest(path.join(app.getPath("userData"), "recording-indexes"), key);
@@ -72,7 +86,8 @@ const installService = createInstallService({
 handle("install", installService.install);
 handle("index", installService.index);
 handle("mount", installService.mount);
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (!app.hasSingleInstanceLock()) return;
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   protocol.handle("scmusic", async (req) => {
@@ -109,11 +124,19 @@ app.whenReady().then(() => {
       return new Response(null, { status: 500 });
     }
   });
+  const savedWindow = await loadWindowState(
+    windowStatePath(),
+    screen.getAllDisplays(),
+  );
   window = new BrowserWindow({
     icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
-    width: 1240,
-    height: 840,
+    backgroundColor: "#0b151d",
+    show: false,
+    width: savedWindow.width,
+    height: savedWindow.height,
+    ...(savedWindow.x !== undefined && { x: savedWindow.x, y: savedWindow.y }),
     minWidth: 560,
+    minHeight: 400,
     ...(process.platform === "win32" && {
       titleBarStyle: "hidden",
       titleBarOverlay: { color: "#0d1d29", symbolColor: "#e8f3fa", height: 40 },
@@ -124,6 +147,27 @@ app.whenReady().then(() => {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+  let saveTimer;
+  const persistWindow = () => {
+    if (!window || window.isDestroyed()) return;
+    const maximized = window.isMaximized();
+    const bounds = maximized ? window.getNormalBounds() : window.getBounds();
+    saveWindowState(windowStatePath(), { ...bounds, maximized }).catch(() => {});
+  };
+  const schedulePersist = () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(persistWindow, 250);
+  };
+  window.on("resize", schedulePersist);
+  window.on("move", schedulePersist);
+  window.on("close", () => {
+    clearTimeout(saveTimer);
+    persistWindow();
+  });
+  window.once("ready-to-show", () => {
+    if (savedWindow.maximized) window.maximize();
+    window.show();
   });
   if (process.platform !== "darwin") window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));

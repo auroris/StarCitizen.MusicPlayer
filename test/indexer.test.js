@@ -9,6 +9,7 @@ import { Archive, entryMetadata, unpack } from "../extractor/archive.js";
 import { parseSoundbank } from "../extractor/soundbanks.js";
 import { inspectWem, indexRecordings } from "../extractor/recordings.js";
 import { scanBank, parseObject } from "../extractor/bank.js";
+import { buildCatalog } from "../extractor/catalog.js";
 import { musicRecords } from "../extractor/datacore.js";
 
 function chunk(tag, payload) {
@@ -456,4 +457,59 @@ test("musicRecords falls through from 32-byte to 36-byte records when the first 
   const dcb = Buffer.concat([header, struct, record, values, names]);
   assert.deepEqual(musicRecords(dcb), []);
   assert.throws(() => musicRecords(Buffer.alloc(16)), /Unsupported DataCore layout/);
+});
+
+function fixtureArchive(files) {
+  return {
+    files,
+    read: (name) => files.get(name),
+    descriptor: (name) => ({
+      offset: 100, size: files.get(name).length, packed: files.get(name).length, method: 0,
+    }),
+  };
+}
+
+test("a relocated score keeps its cue and external recording while dialogue stays excluded", () => {
+  const event = Buffer.alloc(9);
+  let hash = 2166136261;
+  for (const byte of Buffer.from("play_theme")) hash = Math.imul(hash, 16777619) ^ byte;
+  event.writeUInt32LE(hash >>> 0);
+  event[4] = 1;
+  event.writeUInt32LE(10, 5);
+  const action = Buffer.alloc(13);
+  action.writeUInt32LE(10);
+  action.writeUInt16LE(0x0400, 4);
+  action.writeUInt32LE(11, 6);
+  const sound = Buffer.alloc(128);
+  sound.writeUInt32LE(11);
+  sound.writeUInt32LE(123, 9);
+  const objects = [[4, event], [3, action], [2, sound]].map(([type, bytes]) => {
+    const header = Buffer.alloc(5);
+    header[0] = type;
+    header.writeUInt32LE(bytes.length, 1);
+    return Buffer.concat([header, bytes]);
+  });
+  const bank = chunk("HIRC", Buffer.concat([Buffer.from([3, 0, 0, 0]), ...objects]));
+  for (const [xml, music, media, dialogue] of [
+    ["Data/Libs/GameAudio/Music.xml", "Data/Sounds/wwise/MUS_Test.bnk", "Data/Sounds/wwise/Media/123.wem", "Data/Sounds/wwise/Dialogue.bnk"],
+    ["Campaign/GameAudio/MUSIC.XML", "Campaign/Banks/mus_Test.BNK", "Campaign/Streams/123.WEM", "Campaign/Banks/Dialogue.BNK"],
+  ]) {
+    const archive = fixtureArchive(new Map([
+      [xml, Buffer.from('<ATLConfig><ATLTrigger atl_name="Theme"><WwiseEvent wwise_name="Play_Theme"/></ATLTrigger></ATLConfig>')],
+      [music, bank], [media, vorbisHeader()],
+      [dialogue, chunk("BKHD", Buffer.from([200, 0, 0, 0]))],
+    ]));
+    const { catalog } = buildCatalog(archive);
+    assert.deepEqual(catalog.events.map(e => [e.name, e.directMedia]), [["Play_Theme", ["123"]]]);
+    assert.deepEqual(catalog.entries[catalog.media["123"].audio], archive.descriptor(media));
+  }
+});
+
+test("index diagnostics identify an incompatible bank and explain an empty library", () => {
+  const bank = chunk("BKHD", Buffer.from([200, 0, 0, 0]));
+  assert.throws(() => buildCatalog(fixtureArchive(new Map([["Campaign/Music.BNK", bank]]))),
+    /Campaign\/Music\.BNK: Unsupported Wwise bank version 200/);
+  assert.throws(() => buildCatalog(fixtureArchive(new Map([
+    ["Campaign/Dialogue.BNK", bank], ["Campaign/1.WEM", Buffer.alloc(0)],
+  ]))), /Banks found: 1\. Banks matching music rules: 0\. External recordings: 1/);
 });

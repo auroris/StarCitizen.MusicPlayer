@@ -21,18 +21,22 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
   };
   sources.embedded = new Map();
   for (const file of sources.bankFiles) {
-    const bytes = archive.read(file);
-    const onMedia = (id, start, length) =>
-      sources.embedded.set(id, { file, start, length });
-    if (sourcePaths.has(file)) artifacts?.source(file, bytes);
-    if (!banks.has(file)) {
-      scanBank(bytes, { onMedia });
-      continue;
+    try {
+      const bytes = archive.read(file);
+      const onMedia = (id, start, length) =>
+        sources.embedded.set(id, { file, start, length });
+      if (sourcePaths.has(file)) artifacts?.source(file, bytes);
+      if (!banks.has(file)) {
+        scanBank(bytes, { onMedia });
+        continue;
+      }
+      const result = parseSoundbank(file, bytes, Boolean(artifacts), onMedia);
+      if (artifacts) artifacts.hierarchy(result.bank, result.hierarchy);
+      if (result.settings) Object.assign(gameSync, result.settings);
+      results.set(file, { file, objects: result.objects });
+    } catch (error) {
+      throw Error(file + ": " + error.message, { cause: error });
     }
-    const result = parseSoundbank(file, bytes, Boolean(artifacts), onMedia);
-    if (artifacts) artifacts.hierarchy(result.bank, result.hierarchy);
-    if (result.settings) Object.assign(gameSync, result.settings);
-    results.set(file, { file, objects: result.objects });
     report({ step: "dump", done: ++done, total: banks.size });
   }
   report({ step: "catalog" });
@@ -49,6 +53,11 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
     report,
     artifacts,
   );
+  if (!events.length && !segments.length && !Object.keys(media).length)
+    throw Error(
+      `No music cues found. Banks found: ${sources.bankFiles.length}. ` +
+      `Banks matching music rules: ${banks.size}. External recordings: ${sources.externalRecordings}.`,
+    );
   return {
     catalog: {
       build: archive.build,

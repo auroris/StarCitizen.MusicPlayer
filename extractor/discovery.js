@@ -32,16 +32,21 @@ export function discover(archive, artifacts) {
     });
   }
 
+  let externalRecordings = 0;
   for (const file of paths) {
+    const lower = file.toLowerCase();
     const selected =
-      /\.(bnk|xml|ogg)$/.test(file) &&
+      /\.(bnk|xml|ogg)$/i.test(file) &&
       (/music|(?:^|\/)(?:sc_)?mus_|jukebox|soundtrack/i.test(file) ||
         stem(file).toLowerCase() === "init");
     if (selected) sourcePaths.add(file);
-    if (file.endsWith(".wem") && file.includes("/Media/"))
-      wem.set(stem(file), file);
-    if (file.endsWith(".bnk")) {
-      if (selected && file.startsWith("Data/Sounds/wwise/")) banks.add(file);
+    if (lower.endsWith(".wem")) {
+      externalRecordings++;
+      const id = stem(file);
+      if (!wem.has(id) || lower.includes("/media/")) wem.set(id, file);
+    }
+    if (lower.endsWith(".bnk")) {
+      if (selected) banks.add(file);
       bankFiles.push(file);
       continue;
     }
@@ -53,7 +58,7 @@ export function discover(archive, artifacts) {
         source: file,
       });
     }
-    if (!file.endsWith(".xml") || (!selected && !file.includes("/GameAudio/")))
+    if (!lower.endsWith(".xml") || (!selected && !lower.includes("/gameaudio/")))
       continue;
     const bytes = archive.read(file),
       text = bytes.toString("latin1");
@@ -87,7 +92,7 @@ export function discover(archive, artifacts) {
       if (t.tag !== "ATLTrigger") continue;
       for (const ev of t.children.filter((e) => e.tag === "WwiseEvent")) {
         const row = { file, trigger: t.attrs, event: ev.attrs };
-        if (selected && /^Data\/Libs\/GameAudio\/[^/]+\.xml$/.test(file))
+        if (selected && /(?:^|\/)gameaudio\/[^/]+$/.test(lower))
           initialBindings.push(row);
         if (
           !selected &&
@@ -100,24 +105,23 @@ export function discover(archive, artifacts) {
         }
       }
     }
-    if (relevant && !file.includes("DXHM"))
+    if (relevant && !lower.includes("dxhm"))
       for (const e of elements(root))
         if (e.tag === "WwiseFile")
-          extraBanks.add("Data/Sounds/wwise/" + e.attrs.wwise_name);
+          extraBanks.add(e.attrs.wwise_name?.toLowerCase());
   }
   initialBindings.sort((a, b) => a.file.localeCompare(b.file)).forEach(bind);
-  extra.filter((e) => !e.file.includes("DXHM")).forEach(bind);
+  extra.filter((e) => !e.file.toLowerCase().includes("dxhm")).forEach(bind);
   artifacts?.triggers(extra);
-  // Only banks that pass musicPath are parsed, so others have no results.
-  const known = new Set(bankFiles);
-  for (const file of extraBanks)
-    if (known.has(file)) {
+  for (const file of bankFiles)
+    if (extraBanks.has(path.posix.basename(file).toLowerCase()) ||
+        extraBanks.has(file.toLowerCase().replace(/^data\/sounds\/wwise\//, ""))) {
       banks.add(file);
       sourcePaths.add(file);
     }
   if (artifacts)
     for (const file of sourcePaths)
-      if (!file.endsWith(".xml") && !file.endsWith(".bnk"))
+      if (!/\.(xml|bnk)$/i.test(file))
         artifacts.source(file, archive.read(file));
-  return { banks, bindings, sourcePaths, standalone, wem, bankFiles, names };
+  return { banks, bindings, sourcePaths, standalone, wem, bankFiles, externalRecordings, names };
 }

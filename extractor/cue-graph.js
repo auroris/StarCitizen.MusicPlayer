@@ -1,5 +1,5 @@
 import path from "node:path";
-const suite = (name) => /^(MUS_|ENVP_Music|ENVA_Music|MXGS_)/.test(name);
+const suite = (name) => /^(MUS_|ENVP_Music|ENVA_Music|MXGS_)/i.test(name);
 const list = (value) => (value == null ? [] : [].concat(value));
 function collectBranches(branches, id, n) {
   if (!n.AkDecisionTree) return;
