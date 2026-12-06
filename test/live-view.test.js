@@ -12,6 +12,7 @@ import {
   currentIndex,
   rowOptions,
   pickedLabel,
+  historyKey,
   createLiveView,
 } from "../public/live-view.js";
 
@@ -153,6 +154,16 @@ test("number keys pick options 1-9 and ignore everything else", () => {
   assert.equal(typingTarget({ tagName: "DIV", isContentEditable: true }), true);
   assert.equal(typingTarget({ tagName: "BUTTON" }), false);
   assert.equal(typingTarget(null), false);
+});
+
+test("Ctrl or Cmd with Z undoes; with Shift+Z or Y it redoes", () => {
+  const key = (key, mods = {}) => historyKey({ key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
+  assert.equal(key("z", { ctrlKey: true }), "undo");
+  assert.equal(key("Z", { metaKey: true, shiftKey: true }), "redo");
+  assert.equal(key("y", { ctrlKey: true }), "redo");
+  assert.equal(key("z"), "");
+  assert.equal(key("z", { ctrlKey: true, altKey: true }), "");
+  assert.equal(key("x", { ctrlKey: true }), "");
 });
 
 test("the main button begins, pauses or plays by phase", () => {

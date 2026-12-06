@@ -40,6 +40,7 @@ import {
 import { MusicHost } from "./music-host.js";
 import { MusicSession } from "./music-session.js";
 import { createLiveView } from "./live-view.js";
+import { createAutosave } from "./live-autosave.js";
 import { $, el, status, clock, typingTarget } from "./ui.js";
 
 const get = async (name) => {
@@ -1154,24 +1155,39 @@ function showEmptyDesktop(message) {
 // Music Logic: the session plays through a host on a player of its own, so
 // neither mode can disturb the other's voices; switching modes stops the one
 // left.
-function setupLive() {
+function setupLive(catalog) {
   const refresh = () => {
     if (!live?.view || !liveMode) return;
     live.session.tick();
     live.view.update(live.session.snapshot());
     updateMediaSession();
   };
+  // The session is kept across reloads: saved shortly after each thing the
+  // listener does (once for a run of them, such as a slider drag), every few
+  // seconds while it plays, and when the page is left.
+  const autosave = createAutosave(localStorage, catalog),
+    keep = () => live?.session && autosave.save(live.session);
+  let restored = false,
+    soon;
+  const keepSoon = () => {
+    clearTimeout(soon);
+    soon = setTimeout(keep, 400);
+  };
+  setInterval(() => live?.session?.phase === "playing" && keep(), 5000);
+  window.addEventListener("pagehide", keep);
+  document.addEventListener("visibilitychange", () => document.hidden && keep());
   const act =
     (fn) =>
     (...args) => {
+      const after = () => (refresh(), keepSoon());
       try {
         const done = fn(...args);
         if (done?.then)
-          done.then(refresh, (e) => (status(e.message), refresh()));
+          done.then(after, (e) => (status(e.message), after()));
       } catch (e) {
         status(e.message);
       }
-      refresh();
+      after();
     };
   function mount() {
     if (live) return;
@@ -1244,6 +1260,8 @@ function setupLive() {
       onPoint: act((option) => c.point(option)),
       onCondition: act((group, value) => c.setCondition(group, value)),
       onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
+      onUndo: act(() => c.undo()),
+      onRedo: act(() => c.redo()),
       onDecisionMode: act((mode) => c.setDecisionMode(mode)),
       onInputTiming: act((when) => c.setInputTiming(when)),
       onStartEvent: act((id) => c.setStartEvent(id)),
@@ -1257,6 +1275,7 @@ function setupLive() {
     });
     live = { session, host, view, player: livePlayer, playFromLibrary };
     $("#live").replaceChildren(view.element);
+    restored = autosave.restore(session);
   }
   function setMode(on) {
     if (on === liveMode) return;
@@ -1268,7 +1287,8 @@ function setupLive() {
     if (on) {
       stop();
       mount();
-      status("");
+      status(restored ? "Restored your last Music Logic session, paused where you left it" : "");
+      restored = false;
     } else {
       live?.session?.pause().catch((e) => status(e.message));
       live?.session?.forget();
@@ -1412,7 +1432,7 @@ async function init() {
     });
   }
   $("#mode-live").disabled = !audioAvailable;
-  const refreshLive = audioAvailable ? setupLive() : null;
+  const refreshLive = audioAvailable ? setupLive([channel, build].join("/")) : null;
   $("#region").add(new Option("All locations", ""));
   for (const r of [...new Set(cues.flatMap((q) => [...q.locations]))].sort())
     $("#region").add(new Option(r, r));

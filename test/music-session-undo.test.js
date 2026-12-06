@@ -1,0 +1,129 @@
+// Undo and redo: whatever changes the log's course can be taken back, to
+// the log as it stood and the moment it was changed.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ids, near, setup } from "./helpers/music-session-setup.js";
+
+const can = (c) => [c.snapshot().canUndo, c.snapshot().canRedo];
+const position = (c) => c.snapshot().current.position;
+
+test("a pick is undone to the moment it was made, and redone", async () => {
+  const { c, run } = await setup();
+  assert.deepEqual(can(c), [false, false]);
+  run(1.5);
+  c.choose(0, "G=B");
+  run(5);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+  assert.deepEqual(can(c), [true, false]);
+  c.undo();
+  assert.deepEqual(ids(c), ["a1"], "the piece it led to is gone");
+  assert.equal(c.sync.groups.G, "A");
+  assert.equal(c.phase, "playing", "still playing");
+  near(position(c), 1.45, "from where the pick was made", 0.06);
+  assert.equal(c.snapshot().entries[0].selected, "continue");
+  assert.deepEqual(can(c), [false, true]);
+  run(7);
+  assert.deepEqual(ids(c), ["a1"], "and the music goes on as if it had not been");
+  c.redo();
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+  assert.equal(c.sync.groups.G, "B");
+  assert.deepEqual(can(c), [true, false]);
+});
+
+test("game input changes are undone one by one, a slider drag as one", async () => {
+  const { c, run } = await setup();
+  run(1);
+  c.setCondition("H", "X");
+  run(2);
+  c.setCondition("G", "C");
+  const drag = {};
+  for (const v of [1, 2, 3]) c.setParameter("level", v, drag);
+  assert.equal(c.sync.parameters.level, 3);
+  c.undo();
+  assert.equal(c.sync.parameters.level, undefined, "the whole drag");
+  assert.equal(c.sync.groups.G, "C");
+  c.undo();
+  assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["A", "X"]);
+  c.undo();
+  assert.equal(c.sync.groups.H, undefined);
+  assert.equal(c.snapshot().canUndo, false);
+  c.redo();
+  c.redo();
+  assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["C", "X"]);
+});
+
+test("a new change after an undo drops what could have been redone", async () => {
+  const { c, run } = await setup();
+  run(1);
+  c.setCondition("G", "C");
+  c.undo();
+  assert.equal(c.snapshot().canRedo, true);
+  c.setCondition("G", "D");
+  assert.equal(c.snapshot().canRedo, false);
+  c.redo();
+  assert.equal(c.sync.groups.G, "D");
+});
+
+test("undo while paused stays paused, and takes back a change still held back", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  await c.pause();
+  c.choose(0, "G=B", "last");
+  assert.equal(c.snapshot().entries[0].waiting, true);
+  c.undo();
+  assert.equal(c.phase, "paused");
+  assert.equal(c.snapshot().entries[0].waiting, false);
+  assert.equal(c.snapshot().entries[0].selected, "continue");
+  c.setInputTiming("last");
+  c.setCondition("H", "X");
+  assert.equal(c.queued.diff.groups.H, "X", "held back for the last decision point");
+  c.undo();
+  assert.equal(c.queued, null);
+  assert.equal(c.effective().groups.H, undefined);
+  await c.playPause();
+  run(12);
+  assert.deepEqual(ids(c), ["a1", "a2"], "nothing that was undone happens");
+});
+
+test("a step that changed nothing is passed over", async () => {
+  const { c, run } = await setup();
+  run(1);
+  c.setCondition("G", "C");
+  c.choose(0, "continue"); // from the default to a pick of the same thing
+  c.choose(0, "continue"); // picked already: no change
+  assert.equal(c.snapshot().entries[0].isDefault, false);
+  c.undo();
+  assert.equal(c.snapshot().entries[0].isDefault, true, "one undo reaches the pick");
+  assert.equal(c.sync.groups.G, "C");
+  c.undo();
+  assert.equal(c.sync.groups.G, "A", "and the next the change before it");
+});
+
+test("Reset and Load Log can be undone", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  c.choose(0, "G=B");
+  run(5);
+  const saved = c.saveLog();
+  c.reset();
+  assert.equal(c.phase, "setup");
+  assert.equal(c.snapshot().canUndo, true);
+  c.undo();
+  assert.equal(c.phase, "paused");
+  assert.deepEqual(ids(c), ["a1", "b1"], "the log is back");
+  c.undo();
+  assert.deepEqual(ids(c), ["a1"]);
+  c.loadLog(saved);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+  c.undo();
+  assert.deepEqual(ids(c), ["a1"], "loading a file is one step too");
+});
+
+test("starting again starts a new history", async () => {
+  const { c, run } = await setup();
+  run(1);
+  c.setCondition("G", "C");
+  c.reset();
+  await c.begin();
+  assert.deepEqual(can(c), [false, false]);
+});

@@ -93,6 +93,7 @@ Seeking back into an earlier entry restarts playback from that timestamp and rep
 To explore an alternate path from any earlier point:
 
 - **Pick a different option** on an earlier entry, from its row or from **Where next** opened on that row: playback seeks to that entry's start and applies your pick there. Or **change a Game Input** while the playhead sits inside an earlier entry: it applies at the playhead. Either way the player removes the entries and recorded input changes that followed that point and continues live from your new decision.
+- **Undo** (`Ctrl+Z`) takes back the last thing that changed the log's course: a pick, a game input change (a whole slider drag counts as one), a **Reset** or a loaded log. The log returns to how it stood and playback to the moment the change was made, still playing if it was. **Redo** (`Ctrl+Y` or `Ctrl+Shift+Z`) brings it back. A change still being held back is undone the same way. The last hundred changes are kept until you start a new session.
 - **Switch to Library mode** at any time to pause Music Logic while preserving its log, controller timers, and pending transitions. Return to **Music Logic** and press **Play** to resume.
 
 ## Save, load, and download logs
@@ -101,10 +102,13 @@ The transport actions at the top right manage the session log:
 
 | Action | Behavior |
 | --- | --- |
-| **Reset** | Clears the log and returns to the initial **Game Inputs** setup. |
+| **↶ Undo** / **↷ Redo** | Take back or bring back the last change to the log's course (see above). |
+| **Reset** | Clears the log and returns to the initial **Game Inputs** setup. It can be undone. |
 | **Save Log** | Writes the session to `Music Logic log.json`: its random seed, start event, **If I don't pick** mode, starting game inputs, and every timed input change and pick. |
 | **Load Log** | Opens a saved `.json` log against the matching catalog and pauses at the first entry. Seek to any entry before pressing **Play**. |
 | **↓ Download** | Renders the entire log as a single 48 kHz stereo mix in the same formats as Library mode (WAV, MP3 128/192/320 kbps, Ogg Vorbis quality 4/7, or Ogg Opus 96/160 kbps). The mix follows the simulation, mid-piece input changes included. **Hold** loops are not repeated in it, and a session started from the Library begins at the chosen piece. |
+
+The session is also kept automatically, per game version, in the app's local storage: the log and where playback was. Closing or reloading the app and returning to **Music Logic** restores it, paused where you left it. **Reset** clears what is kept. The undo history is not kept across a reload.
 
 While a piece plays, the player pre-decodes the first segment of a pick held back and of the twelve best-ranked options, one recording at a time, so transitions start immediately when chosen. It retains up to 1.5 GB of decoded audio in memory for lookahead (or 0.5 GB when the environment reports less than 8 GB of device memory).
 
@@ -115,6 +119,8 @@ While a piece plays, the player pre-decodes the first segment of a pick held bac
 | `Space` | Begin, play, or pause Music Logic playback |
 | `1`–`9` | Pick the corresponding option of the piece playing, in the order **Where next** lists them |
 | `W` | Open or close **Where next** for the piece playing |
+| `Ctrl+Z` | Undo the last change to the log's course |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | Redo it |
 
 ## Playback scope and limits
 

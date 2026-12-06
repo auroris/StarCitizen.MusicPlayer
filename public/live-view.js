@@ -30,6 +30,14 @@ export const optionIndex = (key, count) =>
 export const typingTarget = (t) =>
   !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
 
+// Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. "" for any other key.
+export const historyKey = (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return "";
+  const key = String(ev.key).toLowerCase();
+  if (key === "z") return ev.shiftKey ? "redo" : "undo";
+  return key === "y" && !ev.shiftKey ? "redo" : "";
+};
+
 export const fraction = (position, duration) =>
   duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
 
@@ -223,7 +231,11 @@ export function createLiveView(handlers) {
   };
   const save = button("Save Log", () => handlers.onSaveLog(), "ghost-btn");
   const load = button("Load Log", () => file.click(), "ghost-btn");
-  actions.append(reset, save, load, download, file);
+  const undo = button("↶ Undo", () => handlers.onUndo?.(), "ghost-btn");
+  undo.title = "Take back the last pick, input change, reset or loaded log (Ctrl+Z)";
+  const redo = button("↷ Redo", () => handlers.onRedo?.(), "ghost-btn");
+  redo.title = "Bring back what was undone (Ctrl+Y)";
+  actions.append(undo, redo, reset, save, load, download, file);
   head.append(titleWrap, actions);
   const deck = el("div", "", "transport-deck");
   const play = button("▶ Play", () => {
@@ -559,11 +571,16 @@ export function createLiveView(handlers) {
 
   // ── Keyboard: Space plays/pauses; 1–9 picks an option of the current entry ──
   document.addEventListener("keydown", (ev) => {
-    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     if (!snap || typingTarget(ev.target)) return;
     if (document.querySelector("dialog[open]")) return;
     if (!root.isConnected || root.closest("[hidden]") || !root.offsetParent)
       return;
+    const history = historyKey(ev);
+    if (history) {
+      ev.preventDefault();
+      return void handlers[history === "undo" ? "onUndo" : "onRedo"]?.();
+    }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     if (ev.code === "Space") {
       if (ev.target?.tagName === "BUTTON") return;
       ev.preventDefault();
@@ -596,6 +613,8 @@ export function createLiveView(handlers) {
     play.title = action.title;
     stop.disabled = s.phase === "setup" || s.phase === "stopped";
     reset.disabled = !s.entries.length;
+    undo.disabled = !s.canUndo;
+    redo.disabled = !s.canRedo;
     save.disabled = !s.entries.length;
     load.disabled = !!s.busy;
     download.disabled = !s.canDownload || !!s.busy;

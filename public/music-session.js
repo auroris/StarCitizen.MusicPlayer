@@ -42,6 +42,7 @@ const AHEAD = 2 * RATE, // lookahead for loading audio
   STARTUP = 2 * RATE, // how long the game's start-up logic is answered
   KEEPS = 16, // at most this many answers
   SHOWN = 3 * RATE, // how long the mark of a change just made stays
+  UNDOS = 100, // changes that can be taken back
   LOG_SIZE = 400;
 const TIMINGS = ["now", "beat", "bar", "last"];
 const sec = (t) => t / RATE;
@@ -70,6 +71,9 @@ export class MusicSession {
     this.startEvent = this.starts[0]?.id ?? null;
     this.mode = "auto";
     this.inputWhen = "now";
+    this.undos = [];
+    this.redos = [];
+    this.lastGesture = null;
     this.phase = "setup";
     this.chosen = { groups: {}, parameters: {} };
     this.library = null;
@@ -213,6 +217,8 @@ export class MusicSession {
   edit(diff, ids, gesture) {
     const index = this.at().index,
       command = { type: "setGameSync", ...diff };
+    if (gesture == null || gesture !== this.lastGesture) this.checkpoint();
+    this.lastGesture = gesture ?? null;
     ids = [...new Set([...(this.queued?.ids ?? []), ...ids])];
     this.armed = null;
     this.queued = null;
@@ -415,6 +421,8 @@ export class MusicSession {
       plan = found?.plan ?? this.startup(seed, commands),
       at = found ? (found.missed ? null : found) : plan.hidden != null ? this.arrival(seed, commands, plan) : null;
     this.clear();
+    this.undos = [];
+    this.redos = [];
     this.due = plan.keeps;
     this.seed = found?.seed ?? seed;
     this.handoff = at ? { at: at.at, entered: at.entered } : null;
@@ -515,6 +523,7 @@ export class MusicSession {
   // Clears the log back to the situation the listener set.
   reset() {
     if (this.phase === "setup") return;
+    this.checkpoint();
     this.transportGen++;
     this.transitioning = false;
     this.host.halt();
@@ -567,12 +576,13 @@ export class MusicSession {
   choose(index, id, when = "soon") {
     this.safely(() => this.pick(index, id, when));
   }
-  pick(index, id, when = "soon") {
+  pick(index, id, when = "soon", again = false) {
     const e = this.entries[index];
     if (!e || !e.options.some((o) => o.id === id)) return;
     const current = this.phase === "setup" ? -1 : this.at().index;
+    if (!again) this.checkpoint();
     if (when === "last" && e.choices.has(id) && index === current && this.phase !== "stopped" && !this.finishing)
-      return this.arm(index, id) ? undefined : this.pick(index, id);
+      return this.arm(index, id) ? undefined : this.pick(index, id, "soon", true);
     if (e.picked && e.pick === id && !this.armed) return;
     this.armed = null;
     this.queued = null;
@@ -825,6 +835,52 @@ export class MusicSession {
   }
   loadLog(text) {
     const data = readLog(text, this);
+    this.checkpoint();
+    this.adopt(data);
+    const first = this.entries[0];
+    this.position(first ? this.entryTime(first, 0) : this.floor);
+  }
+  // ── Undo ───────────────────────────────────────────────────────────────
+  // Whatever changes the log's course (a pick, a game input, a reset, a
+  // loaded log) can be taken back: the log as it stood is kept with where
+  // the playhead was, and undo returns to both.
+  state() {
+    return { log: writeLog(this), key: JSON.stringify([this.timeline.log, this.marks]), at: this.timeline.time };
+  }
+  checkpoint() {
+    if (!this.timeline) return;
+    this.undos.push(this.state());
+    if (this.undos.length > UNDOS) this.undos.shift();
+    this.redos = [];
+  }
+  undo() {
+    this.safely(() => this.revert(this.undos, this.redos));
+  }
+  redo() {
+    this.safely(() => this.revert(this.redos, this.undos));
+  }
+  revert(from, to) {
+    const now = this.timeline ? this.state() : null,
+      // Nothing held back and the same log: that step changed nothing.
+      idle = (s) => now && s.key === now.key && !this.armed && !this.queued;
+    let s = from.pop();
+    while (s && idle(s)) s = from.pop();
+    if (!s) return;
+    if (now) to.push(now);
+    const playing = this.phase === "playing",
+      mode = this.mode;
+    this.adopt(readLog(s.log, this));
+    this.mode = mode;
+    this.position(s.at);
+    if (!playing) return;
+    this.phase = "playing";
+    this.epoch = this.newEpoch();
+    this.stalled = true;
+    this.moved = false;
+    this.tick();
+  }
+  // Takes on a saved log, re-simulated, paused; the caller places the playhead.
+  adopt(data) {
     const before = this.startEvent;
     this.startEvent = data.startEvent;
     this.setupRoots();
@@ -858,8 +914,6 @@ export class MusicSession {
     this.record.live = true;
     this.base = this.clock();
     this.host.setBase(this.base);
-    const first = this.entries[0];
-    this.position(first ? this.entryTime(first, 0) : this.floor);
   }
   // Downloads re-simulate the log and mix every voice that sounded, with
   // the game-sync changes as they happened.
@@ -1362,6 +1416,8 @@ export class MusicSession {
       startEvent: this.startEvent,
       decisionMode: this.mode,
       inputTiming: this.inputWhen,
+      canUndo: this.undos.length > 0,
+      canRedo: this.redos.length > 0,
       conditions: activeConditions
         .filter((c) => !this.settings.switchGroups?.[c.id]?.points?.length)
         .map((c) => ({ ...c, waiting: waiting.has(c.id) })),
