@@ -77,7 +77,7 @@ export class Schedule {
   }
   // The changes due before `until`, as commands a preview can run.
   preview(until = Infinity) {
-    return this.changes.filter((c) => c.kind !== "keep" && c.at < until).map((c) => ({ ...c.command, at: c.at }));
+    return this.changes.filter((c) => c.at < until).map((c) => ({ ...c.command, at: c.at }));
   }
   saved() {
     return structuredClone(this.changes);

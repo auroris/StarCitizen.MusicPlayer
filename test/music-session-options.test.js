@@ -200,3 +200,14 @@ test("start-up that moves the music at once is left to finish unheard, then the 
   assert.deepEqual(ids(c), ["c1"]);
   assert.equal(c.snapshot().timeline.position, 0);
 });
+
+test("before a start setting is kept, the prediction already counts on it", async () => {
+  const late = (w) => {
+    w.nodes.s5 = setState("G", "A", "900");
+    w.nodes.START.actions.push("s5");
+  };
+  const { c, run } = await setup(late, { before: (s) => s.setCondition("G", "B") });
+  run(0.3);
+  assert.deepEqual(ids(c), ["b1"]);
+  assert.equal(c.snapshot().nextTrackName, "Music · Part 1", "b1 again, not where the timer's value would lead");
+});
