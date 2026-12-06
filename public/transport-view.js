@@ -6,8 +6,10 @@ export function transportView(
   {
     audioAvailable = true,
     position,
+    duration,
     running,
     looping,
+    auditioning = false,
     onShowTracks,
     onToggle,
     onStop,
@@ -38,7 +40,13 @@ export function transportView(
 
   const deck = el("div", "", "transport-deck");
   const playBtn = button(
-    looping ? "■ Stop loop" : running ? "❚❚ Pause" : "▶ Play",
+    looping
+      ? "■ Stop loop"
+      : auditioning
+        ? "■ Stop part"
+        : running
+          ? "❚❚ Pause"
+          : "▶ Play",
     onToggle,
     "primary play-btn",
   );
@@ -51,8 +59,9 @@ export function transportView(
   if (!audioAvailable) playBtn.title = "Playback requires the matching game installation.";
   deck.append(playBtn, stopBtn);
 
-  const durationSec = (segment?.durationMs || 0) / 1000;
-  if (segment && !looping) {
+  const durationSec =
+    duration !== undefined ? duration : (segment?.durationMs || 0) / 1000;
+  if ((segment || auditioning) && !looping) {
     const seek = el("input", "", "seek-slider");
     seek.id = "seek";
     seek.type = "range";

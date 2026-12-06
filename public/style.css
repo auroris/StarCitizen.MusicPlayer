@@ -144,6 +144,17 @@ header > button {
   accent-color: #a38aff;
 }
 
+.header-right {
+  min-width: 0;
+}
+
+#status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ── Main split workspace ────────────────────────────────────────── */
 main {
   flex: 1;
@@ -212,6 +223,73 @@ main:not(.versions-open) #versions-pane {
   gap: 5px;
   padding: 7px 8px;
   border-bottom: 1px solid var(--line);
+}
+
+#index-comparison {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius);
+  background: var(--cyan-dim);
+  border: 1px solid rgba(77, 184, 255, 0.25);
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+#index-comparison[hidden] {
+  display: none;
+}
+
+#comparison-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#index-comparison label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  cursor: pointer;
+  color: var(--text);
+}
+
+#index-comparison input[type="checkbox"] {
+  margin: 0;
+  padding: 0;
+  height: auto;
+  border: 0;
+  accent-color: var(--cyan);
+}
+
+.empty-state {
+  max-width: 440px;
+  margin: 64px auto;
+  padding: 24px;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-state h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.empty-state p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .sidebar-search-row {

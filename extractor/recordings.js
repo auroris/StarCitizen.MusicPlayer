@@ -1,4 +1,4 @@
-export function inspectWem(b) {
+function parseWem(b) {
   if (
     b.toString("ascii", 0, 4) !== "RIFF" ||
     b.toString("ascii", 8, 12) !== "WAVE"
@@ -69,15 +69,24 @@ export function inspectWem(b) {
     }
   }
   return {
-    silent,
-    sampleRate,
-    channels,
-    samples,
-    channelLayout,
-    loopingInfo,
-    durationSeconds: samples / sampleRate,
+    encoding:
+      formatTag === 65535
+        ? "Custom Vorbis"
+        : formatTag === 3
+          ? "IEEE Float"
+          : "PCM",
+    info: {
+      silent,
+      sampleRate,
+      channels,
+      samples,
+      channelLayout,
+      loopingInfo,
+      durationSeconds: samples / sampleRate,
+    },
   };
 }
+export const inspectWem = (b) => parseWem(b).info;
 export function indexRecordings(
   archive,
   ids,
@@ -110,9 +119,9 @@ export function indexRecordings(
       const bytes =
         e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
       const audio = "audio/" + id + ".wav";
-      let info;
+      let info, encoding;
       try {
-        info = inspectWem(bytes);
+        ({ info, encoding } = parseWem(bytes));
       } catch {
         // One unreadable recording leaves its clips silent instead of
         // costing the whole library.
@@ -132,7 +141,7 @@ export function indexRecordings(
       };
       if (artifacts) {
         artifacts.recording(id, bytes);
-        recordings.set(id, { file, ...info });
+        recordings.set(id, { file, encoding, ...info });
       }
       if (++done % 10 === 0)
         report({ step: "desktop_media", done, total: ids.size });

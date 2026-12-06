@@ -41,16 +41,19 @@ function indexNodes(results) {
       if (isMusicSuite) music.add(id);
       // A container is written into every bank that uses it, each copy
       // listing only the children that bank holds, so the copies are combined.
-      const known = nodes.get(id),
-        kept = !known || isMusicSuite ? n : known;
+      const known = nodes.get(id);
+      let kept = !known || isMusicSuite ? n : known;
       if (known?.children || n.children) {
-        kept.children = [
+        const merged = [
           ...new Set([...(known?.children ?? []), ...(n.children ?? [])]),
         ];
-        kept.Children = {
-          ulNumChilds: String(kept.children.length),
-          ulChildID:
-            kept.children.length === 1 ? kept.children[0] : kept.children,
+        kept = {
+          ...kept,
+          children: merged,
+          Children: {
+            ulNumChilds: String(merged.length),
+            ulChildID: merged.length === 1 ? merged[0] : merged,
+          },
         };
       }
       nodes.set(id, kept);

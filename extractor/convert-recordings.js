@@ -29,7 +29,7 @@ export async function convertRecordings(
           ...media[id],
           samples: info.samples,
           original,
-          encoding: "Custom Vorbis",
+          encoding: info.encoding ?? "Custom Vorbis",
           channelLayout: info.channelLayout,
           source: info.file,
           liveDiff: difference(info.file),
@@ -51,7 +51,7 @@ export async function convertRecordings(
   const workers = await Promise.allSettled(
     Array.from({ length: Math.min(4, recordings.size) }, convert),
   );
+  if (failure) throw failure;
   const rejected = workers.find((result) => result.status === "rejected");
   if (rejected) throw rejected.reason;
-  if (failure) throw failure;
 }

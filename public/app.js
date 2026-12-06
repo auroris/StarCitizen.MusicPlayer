@@ -332,6 +332,9 @@ async function listen(path) {
   stop();
   const run = activeRun;
   audition = new Audio("/data/" + path);
+  audition.onloadedmetadata = () => {
+    if (run === activeRun) render();
+  };
   audition.onended = () => {
     if (run === activeRun) {
       audition = null;
@@ -676,6 +679,11 @@ function downloadSelection() {
 }
 
 function seekTo(seconds) {
+  if (audition) {
+    if (Number.isFinite(audition.duration))
+      audition.currentTime = Math.min(audition.duration, Math.max(0, seconds));
+    return;
+  }
   cursor
     .seek(seconds, player.current || busy, play)
     ?.catch((e) => status(e.message));
@@ -826,11 +834,17 @@ function render() {
   };
 
   const frag = document.createDocumentFragment();
+  const auditionDuration =
+    audition && Number.isFinite(audition.duration) ? audition.duration : 0;
   frag.append(
     transportView(selected, segment, {
       audioAvailable,
-      position: elapsed(),
+      position: audition ? audition.currentTime : elapsed(),
+      duration: audition
+        ? auditionDuration
+        : (player.loopVoice?.duration ?? (segment?.durationMs || 0) / 1000),
       running: Boolean(player.current || player.loopVoice || audition || busy),
+      auditioning: Boolean(audition),
       onShowTracks: () => toggleSidebarFn?.(false),
       onToggle: () =>
         player.loopVoice || audition
@@ -955,6 +969,89 @@ function render() {
       nextSearch.setSelectionRange(searchSel[0], searchSel[1]);
     }
   }
+  updateMediaSession();
+}
+
+function updateMediaSession() {
+  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+  const session = navigator.mediaSession;
+  if (liveMode && live?.conductor) {
+    const snap = live.conductor.snapshot();
+    const title = snap.current?.name || "Music Logic";
+    if (typeof MediaMetadata !== "undefined")
+      session.metadata = new MediaMetadata({
+        title,
+        artist: "Star Citizen",
+        album: "Music Logic",
+      });
+    session.playbackState =
+      snap.phase === "playing"
+        ? "playing"
+        : snap.phase === "paused"
+          ? "paused"
+          : "none";
+    return;
+  }
+  if (!selected) {
+    session.playbackState = "none";
+    return;
+  }
+  const versionSuffix =
+    choices.length > 1 && segment
+      ? ` (#${choices.indexOf(segment.id) + 1})`
+      : "";
+  if (typeof MediaMetadata !== "undefined")
+    session.metadata = new MediaMetadata({
+      title: selected.name + versionSuffix,
+      artist: "Star Citizen",
+      album: [...selected.locations].join(" · ") || "Music Library",
+    });
+  session.playbackState =
+    player?.current || player?.loopVoice || audition || busy
+      ? "playing"
+      : cursor.position > 0
+        ? "paused"
+        : "none";
+}
+
+function setupMediaSession() {
+  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+  const session = navigator.mediaSession;
+  const set = (action, fn) => {
+    try {
+      session.setActionHandler(action, fn);
+    } catch {}
+  };
+  set("play", () => {
+    if (!audioAvailable) return;
+    if (liveMode) {
+      if (live?.conductor?.phase !== "playing")
+        live?.conductor?.playPause()?.catch((e) => status(e.message));
+    } else if (selected && !(player?.current || player?.loopVoice || audition || busy)) {
+      play().catch((e) => status(e.message));
+    }
+  });
+  set("pause", () => {
+    if (liveMode) {
+      live?.conductor?.pause()?.catch((e) => status(e.message));
+    } else if (player?.loopVoice || audition) {
+      stop();
+    } else if (player?.current || busy) {
+      pause();
+    }
+  });
+  set("stop", () => {
+    if (liveMode) live?.conductor?.stop();
+    else stop();
+  });
+  set("previoustrack", () => {
+    if (!liveMode && choices.length > 1 && segment)
+      selectVariation(adjacentVariation(choices, segment.id, -1));
+  });
+  set("nexttrack", () => {
+    if (!liveMode && choices.length > 1 && segment)
+      selectVariation(adjacentVariation(choices, segment.id, 1));
+  });
 }
 
 async function changeVariation(id) {
@@ -1040,6 +1137,20 @@ function setupSidebar() {
   return () => setCollapsed();
 }
 
+function showEmptyDesktop(message) {
+  $("#mode-live").disabled = true;
+  const wrap = el("div", "", "empty-state");
+  wrap.append(
+    el("h2", "No music library loaded"),
+    el("p", message || "Add a Star Citizen installation or import a music index to begin."),
+  );
+  const open = el("button", "Manage versions", "primary");
+  open.type = "button";
+  open.onclick = () => $("#manage-versions")?.click();
+  wrap.append(open);
+  $("#detail")?.replaceChildren(wrap);
+}
+
 // Music Logic: the conductor plays on a player of its own, so neither mode
 // can disturb the other's voices; switching modes stops the one left.
 function setupLive() {
@@ -1047,6 +1158,7 @@ function setupLive() {
     if (!live?.view || !liveMode) return;
     live.conductor.tick();
     live.view.update(live.conductor.snapshot());
+    updateMediaSession();
   };
   const act =
     (fn) =>
@@ -1122,7 +1234,6 @@ function setupLive() {
     const playFromLibrary = act(async () => {
       const route = c.libraryStart(segment.id, player.sync);
       if (!route) return;
-      if (c.entries.length && !window.confirm("Replace the current Music Logic log and play this variation?")) return;
       const start = { ...route, sync: structuredClone(player.sync), takes: { ...variants } };
       setMode(true);
       await c.begin(start);
@@ -1143,9 +1254,11 @@ function setupLive() {
       status("");
     } else {
       live?.conductor?.pause().catch((e) => status(e.message));
+      live?.conductor?.forget();
       status("");
     }
     refresh();
+    updateMediaSession();
   }
   $("#mode-library").onclick = () => setMode(false);
   $("#mode-live").onclick = () => setMode(true);
@@ -1223,6 +1336,7 @@ async function init() {
   loadPanePrefs();
   const toggleSidebar = setupSidebar();
   setupShortcuts(toggleSidebar);
+  setupMediaSession();
 
   let data,
     build,
@@ -1290,56 +1404,72 @@ async function init() {
 
   let wasActive = false;
   setInterval(() => {
-    if (liveMode) return refreshLive();
-    const before = player.current;
-    player.tick();
-    const v = player.current;
-    if (before && !v) {
-      cursor.position = 0;
-      render();
-      status("Playback finished");
+    try {
+      if (liveMode) {
+        if (live?.conductor?.phase === "playing") refreshLive();
+        return;
+      }
+      const before = player.current;
+      player.tick();
+      const v = player.current;
+      if (before && !v) {
+        cursor.position = 0;
+        render();
+        status("Playback finished");
+      }
+      const loop = player.loopVoice;
+      const active = Boolean(v || loop || audition);
+      if (!active && !wasActive) return;
+      wasActive = active;
+      if (document.hidden) return;
+      refreshLayerLevels();
+      let dt = audition ? audition.currentTime : elapsed();
+      if (loop) {
+        const { loopStart, loopEnd } = loop.sources[0];
+        const age = player.ctx.currentTime - loop.start;
+        const span = loopEnd - loopStart;
+        dt =
+          age < loopEnd || !(span > 0)
+            ? age
+            : loopStart + ((age - loopEnd) % span);
+      }
+      const seek = $("#seek"),
+        time = $(".time");
+      const totalDuration = audition
+        ? (Number.isFinite(audition.duration) ? audition.duration : 0)
+        : (loop?.duration ?? (segment?.durationMs || 0) / 1000);
+      if (!seek?.dataset.drag) {
+        if (seek) {
+          if (audition && Number(seek.max) !== totalDuration)
+            seek.max = totalDuration;
+          seek.value = dt;
+        }
+        if (time)
+          time.textContent = clock(dt) + " / " + clock(totalDuration);
+        if (!loop && !audition) updatePlayheads(dt);
+      }
+      let clipped = false;
+      for (const meter of document.querySelectorAll("[data-signal]")) {
+        const key = meter.dataset.signal,
+          main = ["left", "right"].indexOf(key);
+        const level = active
+          ? peak(main >= 0 ? player.stereo?.[main] : v?.meters?.get(key))
+          : 0;
+        const pct = Math.min(100, Math.round(Math.min(1, level) * 100));
+        meter.style.height = pct + "%";
+        meter.classList.toggle("hot", level >= 0.8 && level < 1);
+        meter.classList.toggle("clip", level >= 1);
+        if (main >= 0 && level >= 1) clipped = true;
+      }
+      $("#clip-light")?.classList.toggle("over", clipped);
+    } catch (e) {
+      status(e?.message ?? String(e));
     }
-    const loop = player.loopVoice;
-    const active = Boolean(v || loop || audition);
-    if (!active && !wasActive) return;
-    wasActive = active;
-    refreshLayerLevels();
-    let dt = audition ? audition.currentTime : elapsed();
-    if (loop) {
-      const { loopStart, loopEnd } = loop.sources[0];
-      const age = player.ctx.currentTime - loop.start;
-      const span = loopEnd - loopStart;
-      dt =
-        age < loopEnd || !(span > 0)
-          ? age
-          : loopStart + ((age - loopEnd) % span);
-    }
-    const seek = $("#seek"),
-      time = $(".time");
-    if (!seek?.dataset.drag) {
-      if (seek) seek.value = dt;
-      if (time)
-        time.textContent =
-          clock(dt) +
-          " / " +
-          clock(loop?.duration ?? (segment?.durationMs || 0) / 1000);
-      if (!loop) updatePlayheads(dt);
-    }
-    let clipped = false;
-    for (const meter of document.querySelectorAll("[data-signal]")) {
-      const key = meter.dataset.signal,
-        main = ["left", "right"].indexOf(key);
-      const level = active
-        ? peak(main >= 0 ? player.stereo?.[main] : v?.meters?.get(key))
-        : 0;
-      const pct = Math.min(100, Math.round(Math.min(1, level) * 100));
-      meter.style.height = pct + "%";
-      meter.classList.toggle("hot", level >= 0.8 && level < 1);
-      meter.classList.toggle("clip", level >= 1);
-      if (main >= 0 && level >= 1) clipped = true;
-    }
-    $("#clip-light")?.classList.toggle("over", clipped);
   }, 80);
 }
 
-init().catch((e) => status(e.message));
+init().catch((e) => {
+  const message = e?.message ?? String(e);
+  status(message);
+  if (window.desktopMusic && !cues) showEmptyDesktop(message);
+});

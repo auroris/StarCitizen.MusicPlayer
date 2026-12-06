@@ -1,20 +1,43 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 
-const cache = fileURLToPath(new URL("../.extract-tools/", import.meta.url));
-const folder = path.join(cache, "vgm-wasm-r2168");
-const decoder = path.join(folder, "vgmstream-cli.wasm");
+const FILES = ["vgmstream-cli.js", "vgmstream-cli.wasm"];
+const localCache = fileURLToPath(new URL("../.extract-tools/", import.meta.url));
+const fallbackCache = path.join(os.tmpdir(), "star-citizen-music-player-tools");
 let pending;
-async function prepare() {
+
+async function hasDecoder(dir) {
   try {
-    await fs.access(decoder);
-    return folder;
-  } catch {}
+    await Promise.all(FILES.map((name) => fs.access(path.join(dir, name))));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolveCacheDir() {
+  try {
+    await fs.mkdir(localCache, { recursive: true });
+    return localCache;
+  } catch (e) {
+    if (!["EROFS", "EACCES", "EPERM"].includes(e?.code)) throw e;
+    await fs.mkdir(fallbackCache, { recursive: true });
+    return fallbackCache;
+  }
+}
+
+async function prepare() {
+  for (const base of [localCache, fallbackCache]) {
+    const candidate = path.join(base, "vgm-wasm-r2168");
+    if (await hasDecoder(candidate)) return candidate;
+  }
   const response = await fetch(
     "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-wasm.zip",
+    { signal: AbortSignal.timeout(60000) },
   );
   if (!response.ok)
     throw Error("Could not download the audio decoder: " + response.status);
@@ -24,30 +47,29 @@ async function prepare() {
     "93dad8bcedcd5bbad040128b84812ddb5afa1493751252823fb9aa7e1e268ef9"
   )
     throw Error("Audio decoder checksum mismatch");
-  await fs.mkdir(cache, { recursive: true });
+  const cache = await resolveCacheDir();
+  const folder = path.join(cache, "vgm-wasm-r2168");
   const tmp = await fs.mkdtemp(path.join(cache, "vgm-"));
   try {
     for (const [name, data] of Object.entries(unzipSync(bytes))) {
-      if (!["vgmstream-cli.js", "vgmstream-cli.wasm"].includes(name)) continue;
+      if (!FILES.includes(name)) continue;
       await fs.writeFile(path.join(tmp, name), data);
     }
-    await Promise.all(
-      ["vgmstream-cli.js", "vgmstream-cli.wasm"].map((name) =>
-        fs.access(path.join(tmp, name)),
-      ),
-    );
+    if (!(await hasDecoder(tmp)))
+      throw Error("Audio decoder archive is missing required files");
     try {
       await fs.rename(tmp, folder);
     } catch (e) {
-      await fs.access(decoder).catch(() => {
-        throw e;
-      });
+      if (!(await hasDecoder(folder))) throw e;
     }
     return folder;
   } finally {
-    await fs.rm(tmp, { recursive: true, force: true });
+    await fs
+      .rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
+      .catch(() => {});
   }
 }
+
 export function ensureDecoder() {
   return (pending ??= prepare().catch((e) => {
     pending = null;

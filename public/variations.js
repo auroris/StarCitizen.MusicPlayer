@@ -1,25 +1,44 @@
-const db = new Promise((resolve, reject) => {
-  const req = indexedDB.open("sc-music-user-variations", 1);
-  req.onupgradeneeded = () =>
-    req.result.createObjectStore("mixes", { keyPath: "id" });
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
+let pending;
+function openDb() {
+  return (pending ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open("sc-music-user-variations", 1);
+    req.onupgradeneeded = () =>
+      req.result.createObjectStore("mixes", { keyPath: "id" });
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        pending = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () =>
+      reject(Error("Saved mixes database is busy in another window."));
+  }).catch((error) => {
+    pending = null;
+    throw error;
+  }));
+}
+
 export async function savedMixes() {
-  const store = (await db).transaction("mixes").objectStore("mixes");
+  const store = (await openDb()).transaction("mixes").objectStore("mixes");
   return new Promise((resolve, reject) => {
     const r = store.getAll();
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
 }
+
 export const storeMix = (record) => write((store) => store.put(record));
 export const deleteMix = (id) => write((store) => store.delete(id));
+
 async function write(operation) {
-  const tx = (await db).transaction("mixes", "readwrite");
+  const tx = (await openDb()).transaction("mixes", "readwrite");
   operation(tx.objectStore("mixes"));
   return new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(tx.error);
   });
 }

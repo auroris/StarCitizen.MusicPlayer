@@ -1,4 +1,5 @@
 import { Player } from "./engine.js";
+import { encodeFloat32Wav } from "./wav.js";
 
 const dialog = document.querySelector("#export-dialog");
 const format = dialog.querySelector("select");
@@ -101,6 +102,15 @@ save.onclick = async () => {
     // A selection can bring its own renderer: two 48 kHz channels.
     const channels = t.path ? null : t.render ? await t.render() : await mix(t);
     if (job !== generation) return;
+    if (preset === "wav" && channels) {
+      const [left, right] = channels.map((b) => new Float32Array(b));
+      const bytes = encodeFloat32Wav(left, right, 48000);
+      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+      download(url, t.name + ".wav");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      dialog.close();
+      return;
+    }
     status.textContent = "Encoding…";
     worker = new Worker("/encode-worker.js");
     worker.onerror = (e) => fail(e.message || "Encoder failed to load.");

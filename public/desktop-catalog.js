@@ -91,7 +91,12 @@ export async function desktopCatalog(status) {
   };
   const activeKey = "sc-music-active-version";
   const comparisonKey = (id) => "sc-music-compare-" + id;
-  let active = JSON.parse(localStorage.getItem(activeKey) || "{}");
+  let active = {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(activeKey) || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      active = parsed;
+  } catch {}
   let versions = await db.versions(),
     installs = await db.installs();
   let current,
@@ -214,15 +219,18 @@ export async function desktopCatalog(status) {
   }
 
   // Disable actions while the selected file or installation is being processed.
+  let busyDepth = 0;
   async function run(action) {
+    busyDepth++;
     dialog.inert = true;
     try {
       await action();
     } catch (e) {
-      setDialogStatus(e.message, "error");
+      setDialogStatus(e?.message ?? String(e), "error");
       renderDialog();
     } finally {
-      dialog.inert = false;
+      busyDepth = Math.max(0, busyDepth - 1);
+      if (!busyDepth) dialog.inert = false;
     }
   }
 
@@ -368,8 +376,18 @@ export async function desktopCatalog(status) {
       }
       active = { id, folder: source.folder };
     } else {
-      const id = active.id ?? installs.find(item => item.folder === active.folder)?.id ?? versions[0]?.id;
+      let id = active.id ?? installs.find(item => item.folder === active.folder)?.id ?? versions[0]?.id;
       if (id) current = await db.get(id);
+      if (!current && versions.length) {
+        for (const candidate of sortVersions(versions)) {
+          const found = await db.get(candidate.id);
+          if (found) {
+            id = candidate.id;
+            current = found;
+            break;
+          }
+        }
+      }
       if (!current) {
         openManager();
         throw Error("Add an installation or import a music index to open the Library.");

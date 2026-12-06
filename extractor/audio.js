@@ -8,8 +8,8 @@ export async function audioWorker(onExit) {
   let next = 0,
     failure;
   function fail(error) {
-    failure = error;
-    for (const { reject } of requests.values()) reject(error);
+    failure ??= error;
+    for (const { reject } of requests.values()) reject(failure);
     requests.clear();
   }
   worker.on("error", fail);
@@ -30,7 +30,12 @@ export async function audioWorker(onExit) {
       return new Promise((resolve, reject) => {
         const id = ++next;
         requests.set(id, { resolve, reject });
-        worker.postMessage({ id, ...job }, transfer);
+        try {
+          worker.postMessage({ id, ...job }, transfer);
+        } catch (error) {
+          requests.delete(id);
+          reject(error);
+        }
       });
     },
     close: () => worker.terminate(),
