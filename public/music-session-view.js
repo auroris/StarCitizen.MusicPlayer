@@ -1,0 +1,221 @@
+// What the Music Logic view shows of a session: the snapshot live-view.js
+// renders, the log as one stretch of time for the seek bar, each entry's
+// voice records, the game levels on offer and the predictions (what plays
+// next, where a change lands). Read-only functions of the session `s`;
+// predictions are cached in s.memo.
+import { RATE, toSeconds as sec } from "./music-engine.js";
+import { SEGMENT, createPlaylist, resolve } from "./music-logic.js";
+import { conditions, groupName } from "./music-advisor.js";
+import { parameterValue, syncControls } from "./wwise.js";
+import { spaced } from "./library.js";
+import { FINISH } from "./music-session-record.js";
+import { fadeStart } from "./music-session-voices.js";
+import { lastPlan, pickCommand, planOf } from "./music-session-schedule.js";
+
+const SHOWN = 3 * RATE; // how long the mark of a change just made stays
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+export function snapshot(s) {
+  const at = s.at(),
+    t = s.timeline ? s.displayTime() : 0,
+    playing = s.phase === "playing";
+  const entries = s.entries.map((e, i) => {
+    const state = i < at.index ? "past" : i === at.index ? "current" : "ahead";
+    const rec = s.record.voice(e.voice),
+      selected = s.selectedOf(e),
+      held = s.schedule.pickFor(i) != null;
+    let position = 0;
+    if (state === "current") position = at.seconds;
+    else if (state === "past")
+      position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
+    const fade = state === "past" && rec ? fadeStart(rec.points) : null;
+    return {
+      id: e.id,
+      name: e.name,
+      path: e.path,
+      duration: e.duration,
+      entry: e.entry,
+      exit: e.exit,
+      position: clamp(position, 0, e.duration),
+      state,
+      fading: fade != null && t >= fade && t < rec.stopAt,
+      history: e.history,
+      layers: state === "current" && playing ? (s.layersOf(e.voice) ?? { total: 0, audible: 0 }) : (e.layers ?? { total: 0, audible: 0 }),
+      options: e.options.map((o) => ({ ...o })),
+      selected,
+      isDefault: !e.picked && selected != null && !held,
+      locked: false,
+      holding: state === "current" && s.mode === "wait" && selected == null,
+      waiting: held,
+      points: (e.points ??= s.record.points(e)),
+      landings: landings(s, e, state === "current"),
+    };
+  });
+  const current = s.entries[at.index];
+  // A change held back shows as made, marked as waiting.
+  const sync = s.effective(),
+    waiting = s.schedule.waiting();
+  const roots = playing ? s.timeline.engine.lanes().map((l) => l.root) : s.roots;
+  const activeConditions = conditions(roots, s.nodes, sync, s.settings);
+  return {
+    phase: s.phase,
+    startEvents: s.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
+    startEvent: s.startEvent,
+    decisionMode: s.mode,
+    inputTiming: s.inputWhen,
+    canUndo: s.undos.length > 0,
+    canRedo: s.redos.length > 0,
+    conditions: activeConditions.filter((c) => !s.settings.switchGroups?.[c.id]?.points?.length).map((c) => ({ ...c, waiting: waiting.has(c.id) })),
+    parameters: parameterList(s, activeConditions, sync).map((p) => ({ ...p, waiting: waiting.has(p.id) })),
+    entries,
+    nextTrackName: nextTrackName(s, current),
+    current: current ? { index: at.index, name: current.name, position: at.seconds, duration: current.duration } : null,
+    timeline: overview(s),
+    canDownload: s.entries.length > 0 && !s.busy,
+    busy: s.busy,
+  };
+}
+
+// The log as one stretch of time: where each entry takes over from the one
+// before, and where the last one ends. `zero` is each piece's origin.
+export function spans(s) {
+  const es = s.entries;
+  if (!es.length) return [];
+  const z = es[0].origin;
+  const out = es.map((e, i) => ({
+    zero: sec(e.origin - z),
+    start: i ? sec(e.enteredAt - z) : sec(Math.max(s.floor, s.record.voice(e.voice)?.start ?? e.origin) - z),
+  }));
+  for (let i = 1; i < out.length; i++) out[i].start = Math.max(out[i].start, out[i - 1].start);
+  const last = es.at(-1);
+  out.at(-1).end = out.at(-1).zero + (last.endPos ?? (s.selectedOf(last) === FINISH || last.exit <= 0 ? last.duration : last.exit));
+  return out;
+}
+
+// The seek bar over the whole log: { position, duration, marks } in seconds.
+function overview(s) {
+  const list = spans(s);
+  if (!list.length) return { position: 0, duration: 0, marks: [] };
+  const from = list[0].start,
+    at = s.at(),
+    here = list[clamp(at.index, 0, list.length - 1)];
+  const duration = Math.max(0, list.at(-1).end - from);
+  return {
+    position: clamp(here.zero + at.seconds - from, 0, duration),
+    duration,
+    marks: list.slice(1).map((x) => x.start - from),
+  };
+}
+
+// Each entry's voices on the log's timeline, in seconds from the first
+// entry's origin.
+export function records(entries) {
+  if (!entries.length) return [];
+  const z = entries[0].origin;
+  return entries.map((e, index) => ({
+    index,
+    at: sec(e.origin - z),
+    items: [...e.records.values()].map((v) => ({
+      segmentId: v.segment,
+      kind: v.kind,
+      takes: v.takes,
+      sync: v.sync,
+      rel: sec(v.origin - e.origin),
+      offset: sec(v.offset),
+      stop: sec(v.stopAt - v.origin),
+      origin: sec(v.origin - z),
+      start: sec(v.start - z),
+      end: sec(v.stopAt - z),
+      points: v.points.map(([t, g, j]) => [sec(t - z), g, j]),
+    })),
+  }));
+}
+
+// The game levels (parameters) the piece playing, or the first the music
+// would play, responds to, with the ranges of the switches they drive.
+function parameterList(s, activeConditions, sync) {
+  const segs = [];
+  const e = s.entries[s.at().index];
+  if (e) segs.push(s.segments.get(e.segmentId));
+  else if (s.musicRoot) {
+    const target = resolve(s.musicRoot, s.nodes, s.sync, s.settings).target,
+      first = target && (s.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, s.nodes, () => 0).next());
+    if (first && s.segments.get(first)) segs.push(s.segments.get(first));
+  }
+  const drivers = activeConditions.map((c) => s.settings.switchGroups?.[c.id]).filter((d) => d?.points?.length);
+  const key = JSON.stringify([segs.map((x) => x.id), activeConditions.map((c) => c.id)]);
+  if (s.memo.parameters?.key !== key) {
+    const found = new Map();
+    for (const seg of segs)
+      for (const p of syncControls(seg, s.nodes, s.settings).parameters) {
+        const had = found.get(p.id);
+        found.set(p.id, had ? { ...had, min: Math.min(had.min, p.min), max: Math.max(had.max, p.max) } : p);
+      }
+    for (const { parameter: id, points } of drivers) {
+      const initial = parameterValue(id, null, s.settings);
+      const p = found.get(id) ?? { id, initial, min: initial, max: initial };
+      for (const [threshold] of points) {
+        p.min = Math.min(p.min, threshold);
+        p.max = Math.max(p.max, threshold);
+      }
+      found.set(id, p);
+    }
+    s.memo.parameters = { key, list: [...found.values()] };
+  }
+  return s.memo.parameters.list.map((p) => ({
+    id: p.id,
+    name: s.settings?.names?.[p.id] ? groupName(p.id, s.settings) : "Game level",
+    min: p.min,
+    max: p.max,
+    value: parameterValue(p.id, sync, s.settings),
+    initial: p.initial,
+  }));
+}
+
+// The name of what plays after entry `e`, from the log where it goes on,
+// else from a preview with the scheduled changes made. Paused or stopped, a
+// pick still shows where the music would go.
+function nextTrackName(s, e) {
+  if (!e || !s.timeline || s.finishing || s.finished) return null;
+  const sel = s.selectedOf(e);
+  if (sel === FINISH && s.hasFinish(e)) return null;
+  if (s.loop || (sel == null && s.mode === "wait" && !s.musicLane()?.pending)) return e.name;
+  const next = s.entries[e.index + 1];
+  if (next) return next.name;
+  const tl = s.timeline,
+    key = JSON.stringify([e.id, tl.time, tl.length, s.marks.length, s.schedule.preview()]);
+  if (s.memo.next?.key !== key) {
+    const v = s.record.voice(e.voice),
+      until = Math.max(tl.time, v?.endAt ?? tl.time) + 30 * RATE,
+      entering = (n) => n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
+    const n = tl.preview(s.schedule.preview(until), { until, stop: entering }).notes.find(entering);
+    s.memo.next = { key, name: n ? s.trackName(n.target, n.segment) : null };
+  }
+  return s.memo.next.name;
+}
+
+// Where on its piece's bar a change takes effect: one already planned, one
+// held back, one just made, the option pointed at. Seconds into the entry.
+function landings(s, e, current) {
+  if (!current || !s.timeline || s.finished) return [];
+  const tl = s.timeline,
+    out = [],
+    add = (kind, t) => t != null && t >= e.origin && sec(t - e.origin) <= e.duration && out.push({ kind, at: sec(t - e.origin) });
+  add("planned", e.leaveAt ?? s.musicLane()?.pending?.boundary);
+  const held = s.schedule.held;
+  if (held && (held.kind === "input" || held.entry === e.index)) add("held", held.heard);
+  if (s.applied?.index === e.index && tl.time - s.applied.at < SHOWN) add("applied", s.applied.at);
+  const p = s.pointed;
+  if (p && p.index === e.index && e.choices.has(p.id) && !s.finishing) {
+    const key = JSON.stringify([e.id, p.id, p.when, tl.length, Math.floor(tl.time / (RATE / 4))]);
+    if (s.memo.pointed?.key !== key) {
+      const command = pickCommand(e, p.id),
+        v = tl.engine.voices().find((x) => x.id === e.voice);
+      let at = null;
+      if (p.when === "last" && v) at = lastPlan(tl, s.musicRoot, command, Math.min(v.exitAt, v.stopAt))?.plan.boundary ?? null;
+      s.memo.pointed = { key, at: at ?? planOf(tl, s.musicRoot, command, tl.time)?.boundary };
+    }
+    add("pointed", s.memo.pointed.at);
+  }
+  return out;
+}

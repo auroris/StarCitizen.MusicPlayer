@@ -84,6 +84,15 @@ export class Schedule {
   }
 }
 
+// A way on (an option of entry `e`) as the command that takes it.
+export const pickCommand = (e, id) => ({
+  type: "setGameSync",
+  groups: Object.fromEntries(e.choices.get(id).changes),
+  by: "pick",
+  entry: e.index,
+  option: id,
+});
+
 // ── Timing ───────────────────────────────────────────────────────────────
 // The transition a change made at t would plan on the music lane `root`
 // (where it is heard: `boundary`), or null when it plans none.

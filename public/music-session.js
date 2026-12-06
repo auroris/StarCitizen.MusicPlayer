@@ -1,51 +1,54 @@
 // Music Logic sessions: the game's interactive music played by the emulator
 // (music-engine.js) through an audio host, kept as a log the listener can
-// seek, branch, save and download.
+// seek, branch, undo, save and download. MusicSession is the layer's one
+// public class; this file holds its state, the listener's edits and the log.
 //
 // The log is the timeline's command list (music-engine-timeline.js) plus
-// the listener's picks: position in the log is simulation time. Entries,
-// history lines and voice records are derived from the engine's
-// notifications, so re-simulating the same log rebuilds the same view.
-// Seeking moves the timeline; acting anywhere but at the end of the log
-// truncates what follows. Predictions use the engine's preview. Hold, Finish
-// and the stop on silence are transport behaviour: they decide which part of
-// the simulation is played and when, and send nothing to the engine. Audio
-// never changes the simulation: the host gets voice records per playback
-// "epoch" (music-session-voices.js), and only a stall before anything sounds
-// waits for it.
-import { LEAD, MARGIN, RATE, fromSeconds, toSeconds as sec } from "./music-engine.js";
+// the listener's picks (marks): position in the log is simulation time.
+// Entries, history lines and voice records are derived from the engine's
+// notifications (music-session-record.js), so re-simulating the same log
+// rebuilds the same view. Seeking moves the timeline; acting anywhere but at
+// the end of the log truncates what follows (branch). Predictions use the
+// engine's preview.
+//
+// A change is made at the playhead, or scheduled: a pick held back for the
+// last decision point, Game Input changes held back for a beat, a bar or
+// that point, start settings set again through start-up. The session makes
+// those itself when they fall due (music-session-schedule.js).
+//
+// The rest of the layer, by responsibility:
+//   music-session-start.js      start-up planning and Library handoffs
+//   music-session-transport.js  start, play/pause, stop, reset, seek
+//   music-session-playback.js   the clock and run loop (Hold, Finish, the
+//                               stop on silence) and what the host is told
+//   music-session-voices.js     voice records per playback epoch
+//   music-session-view.js       the snapshot the view renders
+//   music-session-undo.js       undo and redo
+//   music-session-log.js        saved logs
+//   music-session-points.js     decision points
+//   music-session-sync.js       game-sync value helpers
+import { MARGIN, RATE, fromSeconds, toSeconds as sec } from "./music-engine.js";
 import { Catalog } from "./music-engine-catalog.js";
 import { MusicTimeline } from "./music-engine-timeline.js";
-import { MUSIC, SEGMENT, createPlaylist, eventEffects, resolve } from "./music-logic.js";
-import { arrival, handoffStart, libraryRoute, startCommands, startPlan } from "./music-session-start.js";
-import {
-  completeSync,
-  conditions,
-  groupName,
-  impliedSync,
-  initialSync,
-  logicOnly,
-  setupBundles,
-  startEvents,
-} from "./music-advisor.js";
-import { list, parameterValue, syncControls } from "./wwise.js";
+import { MUSIC, eventEffects } from "./music-logic.js";
+import { completeSync, impliedSync, initialSync, logicOnly, setupBundles, startEvents } from "./music-advisor.js";
+import { list } from "./wwise.js";
 import { spaced } from "./library.js";
-import { CONTINUE, FINISH, INVALID, Record } from "./music-session-record.js";
+import { CONTINUE, FINISH, Record } from "./music-session-record.js";
 import { readLog, writeLog } from "./music-session-log.js";
-import { fadeStart, natural, present, shift } from "./music-session-voices.js";
-import { copySync, diffSync, noChange, sameSync } from "./music-session-sync.js";
-import { Schedule, inputTiming, lastPlan, latest, planOf } from "./music-session-schedule.js";
+import { natural, shift } from "./music-session-voices.js";
+import { copySync, diffSync, sameSync } from "./music-session-sync.js";
+import { Schedule, inputTiming, latest, pickCommand, planOf } from "./music-session-schedule.js";
+import { libraryRoute } from "./music-session-start.js";
+import * as transport from "./music-session-transport.js";
+import * as playback from "./music-session-playback.js";
+import * as view from "./music-session-view.js";
+import * as undo from "./music-session-undo.js";
 
-const AHEAD = 2 * RATE, // lookahead for loading audio
-  INTERVAL = 10 * RATE, // timeline snapshot spacing
-  WARM = 12, // options whose first pieces are decoded ahead
-  SHOWN = 3 * RATE, // how long the mark of a change just made stays
-  UNDOS = 100, // changes that can be taken back
-  LOG_SIZE = 400;
+const INTERVAL = 10 * RATE, // timeline snapshot spacing
+  LOG_SIZE = 400; // history lines kept
 const TIMINGS = ["now", "beat", "bar", "last"];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-// A way on as the command that takes it.
-const pickCommand = (e, id) => ({ type: "setGameSync", groups: Object.fromEntries(e.choices.get(id).changes), by: "pick", entry: e.index, option: id });
 
 export class MusicSession {
   constructor({ host, nodes, segments, media, events = [], settings = {}, label, random = Math.random, clock, onError = (e) => console.error(e) }) {
@@ -83,29 +86,30 @@ export class MusicSession {
     this.clear();
     this.setupRoots();
   }
+  // The state of one log and its playback.
   clear() {
     Object.assign(this, {
       timeline: null,
       record: null,
       marks: [],
-      head: 0,
+      head: 0, // the end of the log
       seed: 0,
-      handoff: null,
-      floor: 0,
-      epoch: null,
-      ringing: [],
-      loop: null,
-      finishing: null,
-      finished: null,
+      handoff: null, // a Library handoff's piece: { at, entered }
+      floor: 0, // nothing before this is played
       schedule: new Schedule(),
-      applied: null,
-      pointed: null,
-      parked: null,
-      stalled: false,
-      moved: false,
-      p: 0,
+      epoch: null,
+      ringing: [], // voices of an earlier epoch ringing out
+      loop: null, // a Hold loop laid out
+      finishing: null, // a Finish playing out
+      finished: null, // the Finish that stopped the music
+      applied: null, // the change just made, marked for a moment
+      pointed: null, // the option the view points at
+      parked: null, // where a stopped session plays from
+      stalled: false, // waiting for the first audio
+      moved: false, // the playhead moved while not playing
+      p: 0, // the host's clock at the last tick
       base: 0,
-      told: null,
+      told: null, // the game sync the host last got
       memo: {},
     });
   }
@@ -145,6 +149,17 @@ export class MusicSession {
     this.library = null;
     this.setupRoots();
   }
+  // The start event and route that reach a Library piece, or null; begin()
+  // takes it.
+  libraryStart(segmentId, sync) {
+    if (!this.segments.has(segmentId) || !this.nodes[segmentId] || this.catalog.silent(segmentId)) return null;
+    const implied = impliedSync(segmentId, this.nodes, sync, this.settings);
+    return libraryRoute(this.nodes, this.settings, this.startMusic(), segmentId, [sync, implied]);
+  }
+  // Each start event with the music root it plays, looked up as needed.
+  *startMusic() {
+    for (const [event, roots] of this.startRoots) yield [event, roots.find((id) => !this.isLogic(id))];
+  }
   // Hold and Finish are transport behaviour, so the mode is not logged.
   setDecisionMode(mode) {
     if (mode === "auto" || mode === "wait") this.mode = mode;
@@ -155,7 +170,9 @@ export class MusicSession {
   setInputTiming(when) {
     if (TIMINGS.includes(when)) this.inputWhen = when;
   }
-  // The inputs as they will stand once a change still held back is made.
+
+  // ── Game Inputs ────────────────────────────────────────────────────────
+  // The inputs as they will stand once the changes held back are made.
   effective() {
     return this.schedule.over(this.sync);
   }
@@ -173,6 +190,8 @@ export class MusicSession {
       this.edit(diffSync(this.sync, changed), [group]);
     });
   }
+  // `gesture`: one object for the whole of a slider drag, so it is one
+  // history line and one undo step.
   setParameter(id, value, gesture) {
     this.safely(() => {
       const base = this.effective(),
@@ -206,7 +225,7 @@ export class MusicSession {
     this.branch(this.timeline.time);
     const e = this.entries[index],
       carry = !!e && this.selectedOf(e) === FINISH && !!planOf(this.timeline, this.musicRoot, probe, this.timeline.time);
-    if (carry && this.finishing) this.unfinish();
+    if (carry && this.finishing) playback.unfinish(this);
     const command = { ...probe, by: "input", input: ids, ...(gesture != null && { gesture }) },
       later = this.phase === "stopped" || this.finishing ? null : inputTiming(this.timeline, this.musicRoot, this.catalog, this.inputWhen, probe);
     if (later) this.schedule.hold({ kind: "input", ...later, diff, ids, command });
@@ -229,203 +248,6 @@ export class MusicSession {
     });
   }
 
-  // ── Transport ──────────────────────────────────────────────────────────
-  // The start event and route that reach a Library piece, or null.
-  libraryStart(segmentId, sync) {
-    if (!this.segments.has(segmentId) || !this.nodes[segmentId] || this.catalog.silent(segmentId)) return null;
-    const implied = impliedSync(segmentId, this.nodes, sync, this.settings);
-    return libraryRoute(this.nodes, this.settings, this.startMusic(), segmentId, [sync, implied]);
-  }
-  // Each start event with the music root it plays, looked up as needed.
-  *startMusic() {
-    for (const [event, roots] of this.startRoots) yield [event, roots.find((id) => !this.isLogic(id))];
-  }
-  async begin(start) {
-    if (start) {
-      this.reset();
-      // Supersedes a start still activating (reset leaves setup alone).
-      this.transportGen++;
-      this.transitioning = false;
-      this.startEvent = start.event;
-      this.chosen = copySync(start.sync);
-      this.setupRoots();
-      this.setupState = copySync(start.sync);
-      this.library = { segmentId: start.segmentId, sync: copySync(start.sync) };
-    }
-    if (this.phase !== "setup" || !this.startEvent || this.transitioning) return;
-    this.transitioning = true;
-    const gen = ++this.transportGen;
-    try {
-      await this.host.activate();
-      if (gen !== this.transportGen || this.phase !== "setup") return;
-      this.active = true;
-      this.safely(() => this.open(Math.floor(this.random() * 4294967296) >>> 0));
-    } finally {
-      if (gen === this.transportGen) this.transitioning = false;
-    }
-  }
-  // Advances to T, making the changes that fall due on the way.
-  reach(T) {
-    for (let d; (d = this.dueNext()) && d.at <= T; ) {
-      this.advanceTo(d.at);
-      this.fire(d);
-    }
-    this.advanceTo(T);
-  }
-  // Makes a scheduled change, at the end of the log.
-  fire(d) {
-    this.schedule.take(d);
-    this.branch(this.timeline.time);
-    if (d.kind === "pick") this.choice(d.entry, d.option);
-    else if (d.kind === "input") this.change(d.command);
-    else this.apply(d.command);
-  }
-  // The next change the session itself has to make as time passes.
-  dueNext() {
-    return this.schedule.next(this.record.current());
-  }
-  open(seed) {
-    const start = { catalog: this.catalog, nodes: this.nodes, event: this.startEvent, root: this.musicRoot },
-      sync = this.library ? impliedSync(this.library.segmentId, this.nodes, this.library.sync, this.settings) : this.setupState,
-      commands = startCommands(this.startEvent, sync),
-      mine = this.library ? commands[1].groups : this.chosen.groups,
-      found = this.library ? handoffStart(start, seed, commands, mine, this.library.segmentId) : null,
-      plan = found?.plan ?? startPlan(start, seed, commands, mine),
-      at = found ? (found.missed ? null : found) : plan.hidden != null ? arrival(start, seed, commands, plan) : null;
-    this.clear();
-    this.undos = [];
-    this.redos = [];
-    this.schedule = new Schedule(plan.keeps);
-    this.seed = found?.seed ?? seed;
-    this.handoff = at ? { at: at.at, entered: at.entered } : null;
-    this.floor = this.handoff?.at ?? 0;
-    this.timeline = new MusicTimeline({ catalog: this.catalog, seed: this.seed, interval: INTERVAL });
-    this.record = this.newRecord({ live: true });
-    this.phase = "playing";
-    this.base = this.clock();
-    this.host.setBase(this.base);
-    this.note("event", "Started: " + this.eventLabel(this.startEvent));
-    if (found?.missed) this.note("segment", "The chosen piece did not come up; playing from the top");
-    for (const c of commands) this.apply(c);
-    if (this.handoff) this.reach(this.handoff.at);
-    this.epoch = this.newEpoch(this.handoff ? MARGIN : 0);
-    // What falls due at the start happens before the first voices are looked
-    // at; a handoff's piece is an entry from the first moment, though its
-    // pre-entry is still to be heard.
-    if (this.handoff) this.reach(this.handoff.entered + 1);
-    else if (this.timeline.next() === this.timeline.time) this.advanceTo(this.timeline.time + 1);
-    this.stalled = true;
-    this.tick();
-  }
-  async playPause() {
-    if (this.phase === "setup") return this.begin();
-    if (this.phase === "playing") return this.pause();
-    if (this.transitioning) return;
-    const from = this.phase;
-    this.transitioning = true;
-    const gen = ++this.transportGen;
-    try {
-      if (from === "paused" && this.active) await this.host.resume();
-      else await this.host.activate();
-      this.active = true;
-      if (gen !== this.transportGen || this.phase !== from) return;
-      this.safely(() => {
-        if (from === "stopped") {
-          const at = this.parked ?? { index: Math.max(0, this.at().index), seconds: 0 },
-            e = this.entries[at.index];
-          this.leave();
-          if (e) this.position(this.entryTime(e, at.seconds));
-          this.parked = null;
-          this.moved = true;
-        }
-        if (this.moved) {
-          this.host.halt();
-          this.epoch = this.newEpoch();
-          this.stalled = true;
-          this.moved = false;
-        }
-        this.phase = "playing";
-        this.tick();
-      });
-    } finally {
-      if (gen === this.transportGen) this.transitioning = false;
-    }
-  }
-  async pause() {
-    if (this.phase !== "playing" && !this.transitioning) return;
-    const gen = ++this.transportGen;
-    this.transitioning = true;
-    if (this.phase === "playing") this.phase = "paused";
-    try {
-      await this.host.suspend();
-    } finally {
-      if (gen === this.transportGen) this.transitioning = false;
-    }
-  }
-  stop() {
-    if (this.phase === "setup") return;
-    this.transportGen++;
-    this.transitioning = false;
-    const at = this.parked ?? this.at(),
-      index = Math.max(0, at.index);
-    this.leave();
-    Promise.resolve(this.host.resume?.()).catch(() => {});
-    this.phase = "stopped";
-    this.parked = { index, seconds: 0 };
-    const e = this.entries[index];
-    if (e) this.safely(() => this.position(this.entryTime(e, 0)));
-  }
-  // Clears the log back to the situation the listener set.
-  reset() {
-    if (this.phase === "setup") return;
-    this.checkpoint();
-    this.transportGen++;
-    this.transitioning = false;
-    this.host.halt();
-    Promise.resolve(this.host.resume?.()).catch(() => {});
-    this.clear();
-    this.library = null;
-    this.phase = "setup";
-    this.setupState = this.setupSync();
-  }
-  // Whatever was sounding is dropped: a seek, a stop, a branch elsewhere.
-  leave() {
-    this.host.halt();
-    Object.assign(this, { ringing: [], loop: null, finishing: null, finished: null, applied: null, told: null });
-    this.schedule.release();
-  }
-  seek(index, seconds = 0) {
-    const e = this.entries[index];
-    if (!e || this.phase === "setup") return;
-    seconds = clamp(Number(seconds) || 0, 0, e.duration);
-    this.safely(() => {
-      this.leave();
-      this.position(this.entryTime(e, seconds));
-      if (this.phase === "playing") {
-        this.epoch = this.newEpoch();
-        this.stalled = true;
-        this.tick();
-      } else {
-        this.moved = true;
-        if (this.phase === "stopped") this.parked = { index, seconds };
-      }
-    });
-  }
-  seekLog(seconds) {
-    const spans = this.spans();
-    if (!spans.length) return;
-    const t = spans[0].start + Math.max(0, Number(seconds) || 0);
-    let index = 0;
-    while (index + 1 < spans.length && t >= spans[index + 1].start) index++;
-    this.seek(index, t - spans[index].zero);
-  }
-  entryTime(e, seconds) {
-    return Math.max(this.floor, e.origin + fromSeconds(seconds));
-  }
-  forget() {
-    this.host.forget();
-  }
-
   // ── Picks ──────────────────────────────────────────────────────────────
   // when "last": the change is held back so the piece plays up to the last
   // point from which it can still be heard before the piece ends.
@@ -442,22 +264,15 @@ export class MusicSession {
     if (e.picked && e.pick === id && this.schedule.held?.kind !== "pick") return;
     this.schedule.release();
     if (this.phase === "stopped" && this.finished?.index === index && index === current) return this.resume(e, id);
-    if (this.finishing?.index === index && id !== FINISH) this.unfinish();
+    if (this.finishing?.index === index && id !== FINISH) playback.unfinish(this);
     // The entry must exist where the pick is logged.
     const T = Math.max(index === current ? this.timeline.time : this.entryTime(e, 0), e.enteredAt + 1),
       move = T !== this.timeline.time;
-    if (move) this.leave();
+    if (move) playback.leave(this);
     this.branch(T);
     this.choice(index, id);
-    if (!move) return this.settle();
-    if (this.phase === "playing") {
-      this.epoch = this.newEpoch();
-      this.stalled = true;
-      this.tick();
-    } else {
-      this.moved = true;
-      if (this.phase === "stopped") this.parked = { index, seconds: 0 };
-    }
+    if (move) transport.playFrom(this, index, 0);
+    else this.settle();
   }
   // An option is a plain game-input change at the playhead; every pick is
   // also a session mark for the view.
@@ -484,10 +299,8 @@ export class MusicSession {
     this.choice(e.index, id, true);
     this.phase = "playing";
     this.parked = null;
-    this.epoch = this.newEpoch(MARGIN, { skip: new Set([f.voice]) });
-    this.stalled = true;
     this.note("choice", "Continuing after " + e.name);
-    this.tick();
+    playback.restart(this, MARGIN, { skip: new Set([f.voice]) });
   }
   // Holds a pick back for the last decision point of its piece. False when
   // waiting would gain nothing: the change leads nowhere new, or even now it
@@ -503,37 +316,12 @@ export class MusicSession {
     if (!found) return false;
     this.loop = null;
     this.schedule.hold({ kind: "pick", ...found, entry: index, option: id, command });
-    if (this.phase === "playing") this.feedHost((this.p = this.playback()));
+    if (this.phase === "playing") playback.feedHost(this);
     return true;
   }
   // The view points at an option before picking it: { index, id, when }.
   point(p) {
     this.pointed = p ?? null;
-  }
-  // Where on its piece's bar a change takes effect: one already planned, one
-  // held back, the option pointed at. Seconds into the entry.
-  landings(e, current) {
-    if (!current || !this.timeline || this.finished) return [];
-    const tl = this.timeline,
-      out = [],
-      add = (kind, t) => t != null && t >= e.origin && sec(t - e.origin) <= e.duration && out.push({ kind, at: sec(t - e.origin) });
-    add("planned", e.leaveAt ?? this.musicLane()?.pending?.boundary);
-    const held = this.schedule.held;
-    if (held && (held.kind === "input" || held.entry === e.index)) add("held", held.heard);
-    if (this.applied?.index === e.index && tl.time - this.applied.at < SHOWN) add("applied", this.applied.at);
-    const p = this.pointed;
-    if (p && p.index === e.index && e.choices.has(p.id) && !this.finishing) {
-      const key = JSON.stringify([e.id, p.id, p.when, tl.length, Math.floor(tl.time / (RATE / 4))]);
-      if (this.memo.pointed?.key !== key) {
-        const command = pickCommand(e, p.id),
-          v = tl.engine.voices().find((x) => x.id === e.voice);
-        let at = null;
-        if (p.when === "last" && v) at = lastPlan(tl, this.musicRoot, command, Math.min(v.exitAt, v.stopAt))?.plan.boundary ?? null;
-        this.memo.pointed = { key, at: at ?? planOf(tl, this.musicRoot, command, tl.time)?.boundary };
-      }
-      add("pointed", this.memo.pointed.at);
-    }
-    return out;
   }
   selectedOf(e) {
     return this.schedule.pickFor(e.index) ?? (e.picked ? e.pick : this.defaultOf(e));
@@ -547,13 +335,30 @@ export class MusicSession {
     return e.options.some((o) => o.id === FINISH);
   }
 
+  // ── Scheduled changes ──────────────────────────────────────────────────
+  // The next change the session itself has to make as time passes.
+  dueNext() {
+    return this.schedule.next(this.record.current());
+  }
+  // Makes a scheduled change, at the end of the log.
+  fire(d) {
+    this.schedule.take(d);
+    this.branch(this.timeline.time);
+    if (d.kind === "pick") this.choice(d.entry, d.option);
+    else if (d.kind === "input") this.change(d.command);
+    else this.apply(d.command);
+  }
+
   // ── The log ────────────────────────────────────────────────────────────
+  newTimeline(seed, commands = []) {
+    return new MusicTimeline({ catalog: this.catalog, seed, commands, interval: INTERVAL });
+  }
   newRecord(options = {}) {
     return new Record(this, { floor: this.handoff?.entered ?? 0, ...options });
   }
   // Re-simulates a log from its start.
   derive(commands, marks, upTo, { seed = this.seed, floor = this.handoff?.entered ?? 0, layers } = {}) {
-    const tl = new MusicTimeline({ catalog: this.catalog, seed, commands, interval: INTERVAL });
+    const tl = this.newTimeline(seed, commands);
     const record = new Record(this, { floor, layers });
     this.runTo(tl, record, upTo);
     for (const m of marks) if (m.at <= upTo) record.mark(m);
@@ -629,8 +434,42 @@ export class MusicSession {
   settle() {
     const tl = this.timeline;
     if (this.phase !== "stopped" && !this.finishing && tl.time === this.head && tl.next() === tl.time) this.advanceTo(tl.time + 1);
-    if (this.phase === "playing") this.feedHost((this.p = this.playback()));
+    if (this.phase === "playing") playback.feedHost(this);
   }
+  entryTime(e, seconds) {
+    return Math.max(this.floor, e.origin + fromSeconds(seconds));
+  }
+
+  // ── Transport (music-session-transport.js) ─────────────────────────────
+  begin(start) {
+    return transport.begin(this, start);
+  }
+  playPause() {
+    return transport.playPause(this);
+  }
+  pause() {
+    return transport.pause(this);
+  }
+  stop() {
+    transport.stop(this);
+  }
+  reset() {
+    transport.reset(this);
+  }
+  seek(index, seconds) {
+    transport.seek(this, index, seconds);
+  }
+  seekLog(seconds) {
+    transport.seekLog(this, seconds);
+  }
+  tick(now) {
+    playback.tick(this, now);
+  }
+  forget() {
+    this.host.forget();
+  }
+
+  // ── Saved logs, undo, downloads ────────────────────────────────────────
   saveLog() {
     if (!this.timeline) throw Error("There is no log to save.");
     return writeLog(this);
@@ -638,87 +477,18 @@ export class MusicSession {
   loadLog(text) {
     const data = readLog(text, this);
     this.checkpoint();
-    this.adopt(data);
+    undo.adopt(this, data);
     const first = this.entries[0];
     this.position(first ? this.entryTime(first, 0) : this.floor);
   }
-  // ── Undo ───────────────────────────────────────────────────────────────
-  // Whatever changes the log's course (a pick, a game input, a reset, a
-  // loaded log) can be taken back: the log as it stood is kept with where
-  // the playhead was and the changes then scheduled, and undo returns to all
-  // three.
-  state() {
-    const changes = this.schedule.saved();
-    return { log: writeLog(this), key: JSON.stringify([this.timeline.log, this.marks, changes]), at: this.timeline.time, changes };
-  }
   checkpoint() {
-    if (!this.timeline) return;
-    this.undos.push(this.state());
-    if (this.undos.length > UNDOS) this.undos.shift();
-    this.redos = [];
+    undo.checkpoint(this);
   }
   undo() {
-    this.safely(() => this.revert(this.undos, this.redos));
+    this.safely(() => undo.revert(this, this.undos, this.redos));
   }
   redo() {
-    this.safely(() => this.revert(this.redos, this.undos));
-  }
-  revert(from, to) {
-    const now = this.timeline ? this.state() : null,
-      // The same log and the same changes scheduled: that step changed nothing.
-      idle = (s) => now && s.key === now.key;
-    let s = from.pop();
-    while (s && idle(s)) s = from.pop();
-    if (!s) return;
-    if (now) to.push(now);
-    const playing = this.phase === "playing",
-      mode = this.mode;
-    this.adopt(readLog(s.log, this));
-    this.schedule = new Schedule(s.changes);
-    this.mode = mode;
-    this.position(s.at);
-    if (!playing) return;
-    this.phase = "playing";
-    this.epoch = this.newEpoch();
-    this.stalled = true;
-    this.moved = false;
-    this.tick();
-  }
-  // Takes on a saved log, re-simulated, paused; the caller places the playhead.
-  adopt(data) {
-    const before = this.startEvent;
-    this.startEvent = data.startEvent;
-    this.setupRoots();
-    let d;
-    try {
-      const layers = new Map(data.layers.map(([i, total, audible]) => [i, { total, audible }]));
-      d = this.derive(data.commands, data.marks, data.head, { seed: data.seed, floor: data.handoff?.entered ?? 0, layers });
-    } catch (cause) {
-      this.startEvent = before;
-      this.setupRoots();
-      throw Error(INVALID, { cause });
-    }
-    this.transportGen++;
-    this.transitioning = false;
-    this.host.halt();
-    this.clear();
-    Object.assign(this, {
-      seed: data.seed,
-      handoff: data.handoff,
-      floor: data.handoff?.at ?? 0,
-      chosen: copySync(data.chosen),
-      mode: data.mode,
-      marks: structuredClone(data.marks),
-      head: data.head,
-      timeline: d.tl,
-      record: d.record,
-      library: null,
-      phase: "paused",
-      moved: true,
-    });
-    this.record.live = true;
-    this.base = this.clock();
-    this.host.setBase(this.base);
+    this.safely(() => undo.revert(this, this.redos, this.undos));
   }
   // Downloads re-simulate the log and mix every voice that sounded, with
   // the game-sync changes as they happened.
@@ -750,241 +520,13 @@ export class MusicSession {
     }
   }
 
-  // ── The clock ──────────────────────────────────────────────────────────
-  playback(now = this.clock()) {
-    return Math.round((now - this.base) * RATE);
+  // ── What the view reads (music-session-view.js) ────────────────────────
+  snapshot() {
+    return view.snapshot(this);
   }
-  // A new mapping of timeline time onto playback, `lead` from now.
-  newEpoch(lead = MARGIN, extra = {}) {
-    const t = this.timeline.time;
-    return { n: ++this.epochs, from: t, offset: this.playback() + lead - t, lead, ...extra };
+  records() {
+    return view.records(this.entries);
   }
-  tick(now = this.clock()) {
-    if (this.phase !== "playing" || !this.timeline) return;
-    this.safely(() => {
-      const p = (this.p = this.playback(now));
-      if (this.stalled) {
-        // Nothing sounds yet: simulation time waits for the first audio.
-        this.epoch.offset = p + this.epoch.lead - this.epoch.from;
-        if (!this.firstReady()) return;
-        this.stalled = false;
-      }
-      this.run(p);
-      if (this.phase === "playing") this.feedHost(p);
-    });
-  }
-  run(p) {
-    for (let k = 0; k < 16 && this.phase === "playing"; k++) {
-      const tl = this.timeline; // a branch replaces it
-      let target = p - this.epoch.offset;
-      if (target <= tl.time && tl.next() === tl.time) target = tl.time + 1;
-      // A change the session has to make itself (a pick or an input held
-      // back, a start setting kept) comes first where it falls inside the
-      // piece a loop or a finish is playing out.
-      const due = this.dueNext(),
-        inside = this.loop ?? this.finishing;
-      if (due && inside && target >= due.at && due.at < inside.exitAt) {
-        this.advanceTo(due.at);
-        this.fire(due);
-        continue;
-      }
-      if (this.loop) {
-        if (target < this.loop.exitAt) return this.advanceTo(target);
-        this.advanceTo(this.loop.exitAt);
-        this.jump();
-        continue;
-      }
-      if (this.finishing) {
-        this.advanceTo(Math.min(target, this.finishing.exitAt));
-        if (p >= this.finishing.endAt + this.epoch.offset) this.stopFinished();
-        return;
-      }
-      const plan = this.plan();
-      if (due && target >= due.at && !(plan && plan.prep < due.at)) {
-        this.advanceTo(due.at);
-        this.fire(due);
-        continue;
-      }
-      if (plan && tl.time >= plan.prep && tl.time < plan.exitAt) {
-        this.prepare(plan);
-        continue;
-      }
-      if (plan && tl.time < plan.prep && target >= plan.prep) {
-        this.advanceTo(plan.prep);
-        continue;
-      }
-      this.advanceTo(target);
-      const next = this.plan();
-      if (next && tl.time >= next.prep && tl.time < next.exitAt) continue;
-      return this.idle(p);
-    }
-  }
-  // Whether the piece playing ends the music here (Finish) or comes round
-  // again (Hold), decided a second before its exit cue.
-  plan() {
-    const tl = this.timeline,
-      lane = this.musicLane();
-    if (!lane?.cur || lane.pending) return null;
-    const voices = tl.engine.voices(),
-      v = voices.find((x) => x.id === lane.cur),
-      e = v && this.record.owner(v.id);
-    if (!e || v.kind !== "segment" || e.voice !== v.id) return null;
-    const sel = this.selectedOf(e),
-      kind = sel === FINISH && this.hasFinish(e) ? "finish" : sel == null && this.mode === "wait" && v.exitAt > v.entryAt ? "hold" : null;
-    if (!kind) return null;
-    // Decided before anything that would follow is committed.
-    const follow = voices.filter((x) => x.id !== v.id && !x.silent && x.entryAt >= v.exitAt).map((x) => x.start);
-    const prep = Math.min(v.exitAt, ...follow) - LEAD;
-    return { kind, entry: e, voice: v.id, entryAt: v.entryAt, exitAt: v.exitAt, endAt: v.endAt, prep };
-  }
-  prepare(plan) {
-    const { voice, entryAt, exitAt, endAt, entry } = plan;
-    if (plan.kind === "finish") return void (this.finishing = { voice, exitAt, endAt, index: entry.index });
-    // The piece's entry cue lands on its exit cue: the next epoch is laid
-    // out now so the host can schedule it.
-    this.loop = {
-      voice,
-      entryAt,
-      exitAt,
-      voices: this.timeline.stateAt(entryAt).voices(),
-      epoch: { n: ++this.epochs, from: entryAt, offset: this.epoch.offset + exitAt - entryAt, lead: 0, only: new Set([voice]) },
-    };
-  }
-  // Hold: back to the entry cue. Inputs the listener changed during the
-  // piece are applied again at the loop start, so a loop never undoes them.
-  jump() {
-    const L = this.loop;
-    this.loop = null;
-    const plan = this.plan();
-    if (plan?.kind !== "hold" || plan.voice !== L.voice) return;
-    this.ringing.push(...present(this.timeline.engine.voices(), this.epoch, { cut: L, floor: this.floor }));
-    const inputs = this.timeline.log.filter((c) => c.by === "input" && c.at > L.entryAt && c.at <= L.exitAt);
-    if (inputs.length) {
-      const want = { groups: {}, parameters: {} };
-      for (const c of inputs) {
-        Object.assign(want.groups, c.groups);
-        Object.assign(want.parameters, c.parameters);
-      }
-      this.branch(L.entryAt);
-      const now = this.timeline.engine.gameSync(),
-        diff = { groups: {}, parameters: {} };
-      for (const key of ["groups", "parameters"])
-        for (const [id, value] of Object.entries(want[key])) if ((now[key][id] ?? null) !== value) diff[key][id] = value;
-      if (!noChange(diff)) this.apply({ type: "setGameSync", ...diff, by: "input" });
-    } else this.timeline.seek(L.entryAt);
-    this.epoch = L.epoch;
-  }
-  unfinish() {
-    const f = this.finishing;
-    this.finishing = null;
-    if (this.timeline.time < f.exitAt) return;
-    const old = present(this.timeline.engine.voices(), this.epoch, { cut: f, floor: this.floor });
-    this.ringing.push(...old);
-    this.epoch = this.newEpoch(MARGIN, { skip: new Set(old.map((r) => r.id.slice(r.id.indexOf(":") + 1))) });
-  }
-  stopFinished() {
-    const f = this.finishing;
-    this.finishing = null;
-    this.finished = f;
-    this.host.halt();
-    this.ringing = [];
-    this.phase = "stopped";
-    this.parked = { index: f.index, seconds: 0, shown: this.entries[f.index]?.duration ?? 0 };
-    this.note("event", "Finished");
-  }
-  // The music lane has nothing more to play and the game nothing more to do.
-  idle(p) {
-    const tl = this.timeline,
-      lane = this.musicLane();
-    if ((lane && !lane.idle) || tl.next() != null) return;
-    if (this.voicesNow().some((r) => r.stopAt > p)) return;
-    this.leave();
-    this.phase = "stopped";
-    const i = Math.max(0, this.entries.length - 1),
-      e = this.entries[i];
-    this.parked = { index: i, seconds: 0, shown: e?.endPos ?? e?.duration ?? 0 };
-    this.note("event", "Nothing more to play");
-  }
-  voicesNow() {
-    const tl = this.timeline,
-      cut = this.finishing ?? this.loop;
-    const out = [...this.ringing, ...present(tl.engine.voices(), this.epoch, { cut, floor: this.floor })];
-    if (this.loop) out.push(...present(this.loop.voices, this.loop.epoch, { floor: this.floor }));
-    return out;
-  }
-  firstReady() {
-    const t = this.timeline.time + this.epoch.offset,
-      first = this.voicesNow().filter((r) => r.start < t + LEAD + MARGIN && r.stopAt > t);
-    if (!first.length) return true;
-    this.host.want(first);
-    return first.every((r) => this.host.ready(r));
-  }
-  feedHost(p) {
-    this.ringing = this.ringing.filter((r) => r.stopAt > p);
-    this.host.sync(this.voicesNow(), p);
-    const sync = this.timeline.engine.gameSync(),
-      key = JSON.stringify(sync);
-    if (key !== this.told) {
-      const immediate = this.told == null;
-      this.told = key;
-      this.host.gameSync(sync, { immediate });
-    }
-    this.lookahead();
-    this.prewarm();
-  }
-  // Loading starts early: everything but new listener input is predictable.
-  lookahead() {
-    const tl = this.timeline,
-      cut = this.finishing ?? this.loop,
-      until = cut ? cut.exitAt : tl.time + AHEAD,
-      ahead = until > tl.time ? tl.preview(this.schedule.preview(until), { until }).voices : [];
-    const want = present(ahead, this.epoch, { cut, floor: this.floor });
-    if (this.loop) want.push(...present(this.loop.voices, this.loop.epoch, { floor: this.floor }));
-    this.host.want(want);
-  }
-  // The first pieces each option on offer would start, in the order shown.
-  prewarm() {
-    const tl = this.timeline,
-      e = this.entries[this.at().index];
-    if (!e) return;
-    const held = this.schedule.pickFor(e.index),
-      key = JSON.stringify([e.id, tl.length, held, tl.engine.gameSync()]);
-    if (key === this.memo.prewarm) return;
-    this.memo.prewarm = key;
-    const items = [],
-      seen = new Set();
-    // A pick held back first, then the best-ranked few: every way on is listed.
-    const likely = [...new Set([held, ...e.shortlist.map((c) => c.id)])].filter(Boolean).slice(0, WARM);
-    for (const id of likely) {
-      const c = e.choices.get(id);
-      if (!c) continue;
-      const p = tl.engine.preview([{ type: "setGameSync", groups: Object.fromEntries(c.changes) }], { until: tl.time + 1 });
-      const plan = p.notes.find((n) => n.kind === "transitionPlanned" && n.root === this.musicRoot);
-      for (const id of plan?.voices ?? []) {
-        const v = p.voices.find((x) => x.id === id);
-        const k = v && JSON.stringify([v.segment, v.takes]);
-        if (!v || v.silent || seen.has(k)) continue;
-        seen.add(k);
-        items.push({ segment: v.segment, takes: v.takes });
-      }
-    }
-    this.host.prewarm(items);
-  }
-  musicLane(engine = this.timeline?.engine) {
-    return engine?.lanes().find((l) => l.root === this.musicRoot) ?? null;
-  }
-  // Keeps a fault in one step from reaching the page or stopping the clock.
-  safely(fn) {
-    try {
-      return fn();
-    } catch (e) {
-      const text = "Something went wrong: " + (e?.message ?? e);
-      if (this.log.at(-1)?.text !== text) this.note("event", text);
-      this.onError?.(e);
-    }
-  }
-
-  // ── What the view shows ────────────────────────────────────────────────
   get sync() {
     return this.timeline ? this.timeline.engine.gameSync() : copySync(this.setupState);
   }
@@ -993,12 +535,6 @@ export class MusicSession {
   }
   get index() {
     return this.at().index;
-  }
-  get stats() {
-    return this.timeline?.engine.stats() ?? {};
-  }
-  get now() {
-    return this.clock();
   }
   // The Game Input changes held back ({ diff, ids, at, heard }), or null.
   get queued() {
@@ -1021,8 +557,7 @@ export class MusicSession {
   // Where playback is, or will restart from.
   at() {
     if (this.phase === "setup" || !this.timeline) return { index: -1, seconds: 0 };
-    if (this.phase === "stopped" && this.parked)
-      return { index: this.parked.index, seconds: this.parked.shown ?? this.parked.seconds };
+    if (this.phase === "stopped" && this.parked) return { index: this.parked.index, seconds: this.parked.shown ?? this.parked.seconds };
     const es = this.entries,
       t = this.displayTime();
     if (!es.length) return { index: -1, seconds: 0 };
@@ -1036,6 +571,11 @@ export class MusicSession {
   layersOf(voiceId) {
     return this.epoch ? this.host.layers(this.epoch.n + ":" + voiceId) : null;
   }
+  musicLane(engine = this.timeline?.engine) {
+    return engine?.lanes().find((l) => l.root === this.musicRoot) ?? null;
+  }
+
+  // ── Names and notes ────────────────────────────────────────────────────
   note(kind, text) {
     const at = this.phase === "setup" ? 0 : Math.max(0, sec(this.p));
     this.log.push({ at, kind, text });
@@ -1054,179 +594,14 @@ export class MusicSession {
   trackName(target, segmentId) {
     return (this.label(target) || "Music") + " · " + this.segmentName(segmentId);
   }
-  // The name of what plays after the current entry, from the log where it
-  // goes on, else from a preview.
-  nextTrackName(e) {
-    // Paused or stopped, a pick still shows where the music would go.
-    if (!e || !this.timeline || this.finishing || this.finished) return null;
-    const sel = this.selectedOf(e);
-    if (sel === FINISH && this.hasFinish(e)) return null;
-    const lane = this.musicLane();
-    if (this.loop || (sel == null && this.mode === "wait" && !lane?.pending)) return e.name;
-    const next = this.entries[e.index + 1];
-    if (next) return next.name;
-    const tl = this.timeline,
-      key = JSON.stringify([e.id, tl.time, tl.length, this.marks.length, this.schedule.preview()]);
-    if (this.memo.next?.key !== key) {
-      const v = this.record.voice(e.voice),
-        until = Math.max(tl.time, v?.endAt ?? tl.time) + 30 * RATE,
-        entering = (n) => n.kind === "pieceEntered" && n.root === this.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
-      const n = tl.preview(this.schedule.preview(until), { until, stop: entering }).notes.find(entering);
-      this.memo.next = { key, name: n ? this.trackName(n.target, n.segment) : null };
+  // Keeps a fault in one step from reaching the page or stopping the clock.
+  safely(fn) {
+    try {
+      return fn();
+    } catch (e) {
+      const text = "Something went wrong: " + (e?.message ?? e);
+      if (this.log.at(-1)?.text !== text) this.note("event", text);
+      this.onError?.(e);
     }
-    return this.memo.next.name;
-  }
-  // The log as one stretch of time: where each entry takes over from the
-  // one before, and where the last one ends. `zero` is each piece's origin.
-  spans() {
-    const es = this.entries;
-    if (!es.length) return [];
-    const z = es[0].origin;
-    const spans = es.map((e, i) => ({
-      zero: sec(e.origin - z),
-      start: i ? sec(e.enteredAt - z) : sec(Math.max(this.floor, this.record.voice(e.voice)?.start ?? e.origin) - z),
-    }));
-    for (let i = 1; i < spans.length; i++) spans[i].start = Math.max(spans[i].start, spans[i - 1].start);
-    const last = es.at(-1);
-    spans.at(-1).end =
-      spans.at(-1).zero + (last.endPos ?? (this.selectedOf(last) === FINISH || last.exit <= 0 ? last.duration : last.exit));
-    return spans;
-  }
-  overview() {
-    const spans = this.spans();
-    if (!spans.length) return { position: 0, duration: 0, marks: [] };
-    const from = spans[0].start,
-      at = this.at(),
-      here = spans[clamp(at.index, 0, spans.length - 1)];
-    const duration = Math.max(0, spans.at(-1).end - from);
-    return {
-      position: clamp(here.zero + at.seconds - from, 0, duration),
-      duration,
-      marks: spans.slice(1).map((s) => s.start - from),
-    };
-  }
-  // Each entry's voices on the log's timeline, in seconds from the first
-  // entry's origin.
-  records() {
-    const es = this.entries;
-    if (!es.length) return [];
-    const z = es[0].origin;
-    return es.map((e, index) => ({
-      index,
-      at: sec(e.origin - z),
-      items: [...e.records.values()].map((v) => ({
-        segmentId: v.segment,
-        kind: v.kind,
-        takes: v.takes,
-        sync: v.sync,
-        rel: sec(v.origin - e.origin),
-        offset: sec(v.offset),
-        stop: sec(v.stopAt - v.origin),
-        origin: sec(v.origin - z),
-        start: sec(v.start - z),
-        end: sec(v.stopAt - z),
-        points: v.points.map(([t, g, j]) => [sec(t - z), g, j]),
-      })),
-    }));
-  }
-  parameterList(activeConditions) {
-    const segs = [];
-    const e = this.entries[this.at().index];
-    if (e) segs.push(this.segments.get(e.segmentId));
-    else if (this.musicRoot) {
-      const target = resolve(this.musicRoot, this.nodes, this.sync, this.settings).target,
-        first = target && (this.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, this.nodes, () => 0).next());
-      if (first && this.segments.get(first)) segs.push(this.segments.get(first));
-    }
-    const drivers = activeConditions.map((c) => this.settings.switchGroups?.[c.id]).filter((d) => d?.points?.length);
-    const key = JSON.stringify([segs.map((s) => s.id), activeConditions.map((c) => c.id)]);
-    if (this.memo.parameters?.key !== key) {
-      const found = new Map();
-      for (const s of segs)
-        for (const p of syncControls(s, this.nodes, this.settings).parameters) {
-          const had = found.get(p.id);
-          found.set(p.id, had ? { ...had, min: Math.min(had.min, p.min), max: Math.max(had.max, p.max) } : p);
-        }
-      for (const { parameter: id, points } of drivers) {
-        const initial = parameterValue(id, null, this.settings);
-        const p = found.get(id) ?? { id, initial, min: initial, max: initial };
-        for (const [threshold] of points) {
-          p.min = Math.min(p.min, threshold);
-          p.max = Math.max(p.max, threshold);
-        }
-        found.set(id, p);
-      }
-      this.memo.parameters = { key, list: [...found.values()] };
-    }
-    const sync = this.effective();
-    return this.memo.parameters.list.map((p) => ({
-      id: p.id,
-      name: this.settings?.names?.[p.id] ? groupName(p.id, this.settings) : "Game level",
-      min: p.min,
-      max: p.max,
-      value: parameterValue(p.id, sync, this.settings),
-      initial: p.initial,
-    }));
-  }
-  snapshot() {
-    const at = this.at(),
-      t = this.timeline ? this.displayTime() : 0,
-      playing = this.phase === "playing";
-    const entries = this.entries.map((e, i) => {
-      const state = i < at.index ? "past" : i === at.index ? "current" : "ahead";
-      const rec = this.record.voice(e.voice),
-        selected = this.selectedOf(e);
-      let position = 0;
-      if (state === "current") position = at.seconds;
-      else if (state === "past")
-        position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
-      const fade = state === "past" && rec ? fadeStart(rec.points) : null;
-      return {
-        id: e.id,
-        name: e.name,
-        path: e.path,
-        duration: e.duration,
-        entry: e.entry,
-        exit: e.exit,
-        position: clamp(position, 0, e.duration),
-        state,
-        fading: fade != null && t >= fade && t < rec.stopAt,
-        history: e.history,
-        layers: state === "current" && playing ? (this.layersOf(e.voice) ?? { total: 0, audible: 0 }) : (e.layers ?? { total: 0, audible: 0 }),
-        options: e.options.map((o) => ({ ...o })),
-        selected,
-        isDefault: !e.picked && selected != null && this.schedule.pickFor(i) == null,
-        locked: false,
-        holding: state === "current" && this.mode === "wait" && selected == null,
-        waiting: this.schedule.pickFor(i) != null,
-        points: (e.points ??= this.record.points(e)),
-        landings: this.landings(e, state === "current"),
-      };
-    });
-    const current = this.entries[at.index];
-    // A change held back shows as made, marked as waiting.
-    const sync = this.effective(),
-      waiting = this.schedule.waiting();
-    const roots = playing ? this.timeline.engine.lanes().map((l) => l.root) : this.roots;
-    const activeConditions = conditions(roots, this.nodes, sync, this.settings);
-    return {
-      phase: this.phase,
-      startEvents: this.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
-      startEvent: this.startEvent,
-      decisionMode: this.mode,
-      inputTiming: this.inputWhen,
-      canUndo: this.undos.length > 0,
-      canRedo: this.redos.length > 0,
-      conditions: activeConditions
-        .filter((c) => !this.settings.switchGroups?.[c.id]?.points?.length)
-        .map((c) => ({ ...c, waiting: waiting.has(c.id) })),
-      parameters: this.parameterList(activeConditions).map((p) => ({ ...p, waiting: waiting.has(p.id) })),
-      entries,
-      nextTrackName: this.nextTrackName(current),
-      current: current ? { index: at.index, name: current.name, position: at.seconds, duration: current.duration } : null,
-      timeline: this.overview(),
-      canDownload: this.entries.length > 0 && !this.busy,
-      busy: this.busy,
-    };
   }
 }
