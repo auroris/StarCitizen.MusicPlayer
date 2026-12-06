@@ -22,6 +22,8 @@ function validController(points, c, entryIndex) {
     && string(v.spec.key) && count(v.count) && v.count <= 1000000);
   function lane(s) {
     if (!object(s) || !node(s.root) || !Array.isArray(s.items)) return false;
+    if ((s.lastExits !== undefined && !pairs(s.lastExits, finite))
+      || (s.stingerUntil !== undefined && !pairs(s.stingerUntil, finite))) return false;
     const ids = new Set(s.items.map((i) => i?.id));
     const ref = (id) => id == null || ids.has(id);
     if (ids.size !== s.items.length || !every(s.active, (id) => ids.has(id))

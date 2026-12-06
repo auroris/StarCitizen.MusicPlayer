@@ -2098,6 +2098,13 @@ dialog::backdrop {
   opacity: 0.5;
 }
 
+.live-preview {
+  border-style: dashed;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .live-entry-head {
   display: flex;
   align-items: baseline;

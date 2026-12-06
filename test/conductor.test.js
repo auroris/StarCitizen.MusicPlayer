@@ -375,6 +375,104 @@ test("playlist pieces chain with the next entry cue on the current exit cue", as
   assert.equal(voicesOf(player, "cl").length, 0, "logic plays no audio");
 });
 
+test("playlist fades follow the source exit and incoming pre-entry", async () => {
+  const { c, run } = await setup(w => {
+    const r = rule("a2", "ExitMarker", { fadeOut: 500, fadeIn: 500 });
+    r.AkMusicTransSrcRule.iFadeOffset = "500";
+    r.AkMusicTransDstRule.iFadeOffset = "-500";
+    w.nodes.PA.pRules = { AkMusicTransitionRule: r };
+  });
+  run(10);
+  const [a, b] = c.records().map(e => e.items[0]);
+  near(a.points.at(-1)[0], 9.5, "source fade ends after exit");
+  near(a.end, 9.5, "source stops at fade end");
+  near(b.points.at(-1)[0], 9, "destination fade ends at entry");
+});
+
+test("triggered stingers use the host grid, survive restore and respect cooldown", async () => {
+  const { c, run, player } = await setup(w => {
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1",
+      SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: "3000", numSegmentLookAhead: "0" } };
+    w.nodes.accentEvent = { type: "CAkEvent", actions: ["trigger"] };
+    w.nodes.trigger = action("CAkActionTrigger", { idExt: "accent" });
+  });
+  run(2.2);
+  c.post("accentEvent", c.now);
+  c.post("accentEvent", c.now);
+  run(3.5);
+  const overlays = () => c.records()[0].items.filter(i => i.kind === "stinger");
+  assert.equal(overlays().length, 1);
+  near(overlays()[0].start, 3, "entry placed on the grid");
+  assert.equal(voicesOf(player, "d1").length, 1);
+  const at = c.at();
+  c.loadLog(c.saveLog());
+  c.seek(at.index, at.seconds);
+  await c.playPause();
+  run(3.7);
+  c.post("accentEvent", c.now);
+  assert.equal(overlays().length, 1);
+  assert.equal(voicesOf(player, "d1").length, 2, "active accent restored");
+  assert.deepEqual(ids(c), ["a1"]);
+  const rendered = [];
+  class RecordingPlayer extends FakePlayer {
+    schedule(...args) {
+      const voice = super.schedule(...args);
+      rendered.push(voice);
+      return voice;
+    }
+  }
+  await c.render({ Renderer: RecordingPlayer, Context: class {
+    startRendering() { return { getChannelData: () => new Float32Array(1) }; }
+  } });
+  assert.deepEqual(rendered.filter(v => v.id === "d1").map(v => v.start), [3]);
+});
+
+test("LastExitTime returns to the source sync position across save and load", async () => {
+  const { c, run } = await setup(w => {
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(rule("PA", "Immediate", { entry: "LastExitTime" }));
+  });
+  run(3.2);
+  game(c, "G", "B");
+  run(6);
+  const at = c.at();
+  c.loadLog(c.saveLog());
+  c.seek(at.index, at.seconds);
+  await c.playPause();
+  c.setCondition("G", "A");
+  run(7);
+  assert.deepEqual(ids(c), ["a1", "b1", "a1"]);
+  near(c.entries[2].records.get("main").offset, 5, "resumes at last exit");
+});
+
+test("a first LastExitTime visit aligns the destination entry cue", async () => {
+  const { c, run } = await setup(w => {
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(rule("PC", "NextGrid", { entry: "LastExitTime" }));
+  });
+  run(2.2);
+  game(c, "G", "C");
+  run(3.5);
+  assert.deepEqual(ids(c), ["a1", "c1"]);
+  near(c.entries[1].main.entryAt - c.entries[1].main.origin, 0.5, "uses authored entry");
+});
+
+test("a filtered stinger cue in the next segment requires look-ahead", async () => {
+  for (const lookAhead of [0, 1]) {
+    const { c, run } = await setup(w => {
+      w.segments.get("a2").markers.AkMusicMarkerWwise.push({
+        id: "1001", pMarkerName: "Accent", fPosition: "2000",
+      });
+      w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1",
+        SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"),
+        numSegmentLookAhead: String(lookAhead) } };
+    });
+    run(7);
+    c.apply([{ kind: "trigger", id: "accent" }]);
+    const accents = c.records()[0].items.filter(item => item.kind === "stinger");
+    assert.equal(accents.length, lookAhead);
+    if (lookAhead) near(accents[0].start, 10.5, "uses matching next-segment marker");
+  }
+});
+
 test("every music piece is a log entry; transition pieces and logic are not", async () => {
   const { c, run } = await setup((w) => {
     w.nodes.tr = {
@@ -805,6 +903,65 @@ const situation =
   });
 const finishWorld = situation("F"),
   loopWorld = situation("K");
+
+test("the preview follows selections before commitment and matches the random handoff", async () => {
+  const { c, run } = await setup(null, { label: id => id });
+  run(1);
+  const preview = () => c.snapshot().nextTrackName;
+  const log = c.saveLog();
+  assert.equal(preview(), "PA · Part 2 of 2");
+  c.choose(0, "G=B");
+  assert.equal(preview(), "PB · Part 1");
+  c.choose(0, "carry");
+  assert.equal(preview(), "PA · Part 2 of 2");
+  c.setCondition("G", "B");
+  assert.equal(preview(), "PB · Part 1");
+  c.setCondition("G", "A");
+  assert.equal(preview(), "PA · Part 2 of 2");
+  c.choose(0, "G=R");
+  const expected = preview();
+  assert.match(expected, /^PR · Part /);
+  const before = c.saveLog();
+  for (let i = 0; i < 10; i++) assert.equal(preview(), expected);
+  assert.equal(c.saveLog(), before);
+  assert.equal(JSON.parse(log).entries.length, 1);
+  run(10);
+  assert.equal(c.snapshot().current.name, expected);
+});
+
+test("Finish hides the preview and Play it again previews the same name", async () => {
+  const { c, run } = await setup(null, loopWorld());
+  run(1);
+  assert.equal(c.snapshot().nextTrackName, null);
+  c.choose(0, "carry");
+  const expected = c.snapshot().current.name;
+  assert.equal(c.snapshot().nextTrackName, expected);
+  run(7);
+  assert.equal(c.snapshot().current.index, 1);
+  assert.equal(c.snapshot().current.name, expected);
+});
+
+for (const paused of [false, true]) {
+  test(`a manual game input replaces a queued Finish while ${paused ? "paused" : "playing"}`, async () => {
+    const { c, run } = await setup(null, loopWorld());
+    run(5);
+    if (paused) await c.pause();
+    game(c, "unused", "original");
+    c.setCondition("unused", "original");
+    assert.equal(c.snapshot().entries[0].selected, "finish");
+    assert.ok(c.music().finish);
+    if (paused) c.setParameter("intensity", 8);
+    else c.setCondition("unused", "changed");
+    assert.equal(c.snapshot().entries[0].selected, "carry");
+    if (paused) {
+      assert.equal(c.phase, "paused");
+      await c.playPause();
+    }
+    assert.equal(c.music().finish, null);
+    run(11);
+    assert.deepEqual(ids(c), ["g1", "g1"]);
+  });
+}
 
 test("switching from Finish to Carry on during the outro keeps the queued piece", async () => {
   const { c, player, run } = await setup(null, finishWorld());

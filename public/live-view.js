@@ -472,12 +472,25 @@ export function createLiveView(handlers) {
       if (c) announce.textContent = "Now playing: " + c.name;
     }
 
+    const rows = newestFirst(s.entries);
+    if (c && s.nextTrackName)
+      rows.splice(rows.findIndex(row => row.index === c.index), 0, { preview: s.nextTrackName });
     renderLog(
-      newestFirst(s.entries),
-      (x) => x.entry.id,
+      rows,
+      (x) => x.preview ? "preview" : x.entry.id,
       () => "",
-      buildEntry,
-      patchEntry,
+      (x) => {
+        if (!x.preview) return buildEntry(x);
+        const node = el("li", "", "live-entry live-preview");
+        node.title = "Predicted next track";
+        return { node };
+      },
+      (row, x) => {
+        if (x.preview) {
+          setText(row.node, x.preview);
+          setAttr(row.node, "aria-label", "Predicted next track: " + x.preview);
+        } else patchEntry(row, x);
+      },
     );
     log.hidden = !s.entries.length;
 

@@ -9,6 +9,9 @@ function laneState(lane, entry, origin) {
     lane.cur, lane.next, lane.bridge, lane.finish, pending?.boundary.item].filter(Boolean))];
   return {
     root: lane.root, target: lane.target, steps: lane.steps, ahead: lane.ahead,
+    lastExits: [...lane.lastExits],
+    stingerUntil: [...lane.stingerUntil].filter(([, t]) => t > origin)
+      .map(([id, t]) => [id, t - origin]),
     cursor: cursorState(lane.cursor), initialInput: lane.initialInput,
     protectOpening: lane.protectOpening, afterFinish: lane.afterFinish,
     floating: lane.floating && { segment: lane.floating.segment.id, takes: lane.floating.load.takes },
@@ -17,6 +20,8 @@ function laneState(lane, entry, origin) {
     items: items.map((i) => ({
       id: i.uid, segment: i.segment.id, takes: i.load.takes, kind: i.kind,
       origin: i.origin - origin, start: i.start - origin, stop: i.stopAt - origin,
+      fadeOutAt: i.fadeOutAt == null ? undefined : i.fadeOutAt - origin,
+      playlistFade: !!i.playlistFade,
       entryAt: i.entryAt - origin, fresh: i.fresh, repeat: i.repeat, fromCursor: i.fromCursor,
       cues: i.cues.map((q) => ({ ...q, at: q.at - origin })),
       points: i.points.map(([t,v,j]) => [t - origin,v,j]), sync: i.sync,
@@ -54,6 +59,8 @@ export function restoreScheduler(c, state, entry, origin, seconds, ruleFor, plai
     c.startLane(s.root);
     const lane = c.lanes.at(-1);
     Object.assign(lane, { target: s.target, steps: s.steps, ahead: [...s.ahead],
+      lastExits: new Map(s.lastExits),
+      stingerUntil: new Map((s.stingerUntil ?? []).map(([id, t]) => [id, origin + t])),
       cursor: cursor(s.cursor), initialInput: s.initialInput,
       protectOpening: s.protectOpening, afterFinish: s.afterFinish });
     if (s.floating) {
@@ -67,17 +74,22 @@ export function restoreScheduler(c, state, entry, origin, seconds, ruleFor, plai
         at: data.entryAt - data.origin, from: origin + data.start,
         kind: data.kind, load: c.load(segment, data.takes) });
       Object.assign(item, { stopAt: origin + data.stop, fresh: data.fresh,
+        fadeOutAt: data.fadeOutAt == null ? undefined : origin + data.fadeOutAt,
         repeat: data.repeat, fromCursor: data.fromCursor, sync: data.sync,
         cues: data.cues.map((q) => ({ ...q, at: origin + q.at })),
         points: data.points.map(([t,v,j]) => [origin+t,v,j]),
         entryRef: c.entries[data.entryIndex], recordKey: data.recordKey });
-      if (item.entryRef && item.entryRef !== entry && Number.isFinite(data.ownerOrigin))
+      if (item.entryRef && item.entryRef !== entry && Number.isFinite(data.ownerOrigin)) {
         item.entryRef.anchor = origin + data.ownerOrigin;
+        if (item.recordKey === "main") item.entryRef.main = item;
+      }
       items.set(data.id, item);
     }
     for (const data of s.items) items.get(data.id).then = items.get(data.then);
     lane.items = s.active.map((id) => items.get(id));
     for (const key of ["cur","next","bridge","finish"]) lane[key] = items.get(s[key]) ?? null;
+    if (lane.cur && lane.next && s.items.find(i => i.id === s.next)?.playlistFade)
+      lane.next.playlistFade = ruleFor(lane.cur.segment.id, lane.next.segment.id, c.nodes)?.a;
     if (lane === c.music() && lane.cur) {
       entry.main = lane.cur;
       const resumeAt = Math.max(lane.cur.start, origin + seconds);

@@ -377,6 +377,7 @@ export class Conductor {
       e.heardTo = seconds;
       this.replay = null;
     }
+    if (e.selected === FINISH && e.repeats) this.pick(index, CARRY);
     return true;
   }
   kindOf(group) {
@@ -649,6 +650,13 @@ export class Conductor {
         this.index = index;
         this.resumingAt = null;
         restoreScheduler(this, checkpoint.state, e, this.now + MARGIN - seconds, seconds, ruleFor, PLAIN);
+        // A paused edit can replace Finish after this checkpoint was captured.
+        const lane = this.music();
+        if (lane?.finish && e.selected === CARRY) {
+          lane.finish = null;
+          e.applied = false;
+          this.queueNext(lane);
+        }
         this.reresolve();
         this.step(this.now);
         return;
@@ -732,11 +740,12 @@ export class Conductor {
     for (const e of effects)
       if (e.kind === "play") this.startLane(e.id);
       else if (e.kind === "stop") this.stopLane(e.id);
-      else if (e.kind === "trigger" || e.kind === "seek") {
+      else if (e.kind === "trigger") this.triggerStinger(e.id);
+      else if (e.kind === "seek") {
         this.count(e.kind + " skipped");
         this.note(
           "event",
-          (e.kind === "trigger" ? "Stinger" : "Seek") + " not played",
+          "Seek not played",
         );
       }
     const next = applyEffects(this.sync, values, this.settings);
@@ -801,6 +810,8 @@ export class Conductor {
       floating: null,
       cursor: null,
       ahead: [],
+      lastExits: new Map(),
+      stingerUntil: new Map(),
     });
   }
   stopLane(root) {
@@ -812,6 +823,45 @@ export class Conductor {
   }
   music() {
     return this.lanes.find((l) => l.root === this.musicRoot) ?? null;
+  }
+  triggerStinger(trigger) {
+    for (const lane of this.lanes) {
+      if (!lane.cur || this.now < (lane.stingerUntil.get(trigger) ?? -Infinity)) continue;
+      const hosts = [lane.cur, lane.pending?.items.at(-1) ?? lane.next];
+      for (const host of hosts) {
+        if (!host) break;
+        const rule = ancestors(host.segment.id, this.nodes)
+          .flatMap(id => list(this.nodes[id].pStingers?.CAkStinger))
+          .find(s => s.TriggerID === trigger);
+        const segment = this.segments.get(rule?.SegmentID);
+        if (!segment) {
+          if (+rule?.SegmentID) this.count("stinger segment missing");
+          break;
+        }
+        const entry = cues(segment).entry / 1000;
+        const earliest = Math.max(host.entryAt, this.now + MARGIN + entry);
+        const point = this.syncPoint(lane, {
+          sync: rule.SyncPlayAt.label, filter: +rule.uCueFilterHash ? rule.uCueFilterHash : null,
+        }, earliest, [host]);
+        const limit = host === lane.cur && lane.pending
+          ? Math.min(host.exitAt, lane.pending.boundary.at) : host.exitAt;
+        if (!point.fallback && point.at <= Math.min(limit, host.stopAt)) {
+          const item = this.item(lane, segment, { anchor: point.at, at: entry,
+            pre: true, kind: "stinger", load: this.load(segment) });
+          item.entryRef = this.entries[this.index];
+          // Replaying the trigger replaces its original export record.
+          const relativeMs = Math.round((item.origin - (item.entryRef?.anchor ?? 0)) * 1000);
+          item.recordKey = ["stinger", lane.root, trigger, relativeMs].join("|");
+          item.sync = clone(this.sync);
+          lane.items.push(item);
+          if (+rule.DontRepeatTime > 0)
+            lane.stingerUntil.set(trigger, point.at + num(rule.DontRepeatTime) / 1000);
+          this.snap(item);
+          break;
+        }
+        if (!+rule.numSegmentLookAhead) break;
+      }
+    }
   }
   reresolve() {
     for (const lane of this.lanes) {
@@ -1081,7 +1131,10 @@ export class Conductor {
       load: this.load(segment, takes),
     });
     Object.assign(next, { fromCursor, repeat });
-    if (!+(a.bPlayPostExit ?? 1)) this.cut(cur, anchor, PLAIN.a, false);
+    if (this.nodes[found?.container]?.type === PLAYLIST) {
+      this.fadeIn(next, anchor, b);
+      next.playlistFade = a;
+    } else if (!+(a.bPlayPostExit ?? 1)) this.cut(cur, anchor, PLAIN.a, false);
     lane.items.push(next);
     lane.next = next;
   }
@@ -1318,9 +1371,9 @@ export class Conductor {
   }
   // The first point at or after `earliest` where the rule lets the music
   // leave: searched in the current piece, then in the one queued after it.
-  syncPoint(lane, p, earliest) {
+  syncPoint(lane, p, earliest, candidates = [lane.cur, lane.next]) {
     if (p.sync === "Immediate") return { at: earliest };
-    for (const item of [lane.cur, lane.next]) {
+    for (const item of candidates) {
       if (!item || item.kind === "bridge") continue;
       const lo = Math.max(earliest, item.entryAt),
         hi = Math.min(item.exitAt, item.stopAt);
@@ -1394,6 +1447,12 @@ export class Conductor {
     if (+p.b.bDestMatchSourceCueName && p.boundary.cue) {
       const same = custom.find((m) => m.name === p.boundary.cue.name);
       if (same) ((at = same.atMs / 1000), (pre = 0));
+    } else if (type === "LastExitTime") {
+      const position = lane.lastExits.get(p.dest.id);
+      if (position != null && position >= 0 && position < exit) {
+        at = position;
+        pre = 0;
+      }
     } else if (type === "SameTime" && source && !p.bridge) {
       const position = B - source.origin;
       if (position < exit) ((at = position), (pre = 0));
@@ -1465,10 +1524,13 @@ export class Conductor {
   commitPending(lane, p) {
     const B = p.boundary.at,
       keep = p.boundary.item;
+    const leaving = keep ?? lane.cur;
+    if (leaving) lane.lastExits.set(leaving.segment.id, B - leaving.origin);
     // Pieces queued but not yet sounding give way, except the one whose
     // cue the change waits for.
     for (const item of [...lane.items])
-      if (
+      if (item.kind === "stinger") continue;
+      else if (
         item.start >= B - 1e-6 ||
         (item !== keep && item !== lane.cur && item.start > this.now)
       )
@@ -1599,7 +1661,7 @@ export class Conductor {
       const holdBack = lane === music && this.awaiting();
       for (const item of lane.items) {
         if (item.committed) continue;
-        if (lane.pending && item.start >= lane.pending.boundary.at - 1e-6)
+        if (item.kind !== "stinger" && lane.pending && item.start >= lane.pending.boundary.at - 1e-6)
           continue;
         // The piece a pending choice replaces is not started.
         if (holdBack && item === lane.next && !item.fresh) continue;
@@ -1612,6 +1674,14 @@ export class Conductor {
         )
           continue;
         const virtual = item.load.virtual;
+        if (item.playlistFade && lane.cur && lane.cur !== item) {
+          const a = item.playlistFade;
+          const start = item.entryAt + (num(a.iFadeOffset) - num(a.transitionTime)) / 1000;
+          if (now >= Math.min(start, item.start) - LEAD) {
+            this.cut(lane.cur, item.entryAt, a, true);
+            delete item.playlistFade;
+          }
+        }
         if (now < item.start - (virtual ? 0 : LEAD)) continue;
         if (virtual) item.committed = true;
         else if (item.load.done) this.commitItem(item, now);
@@ -1664,6 +1734,13 @@ export class Conductor {
   }
   promote(lane) {
     const n = lane.next;
+    if (lane.cur && !n.fresh && n.kind === "segment") {
+      lane.lastExits.set(lane.cur.segment.id, n.entryAt - lane.cur.origin);
+      if (n.playlistFade) {
+        this.cut(lane.cur, n.entryAt, n.playlistFade, true);
+        delete n.playlistFade;
+      }
+    }
     lane.cur = n;
     lane.next = n.then ?? null;
     n.sync = clone(this.sync);
@@ -1768,10 +1845,7 @@ export class Conductor {
   }
   newEntry(lane, n, index) {
     const shortlist = this.shortlist();
-    const name =
-      (this.label(lane.target) || "Music") +
-      " · " +
-      this.segmentName(n.segment);
+    const name = this.trackName(lane.target, n.segment);
     return {
       id: "e" + ++this.uid,
       index,
@@ -1825,8 +1899,9 @@ export class Conductor {
   // and at least two seconds before the exit cue.
   commitAt(e, cur) {
     const key = e.selected + "|" + cur.uid;
-    if (e.lead?.key !== key) {
+    if (e.lead?.key !== key || e.lead.sync !== this.sync) {
       let pre = 0;
+      let destination = null;
       const choice = e.choices.get(e.selected),
         lane = this.music();
       if (choice) {
@@ -1839,6 +1914,7 @@ export class Conductor {
           this.settings,
         ).target;
         const w = target ? this.foresee(cur, target, sync, true) : null;
+        destination = { target, segment: w?.dest };
         if (w?.bridge?.segment)
           pre = +w.bridge.obj.bPlayPreEntry
             ? cues(w.bridge.segment).entry / 1000
@@ -1848,7 +1924,7 @@ export class Conductor {
             ? cues(w.dest).entry / 1000
             : 0;
       } else if (lane?.next) pre = lane.next.entryAt - lane.next.start;
-      e.lead = { key, value: Math.max(2, pre + LEAD + SETTLE) };
+      e.lead = { key, sync: this.sync, destination, value: Math.max(2, pre + LEAD + SETTLE) };
     }
     return Math.max(cur.entryAt, cur.exitAt - e.lead.value);
   }
@@ -1896,7 +1972,7 @@ export class Conductor {
     this.cancelPlan(lane);
     if (lane.next?.fromCursor) lane.ahead.unshift(lane.next.segment.id);
     for (const item of [...lane.items])
-      if (item.start > this.now) this.drop(lane, item);
+      if (item.kind !== "stinger" && item.start > this.now) this.drop(lane, item);
     lane.next = null;
     if (cur.stopAt < cur.endAt) {
       cur.points = cur.points.filter(([t]) => t < cur.exitAt);
@@ -1910,6 +1986,13 @@ export class Conductor {
   finished(lane) {
     const item = lane.finish,
       e = item.entryRef;
+    for (const active of this.lanes) {
+      for (const overlay of active.items) {
+        if (overlay.kind !== "stinger") continue;
+        overlay.stopAt = Math.min(overlay.stopAt, item.stopAt);
+        this.snap(overlay);
+      }
+    }
     lane.finish = null;
     e.after = {
       sync: clone(this.sync),
@@ -2260,6 +2343,36 @@ export class Conductor {
       ? "Part " + (i + 1) + " of " + kids.length
       : "Part 1";
   }
+  trackName(target, segment) {
+    return (this.label(target) || "Music") + " · " + this.segmentName(segment);
+  }
+  nextTrackName(e) {
+    const lane = this.music();
+    if (!e || !lane?.cur || this.phase === "stopped") return null;
+    const name = (target, segment) => segment ? this.trackName(target, segment) : null;
+    // A bridge sounds between cards. Its destination is the next named entry.
+    if (lane.cur.kind === "bridge") return name(lane.target, lane.next?.segment);
+    if (lane.cur.entryRef !== e) return null;
+    if (lane.next?.fresh || lane.next?.then) return name(lane.target, (lane.next.then ?? lane.next).segment);
+    if (lane.pending && !this.pendingSeek &&
+        (!this.awaiting() || lane.pending.startAt - LEAD < this.commitAt(e, lane.cur)))
+      return name(lane.pending.target, lane.pending.dest);
+    if (e.selected === FINISH) return null;
+    if (!e.applied && e.choices.has(e.selected)) {
+      this.commitAt(e, lane.cur);
+      const destination = e.lead.destination;
+      if (destination.target !== lane.target) return name(destination.target, destination.segment);
+      return name(lane.target, lane.next?.segment);
+    }
+    // Paused input edits take effect when the scheduler resumes.
+    if (this.phase === "paused" && this.pendingSeek) {
+      const target = resolve(lane.root, this.nodes, this.sync, this.settings).target;
+      if (target !== lane.target)
+        return name(target, target && this.foresee(lane.cur, target, this.sync, true).dest);
+      if (lane.finish && e.selected === CARRY && e.repeats) return e.name;
+    }
+    return name(lane.target, lane.next?.segment);
+  }
   pathOf(lane) {
     const labels = [];
     for (const step of lane.steps)
@@ -2433,6 +2546,7 @@ export class Conductor {
       conditions: activeConditions.filter((c) => !this.settings.switchGroups?.[c.id]?.points?.length),
       parameters: this.parameterList(activeConditions),
       entries,
+      nextTrackName: this.nextTrackName(current),
       current: current
         ? {
             index: at.index,
