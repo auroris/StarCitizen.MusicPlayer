@@ -35,6 +35,10 @@ jobs:
             platform: linux
             extension: AppImage
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      # Lets the Windows signing steps sign in to Azure with the run's GitHub token.
+      id-token: write
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -43,7 +47,40 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run release:${{ matrix.platform }}
+      - name: Build the Linux AppImage
+        if: matrix.platform == 'linux'
+        run: npm run release:linux
+
+      # Windows builds in two passes, so that both executables are signed: the application inside the portable
+      # download, then the download itself. Azure trusts the main branch alone, so a run from another branch builds
+      # them unsigned.
+      - name: Pack the Windows application
+        if: matrix.platform == 'windows'
+        run: npx electron-builder --win dir --x64 --publish never
+      - name: Sign the application
+        if: matrix.platform == 'windows' && github.ref == 'refs/heads/main'
+        uses: auroris/AurorisNet.Build/actions/sign@main
+        with:
+          files: dist/win-unpacked/Star Citizen Music Player.exe
+          client-id: ${{ vars.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGNING_TENANT_ID }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          account: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
+      # Wraps the packed folder as it is, which keeps the application's signature.
+      - name: Wrap the application as the portable download
+        if: matrix.platform == 'windows'
+        run: npx electron-builder --win portable --x64 --publish never --prepackaged dist/win-unpacked
+      - name: Sign the portable download
+        if: matrix.platform == 'windows' && github.ref == 'refs/heads/main'
+        uses: auroris/AurorisNet.Build/actions/sign@main
+        with:
+          files: dist/*.exe
+          client-id: ${{ vars.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGNING_TENANT_ID }}
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          account: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
           name: ${{ matrix.platform }}
