@@ -482,7 +482,7 @@ function buildCueTab({ items, current, currentId, filter, onSelect }) {
         ),
       );
       if (anyBpm) {
-        main.append(el("span", item.bpm ? item.bpm + " bpm" : "", "vr-bpm"));
+        main.append(el("span", item.bpm ? item.bpm + " BPM" : "", "vr-bpm"));
       }
       if (item.savedCount || item.hasDraft) {
         const badge = el(

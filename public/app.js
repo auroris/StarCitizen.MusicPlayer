@@ -225,7 +225,16 @@ function resetVarFilter() {
   varFilter.onlySaved = false;
 }
 
-function choose(q, variation = q.choices[0], { recordHistory = true } = {}) {
+function choose(
+  q,
+  variation = q.choices[0],
+  { recordHistory = true, autoPlay = true } = {},
+) {
+  const wasPlaying = Boolean(
+    autoPlay &&
+      audioAvailable &&
+      (player.current || player.loopVoice || audition || busy),
+  );
   stop();
   selected = q;
   metadata = null;
@@ -246,7 +255,7 @@ function choose(q, variation = q.choices[0], { recordHistory = true } = {}) {
       total: q.choices.length,
     });
   }
-  setSegment(variation, { from: baseline });
+  setSegment(variation, { renderNow: !wasPlaying, from: baseline });
   if (audioAvailable && !segment && q.audio) {
     const audio = new Audio();
     audio.preload = "metadata";
@@ -267,6 +276,11 @@ function choose(q, variation = q.choices[0], { recordHistory = true } = {}) {
   }
   browse();
   status("");
+  if (wasPlaying && (segment || metadata)) {
+    play(0).catch((e) => status(e.message));
+  } else if (wasPlaying) {
+    render();
+  }
 }
 
 // The game situation that plays this segment, worked out from the switch
@@ -566,8 +580,12 @@ async function deleteSavedMix(record) {
 }
 
 function loadRecord(r) {
+  const wasPlaying = Boolean(
+    player.current || player.loopVoice || audition || busy,
+  );
   const target = cues.find((q) => q.id === r.cue);
-  if (target && target !== selected) choose(target);
+  const switchedCue = Boolean(target && target !== selected);
+  if (switchedCue) choose(target, target.choices[0], { autoPlay: false });
   if (!target || !segment || !choices.includes(r.base)) {
     status(
       `Segment ${r.base} is unavailable. Choose a replacement and rebase "${r.name}".`,
@@ -578,8 +596,7 @@ function loadRecord(r) {
     return;
   }
   repair = null;
-  const wasPlaying = Boolean(player.current || busy),
-    at = segment.id === r.base ? elapsed() : 0;
+  const at = !switchedCue && segment.id === r.base ? elapsed() : 0;
   stop();
   setSegment(r.base, { renderNow: false });
   Object.assign(draft, structuredClone(r.mix));
