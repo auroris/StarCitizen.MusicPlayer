@@ -1,14 +1,17 @@
 import {
-  renderLayerChoices,
-  renderVariationSelector,
+  renderVariationPanel,
+  renderMixBar,
+  renderRepairBanner,
   openSaveVariation,
 } from "./variation-view.js";
+import { adjacentVariation } from "./variation-state.js";
 import { TransportPosition } from "./transport.js";
 import { mixerStrip } from "./mixer-view.js";
 import { transportView } from "./transport-view.js";
 import { renderLibrary } from "./library-view.js";
-import { attachLayer } from "./parts-view.js";
+import { renderTimeline } from "./parts-view.js";
 import {
+  availableTakes,
   selectedTakes,
   mixSettings,
   setLevel,
@@ -16,12 +19,25 @@ import {
   toggleSolo,
   setTake,
   reassignLayer,
+  resetDraft,
 } from "./mix-state.js";
-import { savedMixes, storeMix } from "./variations.js";
+import { savedMixes, storeMix, deleteMix } from "./variations.js";
 import { openDownload } from "./downloads.js";
-import { buildLibrary } from "./library.js";
+import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak, transition } from "./engine.js";
-import { $, el, button, select, status, clock } from "./ui.js";
+import { followSwitches } from "./wwise.js";
+import { gameSyncView } from "./game-sync-view.js";
+import {
+  impliedSync,
+  initialSync,
+  resolve as resolveMusic,
+  startEvents,
+  switchPath,
+} from "./music-logic.js";
+import { Conductor } from "./conductor.js";
+import { createLiveView } from "./live-view.js";
+import { $, el, status, clock } from "./ui.js";
+
 const get = async (name) => {
   const r = await fetch("/data/" + name);
   if (!r.ok)
@@ -30,6 +46,7 @@ const get = async (name) => {
     );
   return r.json();
 };
+
 let cues,
   media,
   nodes,
@@ -40,30 +57,50 @@ let cues,
   variants = {},
   solos = new Set(),
   records = [],
-  loadedName = "",
+  loadedId = "",
+  metadata,
   draft,
   busy = false,
-  limit = 100,
   choices = [],
   audition = null,
   activeRun = 0,
-  partsOpen = false,
-  changing = false;
+  transitionReq = 0,
+  timelineOpen = true,
+  browserOpen = false,
+  unlinkedOpen = false,
+  syncTransitions = false,
+  repair = null,
+  events = [],
+  baseline = { groups: {}, parameters: {} },
+  liveMode = false,
+  live = null;
+
+const varFilter = {
+  query: "",
+  bank: "",
+  layers: "",
+  length: "",
+  sort: "index",
+  onlySaved: false,
+};
+
 const cursor = new TransportPosition();
 const drafts = new Map();
+
 function stop() {
   cursor.position = 0;
   busy = false;
   activeRun++;
+  transitionReq++;
   player?.stop();
   if (audition) {
     audition.pause();
     audition = null;
   }
-  changing = false;
   status("Stopped");
   if (selected) render();
 }
+
 function directPart(id, path, duration) {
   return {
     id: "part:" + id,
@@ -86,6 +123,7 @@ function directPart(id, path, duration) {
     ],
   };
 }
+
 function resolve(id) {
   if (segments.has(id)) return segments.get(id);
   const i = id.replace(/^part:/, "");
@@ -93,41 +131,73 @@ function resolve(id) {
     ? directPart(i, media[i].audio, media[i].durationSeconds)
     : null;
 }
-function browse(reset = false) {
-  if (reset) limit = 100;
-  renderLibrary(cues, selected, limit, choose, () => {
-    limit += 100;
-    browse();
-  });
+
+function browse() {
+  renderLibrary(cues, selected, choose, records);
 }
+
+function resetVarFilter() {
+  varFilter.query = "";
+  varFilter.bank = "";
+  varFilter.layers = "";
+  varFilter.length = "";
+  varFilter.sort = "index";
+  varFilter.onlySaved = false;
+}
+
 function choose(q) {
   stop();
   selected = q;
-  partsOpen = false;
-  changing = false;
+  metadata = null;
+  repair = null;
+  browserOpen = false;
+  unlinkedOpen = false;
+  resetVarFilter();
   choices = q.choices;
-  setSegment(choices[0]);
+  setSegment(choices[0], { from: baseline });
   if (!segment && q.audio) {
     const audio = new Audio();
     audio.preload = "metadata";
-    audio.onloadedmetadata = () => {
-      if (selected !== q) return;
-      const id = "file:" + q.audio;
-      segments.set(id, directPart(id, q.audio, audio.duration));
-      segments.get(id).id = id;
-      choices = [id];
-      setSegment(id);
-    };
+    metadata = new Promise((ready) => {
+      audio.onerror = () => ready(false);
+      audio.onloadedmetadata = () => {
+        if (selected !== q || !Number.isFinite(audio.duration))
+          return ready(false);
+        const id = "file:" + q.audio;
+        segments.set(id, directPart(id, q.audio, audio.duration));
+        segments.get(id).id = id;
+        choices = [id];
+        setSegment(id);
+        ready(true);
+      };
+    });
     audio.src = "/data/" + q.audio;
   }
   browse();
   status("");
 }
-function setSegment(id) {
+
+// The game situation that plays this segment, worked out from the switch
+// values on the way down to it; null when no situation reaches it.
+function impliedFor(id, from) {
+  if (!player.settings?.names || !segments.has(id) || !nodes[id]) return null;
+  const next = impliedSync(id, nodes, from, player.settings),
+    chain = switchPath(id, nodes),
+    target = resolveMusic(chain[0], nodes, next, player.settings).target;
+  return chain.includes(target) ? next : null;
+}
+
+function setSegment(id, { renderNow = true, from = player.sync } = {}) {
   segment = id ? resolve(id) : null;
+  // Opening an entry puts the game where it plays, so "… · Combat" starts
+  // with combat set and its combat-only layers audible.
+  const implied = id && impliedFor(id, from);
+  if (implied && JSON.stringify(implied) !== JSON.stringify(player.sync))
+    player.gameSync(implied);
   cursor.position = 0;
   solos.clear();
-  loadedName = "";
+  loadedId = "";
+  repair = null;
   const key = JSON.stringify([selected.id, id]);
   draft = drafts.get(key) ?? {
     levels: {},
@@ -138,38 +208,60 @@ function setSegment(id) {
   };
   drafts.set(key, draft);
   variants = takes();
-  render();
+  if (renderNow) render();
 }
+
 async function listen(path) {
   stop();
   const run = activeRun;
   audition = new Audio("/data/" + path);
   audition.onended = () => {
-    if (run === activeRun) status("Playback finished");
+    if (run === activeRun) {
+      audition = null;
+      status("Playback finished");
+      render();
+    }
   };
   await audition.play();
-  if (run === activeRun) status("Auditioning individual recording");
+  if (run === activeRun) {
+    render();
+    status("Auditioning recording");
+  }
 }
+
 function takes(
   base = segment,
   settings = draft,
   customTakes = settings?.custom,
 ) {
-  return selectedTakes(base, media, settings, customTakes);
+  // Switch tracks play the take the game state selects unless a mix pins one.
+  return followSwitches(
+    selectedTakes(base, media, settings, customTakes),
+    base,
+    nodes,
+    player.sync,
+    player.settings,
+    customTakes ? settings?.takes : null,
+  );
 }
+
+// The listener moved a state or game parameter. Playing layers follow it on
+// their own; a switch track that lands on another take needs a restart.
+function applyGameSync(next, redraw = false) {
+  player.gameSync(next);
+  applyMix(draft.custom);
+  if (redraw) render();
+}
+
 function currentMix() {
   return mixSettings(draft, draft.custom, solos);
 }
+
 function elapsed() {
   return cursor.elapsed(player.current, player.ctx?.currentTime);
 }
+
 async function play(at = cursor.position) {
-  if (!segment) {
-    if (selected.audio) await listen(selected.audio);
-    return;
-  }
-  const duration = segment.durationMs / 1000;
-  at = at >= duration ? 0 : at;
   stop();
   cursor.position = at;
   busy = true;
@@ -177,7 +269,14 @@ async function play(at = cursor.position) {
   status("Loading layers…");
   render();
   try {
-    await player.play(segment, variants, at);
+    if (!segment && metadata) {
+      const ready = await metadata;
+      if (run !== activeRun) return;
+      if (!ready) throw Error("Recording metadata unavailable");
+    }
+    if (!segment) return;
+    if (at >= segment.durationMs / 1000) at = 0;
+    await player.play(segment, variants, at, currentMix());
     if (run === activeRun) {
       player.mix(currentMix());
       status("Playing");
@@ -189,6 +288,7 @@ async function play(at = cursor.position) {
     }
   }
 }
+
 function pause() {
   const at = elapsed();
   stop();
@@ -196,6 +296,7 @@ function pause() {
   render();
   status("Paused");
 }
+
 function applyMix(mode = true) {
   draft.custom = mode;
   const next = takes(),
@@ -207,7 +308,8 @@ function applyMix(mode = true) {
   }
   player.mix(currentMix());
 }
-function strip(label, id) {
+
+function strip(label, track, id) {
   const master = id === null;
   const base = master ? 0 : authoredDb(id, nodes);
   const level = draft.custom
@@ -215,17 +317,28 @@ function strip(label, id) {
       ? draft.master
       : (draft.levels[id] ?? base)
     : base;
+  const layerTakes = master ? [] : availableTakes(track, media);
   return mixerStrip(label, id, {
     base,
     level,
     custom: draft.custom,
     muted: draft.mutes.includes(id),
     solo: solos.has(id),
+    takes: layerTakes,
+    activeTake: master ? undefined : (variants[id] ?? layerTakes[0]),
+    onTake: master
+      ? null
+      : (takeId) => {
+          setTake(draft, id, takeId);
+          applyMix();
+          render();
+        },
     onLevel: (v) => {
       setLevel(draft, id, v);
       applyMix();
       syncMode();
     },
+    onLevelCommit: refreshMixBar,
     onMute: () => {
       toggleMute(draft, id);
       applyMix();
@@ -237,71 +350,130 @@ function strip(label, id) {
     refresh: render,
   });
 }
+
 function syncMode() {
   for (const b of document.querySelectorAll("[data-mode]")) {
     const on = (b.dataset.mode === "custom") === draft.custom;
     b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on);
+    b.setAttribute("aria-pressed", String(on));
   }
 }
-function saveMix() {
+
+function buildRecord(name, id, target, base) {
+  return {
+    tracks: base.tracks.map((t) => t.id),
+    id: id ?? crypto.randomUUID(),
+    cue: target.id,
+    cueName: target.name,
+    base: base.id,
+    name,
+    mix: structuredClone(
+      draft.custom
+        ? {
+            levels: draft.levels,
+            takes: draft.takes,
+            mutes: draft.mutes,
+            master: draft.master,
+          }
+        : { levels: {}, takes: {}, mutes: [], master: 0 },
+    ),
+  };
+}
+
+function saveMixAsNew() {
   const target = selected,
     base = segment;
   openSaveVariation({
-    initialName: loadedName,
+    title: "Save mix",
+    initialName: "",
+    initialId: "",
     isCurrent: () => target === selected && base === segment,
     lookup: (name) =>
       records.find((r) => r.cue === target.id && r.name === name),
-    async save(name, existing) {
-      const record = {
-        tracks: base.tracks.map((t) => t.id),
-        id: existing?.id ?? crypto.randomUUID(),
-        cue: target.id,
-        cueName: target.name,
-        base: base.id,
-        name,
-        mix: structuredClone(
-          draft.custom
-            ? draft
-            : { levels: {}, takes: {}, mutes: [], master: 0 },
-        ),
-      };
+    async save(name) {
+      const record = buildRecord(name, null, target, base);
       await storeMix(record);
       records = await savedMixes();
-      loadedName = name;
+      repair = null;
+      loadedId = record.id;
+      browse();
       render();
       status("Saved " + name);
     },
   });
 }
+
+async function updateLoadedMix(record) {
+  const updated = buildRecord(record.name, record.id, selected, segment);
+  await storeMix(updated);
+  records = await savedMixes();
+  repair = null;
+  loadedId = updated.id;
+  browse();
+  render();
+  status("Updated " + updated.name);
+}
+
+function renameLoadedMix(record) {
+  openSaveVariation({
+    title: "Rename mix",
+    initialName: record.name,
+    initialId: record.id,
+    isCurrent: () => loadedId === record.id,
+    lookup: (name) =>
+      records.find(
+        (r) => r.id !== record.id && r.cue === record.cue && r.name === name,
+      ),
+    async save(name) {
+      await storeMix({ ...record, name });
+      records = await savedMixes();
+      if (repair?.id === record.id) repair = { ...record, name };
+      browse();
+      render();
+      status("Renamed to " + name);
+    },
+  });
+}
+
+async function deleteSavedMix(record) {
+  await deleteMix(record.id);
+  records = await savedMixes();
+  if (loadedId === record.id) loadedId = "";
+  if (repair?.id === record.id) repair = null;
+  browse();
+  render();
+  status("Deleted " + record.name);
+}
+
 function loadRecord(r) {
   const target = cues.find((q) => q.id === r.cue);
   if (target && target !== selected) choose(target);
-  if (!segment || !choices.includes(r.base)) {
+  if (!target || !segment || !choices.includes(r.base)) {
     status(
-      "Base segment " +
-        r.base +
-        " is unavailable. Select a replacement and use Repair saved variation.",
+      `Segment ${r.base} is unavailable. Choose a replacement and rebase "${r.name}".`,
     );
+    loadedId = r.id;
     repair = r;
     render();
     return;
   }
-  const wasPlaying = !!player.current,
+  repair = null;
+  const wasPlaying = Boolean(player.current || busy),
     at = segment.id === r.base ? elapsed() : 0;
   stop();
-  setSegment(r.base);
+  setSegment(r.base, { renderNow: false });
   Object.assign(draft, structuredClone(r.mix));
   draft.sourceTracks = [...(r.tracks || [])];
   draft.custom = true;
-  loadedName = r.name;
+  loadedId = r.id;
   solos.clear();
   variants = takes();
   cursor.position = at;
   render();
+  status("Loaded " + r.name);
   if (wasPlaying) play(at).catch((e) => status(e.message));
 }
-let repair = null;
+
 async function rebase(r) {
   const record = {
     ...r,
@@ -312,15 +484,17 @@ async function rebase(r) {
   await storeMix(record);
   records = await savedMixes();
   repair = null;
+  browse();
   loadRecord(record);
 }
+
 function downloadSelection() {
   const part = segment?.id.startsWith("part:")
     ? media[segment.id.slice(5)]
     : null;
   openDownload({
     name:
-      loadedName ||
+      records.find((r) => r.id === loadedId)?.name ||
       selected.name +
         (choices.length > 1
           ? " - Variation " + (choices.indexOf(segment?.id) + 1)
@@ -332,176 +506,460 @@ function downloadSelection() {
     nodes,
     variants: { ...variants },
     mix: structuredClone(currentMix()),
+    settings: player.settings,
+    sync: structuredClone(player.sync),
     prepared:
       player.last?.key === JSON.stringify([segment?.id, variants])
         ? player.last.prepared
         : null,
   });
 }
+
 function seekTo(seconds) {
   cursor
     .seek(seconds, player.current || busy, play)
     ?.catch((e) => status(e.message));
+  updatePlayheads(seconds);
 }
+
+function updatePlayheads(seconds) {
+  const dur = (segment?.durationMs || 0) / 1000;
+  const pct = dur > 0 ? Math.min(100, Math.max(0, (seconds / dur) * 100)) : 0;
+  for (const ph of document.querySelectorAll(".playhead")) {
+    ph.style.left = pct + "%";
+  }
+}
+
+function buildMixBar() {
+  return renderMixBar({
+    selected,
+    segment,
+    choices,
+    draft,
+    records,
+    cues,
+    loadedId,
+    unlinkedOpen,
+    onToggleUnlinked: (open) => {
+      unlinkedOpen = open;
+      render();
+    },
+    onMode: (mode) => {
+      applyMix(mode);
+      render();
+    },
+    onReset: () => {
+      resetDraft(draft);
+      loadedId = "";
+      repair = null;
+      solos.clear();
+      applyMix(false);
+      render();
+      status("Restored Original mix");
+    },
+    onSaveNew: saveMixAsNew,
+    onUpdateLoaded: updateLoadedMix,
+    onLoadRecord: loadRecord,
+    onRenameRecord: renameLoadedMix,
+    onDeleteRecord: deleteSavedMix,
+  });
+}
+
+function refreshMixBar() {
+  if (!selected || !segment) return;
+  const current = $("#detail .mix-section");
+  if (current) current.replaceWith(buildMixBar());
+  else render();
+}
+
 function render() {
   const panel = $("#detail");
-  panel.replaceChildren();
-  if (!selected) return;
-  panel.append(
+  const deskEl = $("#desk");
+  const deskTop = deskEl?.scrollTop ?? 0;
+  const varListTop = panel.querySelector(".var-list")?.scrollTop ?? null;
+  const mixLeft = panel.querySelector(".mix-desk")?.scrollLeft ?? 0;
+  const activeEl = document.activeElement;
+  const searchFocused = activeEl?.classList?.contains("var-search");
+  const searchSel = searchFocused
+    ? [activeEl.selectionStart, activeEl.selectionEnd]
+    : null;
+
+  if (!selected) {
+    panel.replaceChildren();
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  frag.append(
     transportView(selected, segment, {
       position: elapsed(),
-      running: !!player.current || busy,
-      onToggle: () => (player.current || busy ? pause() : play()),
+      running: Boolean(player.current || player.loopVoice || audition || busy),
+      onToggle: () =>
+        player.loopVoice || audition
+          ? stop()
+          : player.current || busy
+            ? pause()
+            : play(),
+      looping: Boolean(player.loopVoice),
       onStop: stop,
       onSeek: seekTo,
       onDownload: downloadSelection,
     }),
   );
-  renderVariationSelector(
-    panel,
+
+  const varPanel = renderVariationPanel({
     choices,
     segment,
+    cueId: selected.id,
     resolve,
-    changeVariation,
-    changing || !!player.pending,
-  );
+    nodes,
+    media,
+    records,
+    drafts,
+    syncTransitions,
+    onToggleSync: (val) => {
+      syncTransitions = val;
+      if (!val && player.cancelPending()) status("Cancelled queued transition");
+      render();
+    },
+    pending: player.pending,
+    onCancelPending: () => {
+      player.cancelPending();
+      render();
+      status("Transition cancelled");
+    },
+    onForcePending: (id) => changeVariation(id, { immediate: true }),
+    browserOpen,
+    onToggleBrowser: (open) => {
+      browserOpen = open;
+      render();
+    },
+    filter: varFilter,
+    onSelect: (id) => changeVariation(id),
+  });
+  if (varPanel) frag.append(varPanel);
+
   if (segment) {
-    const toolbar = el("div", "", "controls");
-    for (const [label, mode] of [
-      ["Original", false],
-      ["My mix", true],
-    ]) {
-      const b = button(label, () => {
-        applyMix(mode);
-        render();
-      });
-      b.dataset.mode = mode ? "custom" : "original";
-      toolbar.append(b);
-    }
-    toolbar.append(button("Save as variation", saveMix));
-    panel.append(toolbar);
-    syncMode();
-    const saved = records.filter(
-      (r) => r.cue === selected.id || !cues.some((q) => q.id === r.cue),
-    );
-    if (saved.length)
-      panel.append(
-        select(
-          "My variations",
-          [
-            ["", "Choose a saved mix"],
-            ...saved.map((r) => [
-              r.id,
-              r.name + (r.cue !== selected.id ? " (missing cue)" : ""),
-            ]),
-          ],
-          saved.find((r) => r.name === loadedName)?.id || "",
-          (id) => {
-            const r = saved.find((v) => v.id === id);
-            if (r) loadRecord(r);
-          },
-        ),
-      );
-    if (repair)
-      panel.append(
-        button("Repair saved variation using this segment", () =>
-          rebase(repair),
-        ),
-      );
-    const desk = el("div", "", "mix-desk");
-    segment.tracks.forEach((t, i) =>
-      desk.append(strip("Layer " + (i + 1), t.id)),
-    );
-    desk.append(strip("Master", null));
-    panel.append(desk);
-    renderLayerChoices(panel, {
+    frag.append(buildMixBar());
+
+    const repairBanner = renderRepairBanner({
       segment,
       draft,
       media,
-      variants,
+      repair,
+      onRebase: rebase,
       onReassign(id, dest) {
         reassignLayer(draft, id, dest);
         applyMix();
         render();
-        status("Save the variation to keep this repair.");
+        status("Reassigned layer — update or save mix to keep.");
       },
       onTake(track, id) {
         setTake(draft, track, id);
         applyMix();
         render();
-        if (id === undefined) status("Save the variation to keep this repair.");
+        status("Cleared missing take — update or save mix to keep.");
       },
     });
-    const details = el("details");
-    details.open = partsOpen;
-    details.ontoggle = () => {
-      if (details.isConnected) partsOpen = details.open;
-    };
-    details.append(el("summary", "Parts"));
+    if (repairBanner) frag.append(repairBanner);
+
+    const gameState = gameSyncView(segment, {
+      nodes,
+      settings: player.settings,
+      sync: player.sync,
+      baseline,
+      onChange: applyGameSync,
+    });
+    if (gameState) frag.append(gameState);
+
+    const desk = el("div", "", "mix-desk");
     segment.tracks.forEach((t, i) =>
-      attachLayer(details, t, i, {
+      desk.append(strip("L" + (i + 1), t, t.id)),
+    );
+    desk.append(strip("Master", null, null));
+    frag.append(desk);
+
+    frag.append(
+      renderTimeline({
+        segment,
         media,
         variants,
-        segment,
         name: selected.name,
+        position: elapsed(),
+        open: timelineOpen,
+        onToggleOpen: (open) => {
+          timelineOpen = open;
+          render();
+        },
+        onSeek: seekTo,
         listen,
         loop: async (id) => {
           stop();
-          await player.loop(id);
-          status("Repeating authored loop · " + id);
+          const run = activeRun;
+          busy = true;
+          render();
+          try {
+            await player.loop(id, currentMix());
+          } finally {
+            if (run === activeRun) {
+              busy = false;
+              render();
+            }
+          }
+          if (run !== activeRun) return;
+          status("Looping " + id);
         },
       }),
     );
-    panel.append(details);
+  }
+
+  panel.replaceChildren(frag);
+  const nextVarList = panel.querySelector(".var-list");
+  if (nextVarList && varListTop !== null) {
+    void nextVarList.offsetHeight;
+    nextVarList.scrollTop = varListTop;
+  }
+  const nextMix = panel.querySelector(".mix-desk");
+  if (nextMix && mixLeft) {
+    void nextMix.offsetWidth;
+    nextMix.scrollLeft = mixLeft;
+  }
+  if (deskEl && deskTop) {
+    void deskEl.offsetHeight;
+    deskEl.scrollTop = deskTop;
+  }
+  if (searchSel) {
+    const nextSearch = panel.querySelector(".var-search");
+    if (nextSearch) {
+      nextSearch.focus();
+      nextSearch.setSelectionRange(searchSel[0], searchSel[1]);
+    }
   }
 }
-async function changeVariation(id) {
-  if (changing || player.pending || segment.id === id) return;
-  const run = activeRun;
-  if (player.current) {
-    const rule = transition(segment.id, id, nodes);
-    if (rule?.supported) {
-      changing = true;
-      render();
-      try {
-        const target = resolve(id),
-          destDraft = drafts.get(JSON.stringify([selected.id, id]));
-        const defaults = takes(target, destDraft, destDraft?.custom);
-        await player.change(
-          target,
-          defaults,
-          rule,
-          nodes[segment.id]?.AkMeterInfo,
-        );
-        if (run !== activeRun) return;
-        if (player.pending) {
-          status("Variation queued · " + rule.sync);
-          return;
-        }
-      } catch (e) {
-        if (run !== activeRun) return;
-        if (!e.message.includes("window has passed")) {
-          status(e.message);
-          return;
-        }
-      } finally {
-        if (run === activeRun) {
-          changing = false;
-          render();
-        }
-      }
+
+async function changeVariation(id, { immediate = false } = {}) {
+  if (!id || !segment) return;
+  if (!immediate && segment.id === id && !player.pending) return;
+
+  const shouldPlay = Boolean(player.current || busy);
+
+  // Instant mode (default), forced switch, or not currently playing
+  if (immediate || !syncTransitions || !player.current) {
+    player.cancelPending();
+    if (shouldPlay) {
+      setSegment(id, { renderNow: false });
+      await play(0);
+    } else {
+      stop();
+      setSegment(id);
+      status("");
     }
-    setSegment(id);
-    await play();
     return;
   }
-  stop();
-  setSegment(id);
-  status("");
+
+  // Authored Wwise sync mode while playing
+  const rule = transition(segment.id, id, nodes);
+  if (rule?.supported) {
+    const req = ++transitionReq;
+    const run = activeRun;
+    status("Preparing transition…");
+    try {
+      const target = resolve(id);
+      const destDraft = drafts.get(JSON.stringify([selected.id, id]));
+      const defaults = takes(target, destDraft, destDraft?.custom);
+      const res = await player.change(
+        target,
+        defaults,
+        rule,
+        nodes[segment.id]?.AkMeterInfo,
+        mixSettings(destDraft, destDraft?.custom, []),
+      );
+      if (run !== activeRun || req !== transitionReq || res?.cancelled) return;
+      if (res?.queued) {
+        render();
+        status("Queued · " + res.sync);
+        return;
+      }
+      // Fallback: window passed, missing tempo, or old track ended during load
+    } catch (e) {
+      if (run !== activeRun || req !== transitionReq) return;
+      status(e.message);
+    }
+  }
+
+  setSegment(id, { renderNow: false });
+  await play(0);
 }
+
+function setupSidebar() {
+  const workspace = $("#workspace");
+  const btn = $("#sidebar-toggle");
+  const key = "sc-music-sidebar-collapsed";
+  const apply = (collapsed) => {
+    workspace.classList.toggle("sidebar-collapsed", collapsed);
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.classList.toggle("active-chip", !collapsed);
+  };
+  let collapsed = false;
+  try {
+    collapsed = localStorage.getItem(key) === "1";
+  } catch {}
+  apply(collapsed);
+
+  const toggle = () => {
+    collapsed = !collapsed;
+    try {
+      localStorage.setItem(key, collapsed ? "1" : "0");
+    } catch {}
+    apply(collapsed);
+  };
+  btn.onclick = toggle;
+  return toggle;
+}
+
+// Live mode: the conductor plays on a player of its own, so neither mode
+// can disturb the other's voices; switching modes stops the one left.
+function setupLive() {
+  const refresh = () => {
+    if (!live?.view || !liveMode) return;
+    live.conductor.tick();
+    live.view.update(live.conductor.snapshot());
+  };
+  const act =
+    (fn) =>
+    (...args) => {
+      try {
+        fn(...args);
+      } catch (e) {
+        status(e.message);
+      }
+      refresh();
+    };
+  function mount() {
+    if (live) return;
+    if (!player.settings?.names) {
+      live = {};
+      $("#live").replaceChildren(
+        el(
+          "p",
+          "Music Logic needs game state data, which this catalog does not have. Export the catalog again with the current extractor (npm run extract) or use the desktop app.",
+          "live-empty",
+        ),
+      );
+      return;
+    }
+    const names = new Map(cues.map((q) => [q.id, q.name])),
+      paths = switchPathNames(nodes, player.settings.names);
+    const livePlayer = new Player(media, nodes);
+    livePlayer.settings = player.settings;
+    const conductor = new Conductor({
+      player: livePlayer,
+      nodes,
+      segments,
+      media,
+      events,
+      settings: player.settings,
+      label: (id) => names.get(id) ?? paths(id).join(" · "),
+      // Decoded audio kept ready for the options on offer: 1.5 GB where the
+      // machine reports plenty of memory, a third of that otherwise.
+      warmBytes: (navigator.deviceMemory >= 8 ? 1536 : 512) * 1024 * 1024,
+    });
+    const c = conductor;
+    const view = createLiveView({
+      onStartEvent: act((id) => c.setStartEvent(id)),
+      onCondition: act((group, value) => c.setCondition(group, value)),
+      onParameter: act((id, value) => c.setParameter(id, value)),
+      onPlay: () =>
+        c.play().then(
+          () => (refresh(), status("Music Logic")),
+          (e) => status(e.message),
+        ),
+      onStop: act(() => c.stop()),
+      onChoose: act((id) => c.choose(id)),
+      onMaster: act((db) => c.setMaster(db)),
+      onDecisionMode: act((mode) => c.setDecisionMode(mode)),
+    });
+    live = { conductor, view, player: livePlayer };
+    $("#live").replaceChildren(view.element);
+  }
+  function setMode(on) {
+    if (on === liveMode) return;
+    liveMode = on;
+    $("#mode-library").setAttribute("aria-pressed", String(!on));
+    $("#mode-live").setAttribute("aria-pressed", String(on));
+    $("#workspace").hidden = on;
+    $("#live").hidden = !on;
+    if (on) {
+      stop();
+      mount();
+      status("Music Logic");
+    } else {
+      live?.conductor?.stop();
+      status("");
+    }
+    refresh();
+  }
+  $("#mode-library").onclick = () => setMode(false);
+  $("#mode-live").onclick = () => setMode(true);
+  // Inspection handle for the desktop checks; read-only use.
+  window.scMusic = {
+    get conductor() {
+      return live?.conductor;
+    },
+    get livePlayer() {
+      return live?.player;
+    },
+    get player() {
+      return player;
+    },
+  };
+  return refresh;
+}
+
+function setupShortcuts(toggleSidebar) {
+  window.addEventListener("keydown", (e) => {
+    // The Library's keys belong to the Library; Live has its own.
+    if (liveMode) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      toggleSidebar();
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (
+      tag === "INPUT" ||
+      tag === "SELECT" ||
+      tag === "TEXTAREA" ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    if (e.code === "Space" && selected) {
+      e.preventDefault();
+      if (player.loopVoice) stop();
+      else if (player.current || busy) pause();
+      else play().catch((err) => status(err.message));
+    } else if (e.key === "[" && choices.length > 1 && segment) {
+      e.preventDefault();
+      changeVariation(adjacentVariation(choices, segment.id, -1)).catch((err) =>
+        status(err.message),
+      );
+    } else if (e.key === "]" && choices.length > 1 && segment) {
+      e.preventDefault();
+      changeVariation(adjacentVariation(choices, segment.id, 1)).catch((err) =>
+        status(err.message),
+      );
+    }
+  });
+}
+
 async function init() {
+  $("#cancel-save").onclick = () => $("#save-mix").close();
+  const toggleSidebar = setupSidebar();
+  setupShortcuts(toggleSidebar);
+
   let data,
     build,
+    gameSync,
     channel = "PTU";
   if (window.desktopMusic) {
     const { desktopCatalog } = await import("./desktop-catalog.js");
@@ -510,6 +968,7 @@ async function init() {
       media,
       objects: nodes,
       segments: data,
+      gameSync,
       channel,
       build,
     } = await desktopCatalog(status));
@@ -525,20 +984,33 @@ async function init() {
         manifest.segments,
       ].map(get),
     );
+    // Catalogs exported before game sync support simply have no controls.
+    if (manifest.gameSync) gameSync = await get(manifest.gameSync);
   }
   $("#build").textContent = channel + " / " + build;
   segments = new Map(data.map((s) => [s.id, s]));
   player = new Player(media, nodes);
+  player.settings = gameSync ?? {};
+  events = cues;
+  // The Library starts from where the game's music starts: what its global
+  // start event and the silent controllers' opening cues set.
+  const start = gameSync && startEvents(events, nodes)[0];
+  if (start)
+    baseline = initialSync(start.id, nodes, segments, media, player.settings);
+  player.sync = structuredClone(baseline);
   records = await savedMixes();
-  cues = buildLibrary(cues, segments, nodes, media);
+  cues = buildLibrary(cues, segments, nodes, media, gameSync?.names);
+  const refreshLive = setupLive();
   $("#region").add(new Option("All locations", ""));
   for (const r of [...new Set(cues.flatMap((q) => [...q.locations]))].sort())
     $("#region").add(new Option(r, r));
-  $("#region").onchange = () => browse(true);
-  $("#search").oninput = () => browse(true);
+  $("#region").onchange = () => browse();
+  $("#search").oninput = () => browse();
   if (cues.length)
     choose(cues.find((q) => q.name.includes("Moonlight Sonata")) || cues[0]);
+
   setInterval(() => {
+    if (liveMode) return refreshLive();
     const before = player.current;
     player.tick();
     const v = player.current;
@@ -548,19 +1020,31 @@ async function init() {
       player.mix(currentMix());
       status("Playing");
     }
-    if (before && !v) {
+    if (before && !v && !player.pending) {
       cursor.position = 0;
       render();
       status("Playback finished");
     }
-    const dt = audition ? audition.currentTime : elapsed(),
-      seek = $("#seek"),
+    const loop = player.loopVoice;
+    let dt = audition ? audition.currentTime : elapsed();
+    if (loop) {
+      const { loopStart, loopEnd } = loop.sources[0];
+      const age = player.ctx.currentTime - loop.start;
+      dt =
+        age < loopEnd
+          ? age
+          : loopStart + ((age - loopEnd) % (loopEnd - loopStart));
+    }
+    const seek = $("#seek"),
       time = $(".time");
     if (!seek?.dataset.drag) {
       if (seek) seek.value = dt;
       if (time)
         time.textContent =
-          clock(dt) + " / " + clock((segment?.durationMs || 0) / 1000);
+          clock(dt) +
+          " / " +
+          clock(loop?.duration ?? (segment?.durationMs || 0) / 1000);
+      if (!loop) updatePlayheads(dt);
     }
     let clipped = false;
     for (const meter of document.querySelectorAll("[data-signal]")) {
@@ -569,10 +1053,14 @@ async function init() {
       const level = peak(
         main >= 0 ? player.stereo?.[main] : v?.meters?.get(key),
       );
-      meter.value = level;
+      const pct = Math.min(100, Math.round(Math.min(1, level) * 100));
+      meter.style.height = pct + "%";
+      meter.classList.toggle("hot", level >= 0.8 && level < 1);
+      meter.classList.toggle("clip", level >= 1);
       if (main >= 0 && level >= 1) clipped = true;
     }
     $("#clip-light")?.classList.toggle("over", clipped);
-  }, 100);
+  }, 80);
 }
+
 init().catch((e) => status(e.message));

@@ -55,23 +55,28 @@ function createAudioService() {
     }
     const key = source.key + name;
     let bytes = cache.get(key);
-    if (!bytes) {
+    if (bytes) {
+      cache.delete(key);
+      cache.set(key, bytes);
+    } else {
       if (!pending.has(key))
         pending.set(
           key,
           decode(name, entry, source).finally(() => pending.delete(key)),
         );
       bytes = await pending.get(key);
-      if (source === install && !cache.has(key)) {
+      if (
+        source === install &&
+        bytes.length <= 300 * 1024 * 1024 &&
+        !cache.has(key)
+      ) {
         while (cachedBytes + bytes.length > 300 * 1024 * 1024 && cache.size) {
           const k = cache.keys().next().value;
           cachedBytes -= cache.get(k).length;
           cache.delete(k);
         }
-        if (bytes.length <= 300 * 1024 * 1024) {
-          cache.set(key, bytes);
-          cachedBytes += bytes.length;
-        }
+        cache.set(key, bytes);
+        cachedBytes += bytes.length;
       }
     }
     const headers = {

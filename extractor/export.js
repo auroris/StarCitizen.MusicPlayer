@@ -83,6 +83,7 @@ export async function exportCatalog(archive, other, out, report) {
     "cues.json": events,
     "media.json": media,
     "segments.json": segments,
+    "game-sync.json": catalog.gameSync,
   }))
     json(out, file, data);
   json(out, "catalog.json", {
@@ -93,6 +94,7 @@ export async function exportCatalog(archive, other, out, report) {
     segments: "segments.json",
     objects: "nodes.json",
     media: "media.json",
+    gameSync: "game-sync.json",
     gameLogic: "datacore.json",
     assetDiff: "live-diff.json",
     objectDiff: "bank-object-diff.json",

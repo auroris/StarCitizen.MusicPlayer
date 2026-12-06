@@ -1,0 +1,467 @@
+import { el, button, clock } from "./ui.js";
+
+// Music Logic: an audio log. A transport on top, the log below it (newest
+// track first, each with its own seek bar and the choice for what follows),
+// and the initial conditions at the bottom. The conductor calls
+// update(snapshot) many times a second; nodes are kept per entry and patched
+// in place, and a new entry is inserted at the top without touching the rest.
+
+const MODES = [
+  ["auto", "Carry on", "If I don't pick, the default option plays next"],
+  ["wait", "Hold", "If I don't pick, the track repeats until I do"],
+];
+
+// ── Pure helpers (unit-tested) ─────────────────────────────────────────
+
+// Number key → option index, or -1.
+export const optionIndex = (key, count) =>
+  /^[1-9]$/.test(key) && Number(key) <= count ? Number(key) - 1 : -1;
+
+// True when a keypress belongs to a form control, not to the choice keys.
+export const typingTarget = (t) =>
+  !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
+
+export const fraction = (position, duration) =>
+  duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
+
+// What the main button says and which handler it calls in each phase.
+export const playAction = (phase) =>
+  phase === "setup"
+    ? { text: "▶ Play", handler: "onBegin", title: "Begin" }
+    : phase === "playing"
+      ? { text: "❚❚ Pause", handler: "onPlayPause", title: "Pause (Space)" }
+      : { text: "▶ Play", handler: "onPlayPause", title: "Play (Space)" };
+
+export const layersLabel = (layers) =>
+  layers?.total ? layers.audible + "/" + layers.total + " layers" : "";
+
+export const timeLabel = (position, duration) =>
+  clock(position) + " / " + clock(duration);
+
+// Entries newest first, each with its index in the snapshot (oldest first).
+export const newestFirst = (entries) =>
+  entries.map((entry, index) => ({ entry, index })).reverse();
+
+// Structural key of an entry's choice buttons.
+export const optionsKey = (options) =>
+  JSON.stringify(options.map((o) => [o.id, o.label, o.detail]));
+
+// Index of the entry the number keys act on, or -1.
+export const currentIndex = (entries) =>
+  entries.findIndex((e) => e.state === "current");
+
+// ── DOM helpers ────────────────────────────────────────────────────────
+
+const setText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+const toggle = (node, cls, on) => {
+  if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
+};
+const setAttr = (node, name, value) => {
+  if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+};
+const setPercent = (node, prop, f) => {
+  const v = (f * 100).toFixed(2) + "%";
+  if (node.style[prop] !== v) node.style[prop] = v;
+};
+
+// Puts `nodes` into `box` in order with the fewest moves: nodes already in
+// place are never detached, so a focused or dragged control survives.
+function place(box, nodes) {
+  const keep = new Set(nodes);
+  for (const child of [...box.children]) if (!keep.has(child)) child.remove();
+  nodes.forEach((node, i) => {
+    if (box.children[i] !== node)
+      box.insertBefore(node, box.children[i] ?? null);
+  });
+}
+
+// One node per item, rebuilt when its signature changes, patched otherwise.
+function keyed(box) {
+  const cache = new Map();
+  return (items, keyOf, sigOf, build, patch) => {
+    const seen = new Set();
+    const nodes = items.map((item) => {
+      const key = keyOf(item),
+        sig = sigOf(item);
+      seen.add(key);
+      let hit = cache.get(key);
+      if (!hit || hit.sig !== sig) {
+        hit = build(item);
+        hit.sig = sig;
+        cache.set(key, hit);
+      }
+      patch(hit, item);
+      return hit.node;
+    });
+    for (const key of cache.keys()) if (!seen.has(key)) cache.delete(key);
+    place(box, nodes);
+  };
+}
+
+// A seek bar that never fights update(): it is left alone while dragged and
+// commits on release, like the Library's.
+function seekBar(label, commit, onDrag) {
+  const input = el("input", "", "seek-slider");
+  input.type = "range";
+  input.min = 0;
+  input.step = 0.01;
+  input.setAttribute("aria-label", label);
+  input.oninput = () => {
+    input.dataset.drag = "yes";
+    onDrag(Number(input.value));
+  };
+  input.onchange = () => {
+    delete input.dataset.drag;
+    commit(Number(input.value));
+  };
+  input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
+  input.addEventListener("blur", () => delete input.dataset.drag);
+  input.set = (value, max) => {
+    if (input.dataset.drag) return false;
+    const m = String(Math.max(0, max || 0));
+    if (input.max !== m) input.max = m;
+    if (Math.abs(Number(input.value) - value) > 0.005) input.value = value;
+    return true;
+  };
+  return input;
+}
+
+function segmented(label, options, pick) {
+  const group = el("div", "", "seg-group");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", label);
+  const buttons = options.map(([id, text, hint]) => {
+    const b = button(text, () => pick(id), "seg-btn");
+    b.type = "button";
+    b.title = hint;
+    group.append(b);
+    return [id, b];
+  });
+  group.set = (value) => {
+    for (const [id, b] of buttons)
+      setAttr(b, "aria-pressed", String(id === value));
+  };
+  return group;
+}
+
+const trim = (v) => String(Number(Number(v).toPrecision(4)));
+
+// ── The view ───────────────────────────────────────────────────────────
+
+export function createLiveView(handlers) {
+  let snap = null;
+  const root = el("div", "", "live is-setup");
+
+  // ── Top panel: the Library transport's look ──
+  const top = el("div", "", "transport live-top");
+  const head = el("div", "", "transport-head");
+  const titleWrap = el("div", "", "track-title");
+  const title = el("h2", "Music Logic");
+  const kicker = el("span", "", "kicker");
+  titleWrap.append(title, kicker);
+  const actions = el("div", "", "transport-actions");
+  const reset = button("Reset", () => handlers.onReset(), "ghost-btn");
+  reset.title = "Clear the log back to the initial conditions";
+  const download = button(
+    "↓ Download",
+    () => handlers.onDownload(),
+    "ghost-btn",
+  );
+  download.title = "Download the whole log as one file";
+  actions.append(reset, download);
+  head.append(titleWrap, actions);
+  const deck = el("div", "", "transport-deck");
+  const play = button("▶ Play", () => {
+    const action = playAction(snap?.phase ?? "setup");
+    handlers[action.handler]();
+  });
+  play.className = "primary play-btn";
+  const stop = button("■", () => handlers.onStop(), "icon-btn");
+  stop.title = "Stop";
+  stop.setAttribute("aria-label", "Stop");
+  const topTime = el("span", "0:00 / 0:00", "time");
+  const topSeek = seekBar(
+    "Seek",
+    (s) => snap?.current && handlers.onSeek(snap.current.index, s),
+    (s) => setText(topTime, timeLabel(s, Number(topSeek.max))),
+  );
+  deck.append(play, stop, topSeek, topTime);
+  top.append(head, deck);
+
+  // ── The log ──
+  const log = el("ol", "", "live-log");
+  log.setAttribute("aria-label", "Log");
+  const renderLog = keyed(log);
+  const announce = el("div", "", "live-announce");
+  announce.setAttribute("aria-live", "polite");
+  let announced = "";
+
+  // ── Initial conditions ──
+  const setup = el("section", "", "live-setup");
+  setup.setAttribute("aria-label", "Initial conditions");
+  const setupHead = el("div", "", "live-setup-head");
+  const modeWrap = el("div", "", "live-inline");
+  const mode = segmented("If I don't pick", MODES, (m) =>
+    handlers.onDecisionMode(m),
+  );
+  modeWrap.append(el("span", "If I don't pick", "live-label"), mode);
+  const startWrap = el("label", "Start", "live-inline live-label");
+  const start = el("select");
+  start.setAttribute("aria-label", "Start event");
+  start.onchange = () => handlers.onStartEvent(start.value);
+  startWrap.append(start);
+  const idleToggle = el("button", "", "tiny-btn");
+  idleToggle.type = "button";
+  idleToggle.onclick = () => {
+    root.classList.toggle("show-idle");
+    patchIdleToggle();
+  };
+  const begin = button("Begin", () => handlers.onBegin(), "primary live-begin");
+  setupHead.append(
+    el("h2", "Initial conditions"),
+    modeWrap,
+    startWrap,
+    idleToggle,
+    begin,
+  );
+  const grid = el("div", "", "live-conditions");
+  const renderGrid = keyed(grid);
+  setup.append(setupHead, grid);
+
+  root.append(top, log, setup, announce);
+
+  function patchIdleToggle() {
+    const idle = (snap?.conditions ?? []).filter((c) => c.relevant === false);
+    idleToggle.hidden = !idle.length;
+    const open = root.classList.contains("show-idle");
+    setText(
+      idleToggle,
+      open ? "Hide unused" : "Show unused (" + idle.length + ")",
+    );
+    idleToggle.title = "Conditions the music does not use right now";
+    setAttr(idleToggle, "aria-expanded", String(open));
+  }
+
+  function buildCondition(c) {
+    const node = el("label", "", "live-cond");
+    node.title = c.name;
+    const input = el("select");
+    input.setAttribute("aria-label", c.name);
+    input.add(new Option("—", ""));
+    for (const o of c.options) {
+      const option = new Option(o.name, o.id);
+      option.title = o.name;
+      input.add(option);
+    }
+    input.onchange = () => handlers.onCondition(c.id, input.value);
+    node.append(el("span", c.name, "live-cond-name"), input);
+    return { node, input };
+  }
+  function patchCondition({ node, input }, c) {
+    toggle(node, "idle", c.relevant === false);
+    toggle(node, "unset", !c.value);
+    if (input.value !== (c.value ?? "") && document.activeElement !== input)
+      input.value = c.value ?? "";
+  }
+  function buildParameter(p) {
+    const node = el("label", "", "live-cond live-param");
+    node.title = p.name + " · double-click for the default";
+    const name = el("span", "", "live-cond-name");
+    const value = el("output", "");
+    name.append(el("span", p.name), value);
+    const input = el("input");
+    input.type = "range";
+    input.min = p.min;
+    input.max = p.max;
+    input.step = "any";
+    input.setAttribute("aria-label", p.name);
+    const release = () => delete input.dataset.drag;
+    input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
+    input.addEventListener("pointerup", release);
+    input.addEventListener("change", release);
+    input.oninput = () => {
+      value.textContent = trim(input.value);
+      handlers.onParameter(p.id, Number(input.value));
+    };
+    input.ondblclick = () => {
+      input.value = p.initial;
+      value.textContent = trim(p.initial);
+      handlers.onParameter(p.id, null);
+    };
+    node.append(name, input);
+    return { node, input, value };
+  }
+  function patchParameter({ input, value }, p) {
+    if (input.dataset.drag) return;
+    if (Number(input.value) !== p.value) input.value = p.value;
+    setText(value, trim(p.value));
+  }
+
+  // ── Log entries ──
+  function buildEntry({ entry: e }) {
+    const node = el("li", "", "live-entry");
+    const r = { node, index: -1 };
+    const head = el("div", "", "live-entry-head");
+    r.num = el("span", "", "live-entry-num");
+    r.name = el("h3", "");
+    r.path = el("span", "", "live-path");
+    r.tags = el("span", "", "live-tags");
+    r.holding = el("span", "holding", "live-tag hold");
+    r.holding.title = "Repeating until you pick";
+    r.layers = el("span", "", "live-layers");
+    r.tags.append(r.holding, r.layers);
+    head.append(r.num, r.name, r.path, r.tags);
+    const seekRow = el("div", "", "live-entry-seek");
+    const track = el("div", "", "live-seek-wrap");
+    r.time = el("span", "", "time");
+    r.seek = seekBar(
+      "Seek in " + e.name,
+      (s) => handlers.onSeek(r.index, s),
+      (s) => setText(r.time, timeLabel(s, Number(r.seek.max))),
+    );
+    r.entryTick = el("span", "", "live-tick entry");
+    r.exitTick = el("span", "", "live-tick exit");
+    r.entryTick.title = "Entry cue";
+    r.exitTick.title = "Exit cue";
+    const ticks = el("div", "", "live-ticks");
+    ticks.append(r.entryTick, r.exitTick);
+    track.append(r.seek, ticks);
+    seekRow.append(track, r.time);
+    r.options = el("div", "", "live-options");
+    r.options.setAttribute("role", "group");
+    r.options.setAttribute("aria-label", "Next");
+    r.optionsSig = null;
+    r.buttons = [];
+    node.append(head, seekRow, r.options);
+    return r;
+  }
+  function buildOptions(r, options) {
+    r.buttons = options.map((o, i) => {
+      const b = el("button", "", "live-option");
+      b.type = "button";
+      const key = el("span", i < 9 ? String(i + 1) : "", "live-option-key");
+      key.setAttribute("aria-hidden", "true");
+      const tag = el("span", "default", "live-tag");
+      b.append(key, el("span", o.label, "live-option-label"), tag);
+      b.title = o.label + (o.detail ? " — " + o.detail : "");
+      b.onclick = () => handlers.onChoose(r.index, o.id);
+      return { b, tag, id: o.id };
+    });
+    place(
+      r.options,
+      r.buttons.map((x) => x.b),
+    );
+  }
+  function patchEntry(r, { entry: e, index }) {
+    r.index = index;
+    toggle(r.node, "current", e.state === "current");
+    toggle(r.node, "ahead", e.state === "ahead");
+    toggle(r.node, "locked", !!e.locked);
+    setText(r.num, String(index + 1));
+    setText(r.name, e.name);
+    r.name.title = e.name;
+    const path = (e.path ?? []).join(" › ");
+    setText(r.path, path);
+    r.path.title = path;
+    r.holding.hidden = !e.holding;
+    setText(r.layers, layersLabel(e.layers));
+    if (r.seek.set(e.position, e.duration))
+      setText(r.time, timeLabel(e.position, e.duration));
+    r.entryTick.hidden = !(e.duration && e.entry > 0);
+    r.exitTick.hidden = !(e.duration && e.exit > 0 && e.exit < e.duration);
+    setPercent(r.entryTick, "left", fraction(e.entry, e.duration));
+    setPercent(r.exitTick, "left", fraction(e.exit, e.duration));
+    const sig = optionsKey(e.options);
+    if (sig !== r.optionsSig) {
+      r.optionsSig = sig;
+      buildOptions(r, e.options);
+    }
+    for (const o of r.buttons) {
+      const on = e.selected === o.id;
+      toggle(o.b, "selected", on);
+      setAttr(o.b, "aria-pressed", String(on));
+      o.tag.hidden = !(on && e.isDefault);
+      if (o.b.disabled !== !!e.locked) o.b.disabled = !!e.locked;
+    }
+  }
+
+  // ── Keyboard: 1–9 picks an option of the current entry ──
+  document.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+    if (!snap || typingTarget(ev.target)) return;
+    if (!root.isConnected || root.closest("[hidden]") || !root.offsetParent)
+      return;
+    const index = currentIndex(snap.entries);
+    const e = snap.entries[index];
+    if (!e || e.locked) return;
+    const i = optionIndex(ev.key, e.options.length);
+    if (i < 0) return;
+    ev.preventDefault();
+    handlers.onChoose(index, e.options[i].id);
+  });
+
+  function update(s) {
+    snap = s;
+    for (const phase of ["setup", "playing", "paused", "stopped"])
+      toggle(root, "is-" + phase, s.phase === phase);
+    const action = playAction(s.phase);
+    setText(play, action.text);
+    play.title = action.title;
+    stop.disabled = s.phase === "setup" || s.phase === "stopped";
+    reset.disabled = !s.entries.length;
+    download.disabled = !s.canDownload || !!s.busy;
+    setText(download, s.busy ?? "↓ Download");
+    const c = s.current;
+    setText(title, c?.name ?? "Music Logic");
+    title.title = c?.name ?? "";
+    setText(kicker, c ? "#" + (c.index + 1) + " of " + s.entries.length : "");
+    topSeek.disabled = !c;
+    if (topSeek.set(c?.position ?? 0, c?.duration ?? 0))
+      setText(topTime, timeLabel(c?.position ?? 0, c?.duration ?? 0));
+    const say = c && s.phase !== "setup" ? c.index + "|" + c.name : "";
+    if (say !== announced) {
+      announced = say;
+      if (c) announce.textContent = "Now playing: " + c.name;
+    }
+
+    renderLog(
+      newestFirst(s.entries),
+      (x) => x.entry.id,
+      () => "",
+      buildEntry,
+      patchEntry,
+    );
+    log.hidden = !s.entries.length;
+
+    mode.set(s.decisionMode ?? "auto");
+    startWrap.hidden = s.startEvents.length < 2;
+    const startKey = s.startEvents.map((e) => e.id + "=" + e.name).join("|");
+    if (start.dataset.key !== startKey) {
+      start.dataset.key = startKey;
+      start.replaceChildren(
+        ...s.startEvents.map((e) => new Option(e.name, e.id)),
+      );
+    }
+    if (start.value !== s.startEvent && document.activeElement !== start)
+      start.value = s.startEvent;
+    begin.hidden = s.phase !== "setup";
+    patchIdleToggle();
+    renderGrid(
+      [
+        ...s.conditions.map((c) => ({ c })),
+        ...s.parameters.map((p) => ({ p })),
+      ],
+      (x) => (x.c ? "c:" + x.c.id : "p:" + x.p.id),
+      (x) =>
+        x.c
+          ? JSON.stringify([x.c.name, x.c.options.map((o) => [o.id, o.name])])
+          : [x.p.name, x.p.min, x.p.max, x.p.initial].join("|"),
+      (x) => (x.c ? buildCondition(x.c) : buildParameter(x.p)),
+      (r, x) => (x.c ? patchCondition(r, x.c) : patchParameter(r, x.p)),
+    );
+  }
+
+  return { element: root, update };
+}

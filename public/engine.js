@@ -1,3 +1,12 @@
+import {
+  Fader,
+  envelope,
+  hasGameSync,
+  meterOf,
+  syncChange,
+  syncDb,
+  syncTime,
+} from "./wwise.js";
 export const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
 
 export function timing(clip) {
@@ -12,6 +21,7 @@ export function timing(clip) {
     at: Math.max(0, at),
     offset: offset + Math.max(0, -at),
     length: length + Math.min(0, at),
+    source: Number(clip.fSrcDuration) / 1000,
   };
 }
 function ancestors(id, nodes) {
@@ -97,8 +107,14 @@ export class Player {
     this.nodes = nodes;
     this.media = media;
     this.generation = 0;
+    this.pendingGeneration = 0;
     this.voices = new Set();
     this.buffers = new Map();
+    this.cachedBytes = 0;
+    // The game-driven part of the mix: catalog defaults and transition times,
+    // and the state and game parameter values currently in force.
+    this.settings = {};
+    this.sync = { groups: {}, parameters: {} };
   }
   async activate() {
     this.ctx ??= new AudioContext();
@@ -106,9 +122,26 @@ export class Player {
   }
   stop() {
     this.generation++;
+    this.pendingGeneration++;
     for (const v of this.voices) this.end(v);
     this.current = null;
     this.pending = null;
+    this.loopVoice = null;
+  }
+  cancelPending() {
+    this.pendingGeneration++;
+    const pending = this.pending;
+    if (!pending) return false;
+    this.pending = null;
+    this.end(pending.voice);
+    const old = pending.from;
+    if (old && this.voices.has(old) && this.ctx) {
+      const now = this.ctx.currentTime;
+      old.master.gain.cancelScheduledValues(now);
+      old.master.gain.setValueAtTime(1, now);
+      old.end = old.originalEnd;
+    }
+    return true;
   }
   end(v) {
     for (const s of v.sources) {
@@ -120,13 +153,29 @@ export class Player {
     this.voices.delete(v);
   }
   async buffer(path) {
-    if (this.buffers.has(path)) return this.buffers.get(path);
+    const hit = this.buffers.get(path);
+    if (hit) {
+      this.buffers.delete(path);
+      this.buffers.set(path, hit);
+      return hit;
+    }
+    // Audio a caller decoded ahead of time and is keeping ready.
+    const held = this.pinned?.get(path);
+    if (held) return held;
     const response = await fetch("/data/" + path);
     if (!response.ok) throw Error("Missing audio: " + path);
     const b = await this.ctx.decodeAudioData(await response.arrayBuffer());
-    this.buffers.set(path, b);
-    while (this.buffers.size > 6)
-      this.buffers.delete(this.buffers.keys().next().value);
+    const bytes = b.length * b.numberOfChannels * 4;
+    const limit = 300 * 1024 * 1024;
+    if (bytes <= limit && !this.buffers.has(path)) {
+      while (this.cachedBytes + bytes > limit) {
+        const [key, oldest] = this.buffers.entries().next().value;
+        this.cachedBytes -= oldest.length * oldest.numberOfChannels * 4;
+        this.buffers.delete(key);
+      }
+      this.buffers.set(path, b);
+      this.cachedBytes += bytes;
+    }
     return b;
   }
   async prepare(segment, variants) {
@@ -154,10 +203,8 @@ export class Player {
     );
     return { segment, clips, buffers };
   }
-  schedule(prepared, start, offset = 0, fade = 0) {
-    const { segment, clips, buffers } = prepared,
-      ctx = this.ctx,
-      master = ctx.createGain();
+  outputBus() {
+    const ctx = this.ctx;
     if (!this.output) {
       this.output = ctx.createGain();
       this.output.channelCount = 2;
@@ -170,7 +217,37 @@ export class Player {
         this.stereo.forEach((m, i) => splitter.connect(m.node, i));
       }
     }
-    master.connect(this.output);
+    return this.output;
+  }
+  schedule(prepared, start, offset = 0, fade = 0, mix = {}) {
+    const { segment, clips, buffers } = prepared,
+      ctx = this.ctx,
+      master = ctx.createGain();
+    const volume = ctx.createGain(),
+      faders = new Map();
+    // Objects with states or game parameter curves get a gain of their own
+    // that gameSync() moves during playback.
+    const follow = (id, node) => {
+      if (!hasGameSync(id, this.nodes)) return node;
+      const gain = ctx.createGain();
+      faders.set(
+        id,
+        new Fader(
+          gain.gain,
+          amplitude(syncDb(id, this.nodes, this.sync, this.settings)),
+        ),
+      );
+      return node.connect(gain);
+    };
+    ancestors(segment.id, this.nodes)
+      .reduce((node, id) => follow(id, node), volume)
+      .connect(master)
+      .connect(this.outputBus());
+    volume.gain.value = amplitude(mix.master ?? 0);
+    const inherited = ancestors(segment.id, this.nodes).reduce(
+      (sum, id) => sum + authoredDb(id, this.nodes),
+      0,
+    );
     master.gain.setValueAtTime(fade ? 0 : 1, start);
     if (fade) master.gain.linearRampToValueAtTime(1, start + fade);
     const v = {
@@ -180,84 +257,69 @@ export class Player {
       offset,
       master,
       prepared,
+      volume,
+      faders,
+      inherited,
       meters: new Map(),
       sources: [],
       layers: new Map(),
       end: start + segment.durationMs / 1000 - offset,
+      originalEnd: start + segment.durationMs / 1000 - offset,
     };
     for (const c of clips) {
       const buffer = buffers.get(c.path),
         skip = Math.max(0, offset - c.at),
         pos = c.offset + skip;
+      // A clip stretched past either end of its recording repeats it.
+      const span = Math.min(buffer.duration, c.source || buffer.duration),
+        repeats =
+          c.source > 0 &&
+          (c.offset < -0.001 || c.offset + c.length > c.source + 0.01);
       const len = Math.min(
         c.length - skip,
-        buffer.duration - pos,
+        repeats ? Infinity : buffer.duration - pos,
         segment.durationMs / 1000 - Math.max(offset, c.at),
       );
-      if (len <= 0 || pos < 0) continue;
+      if (len <= 0) continue;
       if (!v.layers.has(c.track)) {
-        const gain = ctx.createGain();
-        gain.connect(master);
-        gain.gain.value = amplitude(authoredDb(c.track, this.nodes));
+        const gain = ctx.createGain(),
+          heard = follow(c.track, gain);
+        heard.connect(volume);
+        gain.gain.value = this.layerGain(v, c.track, mix);
         if (this.stereo) {
           const m = analyser(ctx);
-          gain.connect(m.node);
+          heard.connect(m.node);
           v.meters.set(c.track, m);
         }
         v.layers.set(c.track, gain);
       }
       const s = ctx.createBufferSource();
       s.buffer = buffer;
-      const inherited = ancestors(segment.id, this.nodes).reduce(
-        (sum, id) => sum + authoredDb(id, this.nodes),
-        0,
-      );
       let tail = s;
-      if (inherited) {
-        const trim = ctx.createGain();
-        trim.gain.value = amplitude(inherited);
-        tail = tail.connect(trim);
-      }
       const when = start + Math.max(0, c.at - offset);
       for (const automation of c.envelopes) {
         const type = automation.eAutoType?.label;
         if (!["Volume", "FadeIn", "FadeOut"].includes(type)) continue;
-        const points = list(automation.pArrayGraphPoints?.AkRTPCGraphPoint);
-        if (!points.length) continue;
-        const envelope = ctx.createGain(),
-          param = envelope.gain;
-        const level = (p) =>
-          Math.max(0, Number(p.To) + (type === "Volume" ? 1 : 0));
-        let previous = points[0];
-        param.setValueAtTime(level(previous), when);
-        for (const point of points.slice(1)) {
-          const t = Number(point.From) - skip,
-            prev = Number(previous.From) - skip;
-          if (t <= 0) param.setValueAtTime(level(point), when);
-          else {
-            if (prev > 0) param.setValueAtTime(level(previous), when + prev);
-            else if (previous.Interp?.label !== "Constant" && prev < 0)
-              param.setValueAtTime(
-                level(previous) +
-                  ((level(point) - level(previous)) * -prev) / (t - prev),
-                when,
-              );
-            if (previous.Interp?.label === "Constant")
-              param.setValueAtTime(level(point), when + t);
-            else param.linearRampToValueAtTime(level(point), when + t);
-          }
-          previous = point;
-        }
-        tail = tail.connect(envelope);
+        const steps = envelope(automation, skip);
+        if (!steps.length) continue;
+        const shaped = ctx.createGain();
+        for (const step of steps)
+          if (step.jump) shaped.gain.setValueAtTime(step.gain, when + step.at);
+          else shaped.gain.linearRampToValueAtTime(step.gain, when + step.at);
+        tail = tail.connect(shaped);
       }
       tail.connect(v.layers.get(c.track));
-      s.start(start + Math.max(0, c.at - offset), pos, len);
+      if (repeats) {
+        s.loop = true;
+        s.loopEnd = span;
+      }
+      s.start(when, repeats ? ((pos % span) + span) % span : pos, len);
       v.sources.push(s);
     }
     this.voices.add(v);
     return v;
   }
-  async play(segment, variants = {}, offset = 0) {
+  async play(segment, variants = {}, offset = 0, mix = {}) {
     this.stop();
     const gen = this.generation;
     await this.activate();
@@ -272,9 +334,11 @@ export class Player {
         prepared,
         this.ctx.currentTime + 0.04,
         offset,
+        0,
+        mix,
       );
   }
-  async loop(id) {
+  async loop(id, mix = {}) {
     this.stop();
     const gen = this.generation,
       media = this.media[id];
@@ -287,17 +351,34 @@ export class Player {
     s.loop = true;
     s.loopStart = media.loopingInfo.start / media.sampleRate;
     s.loopEnd = media.loopingInfo.end / media.sampleRate;
-    s.connect(master).connect(this.ctx.destination);
+    master.gain.value = amplitude(mix.master ?? 0);
+    s.connect(master).connect(this.outputBus());
     s.start();
-    this.voices.add({ sources: [s], master, layers: new Map(), end: Infinity });
+    this.loopVoice = {
+      sources: [s],
+      master,
+      end: Infinity,
+      start: this.ctx.currentTime,
+      duration: buffer.duration,
+    };
+    this.voices.add(this.loopVoice);
   }
-  async change(segment, variants, rule, meter) {
-    if (!this.current || this.pending || !rule?.supported)
-      throw Error("This transition is unavailable.");
+  async change(segment, variants, rule, meter, mix = {}) {
+    this.cancelPending();
+    if (!this.current || !rule?.supported) return { fallback: true };
     const old = this.current,
-      gen = this.generation;
-    const prepared = await this.prepare(segment, variants);
-    if (gen !== this.generation || this.current !== old || this.pending) return;
+      gen = this.generation,
+      pGen = ++this.pendingGeneration;
+    const key = JSON.stringify([segment.id, variants]);
+    const prepared =
+      this.last?.key === key
+        ? this.last.prepared
+        : await this.prepare(segment, variants);
+    if (gen !== this.generation || pGen !== this.pendingGeneration)
+      return { cancelled: true };
+    this.last = { key, prepared };
+    if (this.current !== old || !this.voices.has(old))
+      return { fallback: true };
     const now = this.ctx.currentTime + 0.05,
       mark = markers(old.segment);
     const entry = markers(segment).entry,
@@ -306,65 +387,97 @@ export class Player {
     if (rule.sync === "ExitMarker")
       boundary = old.start + mark.exit - old.offset;
     if (["NextBeat", "NextBar"].includes(rule.sync)) {
+      // A segment keeps its parent's tempo unless it overrides it.
+      meter = meterOf(old.id, this.nodes) ?? meter;
       const beat =
         ((60 / Number(meter?.fTempo)) * 4) / Number(meter?.uTimeSigBeatValue);
       const unit =
         beat *
         (rule.sync === "NextBar" ? Number(meter?.uTimeSigNumBeatsBar) : 1);
-      if (!(unit > 0)) throw Error("Tempo is unavailable for this transition.");
+      if (!(unit > 0)) return { fallback: true, prepared, key };
       const origin = old.start + mark.entry - old.offset;
       boundary = origin + Math.ceil((now + pre - origin) / unit) * unit;
     }
-    if (boundary - pre < now - 0.001 || boundary > old.end + 0.001)
-      throw Error(
-        "The transition window has passed. Restart this cue to try again.",
-      );
+    if (boundary > old.originalEnd && boundary <= old.originalEnd + 0.005)
+      boundary = old.originalEnd;
+    if (boundary - pre < now - 0.001 || boundary > old.originalEnd)
+      return { fallback: true, prepared, key };
     const fadeOut = Number(rule.a.transitionTime) / 1000;
     const cutoff = fadeOut
       ? boundary + fadeOut
       : +rule.a.bPlayPostExit && rule.sync === "ExitMarker"
-        ? old.end
+        ? old.originalEnd
         : boundary;
     if (fadeOut) {
       old.master.gain.setValueAtTime(1, boundary);
       old.master.gain.linearRampToValueAtTime(0, cutoff);
+    } else {
+      old.master.gain.setValueAtTime(0, cutoff);
     }
-    for (const s of old.sources) s.stop(cutoff);
-    old.end = Math.min(old.end, cutoff);
-    const next = this.schedule(prepared, boundary - pre, entry - pre, 0);
+    old.end = Math.min(old.originalEnd, cutoff);
+    this.last = { key, prepared };
+    const next = this.schedule(prepared, boundary - pre, entry - pre, 0, mix);
     const fadeIn = Number(rule.b.transitionTime) / 1000;
     if (fadeIn) {
       next.master.gain.setValueAtTime(0, boundary - pre);
       next.master.gain.setValueAtTime(0, boundary);
       next.master.gain.linearRampToValueAtTime(1, boundary + fadeIn);
     }
-    this.pending = { voice: next, boundary };
+    this.pending = { voice: next, from: old, boundary, sync: rule.sync };
+    return { queued: true, boundary, sync: rule.sync };
   }
   tick() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (this.pending && now >= this.pending.boundary) {
+    if (
+      this.pending &&
+      (now >= this.pending.boundary ||
+        (this.pending.from &&
+          now >= this.pending.from.end &&
+          this.pending.boundary <= this.pending.from.end + 0.01))
+    ) {
       this.current = this.pending.voice;
       this.pending = null;
     }
-    for (const v of this.voices)
-      if (now >= v.end) {
+    for (const v of [...this.voices])
+      if (v !== this.pending?.voice && now >= v.end) {
         this.end(v);
         if (this.current === v) this.current = null;
       }
   }
-  mix(
-    { levels = {}, master = 0, mutes = [], solos = [] } = {},
-    voice = this.current,
-  ) {
-    if (this.output) this.output.gain.value = amplitude(master);
+  // Applies new state and game parameter values to everything playing, the
+  // way Wwise does: each object waits for its state group's sync point, then
+  // moves over that group's transition time. Parameters follow at once.
+  gameSync(next) {
+    const before = this.sync;
+    this.sync = next;
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const v of this.voices)
+      for (const [id, fader] of v.faders ?? []) {
+        const change = syncChange(id, this.nodes, before, next, this.settings);
+        if (!change) continue;
+        const origin = v.start + markers(v.segment).entry - v.offset;
+        fader.set(
+          amplitude(change.db),
+          now,
+          syncTime(change.wait, origin, meterOf(v.id, this.nodes), now),
+          change.seconds,
+        );
+      }
+  }
+  layerGain(voice, id, { levels = {}, mutes = [], solos = [] }) {
+    if (mutes.includes(id) || (solos.length && !solos.includes(id))) return 0;
+    return amplitude(
+      voice.inherited + (levels[id] ?? authoredDb(id, this.nodes)),
+    );
+  }
+  mix(settings = {}, voice = this.current) {
+    if (this.loopVoice)
+      this.loopVoice.master.gain.value = amplitude(settings.master ?? 0);
     if (!voice) return;
-    for (const [id, g] of voice.layers) {
-      const audible =
-        !mutes.includes(id) && (!solos.length || solos.includes(id));
-      g.gain.value = audible
-        ? amplitude(levels[id] ?? authoredDb(id, this.nodes))
-        : 0;
-    }
+    voice.volume.gain.value = amplitude(settings.master ?? 0);
+    for (const [id, gain] of voice.layers)
+      gain.gain.value = this.layerGain(voice, id, settings);
   }
 }

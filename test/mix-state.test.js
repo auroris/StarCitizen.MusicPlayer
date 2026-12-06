@@ -33,6 +33,7 @@ test("repair moves edits to the selected layer while solo stays audition-only", 
   setLevel(draft, "old", -6);
   setTake(draft, "old", "1");
   toggleMute(draft, "old");
+  toggleMute(draft, "layer");
   reassignLayer(draft, "old", "layer");
   toggleSolo(solos, "layer");
   assert.deepEqual(draft, {

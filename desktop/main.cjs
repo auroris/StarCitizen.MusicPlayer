@@ -129,9 +129,13 @@ app.whenReady().then(() => {
             path.basename(file),
           )
         : path.join(root, "public", file);
-      return net.fetch(pathToFileURL(target).href);
+      await fs.access(target);
+      return await net.fetch(pathToFileURL(target).href);
     } catch (e) {
-      return new Response(e.message, { status: 500 });
+      if (e.code === "ENOENT" || e.code === "ENOTDIR")
+        return new Response(null, { status: 404 });
+      console.error(e);
+      return new Response(null, { status: 500 });
     }
   });
   window = new BrowserWindow({

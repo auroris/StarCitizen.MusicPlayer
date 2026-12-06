@@ -3,59 +3,98 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#101719" />
-    <title>Star Citizen · Music Archive</title>
+    <meta name="theme-color" content="#0b151d" />
+    <title>Star Citizen · Music Player</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <header>
-      <div class="brand">
-        <b class="logo" aria-hidden="true">◈</b> STAR CITIZEN
-        <span>/</span> MUSIC ARCHIVE
+      <div class="header-left">
+        <button
+          type="button"
+          id="sidebar-toggle"
+          class="icon-btn"
+          title="Toggle track list (Ctrl+B)"
+          aria-label="Toggle track list"
+          aria-expanded="true"
+        >
+          ☰
+        </button>
+        <div class="brand">
+          <b class="logo" aria-hidden="true">◈</b> SC MUSIC
+        </div>
+        <div class="seg-group mode-switch" role="group" aria-label="View">
+          <button
+            type="button"
+            class="seg-btn"
+            id="mode-library"
+            aria-pressed="true"
+            title="Browse the music library"
+          >
+            Library
+          </button>
+          <button
+            type="button"
+            class="seg-btn"
+            id="mode-live"
+            aria-pressed="false"
+            title="Play the music as the game would"
+          >
+            Music Logic
+          </button>
+        </div>
+        <small id="build"></small>
       </div>
-      <small id="build"></small>
+      <div class="header-right">
+        <span role="status" id="status">Loading catalog…</span>
+      </div>
     </header>
-    <main>
-      <aside>
-        <h1>Sound library</h1>
-        <input
-          id="search"
-          type="search"
-          aria-label="Search library"
-          placeholder="Search the library…"
-        /><select aria-label="Location group" id="region"></select>
-        <div id="count"></div>
+    <main id="workspace">
+      <aside id="sidebar" aria-label="Track list">
+        <div class="sidebar-filters">
+          <input
+            id="search"
+            type="search"
+            aria-label="Search tracks"
+            placeholder="Search tracks…"
+          />
+          <div class="sidebar-row">
+            <select aria-label="Location group" id="region"></select>
+            <span id="count"></span>
+          </div>
+        </div>
         <div id="results"></div>
       </aside>
       <section id="desk">
         <div id="detail"></div>
-        <p role="status" id="status">Loading music catalog…</p>
       </section>
     </main>
+    <section id="live" aria-label="Music Logic" hidden></section>
     <dialog id="export-dialog" aria-labelledby="export-title">
       <form method="dialog">
         <h2 id="export-title">Download</h2>
         <p id="export-name"></p>
-        <label class="choice">Format<select id="export-format"></select></label>
+        <label class="choice"
+          >Format<select id="export-format"></select
+        ></label>
         <p id="export-status" role="status"></p>
         <div class="controls">
           <button type="button" class="primary" id="export-save">
-            Save file</button
-          ><button>Close</button>
+            Save file
+          </button>
+          <button>Close</button>
         </div>
       </form>
     </dialog>
     <dialog id="save-mix" aria-labelledby="save-heading">
       <form>
-        <h2 id="save-heading">Save variation</h2>
+        <h2 id="save-heading">Save mix</h2>
         <label class="choice"
           >Name<input required maxlength="90" autocomplete="off"
         /></label>
         <div class="controls">
-          <button type="submit" class="primary">Save</button
-          ><button type="button" onclick="this.closest('dialog').close()">
-            Cancel
-          </button>
+          <button type="submit" class="primary">Save</button>
+          <button type="button" id="cancel-save">Cancel</button>
         </div>
       </form>
     </dialog>

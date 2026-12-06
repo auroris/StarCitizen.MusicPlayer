@@ -53,15 +53,22 @@ function download(url, name) {
 }
 async function mix(t) {
   const renderer = new Player(t.media, t.nodes);
+  // Render with the game state the listener is hearing.
+  renderer.settings = t.settings ?? {};
+  renderer.sync = t.sync ?? renderer.sync;
   renderer.ctx = new OfflineAudioContext(
     2,
     Math.max(1, Math.round(t.segment.durationMs * 48)),
     48000,
   );
   const prepared =
-    t.prepared ?? (await renderer.prepare(t.segment, t.variants));
-  const voice = renderer.schedule(prepared, 0);
-  renderer.mix(t.mix, voice);
+    t.prepared &&
+    [...t.prepared.buffers.values()].every(
+      (b) => b.sampleRate === renderer.ctx.sampleRate,
+    )
+      ? t.prepared
+      : await renderer.prepare(t.segment, t.variants);
+  renderer.schedule(prepared, 0, 0, 0, t.mix);
   const buffer = await renderer.ctx.startRendering();
   return [
     buffer.getChannelData(0).slice().buffer,

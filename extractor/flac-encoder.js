@@ -31,8 +31,14 @@ async function encoder() {
     },
   });
 }
+// A worker processes one export at a time. Lease the idle runtime so even
+// overlapping callers never share a virtual filesystem.
+let idle;
 export async function encodeFlac(wav) {
-  const core = await encoder();
+  const lease = idle;
+  idle = undefined;
+  const core = lease?.core ?? (await encoder());
+  let complete = false;
   core.FS.writeFile("source.wav", wav);
   try {
     core.exec(
@@ -45,9 +51,16 @@ export async function encodeFlac(wav) {
       "out.flac",
     );
     if (core.ret !== 0) throw Error("FLAC encoding failed");
-    return core.FS.readFile("out.flac");
+    const result = core.FS.readFile("out.flac");
+    complete = true;
+    return result;
   } finally {
     core.FS.unlink("source.wav");
     if (core.FS.analyzePath("out.flac").exists) core.FS.unlink("out.flac");
+    const uses = (lease?.uses ?? 0) + 1;
+    if (complete && uses < 8) {
+      core.reset();
+      idle = { core, uses };
+    }
   }
 }

@@ -13,9 +13,11 @@ export async function savedMixes() {
     r.onerror = () => reject(r.error);
   });
 }
-export async function storeMix(record) {
+export const storeMix = (record) => write((store) => store.put(record));
+export const deleteMix = (id) => write((store) => store.delete(id));
+async function write(operation) {
   const tx = (await db).transaction("mixes", "readwrite");
-  tx.objectStore("mixes").put(record);
+  operation(tx.objectStore("mixes"));
   return new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
     tx.onabort = () => reject(tx.error);

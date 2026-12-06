@@ -1,7 +1,6 @@
 import path from "node:path";
 import { xml, serialize, elements } from "./xml.js";
 import { musicPath } from "./archive.js";
-import { scanBank } from "./bank.js";
 const stem = (p) => path.posix.parse(p).name;
 function hash(s) {
   let h = 2166136261;
@@ -12,12 +11,13 @@ export function discover(archive, artifacts) {
   const paths = [...archive.files.keys()].filter(musicPath),
     sourcePaths = new Set(),
     banks = new Set(),
-    embedded = new Map(),
+    bankFiles = [],
     wem = new Map(),
     standalone = [];
   const bindings = new Map(),
     extra = [],
     extraBanks = new Set(),
+    names = {},
     initialBindings = [];
   function bind({ file, trigger, event }) {
     const name = event.wwise_name;
@@ -42,10 +42,7 @@ export function discover(archive, artifacts) {
       wem.set(stem(file), file);
     if (file.endsWith(".bnk")) {
       if (selected && file.startsWith("Data/Sounds/wwise/")) banks.add(file);
-      scanBank(archive.read(file), {
-        onMedia: (id, start, length) =>
-          embedded.set(id, { file, start, length }),
-      });
+      bankFiles.push(file);
       continue;
     }
     if (file.endsWith(".ogg") && file.startsWith("mods/JukeboxMusic/")) {
@@ -58,12 +55,13 @@ export function discover(archive, artifacts) {
     }
     if (!file.endsWith(".xml") || (!selected && !file.includes("/GameAudio/")))
       continue;
-    const bytes = archive.read(file);
-    if (
-      !selected &&
-      !/music|jukebox|soundtrack|piano/i.test(bytes.toString("latin1"))
-    )
-      continue;
+    const bytes = archive.read(file),
+      text = bytes.toString("latin1");
+    const musical = selected || /music|jukebox|soundtrack|piano/i.test(text);
+    // Bank IDs for states, switches and game parameters are hashes of the
+    // names these files declare, so they are the only source of readable names.
+    const named = /Wwise(?:State|Switch|Rtpc)/.test(text);
+    if (!musical && !named) continue;
     let root;
     try {
       root = xml(bytes);
@@ -71,6 +69,14 @@ export function discover(archive, artifacts) {
       if (selected) throw e;
       continue;
     }
+    if (named)
+      for (const e of elements(root))
+        if (
+          /^Wwise(?:State|Switch|Value|Rtpc)$/.test(e.tag) &&
+          e.attrs.wwise_name
+        )
+          names[hash(e.attrs.wwise_name)] ??= e.attrs.wwise_name;
+    if (!musical) continue;
     if (artifacts && selected)
       artifacts.source(
         file,
@@ -109,6 +115,7 @@ export function discover(archive, artifacts) {
     }
   if (artifacts)
     for (const file of sourcePaths)
-      if (!file.endsWith(".xml")) artifacts.source(file, archive.read(file));
-  return { banks, bindings, sourcePaths, standalone, wem, embedded };
+      if (!file.endsWith(".xml") && !file.endsWith(".bnk"))
+        artifacts.source(file, archive.read(file));
+  return { banks, bindings, sourcePaths, standalone, wem, bankFiles, names };
 }

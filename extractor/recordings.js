@@ -8,8 +8,10 @@ export function inspectWem(b) {
     channels,
     samples,
     channelLayout,
+    firstPacket,
+    data,
     loopingInfo = null;
-  for (let p = 12; p + 8 <= b.length; ) {
+  for (let p = 12; p + 8 <= b.length;) {
     const tag = b.toString("ascii", p, p + 4),
       i = p + 8,
       size = b.readUInt32LE(p + 4);
@@ -21,7 +23,9 @@ export function inspectWem(b) {
       sampleRate = b.readUInt32LE(i + 4);
       samples = b.readUInt32LE(i + 24);
       channelLayout = b.readUInt32LE(i + 20) >>> 12;
+      firstPacket = b.readUInt32LE(i + 44);
     }
+    if (tag === "data") data = { start: i, end: i + size };
     if (tag === "smpl" && size >= 60 && b.readUInt32LE(i + 28))
       loopingInfo = {
         start: b.readUInt32LE(i + 44),
@@ -30,7 +34,20 @@ export function inspectWem(b) {
     p = i + size;
   }
   if (!sampleRate || !samples) throw Error("Missing recording metadata");
+  // Digital silence encodes as nothing but one-byte Vorbis packets, while any
+  // sound needs far larger ones. Wwise projects use silent recordings as
+  // timing filler, so the catalog marks them.
+  let silent = false;
+  if (data && data.start + firstPacket + 2 <= data.end) {
+    silent = true;
+    for (let p = data.start + firstPacket; silent && p + 2 <= data.end;) {
+      const length = b.readUInt16LE(p);
+      silent = length <= 2;
+      p += 2 + length;
+    }
+  }
   return {
+    silent,
     sampleRate,
     channels,
     samples,
@@ -51,16 +68,25 @@ export function indexRecordings(
     recordings = new Map();
   let done = 0;
   report({ step: "desktop_media", done, total: ids.size });
-  for (const id of [...ids].sort()) {
+  const sorted = [...ids].sort();
+  const groups = new Map();
+  for (const id of sorted) {
     const e = wem.has(id) ? { file: wem.get(id) } : embedded.get(id);
-    if (e) {
-      const { file, ...slice } = e,
-        entry = { ...archive.descriptor(file), ...slice };
-      const raw = archive.read(file),
-        bytes =
-          e.start === undefined
-            ? raw
-            : raw.subarray(e.start, e.start + e.length);
+    if (!e) continue;
+    if (!groups.has(e.file)) groups.set(e.file, []);
+    groups.get(e.file).push([id, e]);
+    entries["audio/" + id + ".wav"] = null;
+  }
+  for (const [file, group] of groups) {
+    const raw = archive.read(file),
+      descriptor = archive.descriptor(file);
+    for (const [id, e] of group) {
+      const entry =
+        e.start === undefined
+          ? descriptor
+          : { ...descriptor, start: e.start, length: e.length };
+      const bytes =
+        e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
       const info = inspectWem(bytes),
         audio = "audio/" + id + ".wav";
       entries[audio] = entry;
@@ -70,15 +96,17 @@ export function indexRecordings(
         sampleRate: info.sampleRate,
         durationSeconds: info.durationSeconds,
         loopingInfo: info.loopingInfo,
+        ...(info.silent && { silent: true }),
       };
       if (artifacts) {
         artifacts.recording(id, bytes);
         recordings.set(id, { file, ...info });
       }
+      if (++done % 10 === 0)
+        report({ step: "desktop_media", done, total: ids.size });
     }
-    if (++done % 10 === 0 || done === ids.size)
-      report({ step: "desktop_media", done, total: ids.size });
   }
+  report({ step: "desktop_media", done: ids.size, total: ids.size });
   for (const q of standalone) entries[q.audio] = archive.descriptor(q.source);
   return { entries, media, recordings };
 }

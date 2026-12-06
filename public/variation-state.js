@@ -1,0 +1,122 @@
+import { availableTakes } from "./mix-state.js";
+
+const toList = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+
+export function describeVariations(
+  choices,
+  { resolve, nodes = {}, media = {}, cueId = "", records = [], drafts = new Map() },
+) {
+  const savedByBase = new Map();
+  for (const r of records) {
+    if (r.cue === cueId) {
+      savedByBase.set(r.base, (savedByBase.get(r.base) || 0) + 1);
+    }
+  }
+  return choices.map((id, index) => {
+    const seg = resolve(id);
+    const node = nodes[id];
+    const durationMs = Number(seg?.durationMs || 0);
+    const tracks = seg?.tracks || [];
+    const layers = tracks.length;
+    const altTakeLayers = tracks.filter(
+      (t) => availableTakes(t, media).length > 1,
+    ).length;
+    const rawTempo = Number(node?.AkMeterInfo?.fTempo || 0);
+    const bpm = Number.isFinite(rawTempo) && rawTempo > 0 ? Math.round(rawTempo) : 0;
+    const markers = toList(seg?.markers?.AkMusicMarkerWwise)
+      .map((m) => (m?.pMarkerName || "").trim())
+      .filter((name) => name && !/^(entry|exit)\b/i.test(name));
+    const bank = seg?.bank || node?.bank || "";
+    const shortBank = bank
+      .replace(/^(?:MUS|ENVP_Music|ENVA_Music|MXGS)_/i, "")
+      .replaceAll("_", " ");
+    const draftKey = JSON.stringify([cueId, id]);
+    const draft = drafts.get(draftKey);
+    const hasDraft = Boolean(
+      draft?.custom &&
+        (Object.keys(draft.levels || {}).length ||
+          Object.keys(draft.takes || {}).length ||
+          (draft.mutes || []).length ||
+          draft.master),
+    );
+    return {
+      index,
+      number: index + 1,
+      id,
+      durationMs,
+      layers,
+      altTakeLayers,
+      bpm,
+      bank,
+      shortBank,
+      markers,
+      savedCount: savedByBase.get(id) || 0,
+      hasDraft,
+      searchText: [
+        String(index + 1),
+        "#" + (index + 1),
+        id,
+        bank,
+        shortBank,
+        bpm ? bpm + " bpm" : "",
+        ...markers,
+      ]
+        .join(" ")
+        .toLowerCase(),
+    };
+  });
+}
+
+export function filterVariations(items, filter = {}) {
+  const query = (filter.query || "").trim().toLowerCase();
+  const bank = filter.bank || "";
+  const length = filter.length || "";
+  const layers = filter.layers || "";
+  const onlySaved = Boolean(filter.onlySaved);
+  const sort = filter.sort || "index";
+
+  let result = items.filter((item) => {
+    if (bank && item.bank !== bank) return false;
+    if (onlySaved && !item.savedCount && !item.hasDraft) return false;
+    if (layers === "multi" && item.layers < 2) return false;
+    if (layers === "single" && item.layers !== 1) return false;
+    if (layers === "takes" && item.altTakeLayers < 1) return false;
+    const sec = item.durationMs / 1000;
+    if (length === "short" && sec >= 30) return false;
+    if (length === "medium" && (sec < 30 || sec >= 120)) return false;
+    if (length === "long" && sec < 120) return false;
+    if (query) {
+      if (/^#\d+$/.test(query)) {
+        if (String(item.number) !== query.slice(1)) return false;
+      } else if (/^\d+$/.test(query)) {
+        if (String(item.number) !== query && !item.id.includes(query)) return false;
+      } else if (!item.searchText.includes(query)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  if (sort !== "index") {
+    result = [...result];
+    if (sort === "duration-desc") result.sort((a, b) => b.durationMs - a.durationMs || a.index - b.index);
+    else if (sort === "duration-asc") result.sort((a, b) => a.durationMs - b.durationMs || a.index - b.index);
+    else if (sort === "layers-desc") result.sort((a, b) => b.layers - a.layers || b.durationMs - a.durationMs);
+    else if (sort === "bpm-desc") result.sort((a, b) => b.bpm - a.bpm || a.index - b.index);
+  }
+  return result;
+}
+
+export function adjacentVariation(choices, currentId, delta) {
+  if (choices.length < 2) return null;
+  const idx = choices.indexOf(currentId);
+  const start = idx >= 0 ? idx : 0;
+  return choices[(start + delta + choices.length) % choices.length];
+}
+
+export function randomVariation(choices, currentId, rand = Math.random) {
+  if (choices.length < 2) return null;
+  const idx = choices.indexOf(currentId);
+  const offset = 1 + Math.floor(rand() * (choices.length - 1));
+  return choices[((idx >= 0 ? idx : 0) + offset) % choices.length];
+}

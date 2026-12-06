@@ -51,5 +51,41 @@ export function reassignLayer(draft, id, dest) {
       delete draft[field][id];
     }
   draft.sourceTracks = (draft.sourceTracks || []).filter((k) => k !== id);
-  draft.mutes = draft.mutes.map((k) => (k === id ? dest : k));
+  draft.mutes = [...new Set(draft.mutes.map((k) => (k === id ? dest : k)))];
+}
+
+export function resetDraft(draft) {
+  draft.levels = {};
+  draft.takes = {};
+  draft.mutes = [];
+  draft.master = 0;
+  draft.custom = false;
+  delete draft.sourceTracks;
+}
+
+export function mixSnapshot(draft) {
+  return {
+    levels: Object.fromEntries(
+      Object.entries(draft?.levels || {}).sort(([a], [b]) => a.localeCompare(b)),
+    ),
+    takes: Object.fromEntries(
+      Object.entries(draft?.takes || {}).sort(([a], [b]) => a.localeCompare(b)),
+    ),
+    mutes: [...(draft?.mutes || [])].sort(),
+    master: Number(draft?.master || 0),
+  };
+}
+
+export function isMixDirty(draft, record) {
+  if (!draft?.custom) return false;
+  const current = mixSnapshot(draft);
+  if (!record) {
+    return Boolean(
+      Object.keys(current.levels).length ||
+        Object.keys(current.takes).length ||
+        current.mutes.length ||
+        current.master !== 0,
+    );
+  }
+  return JSON.stringify(current) !== JSON.stringify(mixSnapshot(record.mix));
 }

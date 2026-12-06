@@ -1,3 +1,4 @@
+import { scanBank } from "./bank.js";
 import { discover } from "./discovery.js";
 import { parseSoundbank } from "./soundbanks.js";
 import { assembleCues } from "./cue-graph.js";
@@ -9,15 +10,36 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
   const { sourcePaths, standalone, banks, bindings } = sources;
   let done = 0;
   report({ step: "dump", done, total: banks.size });
-  const results = [];
-  for (const file of banks) {
-    const result = parseSoundbank(file, archive.read(file), Boolean(artifacts));
+  const results = new Map();
+  // What the game can change while music plays: state transition times and
+  // game parameter defaults from Init.bnk, plus readable names for their IDs.
+  const gameSync = {
+    stateGroups: {},
+    switchGroups: {},
+    parameters: {},
+    names: sources.names ?? {},
+  };
+  sources.embedded = new Map();
+  for (const file of sources.bankFiles) {
+    const bytes = archive.read(file);
+    const onMedia = (id, start, length) =>
+      sources.embedded.set(id, { file, start, length });
+    if (sourcePaths.has(file)) artifacts?.source(file, bytes);
+    if (!banks.has(file)) {
+      scanBank(bytes, { onMedia });
+      continue;
+    }
+    const result = parseSoundbank(file, bytes, Boolean(artifacts), onMedia);
     if (artifacts) artifacts.hierarchy(result.bank, result.hierarchy);
-    results.push({ file, objects: result.objects });
+    if (result.settings) Object.assign(gameSync, result.settings);
+    results.set(file, { file, objects: result.objects });
     report({ step: "dump", done: ++done, total: banks.size });
   }
   report({ step: "catalog" });
-  const { events, objects, segments, ids } = assembleCues(bindings, results);
+  const { events, objects, segments, ids } = assembleCues(
+    bindings,
+    [...banks].map((file) => results.get(file)),
+  );
   standalone.sort((a, b) => a.source.localeCompare(b.source));
   events.push(...standalone);
   const { entries, media, recordings } = indexRecordings(
@@ -35,6 +57,7 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
       segments,
       media,
       entries,
+      gameSync,
     },
     sourcePaths,
     recordings,

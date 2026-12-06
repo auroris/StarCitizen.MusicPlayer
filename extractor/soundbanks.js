@@ -1,8 +1,9 @@
 import path from "node:path";
 import { scanBank, parseObject } from "./bank.js";
 const stem = (p) => path.posix.parse(p).name;
-export function parseSoundbank(file, bytes, diagnostics = false) {
+export function parseSoundbank(file, bytes, diagnostics = false, onMedia) {
   const objects = [];
+  let settings = null;
   const bank = stem(file),
     hierarchy = diagnostics
       ? {
@@ -13,16 +14,20 @@ export function parseSoundbank(file, bytes, diagnostics = false) {
         }
       : null;
   const catalogBank = !["Init", "AUXB_VERB_Music_Surround"].includes(bank);
-  if (diagnostics || catalogBank)
+  if (onMedia || diagnostics || catalogBank || bank === "Init")
     scanBank(bytes, {
       parseHierarchy: catalogBank,
+      // Only Init.bnk carries the project's state and game parameter defaults.
+      onSettings: (found) => {
+        settings = found;
+      },
       onChunk: diagnostics
         ? (chunk) => hierarchy.chunks.push(chunk)
         : undefined,
-      onMedia: diagnostics
-        ? (id, offset, length) =>
-            hierarchy.embeddedMedia.push({ id, offset, length })
-        : undefined,
+      onMedia(id, offset, length) {
+        onMedia?.(id, offset, length);
+        hierarchy?.embeddedMedia.push({ id, offset, length });
+      },
       onObject: (type, bytes, offset) => {
         const parsed = catalogBank ? parseObject(type, bytes, bank) : null;
         if (diagnostics)
@@ -36,5 +41,5 @@ export function parseSoundbank(file, bytes, diagnostics = false) {
         if (parsed) objects.push(parsed);
       },
     });
-  return { file, bank, objects, hierarchy };
+  return { file, bank, objects, hierarchy, settings };
 }

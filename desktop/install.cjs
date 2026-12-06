@@ -45,8 +45,9 @@ async function identify(folder) {
     size: stat.size,
     mtime: stat.mtimeMs,
     build: data.Version,
+    // The leading number is the index layout; raise it when the catalog changes shape.
     key: JSON.stringify([
-      1,
+      5,
       path.resolve(folder),
       data.BuildId,
       stat.size,

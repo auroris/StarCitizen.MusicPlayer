@@ -1,8 +1,129 @@
-export function buildLibrary(events, segments, nodes, media) {
+const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+export const spaced = (s) =>
+  s.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+// Words that open most switch value names without saying anything.
+const FILLER = new Set(["mus", "pu", "sc", "music", "shared", "musiclogic"]);
+// Values nearly every path passes through, so they tell entries apart poorly.
+const ROUTINE = new Set([
+  "pu",
+  "none",
+  "cutscene inactive",
+  "mission active",
+  "mission inactive",
+  "local player alive",
+]);
+export function valueLabel(value, group) {
+  const words = value.split("_").filter(Boolean),
+    context = group.toLowerCase().split("_").filter(Boolean);
+  let start = 0;
+  while (
+    start < words.length - 1 &&
+    words[start].toLowerCase() === context[start]
+  )
+    start++;
+  while (start < words.length - 1 && FILLER.has(words[start].toLowerCase()))
+    start++;
+  return spaced(words.slice(start).join("_"));
+}
+// Wwise picks music by walking switch containers from the top of the
+// hierarchy. The switch values that lead to an object describe it better than
+// the event that last set one of them: "Nyx System · Prelude · Combat".
+export function switchPathNames(nodes, names) {
+  const trees = new Map();
+  function tree(id) {
+    if (!trees.has(id)) {
+      const rows = [],
+        groups = list(nodes[id].pArguments?.AkGameSync).map((a) => a.ulGroup);
+      const walk = (level, chain) => {
+        for (const x of list(level.Node)) {
+          const next = chain ? [...chain, x.key] : [];
+          if (x.audioNodeId) rows.push({ node: x.audioNodeId, values: next });
+          if (x.pNodes) walk(x.pNodes, next);
+        }
+      };
+      if (nodes[id].AkDecisionTree) walk(nodes[id].AkDecisionTree.pNodes, null);
+      trees.set(id, { groups, rows });
+    }
+    return trees.get(id);
+  }
+  const used = (rows, i) =>
+    new Set(rows.map((r) => r.values[i]).filter((v) => v !== undefined));
+  // `full` keeps the routine and fallback values too, for telling apart
+  // entries whose short names come out the same.
+  return (id, full = false) => {
+    const steps = [],
+      seen = new Set();
+    for (
+      let child = id, parent = nodes[id]?.parent?.[0];
+      nodes[parent] && !seen.has(parent);
+      child = parent, parent = nodes[parent].parent?.[0]
+    ) {
+      seen.add(parent);
+      steps.unshift([parent, child]);
+    }
+    const labels = new Map();
+    for (const [parent, child] of steps) {
+      const { groups, rows } = tree(parent),
+        mine = rows.filter((r) => r.node === child);
+      groups.forEach((group, i) => {
+        const values = used(mine, i);
+        // "0" is the fallback branch; a value set shared by every child of
+        // the container does not single this one out either.
+        if (values.has("0") && !full) return;
+        values.delete("0");
+        if (!values.size || values.size === used(rows, i).size) return;
+        if (![...values].every((v) => names[v])) return;
+        const found = [
+          ...new Set(
+            [...values].map((v) => valueLabel(names[v], names[group] ?? "")),
+          ),
+        ].filter((text) => full || !ROUTINE.has(text.toLowerCase()));
+        let text = found.join("/");
+        if (found.length > 2) {
+          // "Combat 1" to "Combat 4" read as "Combat"; unrelated values are dropped.
+          const words = found.map((f) => f.split(" "));
+          let shared = 0;
+          while (
+            words.every((w) => w[shared] && w[shared] === words[0][shared])
+          )
+            shared++;
+          text = words[0].slice(0, shared).join(" ");
+        }
+        // A deeper container that asks again gives the more specific answer.
+        labels.delete(group);
+        if (text) labels.set(group, text);
+      });
+    }
+    return [...new Set(labels.values())];
+  };
+}
+const LOCATIONS = [
+  "Nyx",
+  "Pyro",
+  "Stanton",
+  "Levski",
+  "ArcCorp",
+  "Orison",
+  "Lorville",
+  "Area18",
+  "New Babbage",
+];
+const locationsIn = (text) =>
+  LOCATIONS.filter((s) =>
+    text.toLowerCase().replaceAll("_", " ").includes(s.toLowerCase()),
+  );
+
+export function buildLibrary(events, segments, nodes, media, names) {
+  const pathLabels = names ? switchPathNames(nodes, names) : () => [];
+  // How well each kind of name describes an entry; a better one replaces a worse one.
+  const RANK = { play: 4, stinger: 3, path: 2, branch: 1 };
   const entries = new Map(),
     coveredSegments = new Set(),
     coveredMedia = new Set();
   const cache = new Map();
+  // Silent recordings are timing filler: a segment or sound made only of them
+  // drives game logic and is not something to listen to.
+  const audible = (id) => media[id] && !media[id].silent;
   function parts(id, visiting = new Set()) {
     if (cache.has(id)) return cache.get(id);
     if (visiting.has(id)) return [];
@@ -13,25 +134,36 @@ export function buildLibrary(events, segments, nodes, media) {
     if (segment) {
       if (
         segment.tracks.some((t) =>
-          t.clips.some((c) => media[c.sourceID] && Number(c.fSrcDuration) > 0),
+          t.clips.some(
+            (c) => audible(c.sourceID) && Number(c.fSrcDuration) > 0,
+          ),
         )
       )
         found.add(id);
     } else if (node) {
       for (const child of node.children || [])
         for (const part of parts(child, visiting)) found.add(part);
-      for (const m of node.media || []) if (media[m]) found.add("part:" + m);
+      for (const m of node.media || []) if (audible(m)) found.add("part:" + m);
     }
     visiting.delete(id);
     const result = [...found];
     cache.set(id, result);
     return result;
   }
-  function add(key, name, choices, locations, audio) {
+  function add(key, name, choices, locations, audio, kind = "play") {
     if (!choices.length && !audio) return;
     let entry = entries.get(key);
+    if (entry && RANK[kind] > entry.rank) {
+      entry.name = name;
+      entry.rank = RANK[kind];
+    }
     if (!entry) {
       entry = { id: key, name, choices, locations: new Set(), audio };
+      // Kept off the listing: only naming needs these.
+      Object.defineProperties(entry, {
+        rank: { value: RANK[kind], writable: true },
+        full: { value: null, writable: true },
+      });
       entries.set(key, entry);
       for (const id of choices) {
         if (segments.has(id)) {
@@ -43,52 +175,50 @@ export function buildLibrary(events, segments, nodes, media) {
     }
     for (const location of locations) entry.locations.add(location);
   }
-  function addRoot(root, name, locations) {
+  function addRoot(root, name, locations, kind = "play") {
     const choices = parts(root);
     const key =
       nodes[root]?.type === "CAkSound" && choices.length === 1
         ? choices[0]
         : root;
-    add(key, name, choices, locations);
+    // An object reached only because an event set a switch is named for the
+    // switch values that lead to it, when those can be read.
+    const full =
+        kind === "branch" && choices.length ? pathLabels(root, true) : [],
+      short = full.length ? pathLabels(root) : [];
+    const path = (short.length ? short : full).join(" · ");
+    if (!path) return add(key, name, choices, locations, null, kind);
+    // The event only set a switch, so where it is used says nothing here.
+    add(key, path, choices, locationsIn(path), null, "path");
+    const entry = entries.get(key);
+    if (entry.name === path) entry.full = full;
   }
   for (const e of events) {
-    const name = e.name
-      .replace(
+    const name = spaced(
+      e.name.replace(
         /^(?:(?:MUS_Enter_Location|Play|ENVP|ENVA|MUS|Music|SetSwitch|Diegetic)_)+/i,
         "",
-      )
-      .replaceAll("_", " ")
-      .replace(/([a-z])([A-Z])/g, "$1 $2");
-    const context =
-      e.name + " " + (e.bindings || []).map((b) => b.path).join(" ");
-    const locations = [
-      "Nyx",
-      "Pyro",
-      "Stanton",
-      "Levski",
-      "ArcCorp",
-      "Orison",
-      "Lorville",
-      "Area18",
-      "New Babbage",
-    ].filter((s) =>
-      context.toLowerCase().replaceAll("_", " ").includes(s.toLowerCase()),
+      ),
+    );
+    const locations = locationsIn(
+      e.name + " " + (e.bindings || []).map((b) => b.path).join(" "),
     );
     if (e.audio) {
       add(e.audio, name, [], locations, e.audio);
       continue;
     }
-    const roots = new Set([
-      ...e.actions
-        .filter((a) => a.type === "CAkActionPlay")
-        .map((a) => a.idExt),
-      ...e.conditionalBranches.map((b) => b.node),
-      ...e.stingers.map((s) => s.SegmentID),
-    ]);
-    for (const root of roots) addRoot(root, name, locations);
-    if (![...roots].some((r) => parts(r).length))
+    // What the event plays comes first, so it keeps the plain event name.
+    const roots = new Map();
+    for (const a of e.actions)
+      if (a.type === "CAkActionPlay") roots.set(a.idExt, "play");
+    for (const s of e.stingers)
+      if (!roots.has(s.SegmentID)) roots.set(s.SegmentID, "stinger");
+    for (const b of e.conditionalBranches)
+      if (!roots.has(b.node)) roots.set(b.node, "branch");
+    for (const [root, kind] of roots) addRoot(root, name, locations, kind);
+    if (![...roots.keys()].some((r) => parts(r).length))
       for (const id of e.directMedia)
-        if (media[id]) add("part:" + id, name, ["part:" + id], locations);
+        if (audible(id)) add("part:" + id, name, ["part:" + id], locations);
   }
   // Retain music with no resolved event, including alternate takes in unnamed playlists.
   let unknown = 0;
@@ -99,16 +229,36 @@ export function buildLibrary(events, segments, nodes, media) {
         nodes[parent]?.type === "CAkMusicRanSeqCntr" ? parent : id,
         "Untitled cue " + ++unknown,
         [],
+        "branch",
       );
     }
   for (const id of Object.keys(media))
-    if (!coveredMedia.has(id))
+    if (!coveredMedia.has(id) && audible(id))
       add("part:" + id, "Recording " + id, ["part:" + id], []);
+  // Entries that share a short switch path add the routine values that tell
+  // them apart, and whatever still collides is numbered.
+  const sameName = new Map();
+  for (const entry of entries.values())
+    if (entry.full)
+      sameName.set(entry.name, [...(sameName.get(entry.name) ?? []), entry]);
+  for (const group of sameName.values()) {
+    if (group.length < 2) continue;
+    const common = group
+      .map((entry) => new Set(entry.full))
+      .reduce((a, b) => new Set([...a].filter((label) => b.has(label))));
+    for (const entry of group) {
+      const short = entry.name.split(" · "),
+        extra = entry.full.filter(
+          (label) => !common.has(label) && !short.includes(label),
+        );
+      if (extra.length) entry.name += " · " + extra.join(" · ");
+    }
+  }
   const counts = new Map();
   for (const entry of entries.values()) {
     const count = (counts.get(entry.name) || 0) + 1;
     counts.set(entry.name, count);
-    if (count > 1) entry.name += " · " + count;
+    if (count > 1) entry.name += " (" + count + ")";
   }
   return [...entries.values()];
 }

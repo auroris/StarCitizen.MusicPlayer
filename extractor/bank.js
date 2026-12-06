@@ -140,6 +140,8 @@ function rtpc(r, n) {
   group(n, "pRTPCMgr", "RTPC", curves);
   for (const c of curves) if (c.pRTPCMgr) append(n, "pRTPCMgr", c.pRTPCMgr);
 }
+// State properties stay inside their state: they only apply while the game
+// holds that state, so they must not be read as the node's own properties.
 function states(r, n) {
   r.list(r.vari(), () => {
     r.vari();
@@ -158,7 +160,6 @@ function states(r, n) {
         const bundle = { cProps: String(r.bytes.readUInt16LE(r.pos)) };
         props(r, bundle, false, true);
         state["AkPropBundle<float,unsigned short>"] = bundle;
-        if (bundle.pProps) append(n, "pProps", bundle.pProps);
         return state;
       }),
     );
@@ -238,15 +239,30 @@ function track(r, n) {
   );
   base(r, n);
   Object.assign(n, r.fields("eTrackType:u8:AkMusicTrackType"));
+  if (n.eTrackType.label === "Switch") {
+    const fade =
+      "transitionTime:s32 eFadeCurve:u32:AkCurveInterpolation iFadeOffset:s32";
+    n.SwitchParams = r.fields(
+      "eGroupType:u8:AkGroupType uGroupID:id uDefaultSwitch:id numSwitchAssoc",
+    );
+    n.SwitchParams.arSwitchAssoc = r.list(+n.SwitchParams.numSwitchAssoc, () =>
+      r.id(),
+    );
+    n.TransParams = {
+      srcFadeParams: r.fields(fade),
+      ...r.fields("eSyncType:u32:AkSyncType uCueFilterHash"),
+      destFadeParams: r.fields(fade),
+    };
+  }
+  Object.assign(n, r.fields("iLookAheadTime:s32"));
 }
 function music(r, n) {
   r.skip(1);
   base(r, n);
   children(r, n);
   n.AkMeterInfo = r.fields(
-    "fGridPeriod:d64 fGridOffset:d64 fTempo:f32 uTimeSigNumBeatsBar:u8 uTimeSigBeatValue:u8",
+    "fGridPeriod:d64 fGridOffset:d64 fTempo:f32 uTimeSigNumBeatsBar:u8 uTimeSigBeatValue:u8 bMeterInfoFlag:u8",
   );
-  r.skip(1);
   group(
     n,
     "pStingers",
@@ -395,6 +411,18 @@ export function parseObject(type, bytes, bank) {
           n.action,
           r.fields("ulSwitchGroupID:id ulSwitchStateID:id"),
         );
+      // Only the set form is read: no reset action exists to check it against.
+      if (code === 19) {
+        const set = r.fields(
+          "eFadeCurve:u8:AkCurveInterpolation bBypassTransition:u8 eValueMeaning:u8 base:f32 min:f32 max:f32",
+        );
+        set.eValueMeaning = {
+          value: set.eValueMeaning,
+          label: ["Default", "Independent", "Offset"][set.eValueMeaning] ?? "?",
+        };
+        Object.assign(n.action, set);
+        r.list(r.vari(), () => r.skip(5));
+      }
     } else if (type === 4) {
       const ids = r.list(r.vari(), () => r.id());
       if (ids.length) n.actions = ids;
@@ -496,12 +524,50 @@ export function parseObject(type, bytes, bank) {
   if (n.media) n.media = [...new Set(n.media)];
   return [id, n];
 }
+// Init.bnk STMG: the project-wide defaults that drive runtime mixing.
+export function parseSettings(bytes) {
+  const r = new Reader(bytes),
+    stateGroups = {},
+    switchGroups = {},
+    parameters = {};
+  r.skip(10);
+  r.list(r.u32(), () => {
+    const id = r.id(),
+      transitionMs = r.u32();
+    stateGroups[id] = {
+      transitionMs,
+      transitions: r.list(r.u32(), () => [r.id(), r.id(), r.u32()]),
+    };
+  });
+  // A switch group can follow a game parameter: each point names the switch
+  // that takes over from that parameter value upwards.
+  r.list(r.u32(), () => {
+    const id = r.id(),
+      parameter = r.id();
+    r.skip(1);
+    const points = r.list(r.u32(), () => {
+      const point = [
+        r.bytes.readFloatLE(r.pos),
+        r.bytes.readUInt32LE(r.pos + 4),
+      ];
+      r.skip(12);
+      return [point[0], String(point[1])];
+    });
+    if (points.length) switchGroups[id] = { parameter, points };
+  });
+  r.list(r.u32(), () => {
+    const id = r.id();
+    parameters[id] = r.bytes.readFloatLE(r.pos);
+    r.skip(17);
+  });
+  return { stateGroups, switchGroups, parameters };
+}
 export function scanBank(
   bytes,
-  { onMedia, onObject, onChunk, parseHierarchy } = {},
+  { onMedia, onObject, onChunk, onSettings, parseHierarchy } = {},
 ) {
   let index, data;
-  for (let p = 0; p < bytes.length; ) {
+  for (let p = 0; p < bytes.length;) {
     const tag = bytes.toString("ascii", p, p + 4),
       start = p + 8,
       end = start + bytes.readUInt32LE(p + 4);
@@ -511,10 +577,12 @@ export function scanBank(
       throw Error(
         "Unsupported Wwise bank version " + bytes.readUInt32LE(start),
       );
+    if (tag === "STMG" && onSettings)
+      onSettings(parseSettings(bytes.subarray(start, end)));
     if (tag === "DIDX") index = bytes.subarray(start, end);
     if (tag === "DATA") data = start;
     if (tag === "HIRC" && onObject) {
-      for (let j = start + 4; j < end; ) {
+      for (let j = start + 4; j < end;) {
         const size = bytes.readUInt32LE(j + 1);
         if (j + 5 + size > end) throw Error("Invalid HIRC object size");
         onObject(bytes[j], bytes.subarray(j + 5, j + 5 + size), j + 5);

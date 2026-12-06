@@ -39,7 +39,21 @@ function indexNodes(results) {
     const isMusicSuite = suite(path.posix.parse(file).name);
     for (const [id, n] of bankObjects) {
       if (isMusicSuite) music.add(id);
-      if (!nodes.has(id) || isMusicSuite) nodes.set(id, n);
+      // A container is written into every bank that uses it, each copy
+      // listing only the children that bank holds, so the copies are combined.
+      const known = nodes.get(id),
+        kept = !known || isMusicSuite ? n : known;
+      if (known?.children || n.children) {
+        kept.children = [
+          ...new Set([...(known?.children ?? []), ...(n.children ?? [])]),
+        ];
+        kept.Children = {
+          ulNumChilds: String(kept.children.length),
+          ulChildID:
+            kept.children.length === 1 ? kept.children[0] : kept.children,
+        };
+      }
+      nodes.set(id, kept);
       collectBranches(branches, id, n);
     }
   }

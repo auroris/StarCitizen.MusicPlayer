@@ -1,0 +1,450 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseObject, parseSettings } from "../extractor/bank.js";
+import {
+  Fader,
+  NONE,
+  curveDb,
+  envelope,
+  evaluate,
+  followSwitches,
+  groupValue,
+  meterOf,
+  shape,
+  syncChange,
+  syncControls,
+  syncDb,
+  syncTime,
+} from "../public/wwise.js";
+
+const point = (From, To, label = "Linear") => ({
+  From: String(From),
+  To: String(To),
+  Interp: { label },
+});
+const near = (actual, expected, margin = 1e-6) =>
+  assert.ok(
+    Math.abs(actual - expected) <= margin,
+    actual + " is not within " + margin + " of " + expected,
+  );
+const bytes = (...parts) =>
+  Buffer.concat(
+    parts.map(([kind, value]) => {
+      const b = Buffer.alloc({ u8: 1, u16: 2, u32: 4, f32: 4 }[kind]);
+      b[
+        { u8: "writeUInt8", u16: "writeUInt16LE", u32: "writeUInt32LE" }[
+          kind
+        ] ?? "writeFloatLE"
+      ](value);
+      return b;
+    }),
+  );
+
+test("curve shapes start and end on their points and bend the right way", () => {
+  for (const name of [
+    "Log3",
+    "Sine",
+    "Log1",
+    "InvSCurve",
+    "Linear",
+    "SCurve",
+    "Exp1",
+    "SineRecip",
+    "Exp3",
+  ]) {
+    near(shape(name, 0), 0);
+    near(shape(name, 1), 1);
+  }
+  assert.ok(shape("Log3", 0.5) > shape("Sine", 0.5));
+  assert.ok(shape("Sine", 0.5) > shape("Log1", 0.5));
+  assert.ok(shape("Log1", 0.5) > 0.5);
+  assert.ok(shape("Exp1", 0.5) < 0.5);
+  assert.ok(shape("SineRecip", 0.5) < shape("Exp1", 0.5));
+  assert.ok(shape("Exp3", 0.5) < shape("SineRecip", 0.5));
+  near(shape("SCurve", 0.5), 0.5);
+  near(shape("InvSCurve", 0.5), 0.5);
+  assert.ok(shape("SCurve", 0.25) < 0.25 && shape("InvSCurve", 0.25) > 0.25);
+});
+
+test("a graph holds its end values, steps on Constant and scales dB curves from gain - 1", () => {
+  const points = [point(0, 0, "Constant"), point(800, 0), point(1800, -0.5)];
+  assert.equal(evaluate(points, -5), 0);
+  assert.equal(evaluate(points, 400), 0);
+  near(evaluate(points, 1300), -0.25);
+  assert.equal(evaluate(points, 9000), -0.5);
+  const curve = {
+    eScaling: { label: "dB" },
+    pRTPCMgr: { AkRTPCGraphPoint: points },
+  };
+  near(curveDb(curve, 1800), 20 * Math.log10(0.5));
+  assert.equal(curveDb(curve, 0), 0);
+  curve.pRTPCMgr.AkRTPCGraphPoint = [point(0, -1), point(1, -1)];
+  assert.equal(curveDb(curve, 0.5), -96.3);
+});
+
+test("clip Volume automation is a linear offset from full level, not decibels", () => {
+  // Real catalog points span -1 (silence) to 0 (unchanged); -0.5 is half gain.
+  const volume = {
+    eAutoType: { label: "Volume" },
+    pArrayGraphPoints: {
+      AkRTPCGraphPoint: [
+        point(0, -1),
+        point(10, 0, "Constant"),
+        point(20, -0.5),
+      ],
+    },
+  };
+  assert.deepEqual(envelope(volume), [
+    { at: 0, gain: 0, jump: true },
+    { at: 10, gain: 1, jump: false },
+    { at: 20, gain: 0.5, jump: true },
+  ]);
+  // Entering the clip 5 s in starts halfway up the first ramp.
+  assert.deepEqual(envelope(volume, 5).slice(0, 2), [
+    { at: 0, gain: 0.5, jump: true },
+    { at: 5, gain: 1, jump: false },
+  ]);
+  const fade = {
+    eAutoType: { label: "FadeIn" },
+    pArrayGraphPoints: {
+      AkRTPCGraphPoint: [point(0, 0, "Sine"), point(2, 1, "Constant")],
+    },
+  };
+  const steps = envelope(fade, 0, 4);
+  assert.equal(steps.length, 5);
+  near(steps[2].gain, Math.sin(Math.PI / 4));
+  assert.deepEqual(steps.at(-1), { at: 2, gain: 1, jump: false });
+});
+
+const state = (id, db) => ({
+  ulStateID: id,
+  "AkPropBundle<float,unsigned short>": {
+    pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: String(db) } },
+  },
+});
+const nodes = {
+  root: {
+    AkMeterInfo: {
+      fTempo: "120.0",
+      uTimeSigNumBeatsBar: "4",
+      uTimeSigBeatValue: "4",
+      fGridPeriod: "4000.0",
+      fGridOffset: "0.0",
+      bMeterInfoFlag: "1",
+    },
+  },
+  segment: {
+    parent: ["root"],
+    AkMeterInfo: { fTempo: "90.0", bMeterInfoFlag: "0" },
+  },
+  layer: {
+    parent: ["segment"],
+    pStateChunks: {
+      AkStateGroupChunk: {
+        ulStateGroupID: "intensity",
+        eStateSyncType: { label: "NextBar" },
+        pStates: { AkState: [state("calm", -108), state("fight", -6)] },
+      },
+    },
+    pRTPCMgr: [
+      {
+        RTPC: {
+          RTPCID: "danger",
+          rtpcType: { label: "GameParameter" },
+          ParamID: { label: "Volume" },
+          eScaling: { label: "dB" },
+          pRTPCMgr: { AkRTPCGraphPoint: [point(0, -1), point(100, 0)] },
+        },
+      },
+    ],
+  },
+  chooser: {
+    SwitchParams: {
+      uGroupID: "health",
+      uDefaultSwitch: "0",
+      arSwitchAssoc: ["low", "high"],
+    },
+  },
+};
+const settings = {
+  parameters: { danger: 100, hp: 1 },
+  stateGroups: {
+    intensity: { transitionMs: 5000, transitions: [["calm", "fight", 2500]] },
+  },
+  switchGroups: {
+    health: {
+      parameter: "hp",
+      points: [
+        [0, "low"],
+        [0.5, "high"],
+      ],
+    },
+  },
+  names: { intensity: "Combat", calm: "Calm", fight: "Fight", hp: "Health" },
+};
+
+test("states and game parameters add to an object's gain only while they apply", () => {
+  assert.equal(syncDb("layer", nodes, {}, settings), 0);
+  assert.equal(
+    syncDb("layer", nodes, { groups: { intensity: "calm" } }, settings),
+    -108,
+  );
+  near(
+    syncDb(
+      "layer",
+      nodes,
+      { groups: { intensity: "fight" }, parameters: { danger: 50 } },
+      settings,
+    ),
+    -6 + 20 * Math.log10(0.5),
+  );
+});
+
+test("a state change waits for the group's sync point and uses its transition time", () => {
+  const calm = { groups: { intensity: "calm" } },
+    fight = { groups: { intensity: "fight" } };
+  assert.deepEqual(syncChange("layer", nodes, calm, fight, settings), {
+    db: -6,
+    wait: "NextBar",
+    seconds: 2.5,
+  });
+  assert.equal(syncChange("layer", nodes, fight, {}, settings).seconds, 5);
+  assert.equal(syncChange("layer", nodes, calm, calm, settings), null);
+  const nudged = syncChange(
+    "layer",
+    nodes,
+    {},
+    { parameters: { danger: 50 } },
+    settings,
+  );
+  assert.equal(nudged.wait, "Immediate");
+  assert.equal(nudged.seconds, 0.05);
+});
+
+test("bars and grid lines are counted from the entry cue in the inherited tempo", () => {
+  const meter = meterOf("segment", nodes);
+  assert.equal(meter.fTempo, "120.0");
+  assert.equal(syncTime("NextBar", 10, meter, 10.5), 12);
+  assert.equal(syncTime("NextBeat", 10, meter, 10.6), 11);
+  assert.equal(syncTime("NextGrid", 10, meter, 10.5), 14);
+  assert.equal(syncTime("Immediate", 10, meter, 10.5), 10.5);
+  assert.equal(syncTime("NextBar", 10, undefined, 10.5), 10.5);
+});
+
+test("a new fade starts from wherever the running one has reached", () => {
+  const calls = [];
+  const param = {
+    cancelScheduledValues: (t) => calls.push(["cancel", t]),
+    setValueAtTime: (v, t) => calls.push(["set", v, t]),
+    linearRampToValueAtTime: (v, t) => calls.push(["ramp", v, t]),
+  };
+  const fader = new Fader(param, 1);
+  assert.equal(param.value, 1);
+  fader.set(0, 0, 2, 4);
+  assert.equal(fader.at(1), 1);
+  assert.equal(fader.at(4), 0.5);
+  calls.length = 0;
+  fader.set(1, 4, 4, 1);
+  assert.deepEqual(calls, [
+    ["cancel", 4],
+    ["set", 0.5, 4],
+    ["set", 0.5, 4],
+    ["ramp", 1, 5],
+  ]);
+  // A change queued for later keeps the part of the ramp that plays first.
+  calls.length = 0;
+  fader.set(0, 4.5, 6, 0);
+  assert.deepEqual(calls, [
+    ["cancel", 4.5],
+    ["set", 0.75, 4.5],
+    ["ramp", 1, 5],
+    ["ramp", 1, 6],
+    ["set", 0, 6],
+  ]);
+  assert.equal(fader.at(5.5), 1);
+  assert.equal(fader.at(7), 0);
+});
+
+test("switch tracks follow their group, which can follow a game parameter", () => {
+  assert.equal(groupValue("health", {}, settings), "high");
+  assert.equal(
+    groupValue("health", { parameters: { hp: 0.2 } }, settings),
+    "low",
+  );
+  const segment = {
+    id: "segment",
+    tracks: [{ id: "chooser" }, { id: "layer" }],
+  };
+  const takes = (sync, pinned) =>
+    followSwitches(
+      { chooser: "9", layer: "0" },
+      segment,
+      nodes,
+      sync,
+      settings,
+      pinned,
+    );
+  assert.deepEqual(takes({}), { chooser: "1", layer: "0" });
+  assert.deepEqual(takes({ parameters: { hp: 0 } }), {
+    chooser: "0",
+    layer: "0",
+  });
+  // A switch with no sub-track leaves the track silent rather than guessing.
+  assert.deepEqual(takes({ groups: { health: "dead" } }), {
+    chooser: "-1",
+    layer: "0",
+  });
+  assert.deepEqual(takes({}, { chooser: "9" }), { chooser: "9", layer: "0" });
+});
+
+test("a segment lists the states and parameters that reach it with names and ranges", () => {
+  const segment = {
+    id: "segment",
+    tracks: [{ id: "layer" }, { id: "chooser" }],
+  };
+  assert.deepEqual(syncControls(segment, nodes, settings), {
+    groups: [
+      {
+        id: "intensity",
+        name: "Combat",
+        fallback: NONE,
+        states: [
+          ["calm", "Calm"],
+          ["fight", "Fight"],
+        ],
+      },
+    ],
+    parameters: [
+      {
+        id: "danger",
+        name: "Game parameter danger",
+        min: 0,
+        max: 100,
+        initial: 100,
+      },
+      { id: "hp", name: "Health", min: 0, max: 1, initial: 1 },
+    ],
+  });
+});
+
+test("a track's state volumes stay in their states and its switch setup is read", () => {
+  const fade = [
+    ["u32", 0],
+    ["u32", 4],
+    ["u32", 0],
+  ];
+  const payload = bytes(
+    ["u32", 77], // object id
+    ["u32", 0], // sources
+    ["u8", 0],
+    ["u32", 0], // clips
+    ["u32", 0], // clip automation
+    ["u8", 0],
+    ["u8", 0], // effects
+    ["u8", 0],
+    ["u8", 0],
+    ["u32", 0],
+    ["u32", 5], // parent
+    ["u8", 0],
+    ["u8", 1], // one property: Volume +1.5 dB
+    ["u8", 0],
+    ["f32", 1.5],
+    ["u8", 0], // no randomised properties
+    ["u8", 0], // positioning
+    ["u8", 0], // aux sends
+    ["u32", 0],
+    ["u8", 0],
+    ["u8", 0], // virtual queue behaviour
+    ["u32", 0],
+    ["u8", 1], // one state-controlled property
+    ["u8", 0],
+    ["u16", 0],
+    ["u8", 1], // one state group
+    ["u32", 300],
+    ["u8", 2], // NextBar
+    ["u8", 1], // one state: Volume -108 dB
+    ["u32", 301],
+    ["u16", 1],
+    ["u16", 0],
+    ["f32", -108],
+    ["u16", 0], // no RTPC curves
+    ["u8", 3], // switch track
+    ["u8", 0],
+    ["u32", 400],
+    ["u32", 401],
+    ["u32", 2],
+    ["u32", 401],
+    ["u32", 402],
+    ...fade,
+    ["u32", 2],
+    ["u32", 0],
+    ...fade,
+    ["u32", 100],
+  );
+  const [id, track] = parseObject(11, payload, "test");
+  assert.equal(id, "77");
+  assert.deepEqual(track.pProps, {
+    AkPropBundle: { pID: { value: "0", label: "Volume" }, pValue: "1.5" },
+  });
+  const chunk = track.pStateChunks.AkStateGroupChunk;
+  assert.equal(chunk.eStateSyncType.label, "NextBar");
+  assert.equal(
+    chunk.pStates.AkState["AkPropBundle<float,unsigned short>"].pProps
+      .AkPropBundle.pValue,
+    "-108.0",
+  );
+  assert.equal(track.SwitchParams.uGroupID, "400");
+  assert.deepEqual(track.SwitchParams.arSwitchAssoc, ["401", "402"]);
+  assert.equal(track.TransParams.eSyncType.label, "NextBar");
+  assert.equal(track.iLookAheadTime, "100");
+});
+
+test("Init.bnk settings yield transition times, parameter-driven switches and defaults", () => {
+  const stmg = bytes(
+    ["u16", 0],
+    ["f32", -60],
+    ["u16", 256],
+    ["u16", 50],
+    ["u32", 1], // state groups
+    ["u32", 300],
+    ["u32", 5000],
+    ["u32", 1],
+    ["u32", 301],
+    ["u32", 302],
+    ["u32", 2500],
+    ["u32", 1], // switch groups
+    ["u32", 400],
+    ["u32", 500],
+    ["u8", 0],
+    ["u32", 2],
+    ["f32", 0],
+    ["u32", 401],
+    ["u32", 9],
+    ["f32", 0.5],
+    ["u32", 402],
+    ["u32", 9],
+    ["u32", 1], // game parameters
+    ["u32", 500],
+    ["f32", 1],
+    ["u32", 2],
+    ["f32", 4],
+    ["f32", 4],
+    ["u8", 0],
+    ["u32", 0],
+  );
+  assert.deepEqual(parseSettings(stmg), {
+    stateGroups: {
+      300: { transitionMs: 5000, transitions: [["301", "302", 2500]] },
+    },
+    switchGroups: {
+      400: {
+        parameter: "500",
+        points: [
+          [0, "401"],
+          [0.5, "402"],
+        ],
+      },
+    },
+    parameters: { 500: 1 },
+  });
+});

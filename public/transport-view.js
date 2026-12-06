@@ -1,41 +1,71 @@
 import { $, el, button, clock } from "./ui.js";
+
 export function transportView(
   selected,
   segment,
-  { position, running, onToggle, onStop, onSeek, onDownload },
+  { position, running, looping, onToggle, onStop, onSeek, onDownload },
 ) {
-  const hero = el("div", "", "hero");
-  hero.append(
-    el("div", [...selected.locations].join(" · "), "kicker"),
-    el("h2", selected.name),
-  );
-  const controls = el("div", "", "controls");
+  const bar = el("div", "", "transport");
 
-  controls.append(
-    button(running ? "Pause" : "▶ Play", onToggle, "primary"),
-    button("Stop", onStop),
-    button("Download", onDownload),
-    el("span", "", "time"),
+  const top = el("div", "", "transport-head");
+  const titleWrap = el("div", "", "track-title");
+  const nameEl = el("h2", selected.name);
+  nameEl.title = selected.name;
+  titleWrap.append(nameEl);
+  if (selected.locations.size) {
+    titleWrap.append(
+      el("span", [...selected.locations].join(" · "), "kicker"),
+    );
+  }
+  const actions = el("div", "", "transport-actions");
+  actions.append(button("↓ Download", onDownload, "ghost-btn"));
+  top.append(titleWrap, actions);
+
+  const deck = el("div", "", "transport-deck");
+  const playBtn = button(
+    looping ? "■ Stop loop" : running ? "❚❚ Pause" : "▶ Play",
+    onToggle,
+    "primary play-btn",
   );
-  hero.append(controls);
-  if (segment) {
-    const seek = el("input");
+  playBtn.title = "Play / Pause (Space)";
+  const stopBtn = button("■", onStop, "icon-btn");
+  stopBtn.title = "Stop";
+  stopBtn.setAttribute("aria-label", "Stop");
+
+  deck.append(playBtn, stopBtn);
+
+  const durationSec = (segment?.durationMs || 0) / 1000;
+  if (segment && !looping) {
+    const seek = el("input", "", "seek-slider");
     seek.id = "seek";
     seek.type = "range";
     seek.min = 0;
-    seek.max = segment.durationMs / 1000;
+    seek.max = durationSec;
     seek.step = 0.01;
-    seek.value = position;
+    seek.value = Math.min(position, durationSec);
     seek.setAttribute("aria-label", "Seek");
     seek.oninput = () => {
       seek.dataset.drag = "yes";
-      $(".time").textContent = clock(+seek.value) + " / " + clock(+seek.max);
+      const time = $(".time");
+      if (time) time.textContent = clock(+seek.value) + " / " + clock(+seek.max);
     };
     seek.onchange = () => {
       delete seek.dataset.drag;
       onSeek(+seek.value);
     };
-    hero.append(seek);
+    deck.append(seek);
+  } else {
+    deck.append(el("span", looping ? "Looping embedded region" : "", "seek-spacer"));
   }
-  return hero;
+
+  deck.append(
+    el(
+      "span",
+      clock(position) + " / " + clock(durationSec),
+      "time",
+    ),
+  );
+
+  bar.append(top, deck);
+  return bar;
 }

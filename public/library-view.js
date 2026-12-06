@@ -1,7 +1,12 @@
 import { $, button, clean, el } from "./ui.js";
-export function renderLibrary(cues, selected, limit, choose, showMore) {
+
+export function renderLibrary(cues, selected, choose, records = []) {
   const input = $("#search").value.trim().toLowerCase(),
     r = $("#region").value;
+  const savedByCue = new Map();
+  for (const rec of records) {
+    savedByCue.set(rec.cue, (savedByCue.get(rec.cue) || 0) + 1);
+  }
   const found = cues.filter(
     (q) =>
       (!r || q.locations.has(r)) &&
@@ -10,18 +15,34 @@ export function renderLibrary(cues, selected, limit, choose, showMore) {
           .toLowerCase()
           .includes(input)),
   );
-  $("#count").textContent = found.length.toLocaleString() + " cues";
-  $("#results").replaceChildren(
-    ...found.slice(0, limit).map((q) => {
-      const b = button(
-        clean(q.name),
-        () => choose(q),
-        "result" + (selected === q ? " active" : ""),
-      );
-      b.title = q.name;
-      return b;
-    }),
-  );
-  if (limit < found.length) $("#results").append(button("Show more", showMore));
-  if (!found.length) $("#results").append(el("p", "No matching entries."));
+  $("#count").textContent = found.length.toLocaleString();
+  const frag = document.createDocumentFragment();
+  for (const q of found) {
+    const b = button(
+      "",
+      () => choose(q),
+      "result" + (selected === q ? " active" : ""),
+    );
+    b.title = q.name;
+    b.append(el("span", clean(q.name), "result-name"));
+    const badges = el("span", "", "result-badges");
+    const saved = savedByCue.get(q.id) || 0;
+    if (saved) {
+      const s = el("span", "★" + saved, "badge saved");
+      s.title = saved + " saved mix(es)";
+      badges.append(s);
+    }
+    if (q.choices.length > 1) {
+      const v = el("span", q.choices.length + "v", "badge");
+      v.title = q.choices.length + " variations";
+      badges.append(v);
+    }
+    if (badges.childNodes.length) b.append(badges);
+    frag.append(b);
+  }
+  if (!found.length) frag.append(el("p", "No matching tracks.", "empty-msg"));
+  const list = $("#results");
+  const scrollTop = list.scrollTop;
+  list.replaceChildren(frag);
+  list.scrollTop = scrollTop;
 }

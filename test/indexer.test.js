@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { zstdCompressSync } from "node:zlib";
 import { createCipheriv } from "node:crypto";
-import { unpack } from "../extractor/archive.js";
+import { entryMetadata, unpack } from "../extractor/archive.js";
 import { parseSoundbank } from "../extractor/soundbanks.js";
 import { inspectWem, indexRecordings } from "../extractor/recordings.js";
 
@@ -70,7 +70,7 @@ test("a Wwise state action retains both IDs used to resolve conditional branches
   ]);
 });
 
-function vorbisHeader() {
+function vorbisHeader(packets) {
   const fmt = Buffer.alloc(66);
   fmt.writeUInt16LE(65535);
   fmt.writeUInt16LE(2, 2);
@@ -87,6 +87,20 @@ function vorbisHeader() {
       Buffer.from("WAVE"),
       chunk("fmt ", fmt),
       chunk("smpl", smpl),
+      ...(packets
+        ? [
+            chunk(
+              "data",
+              Buffer.concat(
+                packets.map((size) => {
+                  const packet = Buffer.alloc(2 + size, 7);
+                  packet.writeUInt16LE(size);
+                  return packet;
+                }),
+              ),
+            ),
+          ]
+        : []),
     ]),
   );
 }
@@ -98,7 +112,28 @@ test("Wwise Vorbis headers yield sample-accurate duration and exclusive loop end
     sampleRate: 48000,
     durationSeconds: 2,
     loopingInfo: { start: 1000, end: 48000 },
+    silent: false,
   });
+});
+
+test("a recording made only of empty Vorbis packets is marked as silence", () => {
+  assert.equal(inspectWem(vorbisHeader([1, 1, 1, 1])).silent, true);
+  assert.equal(inspectWem(vorbisHeader([1, 1, 126, 1])).silent, false);
+  const archive = {
+    read: () => vorbisHeader([1, 1]),
+    descriptor: () => ({ offset: 0, packed: 1, size: 1, method: 0 }),
+  };
+  const { media } = indexRecordings(
+    archive,
+    new Set(["7"]),
+    {
+      wem: new Map([["7", "filler.wem"]]),
+      embedded: new Map(),
+      standalone: [],
+    },
+    () => {},
+  );
+  assert.equal(media["7"].silent, true);
 });
 
 test("embedded audio retains its bank offset and exports only the selected recording", () => {
@@ -110,8 +145,10 @@ test("embedded audio retains its bank offset and exports only the selected recor
     size: bytes.length,
     method: 0,
   };
+  let reads = 0;
   const archive = {
     read: (file) => {
+      reads++;
       assert.equal(file, "bank");
       return bytes;
     },
@@ -121,26 +158,61 @@ test("embedded audio retains its bank offset and exports only the selected recor
     wem: new Map(),
     embedded: new Map([
       ["42", { file: "bank", start: 15, length: wem.length }],
+      ["43", { file: "bank", start: 15, length: wem.length }],
     ]),
     standalone: [],
   };
   const writes = [];
   const { media, entries, recordings } = indexRecordings(
     archive,
-    new Set(["42", "unresolved"]),
+    new Set(["42", "43", "unresolved"]),
     source,
     () => {},
     { recording: (id, b) => writes.push([id, b]) },
   );
-  assert.deepEqual(writes, [["42", wem]]);
+  assert.equal(reads, 1);
+  assert.deepEqual(writes, [
+    ["42", wem],
+    ["43", wem],
+  ]);
   assert.deepEqual(recordings.get("42").loopingInfo, {
     start: 1000,
     end: 48000,
   });
-  assert.deepEqual(Object.keys(media), ["42"]);
+  assert.deepEqual(Object.keys(media), ["42", "43"]);
   assert.deepEqual(entries[media["42"].audio], {
     ...entry,
     start: 15,
     length: wem.length,
   });
+});
+
+test("ZIP64 sizes and P4K encryption survive unrelated and reordered fields", () => {
+  const dir = Buffer.alloc(46);
+  dir.writeUInt32LE(0xffffffff, 24);
+  dir.writeUInt32LE(23, 20);
+  dir.writeUInt32LE(0xffffffff, 42);
+  const sizes = Buffer.alloc(16);
+  sizes.writeBigUInt64LE(44n);
+  sizes.writeBigUInt64LE(0x100000002n, 8);
+  function field(id, data, inclusive) {
+    const header = Buffer.alloc(4);
+    header.writeUInt16LE(id);
+    header.writeUInt16LE(data.length + (inclusive ? 4 : 0), 2);
+    return Buffer.concat([header, data]);
+  }
+  for (const cig of [true, false]) {
+    const extra = Buffer.concat([
+      field(123, Buffer.from("padding"), cig),
+      ...(cig ? [field(0x5002, Buffer.from([1, 0]), true)] : []),
+      field(1, sizes, cig),
+    ]);
+    assert.deepEqual(entryMetadata(dir, 0, extra), {
+      header: 0x100000002,
+      packed: 23,
+      size: 44,
+      encrypted: cig,
+    });
+    assert.throws(() => entryMetadata(dir, 0, extra.subarray(0, -1)));
+  }
 });

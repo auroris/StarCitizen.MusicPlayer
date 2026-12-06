@@ -71,6 +71,27 @@ test("bank completion order preserves suite overrides, switch branches, and laye
   assert.deepEqual(a.objects.container.pRules, rules);
 });
 
+test("a container split across banks keeps the children from every copy", () => {
+  const copy = (file, ...children) => ({
+    file,
+    objects: [
+      ["root", { type: "CAkMusicSwitchCntr", children }],
+      ...children.map((id) => [id, { type: "CAkMusicRanSeqCntr" }]),
+    ],
+  });
+  const banks = [
+    copy("MUS_Music_Global.bnk", "nyx", "pyro"),
+    copy("MUS_Music_Stanton.bnk", "stanton", "nyx"),
+  ];
+  const { objects } = assembleCues(new Map(), banks);
+  assert.deepEqual(objects.root.children, ["nyx", "pyro", "stanton"]);
+  assert.deepEqual(objects.root.Children, {
+    ulNumChilds: "3",
+    ulChildID: ["nyx", "pyro", "stanton"],
+  });
+  assert.deepEqual(assembleCues(new Map(), banks.reverse()).objects, objects);
+});
+
 test("the indexing entry point accepts an in-memory archive without creating export files", () => {
   const archive = {
     build: "fixture",

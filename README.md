@@ -49,28 +49,50 @@ The install path must directly contain Data.p4k. For a build comparison, pass a 
 
 ## Listening
 
-Search the cue library or choose a location. Each entry opens with a playable default. Events that point to the same playback structure share an entry, and the location filter includes locations found through those aliases. Unnamed music is also available.
+Search the cue library or choose a location. Each entry opens with a playable default. An entry an event plays directly carries that event's name. Most in-game music instead sits in one large hierarchy that the game steers with switches, so those entries are named for the switch values that lead to them, such as "Nyx System · Prelude · Mission Complete · Combat". Events that point to the same playback structure share an entry, and the location filter includes locations found through those aliases and switch values. Unnamed music is also available. Some Wwise music objects are game logic: timers built from silent recordings that set states such as combat intensity. Segments and sounds with nothing but silence are left out of the library.
 
 Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, a variation change uses a supported authored transition when its timing window is available. Otherwise playback starts at the beginning of the chosen rendition. These are listener-selected previews of recovered arrangements.
 
-Use the transport to pause or seek. **Original** reconstructs the authored clips, static voice levels and inherited gain. Clip volume and fade envelopes use their catalog points, with linear approximations for curved ramps. Runtime game-state mixing, bus processing and effects can change the in-game result.
+Use the transport to pause or seek. **Original** reconstructs the authored clips, static voice levels and inherited gain. Clip volume and fade envelopes follow their catalog points and curve shapes, and a clip stretched beyond its recording repeats it.
+
+Wwise does not fix the mix when a cue starts. The game keeps moving it through states, such as combat intensity, and game parameters, such as music intensity or a boss's health. When either reaches the selected music, a **Game state** panel appears above the mixing desk. Choosing a state changes the layers the way the game would: at the group's authored sync point (immediately, or on the next beat, bar or grid line) and over its authored transition time. Sliders set game parameters, which follow their volume curves at once. Double-click a slider to return it to the game's default. Everything starts where the game's music starts: the states its global music event and the silent logic timers set. Opening an entry also sets the switch values that lead to it, so an entry named "… · Combat" opens in combat with its combat layers audible. **Reset** returns to the starting point. The panel notes when the current values leave layers silent. A layer that switches recordings with the game state restarts playback at the same position. Downloads render the game state you are hearing.
+
+Filters, pitch and playback-speed changes, bus processing and effects are not reproduced, so the in-game result can still differ.
 
 The mixing desk shows layer levels and stereo master output. Touching a fader, mute, solo or take switches to **My mix**. Switch between Original and My mix at the same position. Double-click a gain fader to restore its original level. Multiple solos can be active. **Save as variation** stores the base segment, chosen takes, levels and mutes in a separate local IndexedDB database. Solo is audition-only. Recall a named mix under **My variations**. Browser and desktop profiles keep separate collections.
 
 Expand **Parts** for the layer timeline, individual recording auditions and embedded loops.
 
+### Music Logic
+
+**Music Logic** plays the music the way the game would, for a situation you set. Choose the star system, location, flight type, combat intensity and so on, then press Play. The player follows the game's own rules from there: it picks the piece the switches lead to, plays its playlist without gaps, fires the events placed inside the music and runs the silent logic timers alongside. Those timers matter: raising the music intensity moves a timer to its next stage, which sets the combat state a little later, which in turn changes the music and its layers. When you change the situation, the music moves at the point the game would use, such as the next bar, a marked cue or the end of the piece, with the authored fades and transition pieces. The log shows what happened and why, and **Coming up** shows queued changes and events.
+
+When the current piece is about to repeat or run out, you get a choice: stay, or move to one of the situations reachable from here. Each option says when you would hear it. Under **At a choice**:
+
+- **Keep the music going** counts down. If you don't choose in time, the music carries on as the game would, starting the piece again when it has ended.
+- **Wait for my choice** holds the music by repeating the current piece until you choose. There is no timer.
+
+Press 1 to 9 to pick an option. Stop keeps the situation you set.
+
+While a piece plays, the player decodes the first piece of every option a choice would offer, one recording at a time, so a choice is heard at its authored moment and not after a loading pause. It keeps up to 1.5 GB of decoded audio ready for this, or 0.5 GB where the browser reports less than 8 GB of memory, and releases it when you stop. A change made from the situation list to something that was not on offer still has to load first, which can take a few seconds the first time.
+
+Music Logic needs a catalog with game state data; older browser exports show a note instead. Stingers, seeking actions and the game's other sound effects are not played. A switch track keeps the take it started with until its piece ends. Transitions that enter at the source's last exit time start at the entry cue instead, and a jump to a playlist item the catalog lacks starts the playlist from the top. A decision appears at most every 20 seconds after the music changed. Everything noted above for Library playback also applies.
+
 Use **Download** beside Play for the selected variation or **Download part** under Parts for a complete recording. Original files retain their decoded format and channels. A cue mix renders one stereo pass at 48 kHz with the current takes, mutes and solo. Downloads support float WAV mixes, MP3 (128/192/320 kbps), Ogg Vorbis (quality 4/7), and Ogg Opus (96/160 kbps). Compressed multichannel exports are mixed to stereo.
 
 ## Working on the player
 
-Run `npm test` for the indexer, conversion, desktop audio service and mixer tests. The tests use small fixtures and run without a game installation.
+Run `npm test` for the indexer, conversion, desktop audio service, mixer and Wwise mixing tests. The tests use small fixtures and run without a game installation.
 
 | To change | Start here |
 | --- | --- |
 | Indexing a game install | `extractor/catalog.js` coordinates discovery, soundbank parsing, cue assembly, and recording lookup. Both the CLI and Electron use it. |
 | Branches, transitions, and layer order | `extractor/cue-graph.js` takes trigger bindings and per-bank parse results. It merges results in archive path order to resolve duplicate IDs consistently. |
+| Library entries and their names | `public/library.js` turns events and the cue graph into the list. It skips silent filler and names switch-driven music from its switch path. |
 | Writing an export or converting audio | `extractor/export.js` selects the outputs. `artifacts.js` writes recovered sources and originals. `wem-decoder.js` and `flac-encoder.js` expose byte-in, byte-out operations used by the conversion worker. |
 | Desktop install selection and playback | `desktop/install.cjs` identifies an archive. `desktop/audio-service.cjs` serves audio ranges and owns the decoded recording cache. |
+| Game-driven mixing | `public/wwise.js` holds the curve shapes, state and game parameter gain, sync points and fades. `public/game-sync-view.js` draws the Game state panel. `extractor/bank.js` reads the state, switch and parameter data, including the defaults in `Init.bnk`. |
+| Music Logic mode | `public/conductor.js` runs playback: lanes, playlists, transitions, event cues and decisions on the audio clock. `public/music-logic.js` holds the pure game logic it uses (switch resolution, playlists, event effects, choices). `public/live-view.js` draws the screen. `test/conductor.test.js` drives the conductor with a fake player and clock. |
 | Mixer and variation editing | `public/mix-state.js` handles takes, gains, mute, solo and layer repair. The view modules render controls and forward user actions to `public/app.js`. |
 
 ## Repository contents
