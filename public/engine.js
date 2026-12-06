@@ -333,11 +333,12 @@ export class Player {
   // Applies new state and game parameter values to everything playing, the
   // way Wwise does: each object waits for its state group's sync point, then
   // moves over that group's transition time. Parameters follow at once.
-  gameSync(next) {
+  // `at` applies the change at that context time instead (offline renders).
+  gameSync(next, at) {
     const before = this.sync;
     this.sync = next;
     if (!this.ctx) return;
-    const now = this.ctx.currentTime;
+    const now = at ?? this.ctx.currentTime;
     for (const v of this.voices) {
       if (v.custom) continue;
       for (const [id, fader] of v.faders ?? []) {
