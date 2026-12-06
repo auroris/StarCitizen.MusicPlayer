@@ -17,7 +17,7 @@ The app stores the cue graph, recording metadata and archive offsets in Electron
 
 **Manage versions** lists every indexed or imported build. Select a Library version and an optional comparison, then choose **Open Library**. You can browse and compare saved builds after removing their installations. Playback requires the matching game archive.
 
-**Export selected index** saves the selected build as a single JSON file. **Import index** adds the file to the local database and selects it in the dialog. The current Library stays open until you choose **Open Library**. Adding a matching installation reuses its saved index. The [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json) can be imported for comparison.
+**Export selected index** saves the selected build as a single JSON file. **Import index** adds the file to the local database and selects it in the dialog. The current Library stays open until you choose **Open Library**. For playback, the app checks the saved recording offsets against a digest from local indexing. If the digest is missing or differs, it rebuilds the index from the installation. The [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json) can be imported for comparison.
 
 Playing a cue reads the selected recordings from `Data.p4k` and decodes them to PCM WAV on demand. Recently used audio is retained in memory. Downloading the original decoded recording in desktop mode saves WAV, or Ogg for a standalone jukebox recording. The Windows desktop player currently runs from the checkout.
 

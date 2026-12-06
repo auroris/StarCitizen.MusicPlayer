@@ -9,6 +9,7 @@ const {
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { identify } = require("./install.cjs");
+const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
@@ -47,6 +48,9 @@ function handle(name, fn) {
 }
 function settings() {
   return path.join(app.getPath("userData"), "install.json");
+}
+function localEntries(key) {
+  return entryDigest(path.join(app.getPath("userData"), "recording-indexes"), key);
 }
 handle("install", async (choose) => {
   if (indexing) throw Error("Indexing is already running.");
@@ -100,6 +104,7 @@ handle("index", async (key) => {
     });
     if ((await identify(install.folder)).key !== key)
       throw Error("The game updated while indexing. Reopen the player.");
+    await localEntries(key).record(catalog.entries);
     return catalog;
   } finally {
     await activeWorker?.terminate();
@@ -107,12 +112,14 @@ handle("index", async (key) => {
     indexing = false;
   }
 });
-handle("mount", (key, map) => {
+handle("mount", async (key, map) => {
   if (key === null) {
     install = null;
     audioService.select(null);
     return true;
   }
+  if (key !== install?.key) throw Error("Archive changed");
+  if (!(await localEntries(key).matches(map))) return false;
   if (key !== install?.key) throw Error("Archive changed");
   audioService.mount(map);
   return true;

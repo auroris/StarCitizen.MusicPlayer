@@ -349,13 +349,17 @@ export async function desktopCatalog(status) {
       const id = identityKey(archiveIdentity(source.key));
       const known = installs.find(item => item.folder === source.folder);
       current = await db.get(id);
-      if (!current || known?.id !== id) {
-        current ??= await indexInstall(api, source, status);
+      const mounted = current && await api.mount(source.key, current.catalog.entries);
+      if (!mounted) {
+        current = await indexInstall(api, source, status);
+        if (!(await api.mount(source.key, current.catalog.entries)))
+          throw Error("Could not verify the local recording index.");
+      }
+      if (!mounted || known?.id !== id) {
         await db.save(current, { id, folder: source.folder, previous: known?.id === id ? known.previous : known?.id });
         versions = await db.versions();
         installs = await db.installs();
       }
-      await api.mount(source.key, current.catalog.entries);
       active = { id, folder: source.folder };
     } else {
       const id = active.id ?? installs.find(item => item.folder === active.folder)?.id ?? versions[0]?.id;

@@ -339,7 +339,14 @@ async function listen(path) {
       render();
     }
   };
-  await audition.play();
+  try {
+    await audition.play();
+  } catch (error) {
+    if (run !== activeRun) return;
+    audition = null;
+    render();
+    throw error;
+  }
   if (run === activeRun) {
     render();
     status("Auditioning recording");
@@ -1120,6 +1127,7 @@ function setupShortcuts(toggleSidebar) {
     )
       return;
     if (e.code === "Space" && selected && audioAvailable) {
+      if (tag === "BUTTON") return;
       e.preventDefault();
       if (player.loopVoice || audition) stop();
       else if (player.current || busy) pause();

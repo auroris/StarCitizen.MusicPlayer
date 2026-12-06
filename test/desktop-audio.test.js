@@ -4,6 +4,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAudioService } from "../desktop/audio-service.cjs";
+import { entryDigest } from "../desktop/entry-digest.cjs";
+
+test("only the locally indexed recording map matches for this installation", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-index-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const entries = { "track.ogg": { offset: 30, packed: 10 } };
+  const digest = entryDigest(dir, "build A");
+  assert.equal(await digest.matches(entries), false);
+  await digest.record(entries);
+  assert.equal(await entryDigest(dir, "build A").matches(structuredClone(entries)), true);
+  assert.equal(await entryDigest(dir, "build B").matches(entries), false);
+  entries["track.ogg"].offset++;
+  assert.equal(await digest.matches(entries), false);
+});
+
 test("the desktop audio service serves archive ranges and clears old entries on install selection", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-range-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
