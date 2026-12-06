@@ -1,0 +1,17 @@
+node_modules/
+.extract-tools/
+__pycache__/
+*.pyc
+.env
+catalog/
+
+
+# Local extraction outputs and game assets
+.music-extract-*/
+*.p4k
+*.dcb
+*.wem
+*.bnk
+*.flac
+*.wav
+*.ogg

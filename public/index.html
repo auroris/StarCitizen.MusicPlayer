@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101719" />
+    <title>Star Citizen · Music Archive</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <b class="logo" aria-hidden="true">◈</b> STAR CITIZEN
+        <span>/</span> MUSIC ARCHIVE
+      </div>
+      <small id="build">PTU</small>
+    </header>
+    <main>
+      <aside>
+        <h1>Sound library</h1>
+        <div id="tabs" class="tabs" aria-label="Browse by"></div>
+        <input
+          id="search"
+          type="search"
+          aria-label="Search library"
+          placeholder="Search the library…"
+        /><select aria-label="Location group" id="region"></select>
+        <div id="count"></div>
+        <div id="results"></div>
+      </aside>
+      <section id="desk">
+        <div id="detail"></div>
+        <p role="status" id="status">Loading PTU catalog…</p>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
