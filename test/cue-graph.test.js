@@ -89,6 +89,8 @@ test("a container split across banks keeps the children from every copy", () => 
     ulNumChilds: "3",
     ulChildID: ["nyx", "pyro", "stanton"],
   });
+  assert.deepEqual(banks[0].objects[0][1].children, ["nyx", "pyro"]);
+  assert.deepEqual(banks[1].objects[0][1].children, ["stanton", "nyx"]);
   assert.deepEqual(assembleCues(new Map(), banks.reverse()).objects, objects);
 });
 
