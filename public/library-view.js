@@ -34,6 +34,7 @@ export function renderLibrary(cues, selected, choose, records = [], changes = ne
     radio.name = "library-track";
     radio.value = q.id;
     radio.checked = selected === q;
+    // click, not change: clicking the selected track again restarts it.
     radio.onclick = () => Promise.resolve().then(() => choose(q)).catch(err => status(err.message));
     b.append(radio);
     b.title = q.name;

@@ -486,7 +486,8 @@ test("Library strip follows the scheduled state fade and the loudest active clip
   const fader = new Fader(param, 10 ** (-108 / 20));
   const segment = { id: "segment", durationMs: 30000 };
   const voice = {
-    id: segment.id, segment, start: 10, offset: 0,
+    id: segment.id, segment, start: 10, offset: 0, inherited: 0,
+    volume: { gain: { value: 1 } },
     layers: new Map([["layer", { gain: { value: 1 } }]]),
     master: { gain: { value: 1 } },
     faders: new Map([["layer", fader]]),
@@ -507,4 +508,13 @@ test("Library strip follows the scheduled state fade and the loudest active clip
   near(level(15), -6 + 20 * Math.log10(0.5));
   near(level(16), -6 + 20 * Math.log10(0.25));
   assert.equal(level(18), -Infinity);
+
+  // Moving a mixer slider during playback takes control immediately.
+  player.ctx.currentTime = 12;
+  player.mix({ custom: true, levels: { layer: -3 } });
+  near(level(12), -3 + 20 * Math.log10(0.5));
+  player.gameSync({ groups: { intensity: "calm" } });
+  near(level(13), -3 + 20 * Math.log10(0.5));
+  player.mix({});
+  near(level(13), -108 + 20 * Math.log10(0.5));
 });

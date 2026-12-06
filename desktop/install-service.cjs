@@ -11,7 +11,11 @@ function createInstallService({
   let install = null,
     indexing = null;
   // A worker that fails to stop must not fail or stall whoever stopped it.
-  const stop = (worker) => Promise.resolve(worker?.terminate()).catch(() => {});
+  const stop = async (worker) => {
+    try {
+      await worker?.terminate();
+    } catch {}
+  };
   return {
     async install(choose) {
       if (indexing) throw Error("Indexing is already running.");

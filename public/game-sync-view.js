@@ -8,7 +8,7 @@ const trim = (value) => String(Number(value.toPrecision(4)));
 // groups and game parameters. Returns null when nothing reaches the segment.
 export function gameSyncView(
   segment,
-  { nodes, settings, sync, baseline, onChange, onPlayInMusicLogic },
+  { nodes, settings, sync, baseline, custom, onChange, onPlayInMusicLogic },
 ) {
   const { groups, parameters } = syncControls(segment, nodes, settings);
   const hasControls = groups.length || parameters.length;
@@ -16,6 +16,7 @@ export function gameSyncView(
   let current = sync;
   const panel = el("div", "", "game-sync"),
     note = el("span", "", "game-sync-note");
+  note.hidden = Boolean(custom);
   const playing = (segment.tracks ?? []).filter((t) => t.clips.length);
   function describe() {
     const lineage = ancestors(segment.id, nodes).reduce(

@@ -19,6 +19,7 @@ export function selectedTakes(base, media, settings, customTakes) {
 export function mixSettings(draft, custom, solos) {
   return custom
     ? {
+        custom: true,
         levels: draft.levels,
         mutes: draft.mutes,
         master: draft.master,

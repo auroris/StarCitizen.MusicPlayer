@@ -53,7 +53,7 @@ export function mixerStrip(
   slider.step = 0.5;
   slider.value = level;
   slider.setAttribute("aria-label", label + " gain");
-  slider.title = "Double-click to reset to " + base.toFixed(1) + " dB";
+  slider.title = "Right-click for 0.0 dB. Double-click to reset to " + base.toFixed(1) + " dB.";
 
   const meters = el("div", "", "meters" + (master ? " stereo" : ""));
   for (const k of master ? ["left", "right"] : [id]) {
@@ -74,13 +74,25 @@ export function mixerStrip(
     onLevel(v);
     value.textContent = formatDb(v) + " dB";
   };
-  slider.oninput = () => applyLevel(Number(slider.value));
+  let pointerInput = false;
+  slider.onpointerdown = () => { pointerInput = true; };
+  slider.onkeydown = () => { pointerInput = false; };
+  slider.onblur = () => { pointerInput = false; };
+  slider.oninput = () => {
+    if (pointerInput && Math.abs(slider.valueAsNumber) <= 1) slider.value = "0";
+    applyLevel(slider.valueAsNumber);
+  };
   slider.onchange = onLevelCommit || refresh;
-  const resetToBase = () => {
-    slider.value = base;
-    applyLevel(base);
+  const commitLevel = (db) => {
+    slider.value = db;
+    applyLevel(db);
     (onLevelCommit || refresh)();
   };
+  slider.oncontextmenu = (event) => {
+    event.preventDefault();
+    commitLevel(0);
+  };
+  const resetToBase = () => commitLevel(base);
   slider.ondblclick = resetToBase;
   value.onclick = resetToBase;
 

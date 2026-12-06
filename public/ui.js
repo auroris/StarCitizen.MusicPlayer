@@ -25,6 +25,12 @@ export function select(label, options, initial, change) {
   wrap.append(s);
   return wrap;
 }
+// Whether keys pressed on the focused element are meant for it rather than
+// for the player's shortcuts. Radios, checkboxes and sliders take no text.
+export const typingTarget = (e) =>
+  e?.tagName === "TEXTAREA" ||
+  e?.tagName === "SELECT" ||
+  (e?.tagName === "INPUT" && !["radio", "checkbox", "range"].includes(e.type));
 export const status = (text) => {
   const s = $("#status");
   if (s) s.textContent = text;

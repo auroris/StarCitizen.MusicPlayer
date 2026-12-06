@@ -39,7 +39,7 @@ import {
 } from "./music-logic.js";
 import { Conductor } from "./conductor.js";
 import { createLiveView } from "./live-view.js";
-import { $, el, status, clock } from "./ui.js";
+import { $, el, status, clock, typingTarget } from "./ui.js";
 
 const get = async (name) => {
   const r = await fetch("/data/" + name);
@@ -493,6 +493,8 @@ function strip(label, track, id) {
 }
 
 function syncMode() {
+  const gameNote = $("#detail .game-sync-note");
+  if (gameNote) gameNote.hidden = draft.custom;
   // The Version Manager's open button also carries data-mode.
   for (const b of document.querySelectorAll(".seg-btn[data-mode]")) {
     const on = (b.dataset.mode === "custom") === draft.custom;
@@ -815,6 +817,7 @@ function render() {
     if (repairBanner) frag.append(repairBanner);
 
     const gameState = gameSyncView(segment, {
+      custom: draft.custom,
       nodes,
       settings: player.settings,
       sync: player.sync,
@@ -943,6 +946,45 @@ function setupSidebar() {
   const workspace = $("#workspace");
   const sidebar = $("#sidebar");
   const collapseBtn = $("#sidebar-collapse");
+  const divider = $("#sidebar-divider");
+  const versions = $("#versions-pane");
+  const widthKey = "sc-music-sidebar-width";
+  const maxWidth = () => Math.max(160, workspace.clientWidth - versions.offsetWidth - 360);
+  const resize = (width) => {
+    workspace.style.setProperty("--sidebar-width", Math.min(maxWidth(), Math.max(160, width)) + "px");
+  };
+  const saveWidth = () => {
+    try { localStorage.setItem(widthKey, String(sidebar.offsetWidth)); } catch {}
+  };
+  try {
+    const saved = Number(localStorage.getItem(widthKey));
+    if (Number.isFinite(saved) && saved >= 160)
+      workspace.style.setProperty("--sidebar-width", saved + "px");
+  } catch {}
+  divider.setAttribute("aria-valuemin", 160);
+  const observer = new ResizeObserver(() => {
+    divider.setAttribute("aria-valuemax", maxWidth());
+    divider.setAttribute("aria-valuenow", sidebar.offsetWidth);
+  });
+  for (const element of [workspace, sidebar, versions]) observer.observe(element);
+  let grabOffset = 0;
+  divider.onpointerdown = (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    grabOffset = event.clientX - sidebar.offsetWidth;
+    divider.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    divider.focus();
+  };
+  divider.onpointermove = (event) => {
+    if (divider.hasPointerCapture(event.pointerId)) resize(event.clientX - grabOffset);
+  };
+  divider.onlostpointercapture = saveWidth;
+  divider.onkeydown = (event) => {
+    if (event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    resize(sidebar.offsetWidth + (event.key === "ArrowRight" ? 16 : -16));
+    saveWidth();
+  };
   const key = "sc-music-sidebar-collapsed";
   const apply = (collapsed) => {
     workspace.classList.toggle("sidebar-collapsed", collapsed);
@@ -1115,17 +1157,17 @@ function setupShortcuts(toggleSidebar) {
       closeVersionsPane();
       return;
     }
-    const tag = document.activeElement?.tagName;
+    const active = document.activeElement,
+      tag = active?.tagName;
     if (
       e.repeat ||
-      tag === "INPUT" ||
-      tag === "SELECT" ||
-      tag === "TEXTAREA" ||
+      typingTarget(active) ||
       document.querySelector("dialog[open]")
     )
       return;
     if (e.code === "Space" && selected && audioAvailable) {
-      if (tag === "BUTTON") return;
+      // Space belongs to a focused button, track or version row, or slider.
+      if (tag === "BUTTON" || tag === "INPUT") return;
       e.preventDefault();
       if (player.loopVoice || audition) stop();
       else if (player.current || busy) pause();

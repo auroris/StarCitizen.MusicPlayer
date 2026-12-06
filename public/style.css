@@ -149,24 +149,35 @@ main {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 256px minmax(0, 1fr) 0px;
-  transition: grid-template-columns 140ms ease;
+  --versions-width: 0px;
+  --sidebar-max: max(160px, calc(100% - var(--versions-width) - 360px));
+  --sidebar-size: clamp(160px, var(--sidebar-width, var(--sidebar-default, 256px)), var(--sidebar-max));
+  grid-template-columns: var(--sidebar-size) minmax(0, 1fr) var(--versions-width);
 }
 
 main.sidebar-collapsed {
-  grid-template-columns: 0px minmax(0, 1fr) 0px;
+  --sidebar-size: 0px;
 }
 
 main.versions-open {
-  grid-template-columns: 256px minmax(0, 1fr) 356px;
+  --versions-width: 356px;
 }
 
-main.sidebar-collapsed.versions-open {
-  grid-template-columns: 0px minmax(0, 1fr) 356px;
+#sidebar-divider {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#sidebar-divider:is(:hover, :focus-visible, :active) {
+  background: var(--cyan);
 }
 
 /* ── Collapsible Left Sidebar ────────────────────────────────────── */
 #sidebar {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   display: flex;
@@ -1974,11 +1985,8 @@ dialog::backdrop {
 /* ── Medium & narrow screens ─────────────────────────────────────── */
 @media (max-width: 1120px) {
   main.versions-open {
-    grid-template-columns: 236px minmax(0, 1fr) 308px;
-  }
-
-  main.sidebar-collapsed.versions-open {
-    grid-template-columns: 0px minmax(0, 1fr) 308px;
+    --sidebar-default: 236px;
+    --versions-width: 308px;
   }
 }
 
@@ -1995,6 +2003,7 @@ dialog::backdrop {
     display: block;
   }
 
+  #sidebar-divider,
   main.sidebar-collapsed #sidebar,
   main:not(.versions-open) #versions-pane {
     display: none;

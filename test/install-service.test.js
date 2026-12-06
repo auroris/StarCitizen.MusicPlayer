@@ -148,9 +148,17 @@ test("a worker that fails to stop neither fails the index nor blocks the next on
   assert.equal(await service.mount(null), true);
   await service.install(B);
   const again = service.index(B.key);
+  // Nor does one whose terminate throws outright instead of rejecting.
+  calls.workers[1].terminate = () => {
+    throw Error("worker would not stop");
+  };
   calls.workers[1].emit("message", { catalog });
   assert.equal(await again, catalog);
   service.close();
+  await assert.rejects(service.index(A.key), /Invalid index request/, "B is still the install");
+  const third = service.index(B.key);
+  calls.workers[2].emit("message", { catalog });
+  assert.equal(await third, catalog);
 });
 
 test("an install picked while another is being indexed does not replace it", async (t) => {

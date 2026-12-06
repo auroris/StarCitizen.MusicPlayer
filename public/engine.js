@@ -227,7 +227,7 @@ export class Player {
         id,
         new Fader(
           gain.gain,
-          amplitude(syncDb(id, this.nodes, this.sync, this.settings)),
+          mix.custom ? 1 : amplitude(syncDb(id, this.nodes, this.sync, this.settings)),
         ),
       );
       return node.connect(gain);
@@ -252,6 +252,7 @@ export class Player {
       prepared,
       volume,
       faders,
+      custom: Boolean(mix.custom),
       inherited,
       meters: new Map(),
       clipGains: new Map(),
@@ -377,7 +378,8 @@ export class Player {
     this.sync = next;
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    for (const v of this.voices)
+    for (const v of this.voices) {
+      if (v.custom) continue;
       for (const [id, fader] of v.faders ?? []) {
         const change = syncChange(id, this.nodes, before, next, this.settings);
         if (!change) continue;
@@ -389,6 +391,7 @@ export class Player {
           change.seconds,
         );
       }
+    }
   }
   // Layer gain before the user-controlled master. Overlapping clips share
   // a strip, so display the highest active clip gain.
@@ -418,21 +421,29 @@ export class Player {
       loudest = Math.max(loudest, gain);
     }
     const inherited = chain.reduce((db, key) => db + authoredDb(key, this.nodes), 0);
-    const game = [id, ...chain].reduce(
+    const game = mix?.custom ? 0 : [id, ...chain].reduce(
       (db, key) => db + syncDb(key, this.nodes, this.sync, this.settings), 0,
     );
     return game + 20 * Math.log10(loudest * this.layerGain({ inherited }, id, mix));
   }
-  layerGain(voice, id, { levels = {}, mutes = [], solos = [] }) {
+  layerGain(voice, id, { custom, levels = {}, mutes = [], solos = [] } = {}) {
     if (mutes.includes(id) || (solos.length && !solos.includes(id))) return 0;
     return amplitude(
-      voice.inherited + (levels[id] ?? authoredDb(id, this.nodes)),
+      (custom ? 0 : voice.inherited) + (levels[id] ?? authoredDb(id, this.nodes)),
     );
   }
   mix(settings = {}, voice = this.current) {
     if (this.loopVoice)
       this.loopVoice.master.gain.value = amplitude(settings.master ?? 0);
     if (!voice) return;
+    const custom = Boolean(settings.custom);
+    if (custom !== voice.custom) {
+      voice.custom = custom;
+      for (const [id, fader] of voice.faders) {
+        const gain = custom ? 1 : amplitude(syncDb(id, this.nodes, this.sync, this.settings));
+        fader.set(gain, this.ctx.currentTime);
+      }
+    }
     voice.volume.gain.value = amplitude(settings.master ?? 0);
     for (const [id, gain] of voice.layers)
       gain.gain.value = this.layerGain(voice, id, settings);

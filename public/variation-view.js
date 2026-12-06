@@ -215,7 +215,11 @@ export function renderVersionsPane(pane, {
 }) {
   const frag = document.createDocumentFragment();
   if (!segment) return pane.replaceChildren();
-  const scrollTop = pane.querySelector(".vp-list")?.scrollTop ?? 0;
+  // The list keeps its place across re-renders of the same cue and tab only.
+  const scrollKey = JSON.stringify([cueId, tab]);
+  const scrollTop =
+    pane.scrollKey === scrollKey ? (pane.querySelector(".vp-list")?.scrollTop ?? 0) : 0;
+  pane.scrollKey = scrollKey;
 
   const items = describeVariations(choices, {
     resolve,
