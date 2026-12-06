@@ -224,6 +224,7 @@ export class MusicSession {
     this.queued = null;
     // A start setting waiting to be kept gives way to a newer value.
     for (const d of this.due) for (const id of ids) delete d.command.groups?.[id];
+    const lead = this.entries[index];
     this.branch(this.timeline.time);
     const e = this.entries[index],
       carry = !!e && this.selectedOf(e) === FINISH && !!this.planOf(command, this.timeline.time);
@@ -232,6 +233,14 @@ export class MusicSession {
     if (later) this.queued = { diff, ids, gesture, at: later.at, heard: later.heard };
     else this.change(diff, ids, gesture);
     if (carry) this.mark({ entry: e.index, id: CONTINUE });
+    // In a piece's lead-in the change comes before the piece has entered,
+    // so the log, cut off there, no longer holds it: the log is run on to
+    // its entry and the playhead put back.
+    if (lead && !this.entries[index] && !this.queued) {
+      const T = this.timeline.time;
+      this.advanceTo(lead.enteredAt + 1);
+      this.position(T);
+    }
     this.settle();
   }
   change(diff, ids, gesture) {

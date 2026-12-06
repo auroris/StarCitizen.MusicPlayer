@@ -165,3 +165,27 @@ test("a pick held back shows in the prediction before it is made", async () => {
   assert.equal(c.sync.groups.G, "A");
   assert.notEqual(c.snapshot().nextTrackName, before);
 });
+test("a game input changed in a piece's lead-in leaves the piece in the log", async () => {
+  // a2 follows a1 with half a second of lead-in before its entry cue.
+  for (const playing of [false, true]) {
+    const { c, run, at } = await setup();
+    run(12);
+    assert.deepEqual(ids(c), ["a1", "a2"]);
+    if (!playing) await c.pause();
+    c.seek(1, 0);
+    assert.ok(c.timeline.time < c.entries[1].enteredAt, "before the entry cue");
+    c.setCondition("unused", "changed");
+    assert.deepEqual(ids(c), ["a1", "a2"], "the piece is still there");
+    const s = c.snapshot();
+    assert.equal(s.current.index, 1);
+    near(s.current.position, 0, "and the playhead where it was", 0.06);
+    assert.equal(c.sync.groups.unused, "changed", "with the change made there");
+    assert.equal(commandsBy(c, "input")[0].at < c.entries[1].enteredAt, true);
+    c.setCondition("unused", "again");
+    assert.deepEqual(ids(c), ["a1", "a2"], "a second change too");
+    if (!playing) await c.playPause();
+    run(at() + 3);
+    assert.deepEqual(ids(c), ["a1", "a2"], "and it enters once when played");
+    assert.equal(c.snapshot().current.index, 1);
+  }
+});
