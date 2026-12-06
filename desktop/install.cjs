@@ -72,4 +72,41 @@ async function identify(folder) {
     ]),
   };
 }
-module.exports = { identify };
+// The old settings format stored the most recent successful native picker result.
+async function selectedFolders(settings) {
+  let saved;
+  try {
+    saved = JSON.parse(await fs.readFile(settings, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  const folders = typeof saved === "string" ? [saved] : saved;
+  if (!Array.isArray(folders) || !folders.every(dir => typeof dir === "string" && path.isAbsolute(dir)))
+    throw Error("Invalid installation settings.");
+  return folders;
+}
+
+async function selectInstall(settings, choice, pickFolder) {
+  if (choice === true) {
+    const folder = await pickFolder();
+    if (!folder) return null;
+    const next = await identify(folder);
+    const folders = await selectedFolders(settings);
+    const tmp = settings + "." + crypto.randomUUID() + ".tmp";
+    try {
+      await fs.writeFile(tmp, JSON.stringify([...folders.filter(dir => dir !== folder), folder]));
+      await fs.rename(tmp, settings);
+    } finally {
+      await fs.rm(tmp, { force: true });
+    }
+    return next;
+  }
+  const folders = await selectedFolders(settings);
+  if (choice === false || choice === undefined)
+    return folders.length ? identify(folders.at(-1)) : null;
+  if (!folders.includes(choice))
+    throw Error("Select this folder using Add installation before opening it.");
+  return identify(choice);
+}
+module.exports = { identify, selectInstall };

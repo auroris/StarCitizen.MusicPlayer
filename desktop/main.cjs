@@ -4,11 +4,12 @@ const {
   dialog,
   ipcMain,
   protocol,
+  session,
   net,
 } = require("electron");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { identify } = require("./install.cjs");
+const { identify, selectInstall } = require("./install.cjs");
 const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
 const audioService = createAudioService();
@@ -54,25 +55,14 @@ function localEntries(key) {
 }
 handle("install", async (choose) => {
   if (indexing) throw Error("Indexing is already running.");
-  let dir;
-  if (choose === true) {
+  const next = await selectInstall(settings(), choose, async () => {
     const result = await dialog.showOpenDialog(window, {
       title: "Choose the folder containing Data.p4k",
       properties: ["openDirectory"],
     });
-    if (result.canceled) return null;
-    dir = result.filePaths[0];
-  } else if (typeof choose === "string") {
-    dir = choose;
-  } else {
-    try {
-      dir = JSON.parse(await fs.readFile(settings(), "utf8"));
-    } catch {
-      return null;
-    }
-  }
-  const next = await identify(dir);
-  if (choose === true) await fs.writeFile(settings(), JSON.stringify(dir));
+    return result.canceled ? null : result.filePaths[0];
+  });
+  if (!next) return null;
   install = next;
   audioService.select(next);
   return {
@@ -125,6 +115,8 @@ handle("mount", async (key, map) => {
   return true;
 });
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   protocol.handle("scmusic", async (req) => {
     try {
       const u = new URL(req.url);
@@ -146,7 +138,12 @@ app.whenReady().then(() => {
           )
         : path.join(root, "public", file);
       await fs.access(target);
-      return await net.fetch(pathToFileURL(target).href);
+      const resource = await net.fetch(pathToFileURL(target).href);
+      const headers = new Headers(resource.headers);
+      headers.set("Content-Security-Policy", file === "encode-worker.js"
+        ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+        : "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      return new Response(resource.body, { status: resource.status, headers });
     } catch (e) {
       if (e.code === "ENOENT" || e.code === "ENOTDIR")
         return new Response(null, { status: 404 });
