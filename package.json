@@ -1,7 +1,7 @@
 {
   "name": "star-citizen-music-player",
-  "version": "0.1.0",
-  "description": "Music player for local Star Citizen installations",
+  "version": "1.0.0",
+  "description": "Music player for Star Citizen",
   "private": true,
   "type": "module",
   "scripts": {
