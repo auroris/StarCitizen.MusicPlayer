@@ -434,6 +434,9 @@ export class Conductor {
   async begin(start) {
     if (start) {
       this.reset();
+      // Supersedes a start still activating (reset leaves setup alone).
+      this.transportGen++;
+      this.transitioning = false;
       this.startEvent = start.event;
       this.chosen = clone(start.sync);
       this.setupRoots();
@@ -849,6 +852,7 @@ export class Conductor {
           const item = this.item(lane, segment, { anchor: point.at, at: entry,
             pre: true, kind: "stinger", load: this.load(segment) });
           item.entryRef = this.entries[this.index];
+          item.host = host;
           // Replaying the trigger replaces its original export record.
           const relativeMs = Math.round((item.origin - (item.entryRef?.anchor ?? 0)) * 1000);
           item.recordKey = ["stinger", lane.root, trigger, relativeMs].join("|");
@@ -899,8 +903,13 @@ export class Conductor {
           this.sync,
           this.settings,
         );
-        if (JSON.stringify(moved) !== JSON.stringify(load.takes))
-          item.load = this.load(item.segment, moved);
+        if (JSON.stringify(moved) === JSON.stringify(load.takes)) continue;
+        item.load = this.load(item.segment, moved);
+        // A change that waits for audio lays its pieces out again from these.
+        const p = lane.pending;
+        if (p?.items.includes(item))
+          if (item.kind === "bridge") p.bridge.load = item.load;
+          else p.destLoad = item.load;
       }
     }
   }
@@ -1355,7 +1364,8 @@ export class Conductor {
     lane.pending = p;
     if (lane === this.music()) {
       p.history = this.historyLine("");
-      p.historyOrigin = lane.cur?.entryRef?.anchor;
+      // The entry the line went to; a transition piece playing has none.
+      p.historyOrigin = this.entries[this.at().index]?.anchor;
       this.describeBoundary(p);
     }
     this.note(
@@ -1412,6 +1422,7 @@ export class Conductor {
   // Places the new pieces for a planned change around its boundary.
   layout(lane, p) {
     const B = p.boundary.at;
+    for (const old of p.items ?? []) this.dropStingers(lane, old);
     p.items = [];
     const fade = num(p.a.transitionTime) / 1000;
     const sourceStart = fade > 0 ? B + num(p.a.iFadeOffset) / 1000 - fade : B;
@@ -1526,13 +1537,13 @@ export class Conductor {
       keep = p.boundary.item;
     const leaving = keep ?? lane.cur;
     if (leaving) lane.lastExits.set(leaving.segment.id, B - leaving.origin);
-    // Pieces queued but not yet sounding give way, except the one whose
-    // cue the change waits for.
+    // Pieces queued but not yet sounding give way, held-back ones whose start
+    // has passed included, except the one whose cue the change waits for.
     for (const item of [...lane.items])
       if (item.kind === "stinger") continue;
       else if (
         item.start >= B - 1e-6 ||
-        (item !== keep && item !== lane.cur && item.start > this.now)
+        (item !== keep && item !== lane.cur && (item.start > this.now || !item.committed))
       )
         this.drop(lane, item);
       else if (item === lane.cur || item === lane.next)
@@ -1560,6 +1571,16 @@ export class Conductor {
     this.endVoice(item);
     lane.items = lane.items.filter((i) => i !== item);
     if (lane.next === item) lane.next = null;
+    // A current piece promoted before it sounds can still give way.
+    if (lane.cur === item) lane.cur = null;
+    for (const i of lane.items) if (i.then === item) i.then = null;
+    this.dropStingers(lane, item);
+  }
+  // Stingers placed on a piece that will not play go with it; one already
+  // sounding finishes.
+  dropStingers(lane, host) {
+    for (const i of lane.items)
+      if (i.host === host && (!i.committed || i.start > this.now)) this.drop(lane, i);
   }
   endVoice(item) {
     if (item.voice) this.player.end(item.voice);
@@ -1625,11 +1646,12 @@ export class Conductor {
       }
       this.promoteDue(lane, now);
     }
-    // Event cues, in time order across lanes.
+    // Event cues, in time order across lanes. A held-back piece keeps its
+    // cues for when it plays; dropped, they go with it.
     const due = [];
     for (const lane of this.lanes)
       for (const item of lane.items)
-        while (item.cues[0] && item.cues[0].at <= now + 1e-9) {
+        while (!this.held(lane, item) && item.cues[0] && item.cues[0].at <= now + 1e-9) {
           const cue = item.cues.shift();
           if (cue.at < item.stopAt) due.push(cue);
         }
@@ -1658,21 +1680,8 @@ export class Conductor {
         }
       }
       this.promoteDue(lane, now);
-      const holdBack = lane === music && this.awaiting();
       for (const item of lane.items) {
-        if (item.committed) continue;
-        if (item.kind !== "stinger" && lane.pending && item.start >= lane.pending.boundary.at - 1e-6)
-          continue;
-        // The piece a pending choice replaces is not started.
-        if (holdBack && item === lane.next && !item.fresh) continue;
-        // Nor one a planned change replaces before it would be heard.
-        if (
-          lane.pending &&
-          item === lane.next &&
-          !item.fresh &&
-          item !== lane.pending.boundary.item
-        )
-          continue;
+        if (item.committed || this.held(lane, item)) continue;
         const virtual = item.load.virtual;
         if (item.playlistFade && lane.cur && lane.cur !== item) {
           const a = item.playlistFade;
@@ -1686,14 +1695,30 @@ export class Conductor {
         if (virtual) item.committed = true;
         else if (item.load.done) this.commitItem(item, now);
       }
+      // A current piece faded out before its exit cue stays current until
+      // the next piece's entry cue.
       for (const item of [...lane.items])
-        if (now >= item.stopAt + 0.1 && item !== lane.next) {
+        if (
+          now >= item.stopAt + 0.1 &&
+          item !== lane.next &&
+          !(item === lane.cur && lane.next && !lane.next.fresh)
+        ) {
           this.endVoice(item);
           lane.items = lane.items.filter((i) => i !== item);
           if (lane.cur === item) lane.cur = null;
         }
     }
     this.prewarm();
+  }
+  // A queued piece not started yet: it lies past a planned change, or it is
+  // the next piece and a pending choice or a planned change replaces it
+  // before it would be heard.
+  held(lane, item) {
+    const p = lane.pending;
+    if (item.committed) return false;
+    if (item.kind !== "stinger" && p && item.start >= p.boundary.at - 1e-6) return true;
+    if (item !== lane.next || item.fresh) return false;
+    return (lane === this.music() && this.awaiting()) || (!!p && item !== p.boundary.item);
   }
   commitItem(item, now) {
     item.committed = true;
@@ -1704,6 +1729,8 @@ export class Conductor {
       offset += soonest - start;
       start = soonest;
       this.count("started late");
+      // What a held-back piece skips is not heard, nor are its cues.
+      item.cues = item.cues.filter((q) => q.at > now + 1e-9);
     }
     if (start >= item.stopAt - 0.01) return;
     try {
@@ -2312,11 +2339,13 @@ export class Conductor {
     const rule = p.boundary.fallback ? "available boundary" :
       p.boundary.cue?.name || spaced(p.sync);
     p.history.text = "Transition to " + p.name + " · " + rule;
-    p.history.when = Math.max(0, p.boundary.at - p.historyOrigin);
+    const when = p.boundary.at - p.historyOrigin;
+    p.history.when = Number.isFinite(when) ? Math.max(0, when) : undefined;
   }
   cancelPlan(lane) {
     if (lane.pending?.history && !lane.pending.history.text.endsWith("(cancelled)"))
       lane.pending.history.text += " (cancelled)";
+    for (const item of lane.pending?.items ?? []) this.dropStingers(lane, item);
     lane.pending = null;
   }
   note(kind, text) {

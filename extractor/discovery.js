@@ -108,8 +108,10 @@ export function discover(archive, artifacts) {
   initialBindings.sort((a, b) => a.file.localeCompare(b.file)).forEach(bind);
   extra.filter((e) => !e.file.includes("DXHM")).forEach(bind);
   artifacts?.triggers(extra);
+  // Only banks that pass musicPath are parsed, so others have no results.
+  const known = new Set(bankFiles);
   for (const file of extraBanks)
-    if (archive.files.has(file)) {
+    if (known.has(file)) {
       banks.add(file);
       sourcePaths.add(file);
     }

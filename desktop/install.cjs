@@ -73,17 +73,18 @@ async function identify(folder) {
   };
 }
 // The old settings format stored the most recent successful native picker result.
+// A corrupt or malformed file authorizes nothing; the next Add installation replaces it.
 async function selectedFolders(settings) {
   let saved;
   try {
     saved = JSON.parse(await fs.readFile(settings, "utf8"));
   } catch (error) {
-    if (error.code === "ENOENT") return [];
+    if (error.code === "ENOENT" || error instanceof SyntaxError) return [];
     throw error;
   }
   const folders = typeof saved === "string" ? [saved] : saved;
   if (!Array.isArray(folders) || !folders.every(dir => typeof dir === "string" && path.isAbsolute(dir)))
-    throw Error("Invalid installation settings.");
+    return [];
   return folders;
 }
 

@@ -826,31 +826,7 @@ export function renderMixBar({
       const ren = button("✎", () => onRenameRecord(rec), "preset-act");
       ren.title = "Rename mix";
       ren.setAttribute("aria-label", "Rename " + rec.name);
-
-      let armed = false;
-      let timer = null;
-      const del = button(
-        "✕",
-        async () => {
-          if (!armed) {
-            armed = true;
-            del.textContent = "Sure?";
-            del.classList.add("danger");
-            timer = setTimeout(() => {
-              armed = false;
-              del.textContent = "✕";
-              del.classList.remove("danger");
-            }, 3000);
-            return;
-          }
-          clearTimeout(timer);
-          await onDeleteRecord(rec);
-        },
-        "preset-act",
-      );
-      del.title = "Delete mix (click twice)";
-      del.setAttribute("aria-label", "Delete " + rec.name);
-      chip.append(ren, del);
+      chip.append(ren, deleteMixButton(rec, onDeleteRecord));
     }
     presets.append(chip);
   }
@@ -893,7 +869,7 @@ export function renderMixBar({
           () => onLoadRecord(rec),
           "preset-load",
         ),
-        button("✕", () => onDeleteRecord(rec), "preset-act"),
+        deleteMixButton(rec, onDeleteRecord),
       );
       tray.append(chip);
     }
@@ -901,6 +877,34 @@ export function renderMixBar({
   }
 
   return container;
+}
+
+// Saved mixes are deleted for good, so the ✕ asks for a second click.
+function deleteMixButton(rec, onDeleteRecord) {
+  let armed = false;
+  let timer = null;
+  const del = button(
+    "✕",
+    async () => {
+      if (!armed) {
+        armed = true;
+        del.textContent = "Sure?";
+        del.classList.add("danger");
+        timer = setTimeout(() => {
+          armed = false;
+          del.textContent = "✕";
+          del.classList.remove("danger");
+        }, 3000);
+        return;
+      }
+      clearTimeout(timer);
+      await onDeleteRecord(rec);
+    },
+    "preset-act",
+  );
+  del.title = "Delete mix (click twice)";
+  del.setAttribute("aria-label", "Delete " + rec.name);
+  return del;
 }
 
 export function renderRepairBanner({

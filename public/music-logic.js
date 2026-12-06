@@ -285,15 +285,15 @@ export function conditions(rootIds, nodes, sync, settings) {
         const id = arg.ulGroup;
         if (seen.has(id)) return;
         seen.add(id);
+        const value =
+          sync?.groups?.[id] ??
+          (settings?.switchGroups?.[id] ? groupValue(id, sync, settings) : "");
         out.push({
           id,
           name: groupName(id, settings),
           kind: arg.eGroupType?.label === "State" ? "State" : "Switch",
-          value:
-            sync?.groups?.[id] ??
-            (settings?.switchGroups?.[id]
-              ? groupValue(id, sync, settings)
-              : ""),
+          value,
+          valueName: value ? valueName(value, id, settings) : "",
           options: [...keysAt(node, level)]
             .map((v) => ({ id: v, name: valueName(v, id, settings) }))
             .sort((a, b) => a.name.localeCompare(b.name)),
@@ -516,7 +516,7 @@ export function logicOnly(containerId, nodes, segmentsById, media) {
     if (segment) {
       segments++;
       return segment.tracks.every((t) =>
-        t.clips.every((c) => c.sourceID === "0" || media[c.sourceID]?.silent),
+        t.clips.every((c) => c.sourceID === "0" || !media[c.sourceID] || media[c.sourceID].silent),
       );
     }
     const node = nodes[id];

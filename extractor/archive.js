@@ -160,7 +160,7 @@ export class Archive {
   get build() {
     const manifest = path.join(this.folder, "build_manifest.id");
     return fs.existsSync(manifest)
-      ? JSON.parse(fs.readFileSync(manifest)).Data.Version
+      ? (JSON.parse(fs.readFileSync(manifest)).Data?.Version ?? null)
       : null;
   }
   descriptor(name) {

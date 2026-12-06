@@ -25,7 +25,7 @@ function laneState(lane, entry, origin) {
       entryAt: i.entryAt - origin, fresh: i.fresh, repeat: i.repeat, fromCursor: i.fromCursor,
       cues: i.cues.map((q) => ({ ...q, at: q.at - origin })),
       points: i.points.map(([t,v,j]) => [t - origin,v,j]), sync: i.sync,
-      then: itemId(i.then), entryIndex: i.entryRef?.index, ownerOrigin: i.entryRef && i.entryRef.anchor - origin, recordKey: i.recordKey,
+      then: items.includes(i.then) ? i.then.uid : null, host: itemId(i.host), entryIndex: i.entryRef?.index, ownerOrigin: i.entryRef && i.entryRef.anchor - origin, recordKey: i.recordKey,
     })),
     pending: pending && {
       historyIndex: entry.history?.indexOf(pending.history),
@@ -76,7 +76,10 @@ export function restoreScheduler(c, state, entry, origin, seconds, ruleFor, plai
       Object.assign(item, { stopAt: origin + data.stop, fresh: data.fresh,
         fadeOutAt: data.fadeOutAt == null ? undefined : origin + data.fadeOutAt,
         repeat: data.repeat, fromCursor: data.fromCursor, sync: data.sync,
-        cues: data.cues.map((q) => ({ ...q, at: origin + q.at })),
+        // Cues between the checkpoint and the seek position are skipped, as
+        // a piece started part-way skips them.
+        cues: data.cues.map((q) => ({ ...q, at: origin + q.at }))
+          .filter((q) => q.at >= origin + seconds - 1e-6),
         points: data.points.map(([t,v,j]) => [origin+t,v,j]),
         entryRef: c.entries[data.entryIndex], recordKey: data.recordKey });
       if (item.entryRef && item.entryRef !== entry && Number.isFinite(data.ownerOrigin)) {
@@ -85,7 +88,8 @@ export function restoreScheduler(c, state, entry, origin, seconds, ruleFor, plai
       }
       items.set(data.id, item);
     }
-    for (const data of s.items) items.get(data.id).then = items.get(data.then);
+    for (const data of s.items)
+      Object.assign(items.get(data.id), { then: items.get(data.then), host: items.get(data.host) });
     lane.items = s.active.map((id) => items.get(id));
     for (const key of ["cur","next","bridge","finish"]) lane[key] = items.get(s[key]) ?? null;
     if (lane.cur && lane.next && s.items.find(i => i.id === s.next)?.playlistFade)

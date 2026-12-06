@@ -29,19 +29,25 @@ export async function versionStore() {
         db.deleteObjectStore("catalog");
         return;
       }
-      let data;
-      if (typeof row.key === "string") {
-        const channel = row.key.split(/[\\/]/).pop().toUpperCase();
-        data = snapshot({ channel, key: row.value.key }, row.value.catalog);
-        if (data.archive.layout === 5)
-          installs.put({ folder: row.key, id: identityKey(data.archive), previous: row.value.previousBuild?.id });
-      } else if (["import", "previous"].includes(row.key[0])) {
-        data = row.value;
-      }
-      if (data?.archive.layout === 5) {
-        const info = summary(data);
-        snapshots.put(data, info.id);
-        versions.put(info);
+      // A throw here would abort the upgrade on every launch, so unreadable rows are dropped.
+      try {
+        let data;
+        const install = typeof row.key === "string";
+        if (install) {
+          const channel = row.key.split(/[\\/]/).pop().toUpperCase();
+          data = snapshot({ channel, key: row.value.key }, row.value.catalog);
+        } else if (["import", "previous"].includes(row.key[0])) {
+          data = row.value;
+        }
+        if (data?.archive?.layout === 5) {
+          const info = summary(data);
+          snapshots.put(data, info.id);
+          versions.put(info);
+          if (install)
+            installs.put({ folder: row.key, id: info.id, previous: row.value.previousBuild?.id });
+        }
+      } catch (e) {
+        console.warn("Skipped an unreadable saved index", e);
       }
       row.continue();
     };

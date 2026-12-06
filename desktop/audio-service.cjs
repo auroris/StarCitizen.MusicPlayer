@@ -4,10 +4,12 @@ const { identify } = require("./install.cjs");
 function createAudioService({
   maxWorkers = Math.min(4, Math.max(1, os.availableParallelism?.() ?? os.cpus().length)),
   startWorker,
+  identifyInstall = identify,
 } = {}) {
   let install, entries;
   const pending = new Map(),
     cache = new Map(),
+    checks = new WeakMap(),
     pool = [];
   let cachedBytes = 0;
   function spawnWorker() {
@@ -60,11 +62,16 @@ function createAudioService({
     }
     const { unpack } = await import("../extractor/archive.js");
     bytes = unpack(bytes, entry);
+    // An embedded recording is a view of its whole decompressed soundbank.
+    // Copy it out so neither the cache nor the worker message keeps the bank.
+    if (bytes.byteOffset || bytes.length !== bytes.buffer.byteLength)
+      bytes = Buffer.from(new Uint8Array(bytes).buffer);
     if (name.endsWith(".ogg")) return bytes;
     const slot = pickWorker();
     slot.active++;
     try {
-      return Buffer.from(await (await slot.promise).request({ bytes }));
+      const wav = await (await slot.promise).request({ bytes }, [bytes.buffer]);
+      return Buffer.from(wav.buffer, wav.byteOffset, wav.length);
     } finally {
       slot.active--;
     }
@@ -75,10 +82,19 @@ function createAudioService({
     const source = install;
     const stat = await fs.stat(source.archive);
     if (stat.size !== source.size || stat.mtimeMs !== source.mtime) {
-      const latest = await identify(source.folder);
-      if (latest.key !== source.key)
-        throw Error("Install changed. Reopen the player to rebuild the index.");
-      source.mtime = latest.mtime;
+      // Concurrent requests share one directory hash per install.
+      let check = checks.get(source);
+      if (!check) {
+        check = identifyInstall(source.folder)
+          .then((latest) => {
+            if (latest.key !== source.key)
+              throw Error("Install changed. Reopen the player to rebuild the index.");
+            source.mtime = latest.mtime;
+          })
+          .finally(() => checks.delete(source));
+        checks.set(source, check);
+      }
+      await check;
     }
     const key = source.key + name;
     let bytes = cache.get(key);

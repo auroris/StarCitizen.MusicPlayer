@@ -10,6 +10,56 @@ import {
 import { matchingCues, filterSharedCues } from "../public/other-cues.js";
 import { isMixDirty, resetDraft } from "../public/mix-state.js";
 import { Player } from "../public/engine.js";
+import { renderMixBar } from "../public/variation-view.js";
+
+// Just enough DOM for renderMixBar.
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.dataset = {};
+    this.attrs = {};
+    this.className = "";
+    this.ownText = "";
+  }
+  get classList() {
+    const node = this;
+    const list = () => node.className.split(/\s+/).filter(Boolean);
+    const set = (c, on) => {
+      const rest = list().filter((x) => x !== c);
+      node.className = (on ? [...rest, c] : rest).join(" ");
+    };
+    return {
+      contains: (c) => list().includes(c),
+      add: (c) => set(c, true),
+      remove: (c) => set(c, false),
+      toggle: (c, on = !list().includes(c)) => (set(c, on), on),
+    };
+  }
+  get textContent() {
+    return this.ownText + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(text) {
+    this.ownText = String(text);
+    this.children = [];
+  }
+  setAttribute(name, value) {
+    this.attrs[name] = String(value);
+  }
+  getAttribute(name) {
+    return this.attrs[name] ?? null;
+  }
+  append(...nodes) {
+    this.children.push(...nodes);
+  }
+  findAll(test, out = []) {
+    for (const c of this.children) {
+      if (test(c)) out.push(c);
+      c.findAll(test, out);
+    }
+    return out;
+  }
+}
 
 test("describeVariations and filterVariations handle large variation sets cleanly", () => {
   const choices = Array.from({ length: 840 }, (_, i) => "seg-" + (i + 1));
@@ -69,6 +119,47 @@ test("describeVariations and filterVariations handle large variation sets cleanl
   );
   const longest = filterVariations(items, { sort: "duration-desc" });
   assert.ok(longest[0].durationMs >= longest[1].durationMs);
+});
+
+test("deleting an unlinked mix takes two clicks, like a linked one", async () => {
+  const saved = globalThis.document;
+  globalThis.document = {
+    createElement: (tag) => new FakeNode(tag),
+    querySelector: () => null,
+  };
+  try {
+    const deleted = [];
+    const mix = { levels: {}, takes: {}, mutes: [], master: 0 };
+    const bar = renderMixBar({
+      selected: { id: "cue-open" },
+      segment: { id: "s1" },
+      choices: ["s1"],
+      draft: { ...mix, custom: false },
+      records: [
+        { id: "r1", cue: "cue-other-build", cueName: "Other", base: "s9", name: "Night", mix },
+      ],
+      cues: [{ id: "cue-open" }],
+      loadedId: null,
+      unlinkedOpen: true,
+      onToggleUnlinked() {},
+      onMode() {},
+      onReset() {},
+      onSaveNew() {},
+      onUpdateLoaded() {},
+      onLoadRecord() {},
+      onRenameRecord() {},
+      onDeleteRecord: (rec) => deleted.push(rec.id),
+    });
+    const [tray] = bar.findAll((n) => n.classList.contains("unlinked-tray"));
+    const [del] = tray.findAll((n) => n.tagName === "BUTTON" && n.textContent === "✕");
+    await del.onclick();
+    assert.deepEqual(deleted, [], "one click only arms the delete");
+    assert.equal(del.textContent, "Sure?");
+    await del.onclick();
+    assert.deepEqual(deleted, ["r1"]);
+  } finally {
+    globalThis.document = saved;
+  }
 });
 
 test("adjacentVariation wraps around and randomVariation avoids repeating current", () => {

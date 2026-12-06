@@ -493,7 +493,8 @@ function strip(label, track, id) {
 }
 
 function syncMode() {
-  for (const b of document.querySelectorAll("[data-mode]")) {
+  // The Version Manager's open button also carries data-mode.
+  for (const b of document.querySelectorAll(".seg-btn[data-mode]")) {
     const on = (b.dataset.mode === "custom") === draft.custom;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", String(on));
@@ -787,7 +788,7 @@ function render() {
     sharedCount: shared.length,
     history: historyProps,
     onOpenPane: openVersionsPane,
-    onSelect: (id) => changeVariation(id),
+    onSelect: selectVariation,
   });
   if (segment) {
     frag.append(buildMixBar());
@@ -894,7 +895,7 @@ function render() {
             render();
           },
           onClose: closeVersionsPane,
-          onSelect: (id) => changeVariation(id),
+          onSelect: selectVariation,
           onOpenCue: (cue, versionId) => choose(cue, versionId),
           onSharedQuery: (q) => {
             sharedQuery = q;
@@ -939,6 +940,11 @@ async function changeVariation(id) {
     setSegment(id);
     status("");
   }
+}
+
+// Entry point for every UI caller: plain click and key handlers have no catch.
+function selectVariation(id) {
+  return changeVariation(id).catch((err) => status(err.message));
 }
 
 function setupSidebar() {
@@ -1134,14 +1140,10 @@ function setupShortcuts(toggleSidebar) {
       else play().catch((err) => status(err.message));
     } else if (e.key === "[" && choices.length > 1 && segment) {
       e.preventDefault();
-      changeVariation(adjacentVariation(choices, segment.id, -1)).catch((err) =>
-        status(err.message),
-      );
+      selectVariation(adjacentVariation(choices, segment.id, -1));
     } else if (e.key === "]" && choices.length > 1 && segment) {
       e.preventDefault();
-      changeVariation(adjacentVariation(choices, segment.id, 1)).catch((err) =>
-        status(err.message),
-      );
+      selectVariation(adjacentVariation(choices, segment.id, 1));
     }
   });
 }

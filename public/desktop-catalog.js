@@ -145,8 +145,10 @@ export async function desktopCatalog(status) {
           renderDialog();
         },
         onActivate(id) {
-          selectedId = id;
-          compareId = resolvedCompareFor(id);
+          if (selectedId !== id) {
+            selectedId = id;
+            compareId = resolvedCompareFor(id);
+          }
           commitSelection();
         },
         onToggleCompare(id) {
@@ -226,11 +228,15 @@ export async function desktopCatalog(status) {
 
   async function importFile(selectedFile) {
     if (!selectedFile) return;
-    const info = await db.save(parseSnapshot(await selectedFile.text()));
+    const data = parseSnapshot(await selectedFile.text());
+    const id = identityKey(data.archive);
+    // A snapshot built from an install here stays; startup would re-index over an imported one.
+    const local = installs.some((item) => item.id === id) && versions.find((item) => item.id === id);
+    const info = local || (await db.save(data));
     versions = await db.versions();
     selectedId = info.id;
     compareId = resolvedCompareFor(info.id);
-    setDialogStatus("Imported " + info.label, "info");
+    setDialogStatus((local ? "Already indexed " : "Imported ") + info.label, "info");
     renderDialog();
   }
 

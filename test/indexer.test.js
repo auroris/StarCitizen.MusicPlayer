@@ -2,9 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { zstdCompressSync } from "node:zlib";
 import { createCipheriv } from "node:crypto";
-import { entryMetadata, unpack } from "../extractor/archive.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Archive, entryMetadata, unpack } from "../extractor/archive.js";
 import { parseSoundbank } from "../extractor/soundbanks.js";
 import { inspectWem, indexRecordings } from "../extractor/recordings.js";
+import { scanBank } from "../extractor/bank.js";
 
 function chunk(tag, payload) {
   const header = Buffer.alloc(8);
@@ -187,6 +191,71 @@ test("embedded audio retains its bank offset and exports only the selected recor
   });
 });
 
+test("a recording in an unsupported format is skipped without failing the index", () => {
+  const bad = vorbisHeader();
+  bad.writeUInt16LE(2, 20);
+  assert.throws(() => inspectWem(bad), /Unsupported Wwise recording format/);
+  const files = { "good.wem": vorbisHeader(), "bad.wem": bad };
+  const archive = {
+    read: (file) => files[file],
+    descriptor: (file) => ({ offset: 0, packed: 1, size: 1, method: 0, file }),
+  };
+  const progress = [],
+    writes = [];
+  const { media, entries, recordings } = indexRecordings(
+    archive,
+    new Set(["1", "2"]),
+    {
+      wem: new Map([
+        ["1", "good.wem"],
+        ["2", "bad.wem"],
+      ]),
+      embedded: new Map(),
+      standalone: [],
+    },
+    (p) => progress.push(p),
+    { recording: (id) => writes.push(id) },
+  );
+  assert.deepEqual(Object.keys(media), ["1"]);
+  assert.deepEqual(Object.keys(entries), ["audio/1.wav"]);
+  assert.deepEqual([...recordings.keys()], ["1"]);
+  assert.deepEqual(writes, ["1"]);
+  assert.deepEqual(progress.at(-1), { step: "desktop_media", done: 2, total: 2 });
+});
+
+test("an embedded recording that runs past the bank's DATA chunk is skipped", () => {
+  const wem = vorbisHeader(),
+    didx = Buffer.alloc(24);
+  didx.writeUInt32LE(5);
+  didx.writeUInt32LE(0, 4);
+  didx.writeUInt32LE(wem.length, 8);
+  didx.writeUInt32LE(6, 12);
+  didx.writeUInt32LE(wem.length, 16);
+  didx.writeUInt32LE(wem.length, 20);
+  const bank = Buffer.concat([
+    chunk("DIDX", didx),
+    chunk("DATA", Buffer.concat([wem, wem.subarray(0, 40)])),
+  ]);
+  const embedded = new Map();
+  scanBank(bank, {
+    onMedia: (id, start, length) =>
+      embedded.set(id, { file: "bank", start, length }),
+  });
+  assert.deepEqual([...embedded.keys()], ["5"]);
+  embedded.set("6", { file: "bank", start: 8 + 24 + 8 + wem.length, length: wem.length });
+  const { media, entries } = indexRecordings(
+    {
+      read: () => bank,
+      descriptor: () => ({ offset: 0, packed: bank.length, size: bank.length, method: 0 }),
+    },
+    new Set(["5", "6"]),
+    { wem: new Map(), embedded, standalone: [] },
+    () => {},
+  );
+  assert.deepEqual(Object.keys(media), ["5"]);
+  assert.deepEqual(Object.keys(entries), ["audio/5.wav"]);
+});
+
 test("ZIP64 sizes and P4K encryption survive unrelated and reordered fields", () => {
   const dir = Buffer.alloc(46);
   dir.writeUInt32LE(0xffffffff, 24);
@@ -249,4 +318,32 @@ test("inspectWem handles odd-sized RIFF chunks and PCM recordings", () => {
     durationSeconds: 1,
   });
   assert.equal(inspectWem(makeWav(audibleData)).silent, false);
+});
+
+test("the archive build reads a manifest without Data as unknown, like install identification", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-build-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // An empty ZIP64 directory: record, locator, end of central directory.
+  const record = Buffer.alloc(56),
+    locator = Buffer.alloc(20),
+    end = Buffer.alloc(22);
+  record.writeUInt32LE(0x06064b50);
+  record.writeBigUInt64LE(56n, 48);
+  locator.writeUInt32LE(0x07064b50);
+  end.writeUInt32LE(0x06054b50);
+  fs.writeFileSync(path.join(dir, "Data.p4k"), Buffer.concat([record, locator, end]));
+  const archive = new Archive(dir);
+  t.after(() => archive.close());
+  const manifest = path.join(dir, "build_manifest.id");
+  assert.equal(archive.build, null);
+  for (const [text, build] of [
+    ['{"Data":{"Version":"4.2.0"}}', "4.2.0"],
+    ['{"Data":{}}', null],
+    ["{}", null],
+  ]) {
+    fs.writeFileSync(manifest, text);
+    assert.equal(archive.build, build);
+  }
+  fs.writeFileSync(manifest, "not json");
+  assert.throws(() => archive.build, SyntaxError);
 });

@@ -109,8 +109,18 @@ export function indexRecordings(
           : { ...descriptor, start: e.start, length: e.length };
       const bytes =
         e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
-      const info = inspectWem(bytes),
-        audio = "audio/" + id + ".wav";
+      const audio = "audio/" + id + ".wav";
+      let info;
+      try {
+        info = inspectWem(bytes);
+      } catch {
+        // One unreadable recording leaves its clips silent instead of
+        // costing the whole library.
+        delete entries[audio];
+        if (++done % 10 === 0)
+          report({ step: "desktop_media", done, total: ids.size });
+        continue;
+      }
       entries[audio] = entry;
       media[id] = {
         audio,

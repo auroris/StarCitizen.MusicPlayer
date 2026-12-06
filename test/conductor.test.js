@@ -1161,6 +1161,28 @@ test("concurrent begin calls while activating only start once", async () => {
   assert.equal(c.log.filter((e) => e.text.startsWith("Started:")).length, 1);
 });
 
+test("a Library handoff while a plain start is activating wins", async () => {
+  const releases = [];
+  const player = new FakePlayer();
+  player.activate = () => new Promise((resolve) => releases.push(resolve));
+  const c = new Conductor({
+    player,
+    ...world(),
+    events: [{ id: "START", name: "Play_Global_Music" }],
+    clock: () => 0,
+    random: () => 0,
+  });
+  const plain = c.begin();
+  const sync = { groups: { G: "A", I: "Low" }, parameters: {} };
+  const handoff = c.begin({ ...c.libraryStart("a2", sync), sync, takes: { ta2: "0" } });
+  for (const release of releases) release();
+  await Promise.all([plain, handoff]);
+  assert.equal(c.phase, "playing");
+  assert.equal(c.log.filter((e) => e.text.startsWith("Started:")).length, 1);
+  assert.deepEqual(ids(c), ["a2"]);
+  assert.deepEqual(c.entries[0].record.takes, { ta2: "0" });
+});
+
 test("overlapping render calls keep busy set until the latest finishes", async () => {
   const { c, run } = await setup();
   run(2);
@@ -1427,4 +1449,214 @@ test("seeking inside a queued audible transition preserves the boundary and dest
   c.setParameter("fps", 1);
   run(11);
   assert.deepEqual(ids(c), ["a1", "b1"]);
+});
+
+// a2's entry cue at 4 s puts its start (5.05) long before a change from a1's
+// exit (9.05) is committed (7.55), with an event cue on a2's first frame.
+const lateNext = (w) => {
+  w.segments.get("a2").markers.AkMusicMarkerWwise[0].fPosition = "4000";
+  w.segments.get("a2").tracks[0].clips.push({ trackID: "0", sourceID: "0",
+    eventID: "SET_H", fPlayAt: "0", fBeginTrimOffset: "0" });
+  w.nodes.SET_H = { type: "CAkEvent", actions: ["sh"] };
+  w.nodes.sh = setState("H", "Y");
+};
+
+test("a held-back next piece that a change replaces never starts late", async () => {
+  const { c, run, player } = await setup(lateNext);
+  run(3);
+  game(c, "G", "C");
+  run(12);
+  assert.deepEqual(ids(c), ["a1", "c1"]);
+  assert.equal(voicesOf(player, "a2").length, 0);
+});
+
+test("a held-back next piece fires no event cues", async () => {
+  const { c, run } = await setup(lateNext);
+  run(3);
+  game(c, "G", "C");
+  run(12);
+  assert.equal(logged(c, /^Game event$/), false);
+  assert.equal(c.sync.groups.H, "X");
+});
+
+test("a next piece's event cues still fire while only its audio loads", async () => {
+  let release;
+  class SlowPlayer extends FakePlayer {
+    prepare(s, takes) {
+      return s.id === "a2" ? new Promise((done) => (release = () => done(super.prepare(s, takes))))
+        : super.prepare(s, takes);
+    }
+  }
+  const { c, run, player } = await setup(lateNext, { player: new SlowPlayer() });
+  run(5.5);
+  assert.equal(c.sync.groups.H, "Y");
+  release();
+  await null;
+  run(7);
+  assert.equal(voicesOf(player, "a2").length, 1);
+});
+
+test("a stinger placed on a dropped next piece is dropped with it", async () => {
+  const { c, run, player } = await setup((w) => {
+    w.segments.get("a2").markers.AkMusicMarkerWwise.push({
+      id: "1001", pMarkerName: "Accent", fPosition: "2000",
+    });
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1",
+      SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"),
+      numSegmentLookAhead: "1" } };
+  });
+  run(5);
+  c.apply([{ kind: "trigger", id: "accent" }]);
+  assert.equal(c.music().items.filter((i) => i.kind === "stinger").length, 1);
+  game(c, "G", "B");
+  run(12);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+  assert.equal(voicesOf(player, "d1").length, 0);
+});
+
+test("a sounding stinger finishes when its host is dropped", async () => {
+  const { c, run, player } = await setup((w) => {
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1",
+      SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: "0" } };
+  });
+  run(2);
+  c.apply([{ kind: "trigger", id: "accent" }]);
+  run(3);
+  game(c, "G", "B");
+  run(6);
+  const [d1] = voicesOf(player, "d1");
+  assert.ok(d1 && !player.ended.includes(d1));
+});
+
+test("seeking forward inside an entry skips the cues before the seek position", async () => {
+  const { c, run, player } = await setup((w) => {
+    w.segments.get("a1").tracks[0].clips.push({ trackID: "0", sourceID: "0",
+      eventID: "ACCENT", fPlayAt: "6000", fBeginTrimOffset: "0" });
+    w.nodes.ACCENT = { type: "CAkEvent", actions: ["tr"] };
+    w.nodes.tr = action("CAkActionTrigger", { idExt: "accent" });
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1",
+      SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: "0" } };
+  });
+  run(3);
+  c.seek(0, 8);
+  run(3.2);
+  assert.equal(voicesOf(player, "d1").length, 0);
+  c.seek(0, 5);
+  run(4.5);
+  assert.equal(voicesOf(player, "d1").length, 1, "cues after the seek position still fire");
+});
+
+// A change through a transition piece, then another change while the
+// transition piece plays: the first change's destination is dropped.
+const bridged = (w) => {
+  w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
+  w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000,
+    markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+  const r = rule("PB", "NextBar");
+  r.AllocTransObjectFlag = "1";
+  r.AkMusicTransitionObject = { segmentID: "tr",
+    fadeInParams: { transitionTime: "0", iFadeOffset: "0" },
+    fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
+    bPlayPreEntry: "1", bPlayPostExit: "1" };
+  w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
+  w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate");
+};
+async function rerouted() {
+  const s = await setup(bridged);
+  s.run(3);
+  game(s.c, "G", "B");
+  s.run(4);
+  assert.equal(s.c.music().cur.kind, "bridge");
+  game(s.c, "G", "C");
+  s.run(6);
+  assert.deepEqual(ids(s.c), ["a1", "c1"]);
+  return s;
+}
+const savedItems = (file) => file.entries.flatMap((e) => (e.controller ?? [])
+  .flatMap((p) => p.state.lanes.map((l) => [l, l.items]))).flatMap(([l, items]) =>
+  items.map((i) => [i, new Set(l.items.map((x) => x.id))]));
+
+test("a saved log names no dropped piece as what follows a transition piece", async () => {
+  const { c } = await rerouted();
+  const saved = c.saveLog();
+  for (const [i, ids] of savedItems(JSON.parse(saved)))
+    assert.ok(i.then == null || ids.has(i.then), "then " + i.then);
+  c.loadLog(saved);
+});
+
+test("a log with a dangling follow-on piece still loads", async () => {
+  const { c } = await rerouted();
+  const file = JSON.parse(c.saveLog());
+  const [[item]] = savedItems(file);
+  item.then = 999999;
+  c.loadLog(JSON.stringify(file));
+  assert.equal(c.phase, "paused");
+});
+
+test("a change planned during a transition piece times its history line", async () => {
+  const { c } = await rerouted();
+  const lines = c.entries.flatMap((e) => e.history ?? []).filter((l) => "when" in l);
+  assert.ok(lines.length >= 2);
+  for (const l of lines) assert.ok(Number.isFinite(l.when), l.text + " at " + l.when);
+  const file = JSON.parse(c.saveLog());
+  c.loadLog(JSON.stringify(file));
+  for (const l of file.entries[0].history) if ("when" in l) l.when = null;
+  c.loadLog(JSON.stringify(file));
+});
+
+test("a current piece whose fade ends before its exit cue stays current until the next entry cue", async () => {
+  const { c, run } = await setup((w) => {
+    const r = rule("a2", "ExitMarker", { fadeOut: 2000 });
+    r.AkMusicTransSrcRule.iFadeOffset = "-1000";
+    w.nodes.PA.pRules = { AkMusicTransitionRule: r };
+  });
+  run(8.5);
+  assert.equal(c.at().index, 0);
+  assert.deepEqual(ids(c), ["a1"]);
+  run(9.2);
+  assert.equal(c.at().index, 1);
+  near(c.music().lastExits.get("a1"), 9, "exit recorded");
+});
+
+test("an immediate change as the first piece is promoted leaves no dropped piece current", async () => {
+  const { c } = await setup((w) => {
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate");
+  });
+  const lane = c.music();
+  const first = lane.cur;
+  assert.ok(first && first.start >= c.now, "promoted before it sounds");
+  game(c, "G", "C");
+  c.tick(c.now);
+  assert.ok(!lane.items.includes(first), "the unheard piece is dropped");
+  assert.notEqual(lane.cur, first, "and is no longer current");
+  assert.equal(lane.cur?.segment.id, "c1");
+  near(lane.lastExits.get("a1"), 0, "exit recorded where it stood");
+});
+
+test("a switch change while a change waits for audio plays the new take", async () => {
+  const waiting = [];
+  class SlowPlayer extends FakePlayer {
+    prepare(s, takes) {
+      const r = { segment: s, takes };
+      return s.id === "b1" ? new Promise((done) => waiting.push(() => done(r))) : r;
+    }
+    schedule(prepared, ...rest) {
+      return Object.assign(super.schedule(prepared, ...rest), { takes: prepared.takes });
+    }
+  }
+  const { c, run, player } = await setup((w) => {
+    w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
+  }, { player: new SlowPlayer() });
+  run(4);
+  game(c, "G", "B");
+  run(4.5);
+  game(c, "S", "s1");
+  run(5.5);
+  assert.ok(logged(c, /^Group S/));
+  assert.equal(c.stats["waited for audio"], 1);
+  for (const done of waiting) done();
+  await null;
+  run(9);
+  const [b1] = voicesOf(player, "b1");
+  assert.equal(b1?.takes.tb1, "1");
 });

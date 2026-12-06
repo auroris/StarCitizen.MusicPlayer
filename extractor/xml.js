@@ -26,7 +26,9 @@ export function xml(bytes) {
           };
         });
     }
-    return convert(parser.parse(bytes))[0];
+    const root = convert(parser.parse(bytes))[0];
+    if (!root) throw Error("XML document has no root element");
+    return root;
   }
   const nodes = bytes.readUInt32LE(12),
     attrs = bytes.readUInt32LE(20),

@@ -591,7 +591,7 @@ export function scanBank(
   bytes,
   { onMedia, onObject, onChunk, onSettings, parseHierarchy } = {},
 ) {
-  let index, data;
+  let index, data, dataEnd;
   for (let p = 0; p < bytes.length;) {
     const tag = bytes.toString("ascii", p, p + 4),
       start = p + 8,
@@ -605,7 +605,7 @@ export function scanBank(
     if (tag === "STMG" && onSettings)
       onSettings(parseSettings(bytes.subarray(start, end)));
     if (tag === "DIDX") index = bytes.subarray(start, end);
-    if (tag === "DATA") data = start;
+    if (tag === "DATA") [data, dataEnd] = [start, end];
     if (tag === "HIRC" && onObject) {
       for (let j = start + 4; j < end;) {
         const size = bytes.readUInt32LE(j + 1);
@@ -617,10 +617,10 @@ export function scanBank(
     p = end;
   }
   if (index && data && onMedia)
-    for (let i = 0; i < index.length; i += 12)
-      onMedia(
-        String(index.readUInt32LE(i)),
-        data + index.readUInt32LE(i + 4),
-        index.readUInt32LE(i + 8),
-      );
+    for (let i = 0; i + 12 <= index.length; i += 12) {
+      const start = data + index.readUInt32LE(i + 4),
+        length = index.readUInt32LE(i + 8);
+      if (start + length <= dataEnd)
+        onMedia(String(index.readUInt32LE(i)), start, length);
+    }
 }

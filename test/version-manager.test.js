@@ -8,6 +8,63 @@ import {
   shortVersionLabel,
   sortVersions,
 } from "../public/version-manager-view.js";
+import { versionStore } from "../public/version-store.js";
+
+// Just enough of IndexedDB to run the v1 -> v2 upgrade. A throw in an upgrade handler aborts the open.
+function fakeIndexedDB(catalogRows) {
+  const stores = { catalog: { rows: catalogRows } };
+  const db = {
+    objectStoreNames: { contains: (name) => name in stores },
+    createObjectStore(name, options) {
+      const rows = new Map();
+      return (stores[name] = { rows, put: (value, key) => rows.set(options?.keyPath ? value[options.keyPath] : key, value) });
+    },
+    deleteObjectStore(name) { delete stores[name]; },
+  };
+  return {
+    stores,
+    open() {
+      const request = { result: db };
+      request.transaction = { objectStore: (name) => ({ openCursor() {
+        const cursor = {};
+        let i = 0;
+        const step = () => queueMicrotask(() => {
+          const row = stores[name].rows[i++];
+          cursor.result = row && { key: row[0], value: row[1], continue: step };
+          try { cursor.onsuccess(); } catch (e) { request.failed = e; }
+        });
+        step();
+        return cursor;
+      } }) };
+      setTimeout(() => {
+        request.onupgradeneeded();
+        setTimeout(() => (request.failed ? request.onerror() : request.onsuccess()));
+      });
+      return request;
+    },
+  };
+}
+
+test("versionStore upgrade skips saved indexes it cannot convert", async (t) => {
+  const good = {
+    format: "sc-music-index", version: 1, channel: "LIVE",
+    archive: { layout: 5, build: null, size: 1, hash: "a".repeat(64) },
+    catalog: { build: "4.0.1", events: [], segments: [], objects: {}, media: {} },
+  };
+  const fake = fakeIndexedDB([
+    ["D:\\Games\\StarCitizen\\LIVE", { key: "not json", catalog: {} }],
+    [["import", "broken"], {}],
+    [["import", "good"], good],
+  ]);
+  const previous = globalThis.indexedDB;
+  globalThis.indexedDB = fake;
+  t.after(() => { globalThis.indexedDB = previous; });
+  t.mock.method(console, "warn", () => {});
+  await versionStore();
+  assert.equal("catalog" in fake.stores, false);
+  assert.deepEqual([...fake.stores.versions.rows.values()].map((v) => v.label), ["LIVE / 4.0.1"]);
+  assert.equal(fake.stores.installs.rows.size, 0);
+});
 
 test("parseVersionMeta handles both enriched records and legacy label-only rows", () => {
   assert.deepEqual(

@@ -278,9 +278,17 @@ export function createLiveView(handlers) {
     node.append(el("span", c.name, "live-cond-name"), input);
     return { node, input };
   }
-  function patchCondition({ node, input }, c) {
+  function patchCondition(r, c) {
+    const { node, input } = r;
     toggle(node, "idle", c.relevant === false);
     toggle(node, "unset", !c.value);
+    // The game can set a value this container never tests; show it, not "—".
+    const extra = c.value && !c.options.some((o) => o.id === c.value) ? c.value : "";
+    if ((r.extra?.value ?? "") !== extra) {
+      r.extra?.remove();
+      r.extra = extra ? new Option(c.valueName, extra) : null;
+      if (r.extra) input.add(r.extra);
+    }
     if (input.value !== (c.value ?? "") && document.activeElement !== input)
       input.value = c.value ?? "";
   }
@@ -309,16 +317,25 @@ export function createLiveView(handlers) {
       value.textContent = trim(input.value);
       handlers.onParameter(p.id, Number(input.value), gesture ??= {});
     };
+    const r = { node, input, value, p };
     input.ondblclick = () => {
-      input.value = p.initial;
-      value.textContent = trim(p.initial);
+      input.value = r.p.initial;
+      value.textContent = trim(r.p.initial);
       handlers.onParameter(p.id, null);
     };
     node.append(name, input);
-    return { node, input, value };
+    return r;
   }
-  function patchParameter({ input, value }, p) {
+  // The range follows the segment playing, so it is patched here, not keyed:
+  // a rebuild would drop the slider under the pointer mid-drag.
+  function patchParameter(r, p) {
+    const { input, value } = r;
+    r.p = p;
     if (input.dataset.drag) return;
+    const min = String(p.min),
+      max = String(p.max);
+    if (input.min !== min) input.min = min;
+    if (input.max !== max) input.max = max;
     if (Number(input.value) !== p.value) input.value = p.value;
     setText(value, trim(p.value));
   }
@@ -516,7 +533,7 @@ export function createLiveView(handlers) {
       (x) =>
         x.c
           ? JSON.stringify([x.c.name, x.c.options.map((o) => [o.id, o.name])])
-          : [x.p.name, x.p.min, x.p.max, x.p.initial].join("|"),
+          : x.p.name,
       (x) => (x.c ? buildCondition(x.c) : buildParameter(x.p)),
       (r, x) => (x.c ? patchCondition(r, x.c) : patchParameter(r, x.p)),
     );

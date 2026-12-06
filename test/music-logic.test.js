@@ -405,6 +405,7 @@ test("conditions list the consulted groups top-down once each, with named option
       name: "Game Mode",
       kind: "State",
       value: "S1",
+      valueName: "Free",
       options: [
         { id: "S1", name: "Free" },
         { id: "S2", name: "Story" },
@@ -418,6 +419,7 @@ test("conditions list the consulted groups top-down once each, with named option
       name: "Combat Intensity",
       kind: "Switch",
       value: "",
+      valueName: "",
       options: [
         { id: "B", name: "Combat 1" },
         { id: "A", name: "Combat 2" },
@@ -553,6 +555,22 @@ test("logic-only containers hold nothing but silent filler and event cues", () =
   assert.equal(logicOnly("D", nodes, segments, media), false);
   assert.equal(logicOnly("E", nodes, segments, media), false);
   assert.equal(logicOnly("quiet", nodes, segments, media), true);
+});
+
+test("logic-only treats a recording missing from media as silent, like the conductor", () => {
+  const clip = (sourceID) => ({ sourceID, eventID: "0" });
+  const own = new Map([
+    ["filler", { id: "filler", tracks: [{ clips: [clip("gone"), { sourceID: "0", eventID: "SETX" }] }] }],
+    ["mixed", { id: "mixed", tracks: [{ clips: [clip("gone")] }, { clips: [clip("m2")] }] }],
+  ]);
+  const nodes = {
+    C: { type: "CAkMusicRanSeqCntr", children: ["filler"] },
+    M: { type: "CAkMusicRanSeqCntr", children: ["mixed"] },
+    filler: { type: "CAkMusicSegment" },
+    mixed: { type: "CAkMusicSegment" },
+  };
+  assert.equal(logicOnly("C", nodes, own, media), true);
+  assert.equal(logicOnly("M", nodes, own, media), false);
 });
 
 test("segment cues come out in milliseconds, sorted", () => {

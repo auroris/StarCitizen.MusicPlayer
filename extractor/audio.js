@@ -25,12 +25,12 @@ export async function audioWorker(onExit) {
     else request.resolve(wav);
   });
   return {
-    request(job) {
+    request(job, transfer) {
       if (failure) return Promise.reject(failure);
       return new Promise((resolve, reject) => {
         const id = ++next;
         requests.set(id, { resolve, reject });
-        worker.postMessage({ id, ...job });
+        worker.postMessage({ id, ...job }, transfer);
       });
     },
     close: () => worker.terminate(),

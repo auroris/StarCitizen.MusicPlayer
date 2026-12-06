@@ -188,7 +188,8 @@ export function syncTime(wait, origin, meter, now) {
     unit = Number(meter?.fGridPeriod) / 1000;
     first += Number(meter?.fGridOffset) / 1000 || 0;
   }
-  if (!(unit > 0) || !Number.isFinite(first)) return now;
+  if (!(unit > 0) || !Number.isFinite(unit) || !Number.isFinite(first))
+    return now;
   return Math.max(now, first + Math.ceil((now - first) / unit) * unit);
 }
 

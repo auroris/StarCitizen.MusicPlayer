@@ -33,4 +33,16 @@ test("only native folder selections and the legacy picker setting authorize swit
   assert.equal((await selectInstall(settings, false)).folder, ptu);
   assert.equal((await selectInstall(settings, live)).folder, live);
   assert.equal((await selectInstall(settings, ptu)).folder, ptu);
+
+  for (const bad of ["{not json", JSON.stringify({ folder: live }), JSON.stringify(["relative"])]) {
+    await fs.writeFile(settings, bad);
+    assert.equal(await selectInstall(settings, false), null);
+    await assert.rejects(selectInstall(settings, live), /Add installation/);
+    assert.equal((await selectInstall(settings, true, async () => live)).folder, live);
+    assert.deepEqual(JSON.parse(await fs.readFile(settings, "utf8")), [live]);
+  }
+
+  await fs.rm(settings);
+  await fs.mkdir(settings);
+  await assert.rejects(selectInstall(settings, false), /EISDIR|EPERM|EACCES/);
 });

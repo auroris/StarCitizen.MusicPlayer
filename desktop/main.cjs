@@ -14,7 +14,6 @@ const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
-let activeWorker;
 const { pathToFileURL } = require("node:url");
 
 const root = path.resolve(__dirname, ".."),
@@ -34,7 +33,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 let window,
   install,
-  indexing = false;
+  indexing = null;
 function handle(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
     if (
@@ -63,6 +62,7 @@ handle("install", async (choose) => {
     return result.canceled ? null : result.filePaths[0];
   });
   if (!next) return null;
+  if (indexing) throw Error("Indexing is already running.");
   install = next;
   audioService.select(next);
   return {
@@ -73,37 +73,51 @@ handle("install", async (choose) => {
   };
 });
 handle("index", async (key) => {
-  if (indexing || key !== install?.key) throw Error("Invalid index request");
-  indexing = true;
+  const target = install;
+  if (indexing || key !== target?.key) throw Error("Invalid index request");
+  let finish;
+  const job = (indexing = {
+    worker: null,
+    cancelled: false,
+    finished: new Promise((resolve) => (finish = resolve)),
+  });
   try {
     const catalog = await new Promise((resolve, reject) => {
-      activeWorker = new Worker(path.join(__dirname, "index-worker.js"), {
-        workerData: install.folder,
+      job.worker = new Worker(path.join(__dirname, "index-worker.js"), {
+        workerData: target.folder,
       });
-      activeWorker.on("message", ({ progress, catalog }) => {
+      job.worker.on("message", ({ progress, catalog }) => {
         if (catalog) resolve(catalog);
         else if (!window.isDestroyed())
           window.webContents.send("progress", progress);
       });
-      activeWorker.once("error", reject);
-      activeWorker.once("exit", (code) =>
+      job.worker.once("error", reject);
+      job.worker.once("exit", (code) =>
         reject(
           Error("Indexer exited before returning a catalog (" + code + ")"),
         ),
       );
     });
-    if ((await identify(install.folder)).key !== key)
+    if ((await identify(target.folder)).key !== key)
       throw Error("The game updated while indexing. Reopen the player.");
+    if (job.cancelled) throw Error("Indexing was cancelled.");
     await localEntries(key).record(catalog.entries);
     return catalog;
   } finally {
-    await activeWorker?.terminate();
-    activeWorker = null;
-    indexing = false;
+    await job.worker?.terminate();
+    indexing = null;
+    finish();
   }
 });
 handle("mount", async (key, map) => {
   if (key === null) {
+    // The renderer sends this only on startup, so a running index belongs to
+    // a page that reloaded and can no longer receive its catalog.
+    if (indexing) {
+      indexing.cancelled = true;
+      indexing.worker?.terminate();
+      await indexing.finished;
+    }
     install = null;
     audioService.select(null);
     return true;
@@ -176,6 +190,6 @@ app.whenReady().then(() => {
 });
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => {
-  activeWorker?.terminate();
+  indexing?.worker?.terminate();
   audioService.close();
 });

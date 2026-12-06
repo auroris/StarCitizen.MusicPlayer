@@ -232,6 +232,33 @@ test("bars and grid lines are counted from the entry cue in the inherited tempo"
   assert.equal(syncTime("NextBar", 10, undefined, 10.5), 10.5);
 });
 
+test("a zero, negative or missing tempo or grid falls back to now", () => {
+  const base = { fTempo: "120", uTimeSigBeatValue: "4", uTimeSigNumBeatsBar: "4" };
+  for (const meter of [
+    { ...base, fTempo: "0" },
+    { ...base, uTimeSigBeatValue: "0" },
+    { ...base, fTempo: "-120" },
+  ]) {
+    assert.equal(syncTime("NextBeat", 10, meter, 10.5), 10.5);
+    assert.equal(syncTime("NextBar", 10, meter, 10.5), 10.5);
+  }
+  for (const grid of [
+    { fGridPeriod: "0" },
+    { fGridPeriod: "-1000" },
+    { fGridPeriod: "x" },
+    { fGridPeriod: "1000", fGridOffset: "Infinity" },
+  ])
+    assert.equal(syncTime("NextGrid", 10, { ...base, ...grid }, 10.5), 10.5);
+  assert.equal(
+    syncTime("NextGrid", 10, { ...base, fGridPeriod: "1000", fGridOffset: "-250" }, 10.5),
+    10.75,
+  );
+  assert.equal(
+    syncTime("NextGrid", 10, { ...base, fGridPeriod: "1000", fGridOffset: "x" }, 10.5),
+    11,
+  );
+});
+
 test("a new fade starts from wherever the running one has reached", () => {
   const calls = [];
   const param = {

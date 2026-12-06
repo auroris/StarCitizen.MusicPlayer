@@ -32,7 +32,7 @@ function validController(points, c, entryIndex) {
       || !every(s.steps, (step) => object(step) && pairs(step.values, string))
       || (s.floating && !(segment(s.floating.segment) && takes(s.floating.takes)))) return false;
     if (!s.items.every((i) => object(i) && count(i.id) && segment(i.segment)
-      && takes(i.takes) && ref(i.then) && (i.entryIndex == null ||
+      && takes(i.takes) && (i.then == null || count(i.then)) && (i.entryIndex == null ||
         (count(i.entryIndex) && i.entryIndex <= entryIndex))
       && [i.origin, i.start, i.stop, i.entryAt].every(finite)
       && every(i.cues, (q) => object(q) && finite(q.at) && string(q.eventId))
@@ -83,7 +83,7 @@ export function readMusicLog(text, c) {
       && (e.pickedAt === undefined || finite(e.pickedAt))
       && (e.changes === undefined || every(e.changes, (p) => object(p) && finite(p.at) && sync(p.sync)))
       && (e.history === undefined || every(e.history, (line) => object(line)
-        && finite(line.at) && string(line.text) && (line.when === undefined || finite(line.when))))
+        && finite(line.at) && string(line.text) && (line.when == null || finite(line.when))))
       && every(e.options, (o) => object(o) && string(o.id) && string(o.label) && string(o.detail))
       && (e.selected === null || e.options.some((o) => o.id === e.selected))
       && typeof e.picked === "boolean" && object(e.layers)
