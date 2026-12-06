@@ -46,7 +46,7 @@
 //   nextEventTime()  time of the next internal event, or null.
 //
 // ── Commands (Wwise API vocabulary) ───────────────────────────────────────
-//   { type: "postEvent", event, keep?, skipGameSync?, protect? }
+//   { type: "postEvent", event }
 //       Runs the event's actions, nested PlayEvent flattened. Delayed actions
 //       fire later at their own time. Play starts a lane per music root (one
 //       lane per root), Stop ends that lane at once, Trigger fires stingers,
@@ -62,52 +62,23 @@
 //   On every game-sync change each lane re-resolves its switch hierarchy: an
 //   unchanged target does nothing, returning to the current target cancels a
 //   pending transition, anything else plans one (replacing a pending one).
+//   Lanes start only through Play actions; an exhausted playlist leaves its
+//   lane idle.
 //
-// ── Non-Wwise extensions (listener features; all plain data) ──────────────
-//   postEvent.keep: [groupId]      the event's group effects on these groups
-//                                  are dropped (listener-chosen values stay)
-//   postEvent.skipGameSync: true   its immediate state/switch/RTPC effects
-//                                  are dropped (delayed ones still fire)
-//   postEvent.protect: {root, target}
-//                                  immediate game-sync effects that would make
-//                                  `root` resolve away from `target` are dropped
-//   override: syncType, overrideRoots?: [root]     on any game-sync command:
-//                                  transitions this change plans use that
-//                                  source sync type ("ExitMarker": leave at the
-//                                  exit cue) instead of the rule's; rule fades,
-//                                  bridge and entry still apply. Without
-//                                  overrideRoots it applies to every lane.
-//   { type: "startLane", root, target?, segment?, takes?, keepUntilEntered?,
-//       keepWhileResolving?, protectOpening? }
-//       Starts the lane if needed. target + segment: the lane plays `target`
-//       (playlist or segment) from `segment` with `takes`, the playlist
-//       continuing in order from there (Library handoff). target alone: the
-//       lane is planned to that target as a game-sync change would.
-//       keepUntilEntered: the lane ignores re-resolution until this first
-//       piece enters, then re-resolves. keepWhileResolving: targetId: it
-//       ignores re-resolution while its hierarchy still resolves to that id.
-//       protectOpening: {root, target}: event cues at the first piece's start
-//       act as postEvent.protect. Issue it in the same batch as the
-//       postEvent that starts the lane (same `at`).
-//   { type: "setLanePolicy", root, policy?, again?, hold? }
-//       policy "follow" (default; Wwise: the playlist leads), "repeat" (the
-//       current piece again at its exit, same takes) or "finish" (cancel any
-//       pending change, drop unstarted queued pieces, let the current piece
-//       play its post-exit out, then the lane stops with reason "finished").
-//       Changing it re-queues a queued piece that has not started (leaving
-//       "finish" after the exit cue starts the next piece MARGIN later).
-//       again: true restarts an exhausted audible playlist of pieces >= 1 s
-//       ("Play it again"). hold: true keeps the queued playlist piece from
-//       starting or firing cues; released after its start, it starts MARGIN
-//       later, part-way in ("started late").
-//   { type: "defer", root, until }
-//       New material may not start before `until`. With a pending transition:
-//       its sync point is searched again until startAt >= until (voice ids
-//       kept; transitionRetimed). Issue it at or before that plan's commitAt.
-//       Otherwise the lane's first piece, if not yet committed, moves to
-//       start at `until` (startRetimed) with what was queued after it; in the
-//       batch that starts the lane it sets where the first piece starts.
-//       A new plan replacing the pending one forgets the deferral.
+// ── Not part of the runtime: preview and seeking ─────────────────────────
+//   These are the only additions beyond Wwise behaviour; neither changes
+//   what the simulation does.
+//   preview(commands?, { until?, stop? })
+//       What would happen from now, the engine left untouched (runs on a
+//       fork): `commands` are hypothetical commands ({at?} >= now; applied in
+//       time order, before events at the same time). Runs to `until`
+//       (default now + 60 s) or until stop(notification) returns true after
+//       the batch that produced it. Returns { time, notes, voices, sync,
+//       lanes }: notes are the notifications; voices the last state of every
+//       voice listed at any point, with gone: the time it left (or null).
+//   MusicTimeline (music-engine-timeline.js): a seed and an ordered command
+//       log with snapshots, giving the engine state at any time (seek), with
+//       append at the current time and truncation after a time (branching).
 //
 // ── Queries (plain copies) ────────────────────────────────────────────────
 //   time, gameSync(), stats(), lanes(), voices(), nextEventTime(),
@@ -115,36 +86,35 @@
 //   audible(targetId)
 //   voices(): every voice of every lane, planned and sounding:
 //     [{ id, lane, root, kind: "segment"|"bridge"|"stinger",
-//        role: "start"|"playlist"|"repeat"|"transition"|"bridge"|"stinger",
+//        role: "start"|"playlist"|"transition"|"bridge"|"stinger",
 //        segment, takes, silent, origin, start, offset, entryAt, exitAt,
-//        stopAt, endAt, points, sync, planned, held, committed }]
+//        stopAt, endAt, points, sync, planned, committed }]
 //     origin: where the segment's time 0 lands; offset = start - origin.
 //     points: gain breakpoints [time, gain, jump]; a non-jump point ramps
 //     linearly from the previous one (curves come as 16 linear pieces).
 //     sync: the game sync the piece entered under (null until it enters;
 //     a stinger's: when triggered). planned: part of a pending transition
-//     (may still be cancelled or moved). held: must not be started yet.
+//     (may still be cancelled or moved). Only committed voices may sound; a
+//     queued piece a pending transition replaces is never committed.
 //     Ids are stable across advance, snapshot and restore. start, offset
 //     and takes may change until committed; points and stopAt until stopAt.
 //     A voice leaves the list when dropped or after its stopAt (a current
 //     piece stays until the next playlist piece enters).
 //   lanes(): [{ id, root, target, steps, cur, next, floating, pending:
-//     { target, sync, boundary, cue, fallback, startAt, commitAt, voices,
-//       notBefore } | null, policy, again, hold, finishing, idle, audible }]
+//     { target, sync, boundary, cue, fallback, startAt, commitAt, voices }
+//     | null, idle, audible }]
 //     audible: the target has a segment with audio (silent logic lanes: false)
 //
 // ── Notifications [{ kind, at, ... }] (at in samples, in order) ───────────
-//   laneStarted {lane, root}    laneStopped {lane, root, reason: "stop"|"finished"}
+//   laneStarted {lane, root}    laneStopped {lane, root, reason: "stop"}
 //   laneIdle {lane, root}       nothingToPlay {lane, root, target}
 //   pieceEntered {lane, root, voice, segment, voiceKind, role, target, steps,
-//     entryAt, transition, playlist, repeat}
-//   transitionPlanned / transitionRetimed {lane, root, from, target, sync,
-//     override, boundary, cue, fallback, startAt, commitAt, voices, dest,
-//     bridge, notes: ["jumpMissing"|"bridgeMissing"|"entryFallback"]}
-//   transitionCancelled {lane, root, target,
-//     reason: "returned"|"replaced"|"finish"|"stopped"}
+//     entryAt, transition, playlist}
+//   transitionPlanned {lane, root, from, target, sync, boundary, cue,
+//     fallback, startAt, commitAt, voices, dest, bridge,
+//     notes: ["jumpMissing"|"bridgeMissing"|"entryFallback"]}
+//   transitionCancelled {lane, root, target, reason: "returned"|"replaced"|"stopped"}
 //   transitionCommitted {lane, root, target, boundary}
-//   startRetimed {lane, root, voice, start}   finishing {lane, root, voice, stopAt}
 //   eventPosted {event, source}   cueFired {lane, root, voice, event, cueAt}
 //   gameSyncChanged {changes: [{type: "group"|"parameter", id, before, after}],
 //     source}  source: {type: "command"} | {type: "command"|"cue", event, ...}
@@ -180,8 +150,8 @@ export {
 export const MARGIN = fromMs(50),
   LEAD = RATE;
 const SYNCS = new Set(["Immediate", "NextBeat", "NextBar", "NextGrid", "NextMarker", "NextUserMarker", "ExitMarker"]);
-const POLICIES = new Set(["follow", "repeat", "finish"]);
 const PASSES = 1000;
+const PREVIEW = 60 * RATE;
 
 const copy = (x) => (x === undefined ? undefined : structuredClone(x));
 const cloneSync = (s) => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });
@@ -253,22 +223,22 @@ export class MusicEngine {
   }
   commands = {
     postEvent(c) {
-      this.post(c.event, this.state.time, c, { type: "command" });
+      this.post(c.event, this.state.time, { type: "command" });
     },
     setState(c) {
-      this.setGameSync({ groups: { [c.group]: c.value } }, c);
+      this.setGameSync({ groups: { [c.group]: c.value } });
     },
     setSwitch(c) {
-      this.setGameSync({ groups: { [c.group]: c.value } }, c);
+      this.setGameSync({ groups: { [c.group]: c.value } });
     },
     setParameter(c) {
-      this.setGameSync({ parameters: { [c.parameter]: c.value } }, c);
+      this.setGameSync({ parameters: { [c.parameter]: c.value } });
     },
     resetParameter(c) {
-      this.setGameSync({ parameters: { [c.parameter]: null } }, c);
+      this.setGameSync({ parameters: { [c.parameter]: null } });
     },
     setGameSync(c) {
-      this.setGameSync(c, c);
+      this.setGameSync(c);
     },
     postTrigger(c) {
       this.triggerStinger(String(c.trigger));
@@ -279,17 +249,44 @@ export class MusicEngine {
     stopAll() {
       for (const lane of [...this.state.lanes]) this.stopLane(lane.root, "stop");
     },
-    startLane(c) {
-      this.startLaneAt(c);
-    },
-    setLanePolicy(c) {
-      this.setPolicy(c);
-    },
-    defer(c) {
-      const lane = this.lane(c.root);
-      if (lane) this.defer(lane, c.until);
-    },
   };
+  // Hypothetical commands run on a fork, so this engine is left as it was.
+  preview(commands = [], { until, stop } = {}) {
+    const f = this.fork(),
+      end = until ?? f.time + PREVIEW,
+      queue = commands.map((c) => ({ ...c, at: c.at ?? f.time })).sort((a, b) => a.at - b.at),
+      notes = [],
+      seen = new Map();
+    const look = (at) => {
+      const listed = new Set();
+      for (const v of f.voices()) {
+        listed.add(v.id);
+        seen.set(v.id, { ...v, gone: null });
+      }
+      for (const v of seen.values()) if (v.gone == null && !listed.has(v.id)) v.gone = at;
+    };
+    const take = (at, list) => {
+      notes.push(...list);
+      look(at);
+      return !!stop && list.some(stop);
+    };
+    look(f.time);
+    for (;;) {
+      const c = queue[0],
+        t = f.nextEventTime();
+      if (c && c.at <= end && (t == null || c.at <= t)) {
+        queue.shift();
+        f.command(c);
+        if (take(c.at, f.take())) break;
+      } else if (t != null && t < end) {
+        if (take(t, f.advance(t + 1))) break;
+      } else {
+        f.advance(Math.max(f.time, end));
+        break;
+      }
+    }
+    return { time: f.time, notes, voices: [...seen.values()], sync: f.gameSync(), lanes: f.lanes() };
+  }
   gameSync() {
     return cloneSync(this.state.sync);
   }
@@ -338,7 +335,6 @@ export class MusicEngine {
           points: copy(v.points),
           sync: copy(v.sync),
           planned: !!v.planned,
-          held: !v.planned && this.held(lane, v),
           committed: v.committed,
         });
       }
@@ -364,12 +360,7 @@ export class MusicEngine {
           startAt: p.startAt,
           commitAt: this.commitAt(p),
           voices: [...p.items],
-          notBefore: p.notBefore,
         },
-        policy: lane.policy,
-        again: lane.again,
-        hold: lane.hold,
-        finishing: lane.finishing,
         idle: lane.idle,
         audible: lane.target ? this.catalog.audible(lane.target) : false,
       };
@@ -420,9 +411,8 @@ export class MusicEngine {
   }
   // The takes a piece plays: Random tracks draw, Sequence tracks step their
   // counter, switch tracks follow the game sync.
-  takes(lane, id, given) {
+  takes(lane, id) {
     if (this.catalog.silent(id)) return null;
-    if (given) return { ...given };
     const segment = this.catalog.segments.get(id),
       takes = {},
       random = this.rng("t|" + lane.root + "|" + this.state.time + "|" + id),
@@ -468,7 +458,6 @@ export class MusicEngine {
       planned: false,
       fresh: false,
       fromCursor: false,
-      repeat: false,
       then: null,
       host: null,
       playlistFade: null,
@@ -483,33 +472,20 @@ export class MusicEngine {
   }
 
   // ── Game sync and events ─────────────────────────────────────────────────
-  setGameSync({ groups = {}, parameters = {} }, options) {
+  setGameSync({ groups = {}, parameters = {} }) {
     const next = cloneSync(this.state.sync);
-    for (const [g, v] of Object.entries(groups))
+    for (const [g, v] of Object.entries(groups ?? {}))
       if (v == null || v === "") delete next.groups[g];
       else next.groups[g] = String(v);
-    for (const [p, v] of Object.entries(parameters))
+    for (const [p, v] of Object.entries(parameters ?? {}))
       if (v == null) delete next.parameters[p];
       else next.parameters[p] = Number(v);
     if (sameSync(next, this.state.sync)) return;
-    this.changeSync(next, { type: "command" }, options);
+    this.changeSync(next, { type: "command" });
   }
-  post(eventId, at, options = {}, source) {
-    const keep = new Set(options.keep ?? []);
-    const effects = eventEffects(eventId, this.nodes).filter((e) => !(e.kind === "group" && keep.has(e.id)));
-    const value = (e) => e.kind === "group" || e.kind === "parameter";
-    let now = effects.filter((e) => e.delayMs <= 0 && !(options.skipGameSync && value(e)));
-    const protect = options.protect;
-    if (protect) {
-      let sync = this.state.sync;
-      now = now.filter((e) => {
-        if (!value(e)) return true;
-        const next = applyEffects(sync, [e], this.settings);
-        if (resolve(protect.root, this.nodes, next, this.settings).target !== protect.target) return false;
-        sync = next;
-        return true;
-      });
-    }
+  post(eventId, at, source) {
+    const effects = eventEffects(eventId, this.nodes);
+    const now = effects.filter((e) => e.delayMs <= 0);
     const delayed = this.state.delayed;
     for (const e of effects)
       if (e.delayMs > 0) delayed.push({ due: at + fromMs(e.delayMs), effect: e, event: eventId });
@@ -531,7 +507,7 @@ export class MusicEngine {
     if (!sameSync(next, s.sync)) this.changeSync(next, source);
     else if (s.lanes.length !== lanes) this.reresolve();
   }
-  changeSync(next, source, options = {}) {
+  changeSync(next, source) {
     const before = this.state.sync,
       changes = [];
     for (const [type, key] of [["group", "groups"], ["parameter", "parameters"]])
@@ -541,7 +517,7 @@ export class MusicEngine {
     this.state.sync = next;
     this.notify("gameSyncChanged", { changes, source });
     this.refreshTakes();
-    this.reresolve(options.override, options.overrideRoots);
+    this.reresolve();
   }
   // Switch tracks follow the game sync until their piece is committed.
   refreshTakes() {
@@ -568,24 +544,17 @@ export class MusicEngine {
       if (lane.floating) lane.floating.takes = move(lane.floating.segment, lane.floating.takes);
     }
   }
-  reresolve(override, overrideRoots) {
+  reresolve() {
     for (const lane of [...this.state.lanes]) {
       const r = resolve(lane.root, this.nodes, this.state.sync, this.settings);
-      if (lane.keepWhile != null) {
-        if (r.target === lane.keepWhile) continue;
-        lane.keepWhile = null;
-      }
-      if (lane.keepUntilEntered) continue;
       lane.steps = r.steps;
-      if (lane.finishing) continue;
       const aim = lane.pending ? lane.pending.target : lane.target;
       if (!lane.unresolved && r.target === aim) continue;
       if (lane.pending && r.target === lane.target) {
         this.cancelPlan(lane, "returned");
         continue;
       }
-      const forced = override && SYNCS.has(override) && (!overrideRoots || overrideRoots.includes(lane.root));
-      this.plan(lane, r.target, forced ? override : null);
+      this.plan(lane, r.target);
     }
   }
 
@@ -608,13 +577,6 @@ export class MusicEngine {
       ahead: [],
       lastExits: {},
       stingerUntil: {},
-      policy: "follow",
-      again: false,
-      hold: false,
-      finishing: null,
-      keepUntilEntered: false,
-      keepWhile: null,
-      protectOpening: null,
       idle: false,
     };
     this.state.lanes.push(lane);
@@ -629,70 +591,19 @@ export class MusicEngine {
     this.state.lanes = this.state.lanes.filter((l) => l !== lane);
     this.notify("laneStopped", { ...this.laneInfo(lane), reason });
   }
-  startLaneAt(c) {
-    const lanes = this.state.lanes.length;
-    const lane = this.lane(c.root) ?? this.startLane(c.root);
-    if (!lane) return;
-    if (c.target && c.segment) {
-      this.cancelPlan(lane, "replaced");
-      for (const id of lane.items) this.removeVoice(id);
-      Object.assign(lane, { items: [], cur: null, next: null, ahead: [], unresolved: false });
-      lane.target = c.target;
-      lane.steps = resolve(lane.root, this.nodes, this.state.sync, this.settings).steps;
-      lane.cursor = this.newCursor(lane, c.target, null, "library|" + lane.root + "|" + this.state.time + "|" + c.target, c.segment);
-      const id = this.nextId(lane);
-      lane.floating = this.catalog.has(id) ? { segment: id, takes: this.takes(lane, id, c.takes), notBefore: null } : null;
-      if (!lane.floating) this.notify("nothingToPlay", { ...this.laneInfo(lane), target: c.target });
-    } else if (c.target) this.plan(lane, c.target, null);
-    if (c.keepUntilEntered) lane.keepUntilEntered = true;
-    if (c.keepWhileResolving != null) lane.keepWhile = c.keepWhileResolving;
-    if (c.protectOpening) lane.protectOpening = { root: c.protectOpening.root, target: c.protectOpening.target };
-    if (!c.target && this.state.lanes.length !== lanes) this.reresolve();
-  }
-  setPolicy(c) {
-    const lane = this.lane(c.root);
-    if (!lane) return;
-    if (c.hold !== undefined) lane.hold = !!c.hold;
-    if (c.again !== undefined) lane.again = !!c.again;
-    if (c.policy !== undefined && POLICIES.has(c.policy) && c.policy !== lane.policy) {
-      lane.policy = c.policy;
-      if (c.policy === "finish") return void this.finish(lane);
-      if (lane.finishing) {
-        lane.finishing = null;
-        lane.next = null;
-      }
-      this.requeue(lane);
-    } else if (c.again && !lane.next) this.queueNext(lane);
-  }
   queueFirst(lane) {
     const id = this.nextId(lane);
     if (!this.catalog.has(id))
       return void this.notify("nothingToPlay", { ...this.laneInfo(lane), target: lane.target });
-    lane.floating = { segment: id, takes: this.takes(lane, id), notBefore: null };
+    lane.floating = { segment: id, takes: this.takes(lane, id) };
   }
-  // The next piece of the playlist, its entry cue on the current one's exit
-  // cue; under the "repeat" policy, the current piece again.
+  // The next piece of the playlist, its entry cue on the current one's exit cue.
   queueNext(lane) {
     const cur = this.voice(lane.cur),
       now = this.state.time;
     if (!cur || lane.next || lane.target == null || cur.kind !== "segment") return;
-    if (lane.finishing) return;
-    if (lane.policy === "finish") return void this.finish(lane);
-    let id = this.nextId(lane),
-      fromCursor = id != null,
-      repeat = false,
-      takes;
-    if (lane.policy === "repeat") {
-      if (fromCursor) lane.ahead.unshift(id);
-      id = cur.segment;
-      fromCursor = false;
-      repeat = true;
-      takes = cur.takes ?? undefined;
-    } else if (id == null && lane.again && this.catalog.audible(lane.target) && cur.endAt - cur.origin >= RATE) {
-      lane.cursor = this.newCursor(lane, lane.target, null, "c|" + lane.root + "|" + now + "|" + lane.target + "|again");
-      id = this.nextId(lane);
+    const id = this.nextId(lane),
       fromCursor = id != null;
-    }
     if (!this.catalog.has(id)) return;
     const found = this.catalog.rule(cur.segment, id);
     const a = found ? sourceRule(found.a) : PLAIN.a,
@@ -700,52 +611,17 @@ export class MusicEngine {
     if (found && found.sync !== "ExitMarker") this.count("playlist rule at exit");
     const entry = this.catalog.segment(id).entry,
       pre = b.preEntry;
-    // If cur's exit cue already passed (leaving "finish" during an outro),
-    // the next piece starts cleanly instead of clipping its opening.
+    // A piece whose exit cue has already passed when it is queued (a piece
+    // shorter than the margin) does not have its opening clipped.
     const anchor = cur.exitAt < now + MARGIN ? now + MARGIN + (pre ? entry : 0) : cur.exitAt;
-    const next = this.item(lane, id, {
-      anchor,
-      at: entry,
-      pre,
-      role: repeat ? "repeat" : "playlist",
-      takes: this.takes(lane, id, takes),
-    });
-    Object.assign(next, { fromCursor, repeat });
+    const next = this.item(lane, id, { anchor, at: entry, pre, role: "playlist", takes: this.takes(lane, id) });
+    next.fromCursor = fromCursor;
     if (this.nodes[found?.container]?.type === PLAYLIST) {
       this.fadeIn(next, anchor, b);
       next.playlistFade = a;
     } else if (!a.postExit) this.cut(cur, anchor, PLAIN.a, false);
     lane.items.push(next.id);
     lane.next = next.id;
-  }
-  requeue(lane) {
-    const n = this.voice(lane.next);
-    if (!n) return void this.queueNext(lane);
-    if (n.kind !== "segment" || n.fresh || n.start <= this.state.time + MARGIN) return;
-    if (n.fromCursor) lane.ahead.unshift(n.segment);
-    this.drop(lane, n.id);
-    this.queueNext(lane);
-  }
-  // Nothing follows the current piece: it plays its post-exit out, then the
-  // lane ends.
-  finish(lane) {
-    const cur = this.voice(lane.cur),
-      now = this.state.time;
-    if (!cur || cur.kind !== "segment") return;
-    this.cancelPlan(lane, "finish");
-    const next = this.voice(lane.next);
-    if (next?.fromCursor) lane.ahead.unshift(next.segment);
-    for (const id of [...lane.items]) {
-      const v = this.voice(id);
-      if (v.kind !== "stinger" && v.start > now) this.drop(lane, id);
-    }
-    lane.next = null;
-    if (cur.stopAt < cur.endAt) {
-      cur.points = cur.points.filter(([t]) => t < cur.exitAt);
-      cur.stopAt = cur.endAt;
-    }
-    lane.finishing = cur.id;
-    this.notify("finishing", { ...this.laneInfo(lane), voice: cur.id, stopAt: cur.stopAt });
   }
   triggerStinger(trigger) {
     const now = this.state.time;
@@ -821,7 +697,7 @@ export class MusicEngine {
     }
     return w;
   }
-  plan(lane, target, override) {
+  plan(lane, target) {
     const src = this.voice(lane.cur) ?? this.voice(lane.next),
       now = this.state.time;
     this.cancelPlan(lane, "replaced");
@@ -833,7 +709,7 @@ export class MusicEngine {
       lane.cursor = this.newCursor(lane, target);
       return void this.queueFirst(lane);
     }
-    const p = { target, from: lane.target, at: now, notes: [], items: [], notBefore: null };
+    const p = { target, from: lane.target, at: now, notes: [], items: [] };
     const w = target ? this.foresee(lane, src, target) : null;
     if (target && !w.probeDest) {
       p.target = null;
@@ -843,8 +719,6 @@ export class MusicEngine {
     p.a = found ? sourceRule(found.a) : PLAIN.a;
     p.b = found ? destinationRule(found.b) : PLAIN.b;
     p.sync = SYNCS.has(p.a.sync) ? p.a.sync : "ExitMarker";
-    p.override = !!override;
-    if (override) p.sync = override;
     p.filter = p.a.filter;
     if (p.target && !found) this.count("no rule");
     if (p.target) {
@@ -872,7 +746,6 @@ export class MusicEngine {
       from: p.from,
       target: p.target,
       sync: p.sync,
-      override: p.override,
       boundary: p.boundary.at,
       cue: p.boundary.cue?.name ?? null,
       fallback: p.boundary.fallback,
@@ -1025,42 +898,6 @@ export class MusicEngine {
     }
     item.stopAt = Math.max(item.start, Math.min(item.stopAt, stop));
   }
-  defer(lane, until) {
-    if (!Number.isInteger(until)) throw TypeError("defer until must be integer samples");
-    const p = lane.pending,
-      cur = this.voice(lane.cur);
-    if (!p && lane.floating) {
-      lane.floating.notBefore = Math.max(lane.floating.notBefore ?? until, until);
-      return void this.count("deferred");
-    }
-    if (!p && cur?.role === "start" && !cur.committed && cur.start < until) {
-      const delta = until - cur.start,
-        next = this.voice(lane.next);
-      if (next && !next.fresh) {
-        if (next.fromCursor) lane.ahead.unshift(next.segment);
-        this.drop(lane, next.id);
-      }
-      this.dropStingers(lane, cur.id);
-      for (const key of ["origin", "start", "entryAt", "exitAt", "endAt", "stopAt"]) cur[key] += delta;
-      cur.points = cur.points.map(([t, g, j]) => [t + delta, g, j]);
-      for (const cue of cur.cues) cue.at += delta;
-      this.count("deferred");
-      this.notify("startRetimed", { ...this.laneInfo(lane), voice: cur.id, start: cur.start });
-      return void this.queueNext(lane);
-    }
-    if (!p) return;
-    p.notBefore = Math.max(p.notBefore ?? until, until);
-    if (p.startAt >= p.notBefore) return;
-    let earliest = p.boundary.at + (p.notBefore - p.startAt);
-    for (let k = 0; k < 16; k++) {
-      p.boundary = this.syncPoint(lane, p, earliest);
-      this.layout(lane, p);
-      if (p.startAt >= p.notBefore) break;
-      earliest = p.boundary.at + (p.notBefore - p.startAt);
-    }
-    this.count("deferred");
-    this.notify("transitionRetimed", { ...this.planInfo(lane, p), reason: "deferred" });
-  }
   commitPending(lane, p) {
     const B = p.boundary.at,
       keep = p.boundary.item,
@@ -1122,14 +959,15 @@ export class MusicEngine {
   }
 
   // ── Time ─────────────────────────────────────────────────────────────────
-  // A queued piece not started yet: it lies past a planned change, or it is
-  // the next piece and is held, or a planned change replaces it.
+  // A queued piece not started yet that a planned change replaces: it lies
+  // past the change's boundary, or it is the next piece and the change does
+  // not wait for its cue.
   held(lane, v) {
     const p = lane.pending;
     if (v.committed) return false;
     if (v.kind !== "stinger" && p && v.start >= p.boundary.at) return true;
     if (v.id !== lane.next || v.fresh) return false;
-    return lane.hold || (!!p && v.id !== p.boundary.item);
+    return !!p && v.id !== p.boundary.item;
   }
   lead(v) {
     return v.silent ? 0 : LEAD;
@@ -1157,8 +995,6 @@ export class MusicEngine {
     for (const lane of s.lanes) {
       if (lane.floating) due(s.time);
       due(this.promotable(lane));
-      const finishing = this.voice(lane.finishing);
-      if (finishing) due(finishing.stopAt);
       if (lane.pending) due(this.commitAt(lane.pending));
       for (const id of lane.items) {
         const v = this.voice(id),
@@ -1191,22 +1027,18 @@ export class MusicEngine {
         const v = this.voice(id);
         while (!this.held(lane, v) && v.cues[0] && v.cues[0].at <= now) {
           const cue = v.cues.shift();
-          if (cue.at < v.stopAt) due.push({ ...cue, lane, voice: v.id, protect: cue.protect });
+          if (cue.at < v.stopAt) due.push({ ...cue, lane, voice: v.id });
         }
       }
     due.sort((a, b) => a.at - b.at);
     for (const cue of due) {
       this.notify("cueFired", { ...this.laneInfo(cue.lane), voice: cue.voice, event: cue.event, cueAt: cue.at });
-      this.post(cue.event, cue.at, cue.protect ? { protect: cue.protect } : {}, {
+      this.post(cue.event, cue.at, {
         type: "cue",
         lane: cue.lane.id,
         root: cue.lane.root,
         voice: cue.voice,
       });
-    }
-    for (const lane of [...s.lanes]) {
-      const finishing = this.voice(lane.finishing);
-      if (finishing && now >= finishing.stopAt) this.stopLane(lane.root, "finished");
     }
     for (const lane of s.lanes) {
       const p = lane.pending;
@@ -1238,16 +1070,12 @@ export class MusicEngine {
     }
   }
   place(lane, now) {
-    const { segment, takes, notBefore } = lane.floating,
+    const { segment, takes } = lane.floating,
       s = this.catalog.segment(segment),
-      origin = Math.max(now + MARGIN, notBefore ?? 0);
+      origin = now + MARGIN;
     lane.floating = null;
     const first = this.item(lane, segment, { anchor: origin + s.entry, at: s.entry, pre: true, role: "start", takes });
     first.fresh = true;
-    if (lane.protectOpening) {
-      for (const cue of first.cues) if (cue.at === first.origin) cue.protect = lane.protectOpening;
-      lane.protectOpening = null;
-    }
     lane.items.push(first.id);
     lane.next = first.id;
   }
@@ -1258,7 +1086,7 @@ export class MusicEngine {
     if (v.start < soonest) {
       v.start = soonest;
       this.count("started late");
-      // What a held-back piece skips is not heard, nor are its cues.
+      // What a piece starting late skips is not heard, nor are its cues.
       v.cues = v.cues.filter((q) => q.at > now);
     }
   }
@@ -1290,12 +1118,7 @@ export class MusicEngine {
       entryAt: n.entryAt,
       transition: n.role === "transition" || n.role === "bridge",
       playlist: n.role === "playlist",
-      repeat: n.role === "repeat",
     });
     if (!lane.next) this.queueNext(lane);
-    if (lane.keepUntilEntered) {
-      lane.keepUntilEntered = false;
-      this.reresolve();
-    }
   }
 }

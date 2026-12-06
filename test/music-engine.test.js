@@ -10,6 +10,7 @@ import {
   toSeconds,
 } from "../public/music-engine.js";
 import { nextGrid } from "../public/music-engine-catalog.js";
+import { MusicTimeline } from "../public/music-engine-timeline.js";
 import { EXIT, action, meter, rule, setState, world } from "./helpers/music-fixtures.js";
 
 // A run driven like a host would: small steps, every voice seen remembered.
@@ -34,8 +35,9 @@ function setup(tweak, { seed = 1, sync, step = S(0.05), before } = {}) {
       look();
     }
   };
+  // Set after the event in the same batch, so these values win over its own.
+  cmd({ type: "postEvent", event: "START" });
   if (sync) cmd({ type: "setGameSync", groups: sync });
-  cmd({ type: "postEvent", event: "START", keep: Object.keys(sync ?? {}) });
   before?.(e, cmd);
   return { e, w, log, seen, cmd, run };
 }
@@ -408,7 +410,7 @@ test("a held-back next piece that a change replaces never starts and fires no cu
   game(s, "G", "C");
   s.run(5.5);
   const a2 = s.e.voices().find((v) => v.segment === "a2");
-  assert.equal(a2.held, true);
+  assert.equal(a2.committed, false, "past its start, not committed");
   s.run(12);
   assert.deepEqual(entered(s.log), ["a1", "c1"]);
   assert.ok(!voicesOf(s.seen, "a2").some((v) => v.everCommitted));
@@ -438,20 +440,15 @@ test("a current piece whose fade ends before its exit cue stays current until th
   assert.equal(s.e.snapshot().lanes[0].lastExits.a1, S(9), "exit recorded");
 });
 
-test("an immediate change before the first piece sounds drops it", () => {
-  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate")), {
-    before: (e, cmd) => cmd({ type: "defer", root: "MUSIC", until: S(1) }),
-  });
-  s.run(0.5);
-  const lane = s.e.lanes()[0],
-    first = s.e.voices().find((v) => v.id === lane.cur);
-  assert.equal(first.segment, "a1");
-  assert.equal(first.start, S(1), "the deferred first piece is placed early");
-  game(s, "G", "C");
-  s.run(0.6);
-  assert.ok(!s.e.voices().some((v) => v.id === first.id), "the unheard piece is dropped");
+test("an immediate change as the first piece starts cuts it at the boundary", () => {
+  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate")));
+  game(s, "G", "C", 0.01);
+  s.run(0.2);
+  const [a1] = voicesOf(s.seen, "a1");
+  assert.equal(a1.stopAt, S(0.06));
   const cur = s.e.voices().find((v) => v.id === s.e.lanes()[0].cur);
   assert.equal(cur.segment, "c1");
+  assert.equal(s.e.snapshot().lanes[0].lastExits.a1, S(0.01));
 });
 
 test("switch tracks follow the game sync until their piece is committed", () => {
@@ -551,178 +548,18 @@ test("a situation with nothing to play is silent and says so", () => {
   assert.ok(!s.e.voices().some((v) => v.root === "MUSIC"));
 });
 
-// ── Extensions ───────────────────────────────────────────────────────────
-
-test("repeat policy plays the current piece again until it is changed", () => {
-  const s = setup(null, { before: (e, cmd) => cmd({ type: "setLanePolicy", root: "MUSIC", policy: "repeat" }) });
-  s.run(12);
-  assert.deepEqual(entered(s.log), ["a1", "a1"]);
-  assert.equal(s.log.filter((n) => n.kind === "pieceEntered" && n.repeat).length, 1);
-  s.cmd({ type: "setLanePolicy", root: "MUSIC", policy: "follow" });
-  s.run(17.3);
-  assert.deepEqual(entered(s.log), ["a1", "a1", "a2"]);
-});
-
-test("finish policy plays the outro out and ends the lane", () => {
-  const s = setup(null, { sync: { G: "K" } });
-  s.run(1);
-  s.cmd({ type: "setLanePolicy", root: "MUSIC", policy: "finish" });
-  s.run(9.5);
-  const g1 = voicesOf(s.seen, "g1").filter((v) => v.everCommitted);
-  assert.equal(g1.length, 1, "nothing follows");
-  assert.ok(!g1[0].points.some(([, v]) => v === 0), "not cut at the exit");
-  s.run(11);
-  const stop = s.log.find((n) => n.kind === "laneStopped" && n.root === "MUSIC");
-  assert.equal(stop.reason, "finished");
-  assert.equal(stop.at, S(10.05));
-  assert.deepEqual(s.e.lanes().map((l) => l.root), ["CTRL"]);
-});
-
-test("leaving finish during the outro starts the next piece cleanly", () => {
-  const s = setup(null, { sync: { G: "F" } });
-  s.run(1);
-  s.cmd({ type: "setLanePolicy", root: "MUSIC", policy: "finish" });
-  s.run(6.5);
-  s.cmd({ type: "setLanePolicy", root: "MUSIC", policy: "follow" });
-  s.run(7);
-  assert.deepEqual(entered(s.log), ["f1", "f2"]);
-  const [f2] = voicesOf(s.seen, "f2").filter((v) => v.everCommitted);
-  assert.equal(f2.offset, 0, "from the beginning rather than clipped");
-  assert.equal(f2.start, S(6.55));
-});
-
-test("again restarts an exhausted audible playlist; without it the lane goes idle", () => {
-  const finite = (w) => (w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = "1");
-  const plain = setup(finite);
-  plain.run(40);
-  assert.deepEqual(entered(plain.log), ["a1", "a2"]);
-  assert.ok(plain.log.some((n) => n.kind === "laneIdle" && n.root === "MUSIC"));
-  const again = setup(finite, { before: (e, cmd) => cmd({ type: "setLanePolicy", root: "MUSIC", again: true }) });
-  again.run(40);
-  assert.deepEqual(entered(again.log).slice(0, 3), ["a1", "a2", "a1"]);
-});
-
-test("a sync override leaves at the exit cue whatever the rule says", () => {
-  const s = setup();
-  s.run(7.2);
-  s.cmd({ type: "setState", group: "G", value: "B", override: "ExitMarker", overrideRoots: ["MUSIC"] });
-  const [p] = planned(s.log);
-  assert.equal(p.sync, "ExitMarker");
-  assert.equal(p.override, true);
-  s.run(9.3);
-  assert.equal(voicesOf(s.seen, "b1")[0].start, S(9.05), "at the exit cue, not the next bar");
-  assert.ok(!voicesOf(s.seen, "a2").some((v) => v.everCommitted), "the queued piece never starts");
-  assert.deepEqual(entered(s.log), ["a1", "b1"]);
-});
-
-test("a lane can start at a given playlist segment with given takes", () => {
-  const s = setup(null, {
-    sync: { G: "A", I: "Low" },
-    before: (e, cmd) => cmd({ type: "startLane", root: "MUSIC", target: "PA", segment: "a2", takes: { ta2: "0" }, keepUntilEntered: true }),
-  });
-  s.run(24);
-  assert.deepEqual(entered(s.log), ["a2", "a1"]);
-  assert.deepEqual(voicesOf(s.seen, "a2")[0].takes, { ta2: "0" });
-  assert.equal(voicesOf(s.seen, "a2")[0].start, S(0.05));
-});
-
-test("postEvent can skip its game-sync effects and keep listener values", () => {
-  const w = world();
-  const e = new MusicEngine({ ...w, seed: 1 });
-  e.command({ type: "setGameSync", groups: { G: "B", I: "Low" } });
-  e.command({ type: "postEvent", event: "START", skipGameSync: true });
-  assert.deepEqual(e.gameSync().groups, { G: "B", I: "Low" });
-  const k = new MusicEngine({ ...w, seed: 1 });
-  k.command({ type: "setState", group: "G", value: "C" });
-  k.command({ type: "postEvent", event: "START", keep: ["G"] });
-  assert.deepEqual(k.gameSync().groups, { G: "C", I: "Low" });
-});
-
-test("a protected opening drops only the first controller cue that would move the music", () => {
-  const s = setup((w) => {
-    const clips = w.segments.get("ch1").tracks[0].clips;
-    clips.push({ ...clips.at(-1), fPlayAt: "1500" });
-  }, {
-    sync: { G: "A", I: "High" },
-    before: (e, cmd) => cmd({ type: "startLane", root: "MUSIC", target: "PA", segment: "a1", takes: {}, keepUntilEntered: true }),
-  });
-  s.log.length = 0;
-  s.cmd({ type: "startLane", root: "CTRL", protectOpening: { root: "MUSIC", target: "PA" } });
-  s.run(1);
-  assert.equal(s.e.gameSync().groups.G, "A");
-  s.run(2);
-  assert.equal(s.e.gameSync().groups.G, "B");
-  s.run(6);
-  assert.ok(entered(s.log).includes("b1"));
-});
-
-test("a lane kept on a stage while its input resolves elsewhere follows later input", () => {
-  const s = setup((w) => {
-    const clip = w.segments.get("ch1").tracks[0].clips.at(-1);
-    w.segments.get("cl").tracks[0].clips.push({ ...clip, eventID: "SET_A" });
-    w.nodes.SET_A = { type: "CAkEvent", actions: ["s1"] };
-  }, {
-    sync: { G: "A", I: "High" },
-    before: (e, cmd) => cmd({ type: "startLane", root: "MUSIC", target: "PA", segment: "a1", takes: {}, keepUntilEntered: true }),
-  });
-  s.cmd({ type: "startLane", root: "CTRL", target: "PL", keepWhileResolving: "PH" });
-  s.run(1);
-  assert.equal(s.e.lanes().find((l) => l.root === "CTRL").target, "PL");
-  assert.deepEqual(s.e.gameSync().groups, { G: "A", I: "High" });
-  game(s, "I", "Low");
-  s.run(2);
-  game(s, "I", "High");
-  s.run(8);
-  assert.ok(entered(s.log).includes("b1"));
-});
-
-test("a deferral moves a pending transition so it starts no earlier than asked", () => {
-  const s = setup();
-  s.run(3.2);
-  game(s, "G", "B");
-  const [p] = planned(s.log);
-  assert.equal(p.commitAt, S(4.05));
-  s.run(4.05);
-  s.cmd({ type: "defer", root: "MUSIC", until: S(6) });
-  const retimed = s.log.find((n) => n.kind === "transitionRetimed");
-  assert.equal(retimed.boundary, S(7.05));
-  assert.equal(retimed.startAt, S(7.05));
-  assert.deepEqual(retimed.voices, p.voices, "the planned voices keep their ids");
-  s.run(8);
-  assert.equal(voicesOf(s.seen, "b1")[0].start, S(7.05));
-  assert.equal(voicesOf(s.seen, "a1")[0].stopAt, S(7.05));
-  assert.equal(s.e.stats().deferred, 1);
-});
-
-test("a deferral moves an unstarted first piece and what follows it", () => {
-  const s = setup();
-  s.cmd({ type: "defer", root: "MUSIC", until: S(2) });
-  s.run(12);
-  const [a1] = voicesOf(s.seen, "a1"),
-    [a2] = voicesOf(s.seen, "a2");
-  assert.equal(a1.start, S(2));
-  assert.equal(a2.entryAt, S(11));
-});
-
-test("hold keeps the queued piece from starting; released late, it starts part-way", () => {
-  const s = setup();
-  s.cmd({ type: "setLanePolicy", root: "MUSIC", hold: true }, 1);
-  s.run(10);
-  assert.deepEqual(entered(s.log), ["a1"]);
-  assert.ok(!voicesOf(s.seen, "a2")[0].everCommitted);
-  s.cmd({ type: "setLanePolicy", root: "MUSIC", hold: false });
-  s.run(11);
-  const [a2] = voicesOf(s.seen, "a2");
+test("an exhausted playlist leaves its lane idle", () => {
+  const s = setup((w) => (w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = "1"));
+  s.run(40);
   assert.deepEqual(entered(s.log), ["a1", "a2"]);
-  assert.equal(a2.start, S(10.05));
-  assert.equal(a2.offset, S(1.5));
-  assert.equal(s.e.stats()["started late"], 1);
+  assert.ok(s.log.some((n) => n.kind === "laneIdle" && n.root === "MUSIC"));
+  assert.ok(!s.e.voices().some((v) => v.root === "MUSIC"));
 });
 
 // ── Determinism ──────────────────────────────────────────────────────────
 
 // A busy scenario: logic cue moving the music, delayed effects, stingers,
-// a random playlist, a deferral.
+// a random playlist, a transition replaced while pending.
 const busyWorld = (w) => {
   accent({ SyncPlayAt: { label: "NextBeat" }, DontRepeatTime: "500" })(w);
   w.nodes.PB.pStingers = w.nodes.PA.pStingers;
@@ -733,8 +570,8 @@ const busyCommands = [
   [5.6, { type: "postTrigger", trigger: "accent" }],
   [9.0, { type: "setParameter", parameter: "fps", value: 30 }],
   [12.0, { type: "setState", group: "G", value: "R" }],
-  [12.0, { type: "defer", root: "MUSIC", until: S(15) }],
-  [20.0, { type: "setState", group: "G", value: "C", override: "ExitMarker" }],
+  [12.02, { type: "setState", group: "G", value: "D" }],
+  [20.0, { type: "setState", group: "G", value: "C" }],
   [21.0, { type: "resetParameter", parameter: "fps" }],
 ];
 function busy({ seed = 3, stops = [], from, upTo = 40 } = {}) {
@@ -780,7 +617,7 @@ test("one big advance and many small ones give the same run", () => {
   }
   assert.ok(big.log.some((n) => n.kind === "stingerScheduled"));
   assert.ok(big.log.some((n) => n.kind === "cueFired"));
-  assert.ok(big.log.some((n) => n.kind === "transitionRetimed"));
+  assert.ok(big.log.some((n) => n.kind === "transitionCancelled" && n.reason === "replaced"));
 });
 
 test("snapshot and restore continue exactly as the uninterrupted run", () => {
@@ -848,4 +685,122 @@ test("commands must not be in the past and time must be integer samples", () => 
   assert.throws(() => e.command({ type: "postEvent", event: "START", at: S(0.5) }), RangeError);
   assert.throws(() => e.advance(1.5), TypeError);
   assert.throws(() => e.command({ type: "nope" }), /Unknown/);
+});
+
+// ── Preview ──────────────────────────────────────────────────────────────
+
+test("preview reports what would happen and leaves the engine as it was", () => {
+  const s = setup();
+  s.run(3.2);
+  const before = JSON.stringify(s.e.snapshot());
+  const p = s.e.preview([{ type: "setState", group: "G", value: "B" }], { until: S(6) });
+  assert.equal(JSON.stringify(s.e.snapshot()), before);
+  const plan = p.notes.find((n) => n.kind === "transitionPlanned" && n.root === "MUSIC");
+  assert.equal(plan.boundary, S(5.05));
+  assert.equal(plan.sync, "NextBar");
+  assert.deepEqual(entered(p.notes), ["b1"]);
+  assert.equal(p.sync.groups.G, "B");
+  assert.equal(p.time, S(6));
+  const a1 = p.voices.find((v) => v.segment === "a1");
+  assert.equal(a1.stopAt, S(5.05), "the last state of the outgoing piece");
+  assert.ok(p.voices.find((v) => v.segment === "b1").committed);
+  // The real run does what the preview said.
+  game(s, "G", "B");
+  s.run(6);
+  assert.deepEqual(entered(s.log), ["a1", "b1"]);
+  assert.equal(voicesOf(s.seen, "b1")[0].start, p.voices.find((v) => v.segment === "b1").start);
+});
+
+test("preview applies timed commands in order and can stop at a notification", () => {
+  const s = setup();
+  s.run(1);
+  const p = s.e.preview([{ type: "setState", group: "G", value: "C", at: S(7) }], {
+    stop: (n) => n.kind === "pieceEntered" && n.root === "MUSIC",
+  });
+  assert.deepEqual(entered(p.notes), ["c1"]);
+  assert.equal(p.time, S(9.05) + 1, "stopped after the batch that entered c1");
+  const gone = s.e.preview([], { until: S(12) }).voices.find((v) => v.segment === "a1");
+  assert.ok(gone.gone > S(9.05), "a voice that left says when");
+  assert.equal(s.e.time, S(1));
+});
+
+// ── Timeline ─────────────────────────────────────────────────────────────
+
+const timelineCommands = [
+  { at: 0, type: "postEvent", event: "START" },
+  { at: S(1.2), type: "setSwitch", group: "I", value: "High" },
+  { at: S(9), type: "setParameter", parameter: "fps", value: 30 },
+  { at: S(12), type: "setState", group: "G", value: "R" },
+  { at: S(12), type: "postTrigger", trigger: "accent" },
+];
+const timeline = (o = {}) => {
+  const w = world();
+  busyWorld(w);
+  return new MusicTimeline({ ...w, seed: 3, commands: timelineCommands, interval: S(4), ...o });
+};
+
+test("a timeline gives the same state at any time however it got there", () => {
+  const straight = timeline();
+  const notes = straight.advance(S(30));
+  assert.ok(notes.some((n) => n.kind === "pieceEntered" && n.segment === "b1"));
+  const jumpy = timeline();
+  for (const t of [20, 5, 25, 0.5, 13, 30]) jumpy.seek(S(t));
+  assert.equal(JSON.stringify(jumpy.engine.snapshot()), JSON.stringify(straight.engine.snapshot()));
+  const stepped = timeline();
+  while (stepped.next() != null && stepped.next() < S(30)) stepped.step();
+  stepped.advance(S(30));
+  assert.equal(JSON.stringify(stepped.engine.snapshot()), JSON.stringify(straight.engine.snapshot()));
+  assert.ok(jumpy.snaps.length > 3, "snapshots are kept as it runs");
+});
+
+test("a timeline branches by truncation and appends at the current time", () => {
+  const t = timeline();
+  t.advance(S(20));
+  assert.throws(() => {
+    t.seek(S(5));
+    t.command({ type: "setState", group: "G", value: "C" });
+  }, /end of the log/);
+  t.truncate(S(5));
+  assert.equal(t.time, S(5));
+  assert.equal(t.length, 2);
+  t.command({ type: "setState", group: "G", value: "C" });
+  assert.deepEqual(t.commands.at(-1), { type: "setState", group: "G", value: "C", at: S(5) });
+  t.advance(S(20));
+  const w = world();
+  busyWorld(w);
+  const again = new MusicTimeline({ ...w, seed: 3, ...t.toJSON() });
+  again.seek(S(20));
+  assert.equal(JSON.stringify(again.engine.snapshot()), JSON.stringify(t.engine.snapshot()));
+  const plain = new MusicEngine({ ...w, seed: 3 });
+  for (const c of t.commands) plain.command(c);
+  plain.advance(S(20));
+  assert.equal(JSON.stringify(plain.snapshot()), JSON.stringify(t.engine.snapshot()));
+});
+
+test("a timeline's state at another time and its preview leave it in place", () => {
+  const t = timeline();
+  t.advance(S(10));
+  const before = JSON.stringify(t.engine.snapshot());
+  const early = t.stateAt(S(2));
+  assert.equal(early.time, S(2));
+  assert.equal(early.gameSync().groups.I, "High");
+  t.seek(S(8));
+  const p = t.preview([], { until: S(14) });
+  assert.equal(p.sync.groups.G, "R", "logged commands ahead are part of the preview");
+  t.seek(S(10));
+  assert.equal(JSON.stringify(t.engine.snapshot()), before);
+});
+
+test("looking ahead on a timeline does not outlive a command appended behind it", () => {
+  const t = timeline();
+  t.advance(S(13));
+  assert.equal(t.stateAt(S(40)).time, S(40));
+  t.command({ type: "setState", group: "G", value: "C" });
+  t.advance(S(45));
+  t.seek(S(30));
+  const w = world();
+  busyWorld(w);
+  const again = new MusicTimeline({ ...w, seed: 3, ...t.toJSON() });
+  again.seek(S(30));
+  assert.equal(JSON.stringify(t.engine.snapshot()), JSON.stringify(again.engine.snapshot()));
 });
