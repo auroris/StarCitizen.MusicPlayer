@@ -2,7 +2,7 @@ from lib import *
 from xmlconv import decode, E
 import json, re
 
-f, a = index("PTU")
+f, a = index()
 res = []
 other = []
 embedded = {}

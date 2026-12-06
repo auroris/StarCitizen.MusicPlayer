@@ -13,24 +13,25 @@ def save(n, d):
 m = load("media.json")
 n = load("nodes.json")
 c = load("cues.json")
-for i, v in m.items():
-    p = out / v["audio"]
-    if p.suffix == ".flac":
-        with p.open("rb") as f:
-            b = f.read(42)
-            assert b[:4] == b"fLaC"
-            val = int.from_bytes(b[18:26], "big")
-            rate = val >> 44
-            samples = val & ((1 << 36) - 1)
-            assert ((val >> 41) & 7) + 1 == v["channels"]
-    else:
-        with wave.open(str(p)) as f:
-            rate = f.getframerate()
-            samples = f.getnframes()
-            assert f.getnchannels() == v["channels"]
-    assert samples > 0
-    v.update(sampleRate=rate, samples=samples, durationSeconds=samples / rate)
-save("media.json", m)
+if not os.getenv("SC_INDEX_ONLY"):
+    for i, v in m.items():
+        p = out / v["audio"]
+        if p.suffix == ".flac":
+            with p.open("rb") as f:
+                b = f.read(42)
+                assert b[:4] == b"fLaC"
+                val = int.from_bytes(b[18:26], "big")
+                rate = val >> 44
+                samples = val & ((1 << 36) - 1)
+                assert ((val >> 41) & 7) + 1 == v["channels"]
+        else:
+            with wave.open(str(p)) as f:
+                rate = f.getframerate()
+                samples = f.getnframes()
+                assert f.getnchannels() == v["channels"]
+        assert samples > 0
+        v.update(sampleRate=rate, samples=samples, durationSeconds=samples / rate)
+    save("media.json", m)
 st = C.defaultdict(list)
 for i, v in n.items():
     s = v.get("pStingers", {})
@@ -54,7 +55,9 @@ for p in (out / "sources/mods/JukeboxMusic").glob("*.ogg"):
         )
     )
 save("cues.json", c)
-f, a = index("PTU")
+if os.getenv("SC_INDEX_ONLY"):
+    sys.exit(0)
+f, a = index()
 lf, la = index("LIVE") if (base / "LIVE/Data.p4k").is_file() else (None, {})
 
 

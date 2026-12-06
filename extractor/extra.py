@@ -1,7 +1,7 @@
 from dump import *
 from xmlconv import decode, E
 
-f, a = index("PTU")
+f, a = index()
 for p in sorted(
     {
         x["file"]

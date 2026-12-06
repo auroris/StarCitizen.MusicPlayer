@@ -379,14 +379,32 @@ async function changeVariation(id) {
   status("");
 }
 async function init() {
-  const manifest = await get("catalog.json");
-  $("#build").textContent = "PTU / " + manifest.build;
-  let data;
-  [cues, media, nodes, data] = await Promise.all(
-    [manifest.events, manifest.media, manifest.objects, manifest.segments].map(
-      get,
-    ),
-  );
+  let data,
+    build,
+    channel = "PTU";
+  if (window.desktopMusic) {
+    const { desktopCatalog } = await import("./desktop-catalog.js");
+    ({
+      events: cues,
+      media,
+      objects: nodes,
+      segments: data,
+      channel,
+      build,
+    } = await desktopCatalog(status));
+  } else {
+    const manifest = await get("catalog.json");
+    build = manifest.build;
+    [cues, media, nodes, data] = await Promise.all(
+      [
+        manifest.events,
+        manifest.media,
+        manifest.objects,
+        manifest.segments,
+      ].map(get),
+    );
+  }
+  $("#build").textContent = channel + " / " + build;
   segments = new Map(data.map((s) => [s.id, s]));
   player = new Player(media);
   cues = buildLibrary(cues, segments, nodes, media);

@@ -1,10 +1,25 @@
 # Star Citizen Music Player
 
-A local browser for the PTU soundtrack. Browse location and event bindings, play layered segments on a shared Web Audio clock, and audition the recordings used by each track.
+A local music player for Star Citizen. Browse cues by location, play layered variations, and audition or download the individual recordings.
 
-## Start the player
+## Desktop player from a Star Citizen install
 
-Install Node.js 20 or later and run this in the checkout:
+On Windows x64, install Node.js 22.12 or newer, Python 3.12 and Git, then run:
+
+```sh
+npm ci
+npm run desktop
+```
+
+The standard LIVE installation is `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`. The desktop app checks the standard StarCitizen parent first and uses `D:\Star Citizen\StarCitizen` as a fallback. Selecting a parent prefers PTU when available. Use **Choose install** and select LIVE or PTU directly to use that channel. The first run downloads the local parsing tools if needed and indexes the installed archive. Keep the game install available during indexing and playback.
+
+The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. A changed installation gets a new index, which replaces the previous one for that install after a successful build.
+
+Playing a cue reads the selected recordings from `Data.p4k` and decodes them to PCM WAV on demand. Recently used audio is retained in memory. Downloading the original decoded recording in desktop mode saves WAV, or Ogg for a standalone jukebox recording. The Windows desktop player currently runs from the checkout.
+
+## Browser player from an exported catalog
+
+Install Node.js 22.12 or later and run this in the checkout:
 
 ```sh
 npm ci
@@ -21,7 +36,7 @@ The extraction commands target **Windows x64** and require Python 3.12 on PATH a
 # Optional: download the pinned extraction tools ahead of time
 npm run extract:setup
 
-# Defaults: D:\Star Citizen\StarCitizen\PTU\Data.p4k -> ../Music/PTU
+# Auto-detect PTU and export to ../Music/PTU
 npm run extract
 
 # Custom install and output folders

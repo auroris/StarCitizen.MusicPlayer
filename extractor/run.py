@@ -13,13 +13,26 @@ from zipfile import ZipFile
 source = Path(__file__).resolve().parent
 tools = source.parent / ".extract-tools"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument(
-    "--install", type=Path, default=Path(r"D:\Star Citizen\StarCitizen")
+standard_install = (
+    Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+    / "Roberts Space Industries"
+    / "StarCitizen"
 )
+alternate_install = Path(r"D:\Star Citizen\StarCitizen")
+default_install = standard_install
+if (
+    not (standard_install / "PTU/Data.p4k").exists()
+    and (alternate_install / "PTU/Data.p4k").exists()
+):
+    default_install = alternate_install
+parser.add_argument("--install", type=Path, default=default_install)
 parser.add_argument(
     "--output", type=Path, default=source.parent.parent / "Music" / "PTU"
 )
 parser.add_argument("--setup", action="store_true")
+parser.add_argument(
+    "--index-only", action="store_true", help="Build a desktop playback index"
+)
 args = parser.parse_args()
 tools.mkdir(exist_ok=True)
 
@@ -71,10 +84,15 @@ if args.setup:
     setup()
     sys.exit()
 install = args.install.resolve()
-if (install / "Data.p4k").exists() and install.name.upper() == "PTU":
+channel = "PTU"
+if args.index_only and install.name.upper() in {"PTU", "LIVE"}:
+    channel, install = install.name.upper(), install.parent
+elif install.name.upper() == "PTU":
     install = install.parent
-if not (install / "PTU" / "Data.p4k").is_file():
-    sys.exit("Expected PTU/Data.p4k under --install")
+elif args.index_only and not (install / "PTU/Data.p4k").is_file():
+    channel = "LIVE"
+if not (install / channel / "Data.p4k").is_file():
+    sys.exit(f"Expected {channel}/Data.p4k under --install")
 dest = args.output.resolve()
 if dest.exists():
     sys.exit(
@@ -90,12 +108,33 @@ with tempfile.TemporaryDirectory(prefix=".music-extract-", dir=dest.parent) as t
     env = dict(
         os.environ,
         SC_INSTALL=str(install),
+        SC_CHANNEL=channel,
         SC_OUTPUT=str(stage),
         PYTHONPATH=str(tools / "deps"),
         SC_TOOLS=str(tools),
     )
-    for step in "unpack xmlconv dump scan extra catalog game dcb finish_audio finalize original manifest".split():
+    env.pop("SC_INDEX_ONLY", None)
+    steps = "unpack xmlconv dump scan extra catalog"
+    if args.index_only:
+        env["SC_INDEX_ONLY"] = "1"
+        steps += " desktop_media finalize manifest"
+    else:
+        steps += " game dcb finish_audio finalize original manifest"
+    for step in steps.split():
         print(f"Extracting: {step}", flush=True)
         run(sys.executable, source / (step + ".py"), cwd=work, env=env)
-    stage.rename(dest)
+    if args.index_only:
+        import json
+
+        manifest = json.loads((stage / "catalog.json").read_text())
+        result = {"build": manifest["build"]}
+        for key in ("events", "media", "objects", "segments"):
+            result[key] = json.loads((stage / manifest[key]).read_text(encoding="utf8"))
+        result["entries"] = json.loads((stage / "entries.json").read_text())
+        (work / "index.json").write_text(
+            json.dumps(result, separators=(",", ":")), encoding="utf8"
+        )
+        (work / "index.json").rename(dest)
+    else:
+        stage.rename(dest)
 print(f"Catalog ready: {dest}")

@@ -6,12 +6,17 @@
   "scripts": {
     "start": "node server.js",
     "extract:setup": "python extractor/run.py --setup",
-    "extract": "python extractor/run.py"
+    "extract": "python extractor/run.py",
+    "desktop": "electron ."
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10"
-  }
+  },
+  "devDependencies": {
+    "electron": "45.6.1"
+  },
+  "main": "desktop/main.cjs"
 }

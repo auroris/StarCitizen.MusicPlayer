@@ -5,7 +5,10 @@ base = pathlib.Path(os.environ["SC_INSTALL"])
 out = pathlib.Path(os.environ["SC_OUTPUT"])
 
 
-def index(build):
+channel = os.environ.get("SC_CHANNEL", "PTU")
+
+
+def index(build=channel):
     f = open(base / build / "Data.p4k", "rb")
     e = z._EndRecData(f)
     f.seek(e[6])

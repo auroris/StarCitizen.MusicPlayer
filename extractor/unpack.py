@@ -1,7 +1,7 @@
 from lib import *
 import re
 
-f, a = index("PTU")
+f, a = index()
 for p, item in a.items():
     s = pathlib.PurePosixPath(p).stem.lower()
     if p.endswith((".bnk", ".xml", ".ogg")) and (

@@ -13,7 +13,7 @@ def save(n, d):
 c = rd("cues.json")
 n = rd("nodes.json")
 m = rd("media.json")
-diff = rd("bank-object-diff.json")
+
 segments = []
 for i, v in n.items():
     if v["type"] != "CAkMusicSegment":
@@ -44,7 +44,7 @@ def version(build):
 
 standalone = [q for q in c if "audio" in q]
 manifest = dict(
-    build=version("PTU"),
+    build=version(channel),
     comparisonBuild=version("LIVE"),
     events="cues.json",
     segments="segments.json",
