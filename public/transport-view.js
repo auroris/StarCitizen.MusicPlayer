@@ -61,13 +61,19 @@ export function transportView(
     seek.step = 0.01;
     seek.value = Math.min(position, durationSec);
     seek.setAttribute("aria-label", "Seek");
+    const endDrag = () => {
+      delete seek.dataset.drag;
+    };
+    seek.addEventListener("pointerup", endDrag);
+    seek.addEventListener("pointercancel", endDrag);
+    seek.addEventListener("blur", endDrag);
     seek.oninput = () => {
       seek.dataset.drag = "yes";
       const time = $(".time");
       if (time) time.textContent = clock(+seek.value) + " / " + clock(+seek.max);
     };
     seek.onchange = () => {
-      delete seek.dataset.drag;
+      endDrag();
       onSeek(+seek.value);
     };
     deck.append(seek);

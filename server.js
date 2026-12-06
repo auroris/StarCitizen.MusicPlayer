@@ -71,6 +71,12 @@ const server = http.createServer(async (req, res) => {
         types[path.extname(file).toLowerCase()] || "application/octet-stream",
       "Accept-Ranges": "bytes",
     };
+    if (!data) {
+      headers["Content-Security-Policy"] =
+        name === "encode-worker.js"
+          ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+          : "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    }
     if (req.headers.range) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
       if (match && (match[1] || match[2])) {

@@ -14,6 +14,7 @@ export function mixerStrip(
     onTake,
     registerLevel,
     onLevel,
+    onReset,
     onLevelCommit,
     onMute,
     onSolo,
@@ -92,7 +93,16 @@ export function mixerStrip(
     event.preventDefault();
     commitLevel(0);
   };
-  const resetToBase = () => commitLevel(base);
+  const resetToBase = () => {
+    if (onReset) {
+      slider.value = base;
+      value.textContent = formatDb(base) + " dB";
+      onReset();
+      (onLevelCommit || refresh)();
+    } else {
+      commitLevel(base);
+    }
+  };
   slider.ondblclick = resetToBase;
   value.onclick = resetToBase;
 

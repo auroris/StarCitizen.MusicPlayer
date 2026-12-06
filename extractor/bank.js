@@ -355,20 +355,23 @@ function switchTree(r, n) {
   group(n, "pArguments", "AkGameSync", args);
   const length = r.u32();
   r.skip(1);
-  const end = r.pos + length;
+  const start = r.pos,
+    end = start + length;
+  if (end > r.bytes.length) throw Error("Truncated switch tree");
+  const maxNodes = Math.floor(length / 12);
   function level(count, d) {
+    if (r.pos + count * 12 > end) throw Error("Truncated switch tree");
     const nodes = r.list(count, () => {
-      const offset = r.pos,
-        o = r.fields("key:id"),
+      const o = r.fields("key:id"),
         v = r.bytes.readUInt32LE(r.pos),
         i = v & 65535,
         c = v >>> 16;
       Object.assign(
         o,
         d === depth ||
-          i > length / 12 ||
-          c > length / 12 ||
-          offset + c * 12 > end
+          i === 0 ||
+          c === 0 ||
+          i + c > maxNodes
           ? r.fields("audioNodeId:id")
           : r.fields("children.uIdx:u16 children.uCount:u16"),
       );
@@ -521,8 +524,9 @@ export function parseObject(type, bytes, bank) {
       rtpc(r, n);
     } else if (type === 16 || type === 17) {
       const plugin = r.u32(),
-        size = r.u32();
-      if (size && [0x00640002, 0x00650002].includes(plugin))
+        size = r.u32(),
+        need = plugin === 0x00640002 ? 12 : 4;
+      if (size >= need && [0x00640002, 0x00650002].includes(plugin))
         n.fDuration = floating(
           r.bytes.readFloatLE(r.pos + (plugin === 0x00640002 ? 8 : 0)),
         );
@@ -593,23 +597,29 @@ export function scanBank(
 ) {
   let index, data, dataEnd;
   for (let p = 0; p < bytes.length;) {
+    if (p + 8 > bytes.length) throw Error("Invalid soundbank chunk");
     const tag = bytes.toString("ascii", p, p + 4),
       start = p + 8,
       end = start + bytes.readUInt32LE(p + 4);
     if (end > bytes.length) throw Error("Invalid soundbank chunk");
     onChunk?.({ tag, offset: start, length: end - start });
-    if (tag === "BKHD" && parseHierarchy && bytes.readUInt32LE(start) !== 154)
-      throw Error(
-        "Unsupported Wwise bank version " + bytes.readUInt32LE(start),
-      );
+    if (tag === "BKHD" && parseHierarchy) {
+      if (end - start < 4) throw Error("Invalid soundbank header");
+      if (bytes.readUInt32LE(start) !== 154)
+        throw Error(
+          "Unsupported Wwise bank version " + bytes.readUInt32LE(start),
+        );
+    }
     if (tag === "STMG" && onSettings)
       onSettings(parseSettings(bytes.subarray(start, end)));
     if (tag === "DIDX") index = bytes.subarray(start, end);
     if (tag === "DATA") [data, dataEnd] = [start, end];
     if (tag === "HIRC" && onObject) {
+      if (end - start < 4) throw Error("Invalid HIRC chunk");
       for (let j = start + 4; j < end;) {
+        if (j + 5 > end) throw Error("Invalid HIRC object size");
         const size = bytes.readUInt32LE(j + 1);
-        if (j + 5 + size > end) throw Error("Invalid HIRC object size");
+        if (size < 4 || j + 5 + size > end) throw Error("Invalid HIRC object size");
         onObject(bytes[j], bytes.subarray(j + 5, j + 5 + size), j + 5);
         j += 5 + size;
       }

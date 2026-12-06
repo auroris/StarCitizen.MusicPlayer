@@ -370,12 +370,16 @@ function takes(
 }
 
 // The listener moved a state or game parameter. Playing layers follow it on
-// their own; a switch track that lands on another take needs a restart.
+// their own; a switch track that lands on another take needs a restart (or a
+// desk/timeline refresh while paused so the new take is shown right away).
 function applyGameSync(next, redraw = false) {
   player.gameSync(next);
-  applyMix(draft.custom);
+  const takesChanged = applyMix(draft.custom);
   if (redraw) render();
-  else refreshLayerLevels();
+  else {
+    if (takesChanged && !(player.current || busy)) refreshTakesViews();
+    refreshLayerLevels();
+  }
 }
 
 function currentMix() {
@@ -429,9 +433,10 @@ function applyMix(mode = true) {
   variants = next;
   if (changed && (player.current || busy)) {
     play(elapsed()).catch((e) => status(e.message));
-    return;
+    return true;
   }
   player.mix(currentMix());
+  return changed;
 }
 
 const layerDisplays = new Map();
@@ -475,6 +480,13 @@ function strip(label, track, id) {
         },
     onLevel: (v) => {
       setLevel(draft, id, v);
+      applyMix();
+      syncMode();
+      refreshLayerLevels();
+    },
+    onReset: () => {
+      if (!draft.custom) return;
+      setLevel(draft, id, undefined);
       applyMix();
       syncMode();
       refreshLayerLevels();
@@ -714,6 +726,64 @@ function buildMixBar() {
   });
 }
 
+function buildDesk() {
+  layerDisplays.clear();
+  const desk = el("div", "", "mix-desk");
+  segment.tracks.forEach((t, i) => desk.append(strip("L" + (i + 1), t, t.id)));
+  desk.append(strip("Master", null, null));
+  return desk;
+}
+
+function buildTimeline() {
+  return renderTimeline({
+    audioAvailable,
+    segment,
+    media,
+    variants,
+    name: selected.name,
+    position: elapsed(),
+    open: timelineOpen,
+    onToggleOpen: (open) => {
+      timelineOpen = open;
+      render();
+    },
+    onSeek: seekTo,
+    listen,
+    loop: async (id) => {
+      stop();
+      const run = activeRun;
+      busy = true;
+      render();
+      try {
+        await player.loop(id, currentMix());
+      } finally {
+        if (run === activeRun) {
+          busy = false;
+          render();
+        }
+      }
+      if (run !== activeRun) return;
+      status("Looping " + id);
+    },
+  });
+}
+
+function refreshTakesViews() {
+  if (!selected || !segment) return;
+  const currentDesk = $("#detail .mix-desk");
+  const mixLeft = currentDesk?.scrollLeft ?? 0;
+  if (currentDesk) {
+    const nextDesk = buildDesk();
+    currentDesk.replaceWith(nextDesk);
+    if (mixLeft) {
+      void nextDesk.offsetWidth;
+      nextDesk.scrollLeft = mixLeft;
+    }
+  }
+  const currentTimeline = $("#detail .timeline-section");
+  if (currentTimeline) currentTimeline.replaceWith(buildTimeline());
+}
+
 function refreshMixBar() {
   if (!selected || !segment) return;
   const current = $("#detail .mix-section");
@@ -823,51 +893,13 @@ function render() {
       sync: player.sync,
       baseline: impliedFor(segment.id, baseline) ?? baseline,
       onChange: applyGameSync,
-      onPlayInMusicLogic: live?.conductor?.libraryStart(segment.id, player.sync)
-        ? live.playFromLibrary : null,
+      onPlayInMusicLogic: live?.playFromLibrary ?? null,
+      canPlayInMusicLogic: (sync) =>
+        Boolean(live?.conductor?.libraryStart(segment.id, sync)),
     });
     if (gameState) frag.append(gameState);
 
-    const desk = el("div", "", "mix-desk");
-    segment.tracks.forEach((t, i) =>
-      desk.append(strip("L" + (i + 1), t, t.id)),
-    );
-    desk.append(strip("Master", null, null));
-    frag.append(desk);
-
-    frag.append(
-      renderTimeline({
-        audioAvailable,
-        segment,
-        media,
-        variants,
-        name: selected.name,
-        position: elapsed(),
-        open: timelineOpen,
-        onToggleOpen: (open) => {
-          timelineOpen = open;
-          render();
-        },
-        onSeek: seekTo,
-        listen,
-        loop: async (id) => {
-          stop();
-          const run = activeRun;
-          busy = true;
-          render();
-          try {
-            await player.loop(id, currentMix());
-          } finally {
-            if (run === activeRun) {
-              busy = false;
-              render();
-            }
-          }
-          if (run !== activeRun) return;
-          status("Looping " + id);
-        },
-      }),
-    );
+    frag.append(buildDesk(), buildTimeline());
   }
 
   panel.replaceChildren(frag);
@@ -1137,22 +1169,23 @@ function setupShortcuts(toggleSidebar) {
   window.addEventListener("keydown", (e) => {
     // The Library's keys belong to the Library; Music Logic has its own.
     if (liveMode) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+    const dialogOpen = Boolean(document.querySelector("dialog[open]"));
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !dialogOpen) {
       e.preventDefault();
       toggleSidebar();
       return;
     }
-    if (e.altKey && e.key === "ArrowLeft" && navHistory.canBack()) {
+    if (e.altKey && e.key === "ArrowLeft" && !dialogOpen && navHistory.canBack()) {
       e.preventDefault();
       navigateHistory(-1);
       return;
     }
-    if (e.altKey && e.key === "ArrowRight" && navHistory.canForward()) {
+    if (e.altKey && e.key === "ArrowRight" && !dialogOpen && navHistory.canForward()) {
       e.preventDefault();
       navigateHistory(1);
       return;
     }
-    if (e.key === "Escape" && paneOpen && !document.querySelector("dialog[open]")) {
+    if (e.key === "Escape" && paneOpen && !dialogOpen) {
       e.preventDefault();
       closeVersionsPane();
       return;
@@ -1161,13 +1194,16 @@ function setupShortcuts(toggleSidebar) {
       tag = active?.tagName;
     if (
       e.repeat ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
       typingTarget(active) ||
-      document.querySelector("dialog[open]")
+      dialogOpen
     )
       return;
     if (e.code === "Space" && selected && audioAvailable) {
-      // Space belongs to a focused button, track or version row, or slider.
-      if (tag === "BUTTON" || tag === "INPUT") return;
+      // Space belongs to a focused button, summary, track or version row, or slider.
+      if (tag === "BUTTON" || tag === "INPUT" || tag === "SUMMARY") return;
       e.preventDefault();
       if (player.loopVoice || audition) stop();
       else if (player.current || busy) pause();
@@ -1272,10 +1308,11 @@ async function init() {
     if (loop) {
       const { loopStart, loopEnd } = loop.sources[0];
       const age = player.ctx.currentTime - loop.start;
+      const span = loopEnd - loopStart;
       dt =
-        age < loopEnd
+        age < loopEnd || !(span > 0)
           ? age
-          : loopStart + ((age - loopEnd) % (loopEnd - loopStart));
+          : loopStart + ((age - loopEnd) % span);
     }
     const seek = $("#seek"),
       time = $(".time");

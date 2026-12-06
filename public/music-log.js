@@ -13,13 +13,15 @@ function check(condition) {
   if (!condition) throw Error("Invalid or incompatible Music Logic log.");
 }
 
+const MAX_CURSOR_COUNT = 10000;
+
 // Checkpoint references are resolved before replacing the open session.
 function validController(points, c, entryIndex) {
   if (points === undefined) return true;
   const node = (id) => string(id) && Object.hasOwn(c.nodes, id);
   const segment = (id) => c.segments.has(id);
   const cursor = (v) => v == null || (object(v) && object(v.spec) && node(v.spec.target)
-    && string(v.spec.key) && count(v.count) && v.count <= 1000000);
+    && string(v.spec.key) && count(v.count) && v.count <= MAX_CURSOR_COUNT);
   function lane(s) {
     if (!object(s) || !node(s.root) || !Array.isArray(s.items)) return false;
     if ((s.lastExits !== undefined && !pairs(s.lastExits, finite))
@@ -39,10 +41,12 @@ function validController(points, c, entryIndex) {
       && every(i.points, (p) => Array.isArray(p) && finite(p[0]) && finite(p[1])))) return false;
     const p = s.pending;
     return p == null || (object(p) && cursor(p.cursor) && ref(p.source)
+      && (p.sync == null || string(p.sync))
+      && (p.historyIndex == null || p.historyIndex === -1 || count(p.historyIndex))
       && finite(p.boundary) && finite(p.start) && every(p.items, (id) => ids.has(id))
       && (!p.target || (node(p.target) && segment(p.dest) && node(p.ruleSource)
         && segment(p.ruleDest) && p.items.length > 0))
-      && (!p.bridge || (segment(p.bridge) && p.items.length === 2)));
+      && (!p.bridge || (Boolean(p.target) && segment(p.bridge) && p.items.length === 2)));
   }
   return every(points, (p) => object(p) && finite(p.at) && object(p.state)
     && pairs(p.state.sequences, count) && every(p.state.lanes, lane)
@@ -95,7 +99,7 @@ export function readMusicLog(text, c) {
       && every(r.ahead, segment) && takes(r.takes)
       && (r.cursor === null || (object(r.cursor) && object(r.cursor.spec)
         && node(r.cursor.spec.target) && string(r.cursor.spec.key) && count(r.cursor.count)
-        && r.cursor.count <= 1000000)));
+        && r.cursor.count <= MAX_CURSOR_COUNT)));
     check(pairs(e.records, (v) => object(v) && segment(v.segmentId) && sync(v.sync) && takes(v.takes)
       && [v.rel, v.offset, v.stop].every(finite) && every(v.points, (p) =>
         Array.isArray(p) && finite(p[0]) && finite(p[1]))));

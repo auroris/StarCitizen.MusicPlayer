@@ -1,5 +1,6 @@
 // DataCore stores structure definitions, typed value pools, then instances.
 export function musicRecords(b) {
+  if (b.length < 120) throw Error("Unsupported DataCore layout");
   const u16 = (p) => b.readUInt16LE(p),
     u32 = (p) => b.readUInt32LE(p),
     s32 = (p) => b.readInt32LE(p);
@@ -26,7 +27,7 @@ export function musicRecords(b) {
     mapBase = propBase + 12 * np + 8 * ne,
     recordBase = mapBase + 8 * nm;
   const pool = {};
-  let values, names, data, recordSize;
+  let values, names, data, recordSize, matched = false;
   for (recordSize of [32, 36]) {
     let off = recordBase + recordSize * nr;
     for (const t of [...types.slice(1, 9), 1, ...types.slice(9)]) {
@@ -36,12 +37,16 @@ export function musicRecords(b) {
     values = off + h[27] * 4;
     names = values + h[28];
     data = names + h[29];
-    if (
-      names < b.length &&
-      /^[A-Za-z_]\w*$/.test(string(names, u32(structBase)))
-    )
-      break;
+    if (names < b.length && structBase + 4 <= b.length) {
+      try {
+        if (/^[A-Za-z_]\w*$/.test(string(names, u32(structBase)))) {
+          matched = true;
+          break;
+        }
+      } catch {}
+    }
   }
+  if (!matched) throw Error("Unsupported DataCore layout");
   const records = new Map(),
     refs = new Map(),
     widths = new Map(),

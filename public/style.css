@@ -371,12 +371,17 @@ button {
   white-space: nowrap;
 }
 
-button:hover:not(:disabled),
+button:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+
 button:focus-visible,
 select:focus-visible,
-input:focus-visible {
+input:focus-visible,
+summary:focus-visible {
   border-color: var(--cyan);
-  outline: none;
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
 }
 
 button:disabled {
@@ -1599,9 +1604,15 @@ dialog {
   border-left-color: var(--line-bright);
 }
 
+.vm-row:has(.vm-row-info:focus-visible),
 .vm-row:focus-visible {
-  outline: none;
+  outline: 2px solid var(--cyan);
+  outline-offset: 1px;
   border-color: var(--cyan);
+}
+
+.vm-row-info:focus-visible {
+  outline: none;
 }
 
 .vm-row.is-selected {
@@ -2444,3 +2455,13 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 .live-conditions[inert] { opacity: 0.6; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

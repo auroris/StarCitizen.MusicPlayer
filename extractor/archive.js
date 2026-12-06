@@ -29,9 +29,10 @@ export function unpack(bytes, entry) {
   }
   if (entry.method === 100) {
     // Encrypted frames can have alignment padding after the compressed data.
-    if (entry.encrypted && bytes.readUInt32LE() === 0xfd2fb528) {
+    if (entry.encrypted && bytes.length >= 4 && bytes.readUInt32LE() === 0xfd2fb528) {
       let end = 0;
       do {
+        if (end + 5 > bytes.length) throw Error("Truncated Zstandard frame");
         const descriptor = bytes[end + 4],
           single = Boolean(descriptor & 32);
         end +=
@@ -39,10 +40,13 @@ export function unpack(bytes, entry) {
           (single ? 0 : 1) +
           [0, 1, 2, 4][descriptor & 3] +
           [single ? 1 : 0, 2, 4, 8][descriptor >>> 6];
+        if (end > bytes.length) throw Error("Truncated Zstandard frame");
         let block;
         do {
+          if (end + 3 > bytes.length) throw Error("Truncated Zstandard frame");
           block = bytes.readUIntLE(end, 3);
           end += 3 + (((block >>> 1) & 3) === 1 ? 1 : block >>> 3);
+          if (end > bytes.length) throw Error("Truncated Zstandard frame");
         } while (!(block & 1));
         if (descriptor & 4) end += 4;
         if (end > bytes.length) throw Error("Truncated Zstandard frame");
@@ -56,9 +60,16 @@ export function unpack(bytes, entry) {
   } else if (entry.method !== 0)
     throw Error("Unsupported archive compression " + entry.method);
   if (bytes.length < entry.size) throw Error("Incomplete archive entry");
-  return entry.start === undefined
-    ? bytes.subarray(0, entry.size)
-    : bytes.subarray(entry.start, entry.start + entry.length);
+  if (entry.start === undefined) return bytes.subarray(0, entry.size);
+  if (
+    !Number.isSafeInteger(entry.start) ||
+    !Number.isSafeInteger(entry.length) ||
+    entry.start < 0 ||
+    entry.length < 0 ||
+    entry.start + entry.length > entry.size
+  )
+    throw Error("Invalid archive slice bounds");
+  return bytes.subarray(entry.start, entry.start + entry.length);
 }
 
 // P4K counts the four-byte header in each field length. Standard ZIP
@@ -114,18 +125,21 @@ export class Archive {
       const end = tail.lastIndexOf(Buffer.from([80, 75, 5, 6]));
       if (end < 20 || tail.readUInt32LE(end - 20) !== 0x07064b50)
         throw Error("Missing ZIP64 directory");
-      const header = readAt(
-        this.fd,
-        Number(tail.readBigUInt64LE(end - 12)),
-        56,
-      );
+      const zip64Offset = Number(tail.readBigUInt64LE(end - 12));
+      if (!Number.isSafeInteger(zip64Offset) || zip64Offset + 56 > size)
+        throw Error("Invalid ZIP64 directory bounds");
+      const header = readAt(this.fd, zip64Offset, 56);
       if (header.readUInt32LE() !== 0x06064b50)
         throw Error("Invalid ZIP64 directory");
-      const dir = readAt(
-        this.fd,
-        Number(header.readBigUInt64LE(48)),
-        Number(header.readBigUInt64LE(40)),
-      );
+      const dirLength = Number(header.readBigUInt64LE(40)),
+        dirStart = Number(header.readBigUInt64LE(48));
+      if (
+        !Number.isSafeInteger(dirStart) ||
+        !Number.isSafeInteger(dirLength) ||
+        dirStart + dirLength > size
+      )
+        throw Error("Invalid archive directory bounds");
+      const dir = readAt(this.fd, dirStart, dirLength);
       this.files = new Map();
       for (let p = 0; p < dir.length; ) {
         if (p + 46 > dir.length) throw Error("Truncated archive directory");
@@ -179,6 +193,9 @@ export class Archive {
     return unpack(readAt(this.fd, e.offset, e.packed), e);
   }
   close() {
-    fs.closeSync(this.fd);
+    if (this.fd == null) return;
+    const fd = this.fd;
+    this.fd = null;
+    fs.closeSync(fd);
   }
 }

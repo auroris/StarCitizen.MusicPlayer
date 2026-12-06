@@ -525,18 +525,15 @@ export class Conductor {
     }
   }
   async pause() {
-    if (this.phase !== "playing") {
-      if (this.transitioning) {
-        this.transportGen++;
-        this.transitioning = false;
-        await this.player.ctx?.suspend?.();
-      }
-      return;
+    if (this.phase !== "playing" && !this.transitioning) return;
+    const gen = ++this.transportGen;
+    this.transitioning = true;
+    if (this.phase === "playing") this.phase = "paused";
+    try {
+      await this.player.ctx?.suspend?.();
+    } finally {
+      if (gen === this.transportGen) this.transitioning = false;
     }
-    this.transportGen++;
-    this.transitioning = false;
-    this.phase = "paused";
-    await this.player.ctx?.suspend?.();
   }
   stop() {
     if (this.phase === "setup") return;
@@ -547,8 +544,9 @@ export class Conductor {
       seconds: 0,
     };
     this.halt();
-    this.player.ctx?.resume?.();
+    Promise.resolve(this.player.ctx?.resume?.()).catch(() => {});
     this.phase = "stopped";
+    this.finishedAt = null;
     this.pendingSeek = { index: at.index, seconds: 0 };
   }
   // Clears the log back to the situation the listener set.
@@ -557,7 +555,7 @@ export class Conductor {
     this.transportGen++;
     this.transitioning = false;
     this.halt();
-    this.player.ctx?.resume?.();
+    Promise.resolve(this.player.ctx?.resume?.()).catch(() => {});
     this.entries = [];
     this.index = -1;
     this.pendingSeek = null;
@@ -848,7 +846,8 @@ export class Conductor {
         const entry = cues(segment).entry / 1000;
         const earliest = Math.max(host.entryAt, this.now + MARGIN + entry);
         const point = this.syncPoint(lane, {
-          sync: rule.SyncPlayAt.label, filter: +rule.uCueFilterHash ? rule.uCueFilterHash : null,
+          sync: rule.SyncPlayAt?.label ?? "Immediate",
+          filter: +rule.uCueFilterHash ? rule.uCueFilterHash : null,
         }, earliest, [host]);
         const limit = host === lane.cur && lane.pending
           ? Math.min(host.exitAt, lane.pending.boundary.at) : host.exitAt;
@@ -897,6 +896,7 @@ export class Conductor {
       const loads = [
         ...lane.items.filter((i) => !i.committed).map((i) => [i, i.load]),
         ...(lane.pending?.items ?? []).map((i) => [i, i.load]),
+        ...(lane.floating ? [[lane.floating, lane.floating.load]] : []),
       ];
       for (const [item, load] of loads) {
         if (!load?.takes) continue;
@@ -1405,6 +1405,8 @@ export class Conductor {
         at = [item.barAt, item.exitAt, ...item.marks.map((m) => m.at)]
           .filter((t) => t >= lo - 1e-6)
           .sort((x, y) => x - y)[0];
+      else if (p.sync === "EntryMarker")
+        at = item.barAt >= lo - 1e-6 ? item.barAt : null;
       else if (p.sync === "NextUserMarker") {
         cue = item.marks.find(
           (m) =>
@@ -2066,8 +2068,16 @@ export class Conductor {
       e.changes = undefined;
       e.history = undefined;
       e.heardTo = 0;
+      delete e.endPos;
+      delete e.after;
+      this.finishedAt = null;
       if (this.phase === "playing") this.resume(index, 0);
-      else this.pendingSeek = { index, seconds: 0 };
+      else {
+        this.index = index;
+        this.pendingSeek = { index, seconds: 0 };
+        this.sync = this.stateAt(e, 0);
+        this.player.sync = this.sync;
+      }
       return;
     }
     if (index !== this.index || this.phase !== "playing") return;
@@ -2268,12 +2278,13 @@ export class Conductor {
       const r = new Renderer(this.media, this.nodes);
       r.settings = this.settings;
       r.ctx = ctx;
-      // Audio already decoded for live playback is reused.
+      // Audio already decoded for live playback is reused when its rate matches.
       const own = r.buffer?.bind(r);
-      r.buffer = async (path) =>
-        this.player.buffers?.get(path) ??
-        this.warm.pinned.get(path) ??
-        own(path);
+      const cached = (path) => {
+        const b = this.player.buffers?.get(path) ?? this.warm.pinned.get(path);
+        return b && (!b.sampleRate || b.sampleRate === rate) ? b : null;
+      };
+      r.buffer = async (path) => cached(path) ?? own(path);
       for (const item of items) {
         const segment = this.segments.get(item.segmentId);
         if (!segment) throw Error("Missing recorded segment " + item.segmentId);

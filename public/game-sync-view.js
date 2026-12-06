@@ -8,17 +8,31 @@ const trim = (value) => String(Number(value.toPrecision(4)));
 // groups and game parameters. Returns null when nothing reaches the segment.
 export function gameSyncView(
   segment,
-  { nodes, settings, sync, baseline, custom, onChange, onPlayInMusicLogic },
+  {
+    nodes,
+    settings,
+    sync,
+    baseline,
+    custom,
+    onChange,
+    onPlayInMusicLogic,
+    canPlayInMusicLogic = () => Boolean(onPlayInMusicLogic),
+  },
 ) {
   const { groups, parameters } = syncControls(segment, nodes, settings);
   const hasControls = groups.length || parameters.length;
-  if (!hasControls && !onPlayInMusicLogic) return null;
+  const canPlay = () => Boolean(onPlayInMusicLogic && canPlayInMusicLogic(current));
+  if (!hasControls && !canPlay()) return null;
   let current = sync;
   const panel = el("div", "", "game-sync"),
     note = el("span", "", "game-sync-note");
   note.hidden = Boolean(custom);
+  const playLiveBtn = onPlayInMusicLogic
+    ? button("Play in Music Logic", onPlayInMusicLogic)
+    : null;
   const playing = (segment.tracks ?? []).filter((t) => t.clips.length);
   function describe() {
+    if (playLiveBtn) playLiveBtn.hidden = !canPlay();
     const lineage = ancestors(segment.id, nodes).reduce(
       (sum, id) => sum + syncDb(id, nodes, current, settings),
       0,
@@ -55,7 +69,7 @@ export function gameSyncView(
   reset.title = "Return every state and parameter to where the game starts";
   head.append(title, note);
   if (hasControls) head.append(reset);
-  if (onPlayInMusicLogic) head.append(button("Play in Music Logic", onPlayInMusicLogic));
+  if (playLiveBtn) head.append(playLiveBtn);
   panel.append(head);
   const fields = el("div", "", "game-sync-fields");
   for (const group of groups) {

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  isMixDirty,
   reassignLayer,
   setLevel,
   setTake,
@@ -62,4 +63,18 @@ test("seeking during playback restarts at the requested offset; a paused seek ju
   cursor.seek(12, true, (at) => starts.push(at));
   assert.deepEqual(starts, [12]);
   assert.equal(cursor.elapsed({ start: 30, offset: 12 }, 32), 14);
+});
+
+test("clearing a level override removes it from the draft so the mix is no longer dirty", () => {
+  const draft = { levels: {}, takes: {}, mutes: [], master: 0, custom: true };
+  setLevel(draft, "layer", -6);
+  assert.equal(isMixDirty(draft, null), true);
+  setLevel(draft, "layer", undefined);
+  assert.deepEqual(draft.levels, {});
+  assert.equal(isMixDirty(draft, null), false);
+  setLevel(draft, null, 3);
+  assert.equal(isMixDirty(draft, null), true);
+  setLevel(draft, null, undefined);
+  assert.equal(draft.master, 0);
+  assert.equal(isMixDirty(draft, null), false);
 });

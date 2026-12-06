@@ -1734,3 +1734,83 @@ test("seeking forward inside the heard part keeps delayed changes as heard", asy
   assert.equal(resumed.length, 1);
   assert.ok(resumed[0].offset > 1, "the sounding stinger resumes part-way, not from its start");
 });
+
+test("stop clears natural finish state so picking afterwards restarts the entry", async () => {
+  const { c, run } = await setup((w) => {
+    w.segments.get("a1").durationMs = 15000;
+    w.nodes.PA.pPlayList = { AkMusicRanSeqPlaylistItem: {
+      SegmentID: "0", NumChildren: "1", eRSType: { label: "ContinuousSequence" },
+      Loop: "0", pPlayList: { AkMusicRanSeqPlaylistItem: { SegmentID: "a1", NumChildren: "0", Loop: "1" } },
+    } };
+  });
+  run(16);
+  assert.equal(c.phase, "stopped");
+  assert.equal(c.finishedAt, 0);
+  c.stop();
+  assert.equal(c.finishedAt, null);
+  c.choose(0, "carry");
+  assert.equal(c.entries.length, 1);
+  assert.equal(c.phase, "stopped");
+});
+
+test("paused pick on an earlier entry updates sync, index and clears stale end metadata", async () => {
+  const { c, run } = await setup();
+  run(12);
+  assert.equal(c.entries.length, 2);
+  await c.pause();
+  const entry0Sync = structuredClone(c.entries[0].record.sync);
+  c.choose(0, "G=B");
+  assert.equal(c.entries.length, 1);
+  assert.equal(c.index, 0);
+  assert.equal(c.entries[0].endPos, undefined);
+  assert.equal(c.entries[0].after, undefined);
+  assert.deepEqual(c.sync, entry0Sync);
+});
+
+test("music log validation rejects malformed pending sync, historyIndex, bridge and oversized cursor counts", async () => {
+  const { c, run } = await setup();
+  run(2);
+  const base = JSON.parse(c.saveLog());
+  const badCount = structuredClone(base);
+  badCount.entries[0].record.cursor.count = 10001;
+  assert.throws(() => c.loadLog(JSON.stringify(badCount)), /Invalid or incompatible/);
+
+  const badHistory = structuredClone(base);
+  const lane = badHistory.entries[0].controller[0].state.lanes[0];
+  lane.pending = {
+    sync: 123,
+    historyIndex: "toString",
+    boundary: 1,
+    start: 1,
+    items: [],
+  };
+  assert.throws(() => c.loadLog(JSON.stringify(badHistory)), /Invalid or incompatible/);
+});
+
+test("offline render skips cached live AudioBuffers with a different sampleRate", async () => {
+  const { c, run, player } = await setup();
+  run(2);
+  let decoded = 0;
+  player.buffers = new Map([["a1.wav", { sampleRate: 44100, duration: 10 }]]);
+  class FakeRenderer extends Object {
+    constructor() { super(); }
+    async buffer(path) {
+      decoded++;
+      return { sampleRate: 48000, duration: 10, path };
+    }
+    async prepare(segment) {
+      await this.buffer("a1.wav");
+      return { segment };
+    }
+    schedule() {
+      return { master: { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} } } };
+    }
+  }
+  class FakeOfflineContext {
+    async startRendering() {
+      return { getChannelData: () => new Float32Array(4) };
+    }
+  }
+  await c.render({ Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
+  assert.equal(decoded, 1);
+});

@@ -137,9 +137,12 @@ export function renderVersionManager(els, state, handlers) {
         (isBaseline ? " is-baseline" : ""),
     );
     row.dataset.versionId = entry.id;
-    row.setAttribute("role", "radio");
-    row.setAttribute("aria-checked", String(isSelected));
-    row.tabIndex = isSelected || (!selectedEntry && index === 0) ? 0 : -1;
+
+    const info = el("div", "", "vm-row-info");
+    info.setAttribute("role", "radio");
+    info.setAttribute("aria-checked", String(isSelected));
+    info.setAttribute("aria-label", `${entry.channel} ${entry.build}`);
+    info.tabIndex = isSelected || (!selectedEntry && index === 0) ? 0 : -1;
 
     row.addEventListener("click", (event) => {
       if (event.target.closest("button")) return;
@@ -149,8 +152,7 @@ export function renderVersionManager(els, state, handlers) {
       if (event.target.closest("button")) return;
       handlers.onActivate(entry.id);
     });
-    row.addEventListener("keydown", (event) => {
-      if (event.target.closest("button")) return;
+    info.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         handlers.onSelect(entry.id);
@@ -161,11 +163,10 @@ export function renderVersionManager(els, state, handlers) {
           entries.length;
         const nextId = entries[nextIdx].id;
         handlers.onSelect(nextId);
-        els.list.children[nextIdx]?.focus();
+        els.list.children[nextIdx]?.querySelector('[role="radio"]')?.focus();
       }
     });
 
-    const info = el("div", "", "vm-row-info");
     const top = el("div", "", "vm-row-top");
     top.append(
       el("span", "", "vm-radio"),

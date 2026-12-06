@@ -340,6 +340,12 @@ export class Player {
     this.stop();
     const gen = this.generation,
       media = this.media[id];
+    if (!media?.audio || !media.loopingInfo || !(media.sampleRate > 0))
+      throw Error("Looping metadata is unavailable for this recording.");
+    const loopStart = media.loopingInfo.start / media.sampleRate,
+      loopEnd = media.loopingInfo.end / media.sampleRate;
+    if (!Number.isFinite(loopStart) || !Number.isFinite(loopEnd) || loopEnd <= loopStart)
+      throw Error("Invalid loop range for this recording.");
     await this.activate();
     const buffer = await this.buffer(media.audio);
     if (gen !== this.generation) return;
@@ -347,8 +353,8 @@ export class Player {
       master = this.ctx.createGain();
     s.buffer = buffer;
     s.loop = true;
-    s.loopStart = media.loopingInfo.start / media.sampleRate;
-    s.loopEnd = media.loopingInfo.end / media.sampleRate;
+    s.loopStart = loopStart;
+    s.loopEnd = loopEnd;
     master.gain.value = amplitude(mix.master ?? 0);
     s.connect(master).connect(this.outputBus());
     s.start();

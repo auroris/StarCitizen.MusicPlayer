@@ -664,6 +664,40 @@ test("the initial sync includes what the silent controller's opening cues set", 
   });
 });
 
+test("initialSync converges on parameter-driven switches without double-applying offset parameters", () => {
+  const segs = new Map([
+    ["c1", { id: "c1", tracks: [{ clips: [
+      { sourceID: "1", fPlayAt: "0" },
+      { sourceID: "0", eventID: "BUMP", fPlayAt: "0" },
+    ] }] }],
+    ["c2", { id: "c2", tracks: [{ clips: [
+      { sourceID: "1", fPlayAt: "0" },
+      { sourceID: "0", eventID: "SETDONE", fPlayAt: "0" },
+    ] }] }],
+  ]);
+  const nodes = {
+    START: { type: "CAkEvent", actions: ["playCtrl"] },
+    playCtrl: { type: "CAkActionPlay", action: { idExt: "CTRL" } },
+    BUMP: { type: "CAkEvent", actions: ["bumpParam"] },
+    bumpParam: { type: "CAkActionSetGameParameter", action: {
+      idExt: "P", base: "10", eValueMeaning: { label: "Offset" },
+    } },
+    SETDONE: { type: "CAkEvent", actions: ["setDone"] },
+    setDone: { type: "CAkActionSetState", action: { ulStateGroupID: "GDONE", ulTargetStateID: "YES" } },
+    CTRL: sw(["GPARAM"], [["LOW", "c1"], ["HIGH", "c2"]]),
+    c1: { type: "CAkMusicSegment" },
+    c2: { type: "CAkMusicSegment" },
+  };
+  const settings = {
+    parameters: { P: 0 },
+    switchGroups: { GPARAM: { parameter: "P", points: [[0, "LOW"], [10, "HIGH"]] } },
+  };
+  assert.deepEqual(initialSync("START", nodes, segs, media, settings), {
+    groups: { GDONE: "YES" },
+    parameters: { P: 10 },
+  });
+});
+
 test("start events are the named events that play a music switch container", () => {
   const nodes = game();
   nodes.GLOBAL = { type: "CAkEvent", actions: ["p1"] };

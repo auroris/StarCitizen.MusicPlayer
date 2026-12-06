@@ -13,15 +13,15 @@ npm ci
 npm run desktop
 ```
 
-Open **Manage versions** and choose **Add installation**, then pick the folder containing `Data.p4k`. The player remembers your selection. Electron indexes the installed archive in a JavaScript worker. The first desktop launch may download Electron itself. Once Electron and the decoder are installed, indexing and playback work offline. The indexing bar uses soundbank and recording counts when available and estimates progress during other stages. Keep the game install available during indexing and playback.
+Open **Manage versions** and choose **Add install**, then pick the folder containing `Data.p4k`. The player remembers your selection. Electron indexes the installed archive in a JavaScript worker. The first desktop launch from source may download Electron itself. Once Electron and the decoder are installed, indexing and playback work offline. The indexing bar uses soundbank and recording counts when available and estimates progress during other stages. Keep the game install available during indexing and playback.
 
-The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. After a successful update, the player keeps the previous index for that installation and selects it under **Compare with** in the Library. **Added only** shows new cues and cues containing newly indexed recordings. Hover over a recording count to see the recording IDs.
+The app stores the cue graph, recording metadata and archive offsets in Electron's **IndexedDB**. At launch it checks the install path, build ID, archive size and a hash of the archive directory. A matching installation reuses the index. After a successful update, the player keeps the previous index for that installation and compares against it in the Library. **Added only** shows new cues and cues containing newly indexed recordings. Hover over a recording count to see the recording IDs.
 
-**Manage versions** lists every indexed or imported build. Select a Library version and an optional comparison, then choose **Open Library**. You can browse and compare saved builds after removing their installations. Playback requires the matching game archive.
+**Manage versions** lists every indexed or imported build. Select a Library version and an optional comparison baseline (**Compare**), then open it or apply the comparison. You can browse and compare saved builds after removing their installations. Playback requires the matching game archive.
 
-**Export selected index** saves the selected build as a single JSON file. **Import index** adds the file to the local database and selects it in the dialog. The current Library stays open until you choose **Open Library**. For playback, the app checks the saved recording offsets against a digest from local indexing. If the digest is missing or differs, it rebuilds the index from the installation. The [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json) can be imported for comparison.
+Each saved build has an **Export** button that saves it as a single JSON file. **Import index** (or dropping a `.json` file onto the dialog) adds the file to the local database and selects it. The current Library stays open until you open the selected version. For playback, the app checks the saved recording offsets against a digest from local indexing. If the digest is missing or differs, it rebuilds the index from the installation. The [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json) can be imported for comparison.
 
-Playing a cue reads the selected recordings from `Data.p4k` and decodes them to PCM WAV on demand. Recently used audio is retained in memory. Downloading the original decoded recording in desktop mode saves WAV, or Ogg for a standalone jukebox recording. The Windows desktop player currently runs from the checkout.
+Playing a cue reads the selected recordings from `Data.p4k` and decodes them to PCM WAV on demand. Recently used audio is retained in memory. Downloading the original decoded recording in desktop mode saves WAV, or Ogg for a standalone jukebox recording.
 
 ## Browser player from an exported catalog
 
@@ -54,7 +54,7 @@ The install path must directly contain Data.p4k. For a build comparison, pass a 
 
 Search the cue library or choose a location. Each entry opens with a playable default. An entry an event plays directly carries that event's name. Most in-game music instead sits in one large hierarchy that the game steers with switches, so those entries are named for the switch values that lead to them, such as "Nyx System · Prelude · Mission Complete · Combat". Events that point to the same playback structure share an entry, and the location filter includes locations found through those aliases and switch values. Unnamed music is also available. Some Wwise music objects are game logic: timers built from silent recordings that set states such as combat intensity. Segments and sounds with nothing but silence are left out of the library.
 
-Choose a **Variation** or **Shuffle variations** to hear another rendition. Some layers also offer alternate takes. During playback, selecting a variation starts the chosen rendition from the beginning. While paused, selecting a variation leaves it ready to play. These are listener-selected previews of recovered arrangements.
+Choose a version in the toolbar (or open the docked **Versions** pane to search, filter, or browse cues sharing recordings) or click **Shuffle** to hear another rendition. Use `[` and `]` to step between versions. Some layers also offer alternate takes. During playback, selecting a version starts the chosen rendition from the beginning. While paused, selecting a version leaves it ready to play. These are listener-selected previews of recovered arrangements.
 
 Use the transport to pause or seek. **Original** reconstructs the authored clips, static voice levels and inherited gain. Clip volume and fade envelopes follow their catalog points and curve shapes, and a clip stretched beyond its recording repeats it.
 
@@ -62,9 +62,9 @@ Wwise does not fix the mix when a cue starts. The game keeps moving it through s
 
 Filters, pitch and playback-speed changes, bus processing and effects are not reproduced, so the in-game result can still differ.
 
-The mixing desk shows layer levels and stereo master output. Touching a fader, mute, solo or take switches to **My mix**. Switch between Original and My mix at the same position. Double-click a gain fader to restore its original level. Multiple solos can be active. **Save as variation** stores the base segment, chosen takes, levels and mutes in a separate local IndexedDB database. Solo is audition-only. Recall a named mix under **My variations**. Browser and desktop profiles keep separate collections.
+The mixing desk shows layer levels and stereo master output. Touching a fader, mute, solo or take switches to **Custom**. Switch between **Original** and **Custom** at the same position. Right-click a gain fader for `0.0 dB`, or double-click it (or click its dB readout) to restore its original level. Multiple solos can be active. **Save mix** stores the base segment, chosen takes, levels and mutes in a separate local IndexedDB database. Solo is audition-only. Saved mixes appear as chips beside the mode toggle. Browser and desktop profiles keep separate collections.
 
-Expand **Parts** for the layer timeline, individual recording auditions and embedded loops.
+Use **Timeline & Clips** below the mixer for the layer timeline, individual recording auditions and embedded loops.
 
 ### Music Logic
 
@@ -83,7 +83,7 @@ While a piece plays, the player decodes the first piece of every option, one rec
 
 Music Logic needs a catalog with game state data; older browser exports show a note instead. Stingers, seeking actions and the game's other sound effects are not played. A switch track keeps the take it started with until its piece ends. Transitions that enter at the source's last exit time start at the entry cue instead, and a jump to a playlist item the catalog lacks starts the playlist from the top. New logs checkpoint the controller playlists, timers, delayed cues and transition boundaries. Seeking or branching restores those schedules relative to the playhead. Logs saved before controller checkpoints restart the silent timers from the recorded game state. A download uses the game state each piece started with; changes in the middle of a piece are not rendered. Everything noted above for Library playback also applies.
 
-Use **Download** beside Play for the selected variation or **Download part** under Parts for a complete recording. Original files retain their decoded format and channels. A cue mix renders one stereo pass at 48 kHz with the current takes, mutes and solo. Downloads support float WAV mixes, MP3 (128/192/320 kbps), Ogg Vorbis (quality 4/7), and Ogg Opus (96/160 kbps). Compressed multichannel exports are mixed to stereo.
+Use **Download** in the transport bar for the selected version or the download icon (`↓`) under **Timeline & Clips** for a complete recording. Original files retain their decoded format and channels. A cue mix renders one stereo pass at 48 kHz with the current takes, mutes and solo. Downloads support float WAV mixes, MP3 (128/192/320 kbps), Ogg Vorbis (quality 4/7), and Ogg Opus (96/160 kbps). Compressed multichannel exports are mixed to stereo.
 
 ## Working on the player
 

@@ -115,8 +115,10 @@ export function restoreScheduler(c, state, entry, origin, seconds, ruleFor, plai
         startAt: origin + p.start, a: found?.a ?? plain.a, b: found?.b ?? plain.b,
         notes: [], boundary: { at: origin + p.boundary, item: source,
           cue: source?.marks.find((m) => m.id === p.cue), fallback: p.fallback },
-        bridge: p.bridge && { segment: c.segments.get(p.bridge),
-          obj: found?.rule?.AkMusicTransitionObject, load: planned[0].load } };
+        bridge: p.bridge && found?.rule?.AkMusicTransitionObject
+          ? { segment: c.segments.get(p.bridge),
+              obj: found.rule.AkMusicTransitionObject, load: planned[0].load }
+          : null };
     }
   }
   c.sequences = new Map(state.sequences);

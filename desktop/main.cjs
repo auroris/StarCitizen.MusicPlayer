@@ -113,8 +113,8 @@ app.whenReady().then(() => {
     icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
     width: 1240,
     height: 840,
+    minWidth: 560,
     ...(process.platform === "win32" && {
-      minWidth: 560,
       titleBarStyle: "hidden",
       titleBarOverlay: { color: "#0d1d29", symbolColor: "#e8f3fa", height: 40 },
     }),
@@ -125,7 +125,7 @@ app.whenReady().then(() => {
       nodeIntegration: false,
     },
   });
-  if (process.platform === "win32") window.removeMenu();
+  if (process.platform !== "darwin") window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(origin + "/")) event.preventDefault();

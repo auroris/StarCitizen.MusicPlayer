@@ -575,21 +575,27 @@ export function initialSync(
     .map((e) => e.id)
     .filter((id) => logicOnly(id, nodes, segmentsById, media));
   // A controller's opening cue can move it to another branch whose own
-  // opening cue then fires, so this settles over a few rounds.
+  // opening cue then fires, so this settles over a few rounds without
+  // re-running the same controller cue twice.
+  const fired = new Set();
   for (let round = 0; round < 8; round++) {
-    const before = JSON.stringify(sync.groups);
+    const before = JSON.stringify(sync);
     for (const id of controllers) {
       const target = resolve(id, nodes, sync, settings).target,
         segment = target && segmentsById.get(firstSegment(target, nodes));
-      for (const cue of eventCues(segment))
-        if (cue.atMs === 0)
-          sync = applyEffects(
-            sync,
-            now(eventEffects(cue.eventId, nodes)),
-            settings,
-          );
+      for (const cue of eventCues(segment)) {
+        if (cue.atMs !== 0) continue;
+        const key = id + "|" + segment.id + "|" + cue.eventId;
+        if (fired.has(key)) continue;
+        fired.add(key);
+        sync = applyEffects(
+          sync,
+          now(eventEffects(cue.eventId, nodes)),
+          settings,
+        );
+      }
     }
-    if (JSON.stringify(sync.groups) === before) break;
+    if (JSON.stringify(sync) === before) break;
   }
   return sync;
 }

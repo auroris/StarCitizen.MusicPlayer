@@ -8,7 +8,8 @@ import path from "node:path";
 import { Archive, entryMetadata, unpack } from "../extractor/archive.js";
 import { parseSoundbank } from "../extractor/soundbanks.js";
 import { inspectWem, indexRecordings } from "../extractor/recordings.js";
-import { scanBank } from "../extractor/bank.js";
+import { scanBank, parseObject } from "../extractor/bank.js";
+import { musicRecords } from "../extractor/datacore.js";
 
 function chunk(tag, payload) {
   const header = Buffer.alloc(8);
@@ -346,4 +347,113 @@ test("the archive build reads a manifest without Data as unknown, like install i
   }
   fs.writeFileSync(manifest, "not json");
   assert.throws(() => archive.build, SyntaxError);
+  archive.close();
+  archive.close();
+});
+
+test("unpack rejects truncated encrypted Zstandard frames and out-of-bounds embedded slices", () => {
+  const encrypt = (plain) => {
+    const padded = Buffer.alloc(Math.ceil(plain.length / 16) * 16);
+    plain.copy(padded);
+    const cipher = createCipheriv(
+      "aes-128-cbc",
+      Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"),
+      Buffer.alloc(16),
+    );
+    cipher.setAutoPadding(false);
+    return Buffer.concat([cipher.update(padded), cipher.final()]);
+  };
+  // Frame magic + descriptor claiming a 4-byte dictionary ID + 8-byte content size, truncated at 16 bytes.
+  const truncated = Buffer.alloc(16);
+  truncated.writeUInt32LE(0xfd2fb528, 0);
+  truncated[4] = 0xc3 | 0x20; // single-segment + 8-byte FCS + 4-byte DID
+  assert.throws(
+    () => unpack(encrypt(truncated), { encrypted: true, method: 100, size: 10 }),
+    /Truncated Zstandard frame/,
+  );
+  const raw = Buffer.from("abcdefghij");
+  assert.throws(
+    () => unpack(raw, { encrypted: false, method: 0, size: 10, start: 8, length: 5 }),
+    /Invalid archive slice bounds/,
+  );
+  assert.throws(
+    () => unpack(raw, { encrypted: false, method: 0, size: 10, start: -1, length: 2 }),
+    /Invalid archive slice bounds/,
+  );
+});
+
+test("scanBank rejects truncated chunks and HIRC objects without RangeError", () => {
+  assert.throws(() => scanBank(Buffer.from("BKHD")), /Invalid soundbank chunk/);
+  assert.throws(
+    () => scanBank(chunk("BKHD", Buffer.alloc(2)), { parseHierarchy: true }),
+    /Invalid soundbank header/,
+  );
+  assert.throws(
+    () => scanBank(chunk("HIRC", Buffer.alloc(2)), { onObject: () => {} }),
+    /Invalid HIRC chunk/,
+  );
+  const badObj = Buffer.alloc(4 + 5 + 2);
+  badObj.writeUInt32LE(1, 0);
+  badObj[4] = 4;
+  badObj.writeUInt32LE(2, 5);
+  assert.throws(
+    () => scanBank(chunk("HIRC", badObj), { onObject: () => {} }),
+    /Invalid HIRC object size/,
+  );
+});
+
+test("switchTree keeps early-terminating leaves with zero or out-of-range node IDs", () => {
+  // Minimal CAkMusicSwitchCntr (type 12) payload up to switchTree:
+  // id(4) + music.skip(1) + base(31) + children(4) + AkMeterInfo(23) + pStingers(4) + pRules(4)
+  const prefix = Buffer.alloc(4 + 1 + 31 + 4 + 23 + 4 + 4);
+  prefix.writeUInt32LE(100, 0);
+  // depth = 2 (two groups), 3 nodes total (root + 2 children at depth 1)
+  const args = Buffer.alloc(1 + 4 + 8 + 2);
+  args.writeUInt32LE(2, 1); // depth = 2
+  args.writeUInt32LE(10, 5);
+  args.writeUInt32LE(20, 9);
+  const nodes = Buffer.alloc(3 * 12);
+  // Node 0 (root): key=0, uIdx=1, uCount=2
+  nodes.writeUInt32LE(0, 0);
+  nodes.writeUInt16LE(1, 4);
+  nodes.writeUInt16LE(2, 6);
+  // Node 1 (depth 1 early leaf with audioNodeId = 0 -> i=0, c=0)
+  nodes.writeUInt32LE(11, 12);
+  nodes.writeUInt32LE(0, 16);
+  // Node 2 (depth 1 early leaf with audioNodeId = (2 << 16) | 2 -> i+c=4 > maxNodes=3)
+  nodes.writeUInt32LE(12, 24);
+  nodes.writeUInt32LE((2 << 16) | 2, 28);
+  const treeHdr = Buffer.alloc(5);
+  treeHdr.writeUInt32LE(nodes.length, 0);
+  const [, parsed] = parseObject(
+    12,
+    Buffer.concat([prefix, args, treeHdr, nodes]),
+    "test",
+  );
+  const children = parsed.AkDecisionTree.pNodes.Node.pNodes.Node;
+  assert.equal(children.length, 2);
+  assert.equal(children[0].audioNodeId, "0");
+  assert.equal(children[1].audioNodeId, String((2 << 16) | 2));
+});
+
+test("musicRecords falls through from 32-byte to 36-byte records when the first probe is out of bounds", () => {
+  // Build a minimal 36-byte-record DataCore with 1 struct, 0 props, 0 enums, 0 maps, 1 record.
+  const header = Buffer.alloc(120);
+  header.writeUInt32LE(1, 16); // ns = 1
+  header.writeUInt32LE(1, 32); // nr = 1
+  const struct = Buffer.alloc(16);
+  struct.writeUInt32LE(0, 0); // name offset 0 into names
+  struct.writeInt32LE(-1, 4); // parent = -1
+  const record = Buffer.alloc(36);
+  record.writeUInt32LE(0, 0); // name offset 0 ("Root")
+  record.writeUInt32LE(0, 4); // source offset 0 ("")
+  const values = Buffer.from([0]);
+  const names = Buffer.from("Root\0");
+  header.writeUInt32LE(values.length, 28 * 4);
+  header.writeUInt32LE(names.length, 29 * 4);
+  // On 32-byte pass, names points 4 bytes early into values+names with garbage/non-identifier;
+  // make struct name offset point near end so 32-byte pass sees non-matching bytes and 36-byte pass succeeds.
+  const dcb = Buffer.concat([header, struct, record, values, names]);
+  assert.deepEqual(musicRecords(dcb), []);
+  assert.throws(() => musicRecords(Buffer.alloc(16)), /Unsupported DataCore layout/);
 });

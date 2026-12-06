@@ -29,7 +29,8 @@ export function mixSettings(draft, custom, solos) {
 }
 
 export function setLevel(draft, id, value) {
-  if (id === null) draft.master = value;
+  if (id === null) draft.master = value ?? 0;
+  else if (value === undefined) delete draft.levels[id];
   else draft.levels[id] = value;
 }
 export function toggleMute(draft, id) {

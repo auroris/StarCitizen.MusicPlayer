@@ -1021,17 +1021,26 @@ export function openSaveVariation({
 }) {
   const dialog = $("#save-mix"),
     heading = $("#save-heading"),
-    input = dialog.querySelector("input");
+    input = dialog.querySelector("input"),
+    submit = dialog.querySelector('button[type="submit"]');
   if (heading) heading.textContent = title;
   input.value = initialName;
   input.setCustomValidity("");
+  if (submit) submit.disabled = false;
+  let saving = false;
   dialog.showModal();
   input.focus();
   input.select();
   dialog.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     const name = input.value.trim();
-    if (!name) return;
+    if (!name) {
+      input.setCustomValidity("Enter a mix name.");
+      input.reportValidity();
+      input.oninput = () => input.setCustomValidity("");
+      return;
+    }
     if (!isCurrent()) {
       dialog.close();
       return;
@@ -1045,12 +1054,17 @@ export function openSaveVariation({
       input.oninput = () => input.setCustomValidity("");
       return;
     }
+    saving = true;
+    if (submit) submit.disabled = true;
     try {
       await save(name, existing);
       dialog.close();
     } catch (err) {
       status(err.message);
       dialog.close();
+    } finally {
+      saving = false;
+      if (submit) submit.disabled = false;
     }
   };
 }
