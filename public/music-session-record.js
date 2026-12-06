@@ -3,19 +3,18 @@
 // history lines from transitions and game-sync changes, the final record of
 // every voice that sounded, and the listener's picks (session marks). The
 // same commands and marks always derive the same record.
-import { RATE } from "./music-engine.js";
+import { RATE, toSeconds as sec } from "./music-engine.js";
 import { groupValue, parameterValue } from "./wwise.js";
 import { choices, groupName, valueName } from "./music-advisor.js";
 import { playlistPieces } from "./music-logic.js";
 import { spaced } from "./library.js";
 import { SYNC_LABEL, decisionPoints, leaveBy } from "./music-session-points.js";
+import { copySync } from "./music-session-sync.js";
 
 export const CONTINUE = "continue",
   FINISH = "finish";
 export const INVALID = "Invalid or incompatible Music Logic log.";
-const sec = (t) => t / RATE;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-const clone = (s) => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });
 const entersMusic = (root) => (n) => n.kind === "pieceEntered" && n.root === root && n.voiceKind === "segment";
 
 export class Record {
@@ -132,7 +131,7 @@ export class Record {
       points: null,
       next: null,
       repeats: false,
-      record: { sync: clone(engine.gameSync()), takes: v?.takes ? { ...v.takes } : null },
+      record: { sync: copySync(engine.gameSync()), takes: v?.takes ? { ...v.takes } : null },
       history: [],
       changes: [],
       pick: null,
@@ -244,15 +243,15 @@ export class Record {
   }
   changed(n, engine) {
     const before = this.sync,
-      after = clone(before);
+      after = copySync(before);
     for (const c of n.changes) {
       const key = c.type === "group" ? "groups" : "parameters";
       if (c.after == null) delete after[key][c.id];
       else after[key][c.id] = c.after;
     }
     this.sync = after;
-    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1).sync = clone(after);
-    else this.syncChanges.push({ at: n.at, sync: clone(after) });
+    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1).sync = copySync(after);
+    else this.syncChanges.push({ at: n.at, sync: copySync(after) });
     const s = this.s,
       e = this.current();
     if (this.live)
@@ -261,8 +260,8 @@ export class Record {
           this.say(s.settings?.stateGroups?.[c.id] ? "state" : "switch", groupName(c.id, s.settings) + " → " + valueName(c.after, c.id, s.settings));
     if (!e) return;
     const seconds = this.secondsAt(e, n.at);
-    if (e.changes.at(-1)?.at === seconds) e.changes.at(-1).sync = clone(after);
-    else e.changes.push({ at: seconds, sync: clone(after) });
+    if (e.changes.at(-1)?.at === seconds) e.changes.at(-1).sync = copySync(after);
+    else e.changes.push({ at: seconds, sync: copySync(after) });
     const cmd = this.command;
     if (cmd?.by === "start" || cmd?.by === "pick") return;
     let source = "Game",

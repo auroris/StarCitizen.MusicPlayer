@@ -13,7 +13,7 @@
 // never changes the simulation: the host gets voice records per playback
 // "epoch" (music-session-voices.js), and only a stall before anything sounds
 // waits for it.
-import { LEAD, MARGIN, RATE, fromMs, fromSeconds } from "./music-engine.js";
+import { LEAD, MARGIN, RATE, fromMs, fromSeconds, toSeconds as sec } from "./music-engine.js";
 import { Catalog } from "./music-engine-catalog.js";
 import { MusicTimeline } from "./music-engine-timeline.js";
 import { MUSIC, SEGMENT, createPlaylist, eventEffects, playlistContains, resolve } from "./music-logic.js";
@@ -32,6 +32,7 @@ import { spaced } from "./library.js";
 import { CONTINUE, FINISH, INVALID, Record } from "./music-session-record.js";
 import { readLog, writeLog } from "./music-session-log.js";
 import { fadeStart, natural, present, shift } from "./music-session-voices.js";
+import { applySync, copySync, diffSync, noChange, sameSync } from "./music-session-sync.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
   SEEDS = 8, // seeds tried for a Library handoff
@@ -45,19 +46,7 @@ const AHEAD = 2 * RATE, // lookahead for loading audio
   UNDOS = 100, // changes that can be taken back
   LOG_SIZE = 400;
 const TIMINGS = ["now", "beat", "bar", "last"];
-const sec = (t) => t / RATE;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-const clone = (s) => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const empty = (d) => !Object.keys(d.groups).length && !Object.keys(d.parameters).length;
-// The changes that turn `from` into `to` (null clears a value).
-function diffSync(from, to) {
-  const out = { groups: {}, parameters: {} };
-  for (const key of ["groups", "parameters"])
-    for (const id of new Set([...Object.keys(from[key]), ...Object.keys(to[key])]))
-      if (from[key][id] !== to[key][id]) out[key][id] = to[key][id] ?? null;
-  return out;
-}
 
 export class MusicSession {
   constructor({ host, nodes, segments, media, events = [], settings = {}, label, random = Math.random, clock, onError = (e) => console.error(e) }) {
@@ -171,22 +160,16 @@ export class MusicSession {
   }
   // The inputs as they will stand once a change still held back is made.
   effective() {
-    const s = this.sync;
-    for (const key of ["groups", "parameters"])
-      for (const [id, v] of Object.entries(this.queued?.diff[key] ?? {})) {
-        if (v == null) delete s[key][id];
-        else s[key][id] = v;
-      }
-    return s;
+    return this.queued ? applySync(this.sync, this.queued.diff) : this.sync;
   }
   setCondition(group, value) {
     this.safely(() => {
       const base = this.effective(),
-        next = clone(base);
+        next = copySync(base);
       if (value) next.groups[group] = value;
       else delete next.groups[group];
       const changed = this.complete(next, [[group, value || undefined]]);
-      if (same(changed, base)) return;
+      if (sameSync(changed, base)) return;
       if (value) this.chosen.groups[group] = value;
       else delete this.chosen.groups[group];
       if (!this.timeline) return void (this.setupState = changed);
@@ -196,13 +179,13 @@ export class MusicSession {
   setParameter(id, value, gesture) {
     this.safely(() => {
       const base = this.effective(),
-        next = clone(base);
+        next = copySync(base);
       if (value == null) delete next.parameters[id];
       else next.parameters[id] = Number(value);
       // A switch driven by this parameter follows it again.
       const driven = (g) => this.settings.switchGroups?.[g]?.parameter === id;
       for (const g of Object.keys(next.groups)) if (driven(g)) delete next.groups[g];
-      if (same(next, base)) return;
+      if (sameSync(next, base)) return;
       if (value == null) delete this.chosen.parameters[id];
       else this.chosen.parameters[id] = Number(value);
       for (const g of Object.keys(this.chosen.groups)) if (driven(g)) delete this.chosen.groups[g];
@@ -292,10 +275,10 @@ export class MusicSession {
       this.transportGen++;
       this.transitioning = false;
       this.startEvent = start.event;
-      this.chosen = clone(start.sync);
+      this.chosen = copySync(start.sync);
       this.setupRoots();
-      this.setupState = clone(start.sync);
-      this.library = { segmentId: start.segmentId, sync: clone(start.sync) };
+      this.setupState = copySync(start.sync);
+      this.library = { segmentId: start.segmentId, sync: copySync(start.sync) };
     }
     if (this.phase !== "setup" || !this.startEvent || this.transitioning) return;
     this.transitioning = true;
@@ -901,7 +884,7 @@ export class MusicSession {
       seed: data.seed,
       handoff: data.handoff,
       floor: data.handoff?.at ?? 0,
-      chosen: clone(data.chosen),
+      chosen: copySync(data.chosen),
       mode: data.mode,
       marks: structuredClone(data.marks),
       head: data.head,
@@ -1065,7 +1048,7 @@ export class MusicSession {
         diff = { groups: {}, parameters: {} };
       for (const key of ["groups", "parameters"])
         for (const [id, value] of Object.entries(want[key])) if ((now[key][id] ?? null) !== value) diff[key][id] = value;
-      if (!empty(diff)) this.apply({ type: "setGameSync", ...diff, by: "input" });
+      if (!noChange(diff)) this.apply({ type: "setGameSync", ...diff, by: "input" });
     } else this.timeline.seek(L.entryAt);
     this.epoch = L.epoch;
   }
@@ -1192,7 +1175,7 @@ export class MusicSession {
 
   // ── What the view shows ────────────────────────────────────────────────
   get sync() {
-    return this.timeline ? this.timeline.engine.gameSync() : clone(this.setupState);
+    return this.timeline ? this.timeline.engine.gameSync() : copySync(this.setupState);
   }
   get entries() {
     return this.record?.entries ?? [];
