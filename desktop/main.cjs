@@ -155,6 +155,7 @@ app.whenReady().then(() => {
     }
   });
   window = new BrowserWindow({
+    icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
     width: 1240,
     height: 840,
     ...(process.platform === "win32" && {

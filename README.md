@@ -4,7 +4,9 @@ A local music player for Star Citizen. Browse cues by location, play layered var
 
 ## Desktop player from a Star Citizen install
 
-Install Node.js 22.15 or newer, then run the following commands. The desktop workflow has been tested on Windows x64.
+Download the portable Windows x64 EXE or Linux x86-64 AppImage from [GitHub Releases](https://github.com/auroris/StarCitizen.MusicPlayer/releases). On Linux, mark the AppImage executable before opening it. Both downloads include Electron and the audio decoder.
+
+To run from source, install Node.js 22.15 or newer, then run the following commands.
 
 ```sh
 npm ci

@@ -1,4 +1,5 @@
 node_modules/
+dist/
 .extract-tools/
 __pycache__/
 *.pyc

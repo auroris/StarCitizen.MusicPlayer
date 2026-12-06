@@ -1,6 +1,7 @@
 {
   "name": "star-citizen-music-player",
   "version": "0.1.0",
+  "description": "Music player for local Star Citizen installations",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +9,8 @@
     "extract:setup": "node extractor/run.js --setup",
     "extract": "node extractor/run.js",
     "desktop": "electron .",
+    "release:windows": "electron-builder --win portable --x64 --publish never",
+    "release:linux": "electron-builder --linux AppImage --x64 --publish never",
     "postinstall": "node extractor/run.js --setup",
     "test": "node --test"
   },
@@ -20,7 +23,22 @@
     "fflate": "0.8.3"
   },
   "devDependencies": {
-    "electron": "45.6.1"
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
   },
-  "main": "desktop/main.cjs"
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "net.auroris.starcitizen.musicplayer",
+    "productName": "Star Citizen Music Player",
+    "asar": false,
+    "win": { "icon": "desktop/icon.ico" },
+    "linux": { "icon": "desktop/icon.png", "category": "AudioVideo" },
+    "files": [
+      "desktop/**/*",
+      "public/**/*",
+      "extractor/**/*",
+      ".extract-tools/vgm-wasm-r2168/*"
+    ],
+    "artifactName": "Star-Citizen-Music-Player-${version}-${arch}.${ext}"
+  }
 }
