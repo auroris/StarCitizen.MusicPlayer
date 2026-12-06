@@ -36,7 +36,7 @@ self.onmessage = async ({ data: { preset, path, channelCount, channels } }) => {
     const [codec, extension, mime] = options[kind];
     const output = "export." + extension;
     const args = [...input, "-i", "input", "-map", "0:a:0", "-c:a", codec];
-    if (channelCount > 8) {
+    if (path && channelCount > 8) {
       const side = (start) =>
         Array.from(
           { length: Math.ceil((channelCount - start) / 2) },
@@ -45,7 +45,7 @@ self.onmessage = async ({ data: { preset, path, channelCount, channels } }) => {
       args.push("-af", "pan=stereo|c0<" + side(0) + "|c1<" + side(1));
     }
     if (kind === "opus") args.push("-strict", "experimental", "-ar", "48000");
-    if (channelCount > 2) args.push("-ac", "2");
+    if (path && channelCount > 2) args.push("-ac", "2");
     if (quality)
       args.push(
         kind === "vorbis" ? "-q:a" : "-b:a",

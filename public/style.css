@@ -1158,6 +1158,7 @@ dialog::backdrop {
   color: #051621;
 }
 
+#sidebar-toggle[hidden],
 #workspace[hidden],
 #live[hidden],
 .live [hidden] {
@@ -1389,10 +1390,6 @@ dialog::backdrop {
   text-overflow: ellipsis;
 }
 
-.live-option .live-tag {
-  color: var(--cyan);
-}
-
 .live-option.selected {
   background: var(--cyan-dim);
   border-color: var(--cyan);
@@ -1405,8 +1402,8 @@ dialog::backdrop {
   color: #051621;
 }
 
-.live-option:disabled.selected {
-  opacity: 0.85;
+.live-entry.locked .live-option:not(.selected) {
+  opacity: 0.72;
 }
 
 /* Initial conditions */
@@ -1429,6 +1426,11 @@ dialog::backdrop {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
+}
+
+.live-setup-note {
+  font-size: 11.5px;
+  color: var(--amber);
 }
 
 .live-inline {

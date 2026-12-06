@@ -97,34 +97,59 @@ function graph(r, count) {
     r.fields("From:f32 To:f32 Interp:u32:AkCurveInterpolation"),
   );
 }
+const ID_PROPS = new Set([
+  "AttachedPluginFXID",
+  "AttenuationID",
+  "MidiTargetNode",
+  "HDRBusGameParam",
+]);
+const INT_PROPS = new Set([
+  "DelayTime",
+  "TransitionTime",
+  "Loop",
+  "MaxNumInstances",
+  "DialogueMode",
+  "BypassFX",
+  "BypassAllFX",
+  "BypassAllMetadata",
+  "MidiTrackingRootNote",
+  "MidiPlayOnNoteType",
+  "MidiKeyRangeMin",
+  "MidiKeyRangeMax",
+  "MidiVelocityRangeMin",
+  "MidiVelocityRangeMax",
+  "MidiChannelMask",
+  "MidiTempoSource",
+  "Positioning_EnableAttenuation",
+  "Positioning_Cone_AttenuationOnOff",
+]);
 function props(r, n, range = false, state = false) {
   const ids = r.list(state ? r.u16() : r.u8(), () =>
     state ? r.u16() : r.u8(),
   );
-  const value = () =>
-    r.bytes.readUInt32LE(r.pos) > 0x10000000 ? r.f32() : String(r.u32());
+  const value = (label) => {
+    if (state) return r.f32();
+    if (ID_PROPS.has(label)) return r.id();
+    if (INT_PROPS.has(label)) return String(r.u32() | 0);
+    if (label && label !== "?") return r.f32();
+    return r.bytes.readUInt32LE(r.pos) > 0x10000000 ? r.f32() : String(r.u32());
+  };
   group(
     n,
     "pProps",
     "AkPropBundle",
     ids.map((id) => {
+      const label = enums[state ? "AkRTPC_ParameterID" : "AkPropID"][id] ?? "?";
       const entry = {
         pID: {
           value: String(id),
-          label: enums[state ? "AkRTPC_ParameterID" : "AkPropID"][id] ?? "?",
+          label,
         },
       };
       if (range) {
-        entry.min = value();
-        entry.max = value();
-      } else
-        entry.pValue = state
-          ? r.f32()
-          : ["AttachedPluginFXID", "AttenuationID", "MidiTargetNode"].includes(
-                entry.pID.label,
-              )
-            ? r.id()
-            : value();
+        entry.min = value(label);
+        entry.max = value(label);
+      } else entry.pValue = value(label);
       return entry;
     }),
   );

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Conductor, cueHash, whenText } from "../public/conductor.js";
+import { Conductor, cueHash } from "../public/conductor.js";
 
 const ENTRY = "43573010",
   EXIT = "1539036744";
@@ -148,7 +148,7 @@ function world() {
       ],
     };
   };
-  segment("a1", 10000, {
+  segment("a1", 9900, {
     entry: 1000,
     exit: 9000,
     marks: [
@@ -157,6 +157,9 @@ function world() {
     ],
   });
   segment("a2", 20000, { entry: 500, exit: 19500 });
+  segment("f1", 10000, { exit: 6000 });
+  segment("f2", 8000);
+  segment("g1", 10000, { exit: 6000 });
   segment("b1", 8000);
   segment("c1", 8000, { entry: 500 });
   segment("d1", 8000);
@@ -169,7 +172,42 @@ function world() {
   });
   segment("ch1", 3000, { silent: true, events: [["SET_B", 0]] });
   segment("ch2", 3000, { silent: true });
+  for (const id of ["r1", "r2", "r3"]) segment(id, 4000);
+  const takes = segments.get("r1").tracks[0];
+  takes.trackType = { label: "Random" };
+  takes.clips.push({ ...takes.clips[0], trackID: "1", sourceID: "m2" });
+  const pick = (SegmentID) => ({
+    SegmentID,
+    eRSType: { label: "None" },
+    Loop: "1",
+  });
+  nodes.PR = {
+    type: "CAkMusicRanSeqCntr",
+    AkMeterInfo: meter,
+    children: ["r1", "r2", "r3"],
+    pPlayList: [
+      {
+        AkMusicRanSeqPlaylistItem: {
+          SegmentID: "0",
+          eRSType: { label: "ContinuousSequence" },
+          Loop: "0",
+          pPlayList: {
+            AkMusicRanSeqPlaylistItem: {
+              SegmentID: "0",
+              eRSType: { label: "StepRandom" },
+              Loop: "1",
+              pPlayList: {
+                AkMusicRanSeqPlaylistItem: ["r1", "r2", "r3"].map(pick),
+              },
+            },
+          },
+        },
+      },
+    ],
+  };
   playlist("PA", [["a1"], ["a2"]]);
+  playlist("PF", [["f1"], ["f2"]]);
+  playlist("PG", [["g1", "0"]]);
   playlist("PB", [["b1", "0"]]);
   playlist("PC", [["c1", "0"]]);
   playlist("PD", [["d1", "0"]]);
@@ -182,6 +220,9 @@ function world() {
       ["B", "PB"],
       ["C", "PC"],
       ["D", "PD"],
+      ["R", "PR"],
+      ["F", "PF"],
+      ["K", "PG"],
     ],
     [
       rule("PB", "NextBar"),
@@ -224,7 +265,11 @@ function world() {
     nodes,
     segments,
     settings,
-    media: { m: { audio: "m.ogg" }, s: { silent: true } },
+    media: {
+      m: { audio: "m.ogg" },
+      m2: { audio: "m2.ogg" },
+      s: { silent: true },
+    },
   };
 }
 
@@ -284,7 +329,10 @@ class FakePlayer {
   }
 }
 
-async function setup(tweak, { player = new FakePlayer(), ...options } = {}) {
+async function setup(
+  tweak,
+  { player = new FakePlayer(), before, ...options } = {},
+) {
   const w = world();
   tweak?.(w);
   let t = 0;
@@ -299,240 +347,36 @@ async function setup(tweak, { player = new FakePlayer(), ...options } = {}) {
     random: () => 0,
     ...options,
   });
+  before?.(c);
   const run = (to) => {
     for (; t < to - 1e-9; t = Math.round((t + 0.1) * 10) / 10) c.tick(t);
     t = to;
     c.tick(t);
   };
+  await c.begin();
   return { c, player, run, at: () => t, set: (x) => (t = x) };
 }
 const voicesOf = (player, id) => player.voices.filter((v) => v.id === id);
 const near = (a, b, msg) =>
   assert.ok(Math.abs(a - b) < 1e-6, msg + ": " + a + " vs " + b);
 const logged = (c, re) => c.log.some((e) => re.test(e.text));
+const ids = (c) => c.entries.map((e) => e.segmentId);
+// What the game does on its own, as an event would.
+const game = (c, group, value) =>
+  c.apply([{ kind: "group", id: group, value, delayMs: 0 }]);
 
 test("playlist pieces chain with the next entry cue on the current exit cue", async () => {
   const { c, player, run } = await setup();
-  assert.equal(c.snapshot().phase, "setup");
-  await c.play();
   run(8);
   const [a1] = voicesOf(player, "a1"),
     [a2] = voicesOf(player, "a2");
   near(a1.start, 0.05, "first piece starts at once");
-  assert.equal(a1.offset, 0);
-  // a2's pre-entry (0.5 s) starts so that its entry lands on a1's exit (9 s in).
   near(a2.start + 0.5, a1.start + 9, "entry on exit");
-  assert.equal(a2.offset, 0);
-  run(9.2);
-  const now = c.snapshot().now.find((n) => n.id === "MUSIC");
-  assert.equal(now.segment.id, "a2");
-  assert.equal(now.logic, false);
-  assert.ok(c.snapshot().now.find((n) => n.id === "CTRL").logic);
   assert.equal(voicesOf(player, "cl").length, 0, "logic plays no audio");
 });
 
-test("a switch change waits for the next bar when the rule says so", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  run(3.2);
-  c.setCondition("G", "B");
-  const next = c.snapshot().now.find((n) => n.id === "MUSIC").next;
-  assert.equal(next.sync, "at the next bar");
-  near(next.in, 5.05 - 3.2, "two-second bars counted from the entry cue");
-  run(5.3);
-  const [b1] = voicesOf(player, "b1");
-  near(b1.start, 5.05, "new piece starts on the bar");
-  const [a1] = voicesOf(player, "a1");
-  assert.ok(
-    a1.master.gain.events.some(
-      ([k, v, t]) => k === "set" && v === 0 && Math.abs(t - 5.05) < 1e-6,
-    ),
-  );
-  assert.equal(c.snapshot().now.find((n) => n.id === "MUSIC").segment.id, "b1");
-  assert.ok(logged(c, /Situation: Battle/));
-});
-
-test("an exit-cue change replaces the queued piece and keeps the post-exit", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  run(3.2);
-  c.setCondition("G", "C");
-  run(9.3);
-  const [c1] = voicesOf(player, "c1"),
-    [a1] = voicesOf(player, "a1");
-  near(c1.start + 0.5, a1.start + 9, "entry on the exit cue");
-  assert.equal(voicesOf(player, "a2").length, 0, "queued piece dropped");
-  assert.ok(
-    !a1.master.gain.events.some(([, v]) => v === 0),
-    "post-exit plays out",
-  );
-});
-
-test("a user-cue change waits for the named cue and skips others", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  run(1.5);
-  c.setCondition("G", "D");
-  assert.match(c.snapshot().now[0].next.sync, /To Higher/);
-  run(4.3);
-  near(
-    voicesOf(player, "d1")[0].start,
-    0.05 + 4,
-    "lands on ToHigher, not ToLower",
-  );
-});
-
-test("an event cue in the logic lane changes a state that moves the music", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  run(1.2);
-  c.setCondition("I", "High");
-  run(3);
-  assert.equal(c.sync.groups.G, "A", "not before the controller's cue");
-  run(3.3);
-  assert.equal(c.sync.groups.G, "B");
-  assert.equal(player.syncs.at(-1).groups.G, "B", "layers told");
-  const texts = c.log.map((e) => e.kind + ": " + e.text);
-  const i = texts.findIndex((x) => /^event: Set B/.test(x));
-  assert.ok(i > 0, texts.join("\n"));
-  assert.ok(texts.slice(i).some((x) => /^state: Situation → Battle/.test(x)));
-  assert.ok(
-    texts.slice(i).some((x) => /^transition: .* at the next bar/.test(x)),
-  );
-  run(5.3);
-  assert.equal(voicesOf(player, "b1").length, 1);
-});
-
-test("delayed effects of an event happen later and show as coming up", async () => {
-  const { c, run } = await setup();
-  await c.play();
-  run(1);
-  assert.equal(c.sync.groups.H, undefined);
-  const up = c.snapshot().upcoming.find((u) => /H|Group/.test(u.text));
-  near(up.in, 4, "due five seconds after the start");
-  run(5.1);
-  assert.equal(c.sync.groups.H, "X");
-  assert.ok(logged(c, /\(later\)/));
-});
-
-test("a decision shows ten seconds before a repeat and auto mode carries on", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  // a2 exits at 8.55 + 19.5 = 28.05; after it a1 would repeat.
-  run(18);
-  assert.equal(c.snapshot().decision, null);
-  run(18.1);
-  const d = c.snapshot().decision;
-  near(d.in, 9.95, "countdown");
-  assert.equal(d.waiting, false);
-  assert.deepEqual(d.options[0], {
-    ...d.options[0],
-    id: "stay",
-    current: true,
-  });
-  assert.ok(d.options.length > 1);
-  assert.match(d.options.find((o) => o.id === "G=B").detail, /next bar/);
-  assert.match(
-    d.options.find((o) => o.id === "G=C").detail,
-    /when this piece ends/,
-  );
-  run(28.3);
-  assert.equal(c.snapshot().decision, null);
-  assert.equal(voicesOf(player, "a1").length, 2, "repeated");
-  assert.ok(logged(c, /No choice made/));
-});
-
-test("wait mode holds by repeating the piece until a choice releases it", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  run(20);
-  c.setDecisionMode("wait");
-  run(28.3);
-  let d = c.snapshot().decision;
-  assert.equal(d.waiting, true);
-  assert.equal(d.in, null);
-  assert.equal(c.snapshot().now[0].segment.id, "a2");
-  run(50);
-  assert.equal(c.snapshot().decision.waiting, true, "still holding");
-  assert.equal(voicesOf(player, "a2").length, 3);
-  assert.equal(voicesOf(player, "a1").length, 1);
-  c.choose("G=B");
-  assert.equal(c.snapshot().decision.chosen, "G=B");
-  run(53);
-  assert.equal(c.snapshot().now[0].segment.id, "b1");
-  assert.equal(c.snapshot().decision, null);
-});
-
-test("choosing to stay while holding continues the playlist", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  c.setDecisionMode("wait");
-  run(30);
-  assert.equal(c.snapshot().decision.waiting, true);
-  c.choose("stay");
-  run(48);
-  assert.equal(voicesOf(player, "a1").length, 2, "a1 follows the held a2");
-  assert.equal(c.snapshot().decision, null);
-});
-
-test("stop ends every voice and play starts again from the listener's situation", async () => {
-  const { c, player, run } = await setup();
-  await c.play();
-  run(3.2);
-  c.setCondition("G", "B");
-  run(6);
-  c.stop();
-  const s = c.snapshot();
-  assert.equal(s.phase, "setup");
-  assert.equal(s.now.length, 0);
-  assert.ok(player.voices.every((v) => player.ended.includes(v)));
-  assert.equal(s.conditions.find((x) => x.id === "G").value, "B");
-  await c.play();
-  run(7);
-  assert.equal(c.snapshot().now.find((n) => n.id === "MUSIC").segment.id, "b1");
-  assert.equal(c.log[0].text, "Started: Play Global Music");
-});
-
-test("a situation with nothing to play is silent and says so", async () => {
-  const { c, player, run } = await setup();
-  c.setCondition("G", "Z");
-  await c.play();
-  run(2);
-  assert.equal(voicesOf(player, "a1").length, 0);
-  assert.ok(logged(c, /nothing to play/));
-  c.setCondition("G", "A");
-  run(3);
-  assert.equal(voicesOf(player, "a1").length, 1);
-  c.setCondition("G", "Z");
-  run(12);
-  assert.ok(logged(c, /→ silence when this piece ends/));
-  assert.equal(
-    c.snapshot().now.find((n) => n.id === "MUSIC")?.segment ?? null,
-    null,
-  );
-});
-
-test("audio that fails to load plays silently and errors never stop the clock", async () => {
-  const { c, player, run } = await setup(
-    (w) => (w.segments.get("a2").broken = true),
-  );
-  await c.play();
-  run(10);
-  assert.ok(logged(c, /Could not load the audio/));
-  assert.equal(c.snapshot().now[0].segment.id, "a2");
-  player.gameSync = () => {
-    throw Error("boom");
-  };
-  c.tick(10.1);
-  c.setCondition("G", "B");
-  assert.ok(logged(c, /Situation: Battle/));
-  player.gameSync = () => {};
-  run(30);
-  assert.equal(c.snapshot().phase, "playing");
-});
-
-test("a rule with a fade and a transition piece plays the bridge between", async () => {
-  const { c, player, run } = await setup((w) => {
+test("every music piece is a log entry; transition pieces and logic are not", async () => {
+  const { c, run } = await setup((w) => {
     w.nodes.tr = {
       type: "CAkMusicSegment",
       AkMeterInfo: meter,
@@ -544,7 +388,7 @@ test("a rule with a fade and a transition piece plays the bridge between", async
       durationMs: 2000,
       markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] },
     });
-    const r = rule("PB", "NextBar", { fadeOut: 1000, fadeIn: 500 });
+    const r = rule("PB", "NextBar", { fadeOut: 1000 });
     r.AllocTransObjectFlag = "1";
     r.AkMusicTransitionObject = {
       segmentID: "tr",
@@ -555,30 +399,263 @@ test("a rule with a fade and a transition piece plays the bridge between", async
     };
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   });
-  await c.play();
-  run(3.2);
-  c.setCondition("G", "B");
-  run(8);
-  const [a1] = voicesOf(player, "a1"),
-    [tr] = voicesOf(player, "tr"),
-    [b1] = voicesOf(player, "b1");
-  near(tr.start, 5.05, "bridge on the bar");
-  near(b1.start, 7.05, "new piece after the bridge");
-  const last = a1.master.gain.events.at(-1);
-  assert.deepEqual([last[0], last[1]], ["ramp", 0]);
-  near(last[2], 6.05, "old piece fades over a second");
-  assert.equal(b1.master.gain.events.find(([, , t]) => t === 7.05)[1], 0);
-  assert.equal(c.snapshot().now[0].segment.id, "b1");
+  run(9.3);
+  assert.deepEqual(ids(c), ["a1", "a2"]);
+  const s = c.snapshot();
+  assert.deepEqual(
+    s.entries.map((e) => e.state),
+    ["past", "current"],
+  );
+  assert.equal(s.current.index, 1);
+  game(c, "G", "B");
+  run(14);
+  assert.deepEqual(ids(c), ["a1", "a2", "b1"], "the bridge is no entry");
+  assert.ok(!c.entries.some((e) => /^c/.test(e.segmentId)));
 });
 
-test("listener text names when a change is heard", () => {
-  assert.equal(whenText("NextBar"), "at the next bar");
-  assert.equal(
-    whenText("NextUserMarker", "ToHigher"),
-    "at the next To Higher cue",
+test("the default carries on and locks before the exit", async () => {
+  const { c, player, run } = await setup();
+  run(1);
+  let e = c.snapshot().entries[0];
+  assert.equal(e.selected, "carry");
+  assert.equal(e.isDefault, true);
+  assert.equal(e.options[0].label, "Carry on · Part 2 of 2");
+  assert.ok(
+    e.options.some((o) => o.id === "G=B" && o.label === "Situation: Battle"),
   );
-  assert.equal(whenText("Whatever"), "when this piece ends");
-  assert.equal(cueHash("ToHigher"), "3107050359");
+  run(7);
+  assert.equal(c.snapshot().entries[0].locked, false);
+  run(7.2);
+  assert.equal(c.snapshot().entries[0].locked, true);
+  run(9.3);
+  assert.deepEqual(ids(c), ["a1", "a2"]);
+  assert.equal(voicesOf(player, "a2").length, 1);
+});
+
+test("a pick is heard at the exit cue even when the rule says next bar, and then locks", async () => {
+  const { c, player, run } = await setup();
+  run(3);
+  c.choose(0, "G=C");
+  run(5);
+  c.choose(0, "G=B");
+  let e = c.snapshot().entries[0];
+  assert.equal(e.selected, "G=B");
+  assert.equal(e.isDefault, false);
+  assert.equal(c.sync.groups.G, "A", "not applied before the commit point");
+  run(7.2);
+  assert.equal(c.snapshot().entries[0].locked, true);
+  assert.equal(c.sync.groups.G, "B");
+  run(9.3);
+  near(
+    voicesOf(player, "b1")[0].start,
+    9.05,
+    "at the exit cue, not the next bar",
+  );
+  assert.equal(
+    voicesOf(player, "a2").length,
+    0,
+    "the queued piece never starts",
+  );
+  assert.equal(voicesOf(player, "c1").length, 0);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+});
+
+test("a pick after the commit point applies at once", async () => {
+  const { c, player, run } = await setup();
+  run(8);
+  assert.equal(c.snapshot().entries[0].locked, true);
+  c.choose(0, "G=C");
+  run(9.3);
+  near(voicesOf(player, "c1")[0].start + 0.5, 9.05, "entry on the exit cue");
+  assert.deepEqual(ids(c), ["a1", "c1"]);
+});
+
+test("wait mode repeats the same entry until a pick", async () => {
+  const { c, player, run } = await setup(null, {
+    before: (c) => c.setDecisionMode("wait"),
+  });
+  run(1);
+  assert.equal(c.snapshot().entries[0].selected, null);
+  run(12);
+  assert.deepEqual(ids(c), ["a1"]);
+  assert.equal(c.snapshot().entries[0].holding, true);
+  assert.equal(voicesOf(player, "a1").length, 2);
+  c.choose(0, "carry");
+  run(17.3);
+  assert.deepEqual(ids(c), ["a1", "a2"]);
+  assert.equal(c.snapshot().entries[0].holding, false);
+});
+
+test("a game event moving the music ends the entry early", async () => {
+  const { c, run } = await setup();
+  run(3.2);
+  game(c, "G", "B");
+  run(5.3);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+  near(c.snapshot().entries[0].position, 5, "left at the bar");
+});
+
+test("delayed effects of an event happen later", async () => {
+  const { c, run } = await setup();
+  run(4.9);
+  assert.equal(c.sync.groups.H, undefined);
+  run(5.1);
+  assert.equal(c.sync.groups.H, "X");
+});
+
+test("an event cue in the logic lane changes a state that moves the music", async () => {
+  const { c, player, run } = await setup();
+  run(1.2);
+  game(c, "I", "High");
+  run(3);
+  assert.equal(c.sync.groups.G, "A", "not before the controller's cue");
+  run(3.3);
+  assert.equal(c.sync.groups.G, "B");
+  assert.equal(player.syncs.at(-1).groups.G, "B", "layers told");
+  run(5.3);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+});
+
+test("seeking back replays the log and keeps later entries with their choices", async () => {
+  const { c, player, run } = await setup();
+  run(12);
+  c.choose(1, "G=B");
+  run(37);
+  assert.deepEqual(ids(c), ["a1", "a2", "b1", "b1"]);
+  const before = c.entries.map((e) => e.id);
+  c.seek(1, 5);
+  const s = c.snapshot();
+  assert.deepEqual(
+    s.entries.map((e) => e.state),
+    ["past", "current", "ahead", "ahead"],
+  );
+  near(s.current.position, 5, "from five seconds in");
+  const a2 = voicesOf(player, "a2").at(-1);
+  near(a2.offset, 5, "offset");
+  run(37 + 16);
+  assert.deepEqual(
+    c.entries.map((e) => e.id),
+    before,
+    "same entries",
+  );
+  assert.equal(c.entries[1].selected, "G=B", "choice replayed");
+  assert.equal(c.snapshot().current.index, 2);
+});
+
+test("random playlists and takes come out the same when replayed", async () => {
+  const { c, run } = await setup(null, {
+    random: () => 0.37,
+    before: (c) => c.setCondition("G", "R"),
+  });
+  run(30);
+  const first = c.entries.map((e) => [e.id, e.segmentId, e.record.takes]);
+  assert.ok(first.length >= 7);
+  assert.ok(new Set(first.map((x) => x[1])).size > 1, "it is random");
+  c.seek(1, 0);
+  run(60);
+  const again = c.entries
+    .slice(0, first.length)
+    .map((e) => [e.id, e.segmentId, e.record.takes]);
+  assert.deepEqual(again, first);
+});
+
+test("choosing differently in an older entry drops the later ones and plays on from it", async () => {
+  const { c, player, run } = await setup();
+  run(30);
+  assert.deepEqual(ids(c), ["a1", "a2", "a1"]);
+  c.choose(0, "G=C");
+  assert.deepEqual(ids(c), ["a1"]);
+  assert.equal(c.snapshot().current.index, 0);
+  const a1 = voicesOf(player, "a1").at(-1);
+  near(a1.start, 30.05, "entry 0 starts again");
+  run(40);
+  assert.deepEqual(ids(c), ["a1", "c1"]);
+});
+
+test("changing a condition clears the log; reset keeps the conditions", async () => {
+  const { c, run } = await setup();
+  run(3);
+  c.setCondition("G", "B");
+  assert.equal(c.snapshot().phase, "setup");
+  assert.equal(c.snapshot().entries.length, 0);
+  await c.begin();
+  run(6);
+  assert.deepEqual(ids(c), ["b1"]);
+  c.reset();
+  const s = c.snapshot();
+  assert.equal(s.phase, "setup");
+  assert.equal(s.entries.length, 0);
+  assert.equal(s.conditions.find((x) => x.id === "G").value, "B");
+});
+
+test("pause freezes playback; stop keeps the log and play restarts the entry", async () => {
+  const { c, player, run, set } = await setup();
+  run(10);
+  await c.playPause();
+  assert.equal(c.snapshot().phase, "paused");
+  const voices = player.voices.length;
+  run(40);
+  assert.equal(player.voices.length, voices, "nothing new while paused");
+  assert.deepEqual(ids(c), ["a1", "a2"]);
+  set(10); // a suspended audio clock has not moved
+  await c.playPause();
+  assert.equal(c.snapshot().phase, "playing");
+  c.stop();
+  assert.equal(c.snapshot().phase, "stopped");
+  assert.equal(c.snapshot().entries.length, 2);
+  assert.ok(player.voices.every((v) => player.ended.includes(v)));
+  c.seek(0, 3);
+  assert.equal(c.snapshot().current.index, 0);
+  await c.playPause();
+  const a1 = voicesOf(player, "a1").at(-1);
+  near(a1.offset, 3, "plays from the seek");
+});
+
+test("download records keep each entry's timing, overlaps and cuts", async () => {
+  const { c, run } = await setup();
+  run(3.2);
+  game(c, "G", "B");
+  run(6);
+  c.choose(1, "G=C");
+  run(14);
+  assert.deepEqual(ids(c), ["a1", "b1", "c1"]);
+  const [a, b, d] = c.records();
+  near(a.at, 0, "first");
+  near(b.at, 5, "b1 starts on the bar");
+  near(d.at, 12.5, "c1's entry lands on b1's exit");
+  const main = (r) => r.items.find((x) => x.rel === 0 && x.kind === "segment");
+  near(main(a).end, 5, "a1 cut at the bar");
+  near(main(b).start, 5, "b1 start");
+  near(main(b).end, 13, "b1 plays its post-exit");
+  near(main(d).start, 12.5, "c1 pre-entry overlaps");
+});
+
+test("audio that fails to load plays silently and errors never stop the clock", async () => {
+  const errors = [];
+  const { c, player, run } = await setup(
+    (w) => (w.segments.get("a2").broken = true),
+    { onError: (e) => errors.push(e) },
+  );
+  run(10);
+  assert.ok(logged(c, /Could not load the audio/));
+  assert.deepEqual(ids(c), ["a1", "a2"]);
+  player.gameSync = () => {
+    throw Error("boom");
+  };
+  game(c, "G", "B");
+  player.gameSync = () => {};
+  run(30);
+  assert.equal(c.snapshot().phase, "playing");
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].message, "boom");
+});
+
+test("a situation with nothing to play is silent and says so", async () => {
+  const { c, player } = await setup(null, {
+    before: (c) => c.setCondition("G", "Z"),
+  });
+  assert.equal(voicesOf(player, "a1").length, 0);
+  assert.ok(logged(c, /nothing to play/));
 });
 
 // Every audible piece gets a recording of its own: 10 s of stereo, 3.84 MB decoded.
@@ -592,6 +669,10 @@ function ownRecordings(w) {
       durationSeconds: 10,
       channels: 2,
     };
+    segment.tracks[0].clips = segment.tracks[0].clips.filter(
+      (x) => x.sourceID !== "m2",
+    );
+    delete segment.tracks[0].trackType;
   }
 }
 class DecodingPlayer extends FakePlayer {
@@ -624,27 +705,25 @@ test("the first piece of each option is decoded ahead, one recording at a time, 
     warmBytes: 100 * MB,
   });
   assert.equal(player.pinned, c.warm.pinned);
-  await c.play();
   run(1);
-  // The options from here lead to b1, c1 and d1; only one is asked for at once.
-  assert.equal(player.requests.length, 1);
-  await player.finish(player.requests[0]);
-  run(1.2);
-  assert.equal(player.requests.length, 2);
-  await player.finish(player.requests[1]);
-  run(1.4);
-  await player.finish(player.requests[2]);
-  run(2);
-  assert.deepEqual([...player.requests].sort(), ["b1.wav", "c1.wav", "d1.wav"]);
-  assert.deepEqual(
-    [...c.warm.pinned.keys()].sort(),
-    player.requests.slice().sort(),
-  );
-  // Choosing one plans exactly the piece that was decoded.
-  c.setCondition("G", "B");
+  assert.equal(player.requests.length, 1, "one at a time");
+  for (let k = 0; k < 6; k++) {
+    await player.finish(player.requests[k]);
+    run(1.2 + k * 0.2);
+  }
+  assert.deepEqual([...player.requests].sort(), [
+    "b1.wav",
+    "c1.wav",
+    "d1.wav",
+    "f1.wav",
+    "g1.wav",
+    "r1.wav",
+  ]);
+  c.choose(0, "G=B");
+  run(7.2);
   assert.equal(c.stats["decoded ahead"], 1);
-  run(4.2);
-  assert.equal(c.snapshot().now.find((n) => n.id === "MUSIC").segment.id, "b1");
+  run(9.3);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
   assert.equal(player.requests.filter((r) => r === "b1.wav").length, 1);
   c.stop();
   assert.equal(c.warm.pinned.size, 0);
@@ -653,28 +732,17 @@ test("the first piece of each option is decoded ahead, one recording at a time, 
 test("decoding ahead stays within its memory allowance", async () => {
   const player = new DecodingPlayer();
   const { c, run } = await setup(ownRecordings, { player, warmBytes: 5 * MB });
-  await c.play();
   run(1);
   await player.finish(player.requests[0]);
   run(3);
   assert.equal(player.requests.length, 1, "only one 3.84 MB recording fits");
   assert.equal(c.warm.plans.size, 1);
-  // The others still work; they load when chosen.
-  const other = ["B", "C", "D"].find(
-    (v) => !c.warm.plans.has("P" + v) && v !== "D",
-  );
-  c.setCondition("G", other);
-  assert.equal(c.stats["decoded ahead"], undefined);
 });
 
 test("audio the music needs next is loaded before anything is decoded ahead", async () => {
   const player = new DecodingPlayer();
   player.held.set("a2", null);
-  const { c, run } = await setup(ownRecordings, {
-    player,
-    warmBytes: 100 * MB,
-  });
-  await c.play();
+  const { run } = await setup(ownRecordings, { player, warmBytes: 100 * MB });
   run(2);
   assert.equal(player.requests.length, 0, "a2 is still loading");
   player.held.get("a2")();
@@ -685,8 +753,243 @@ test("audio the music needs next is loaded before anything is decoded ahead", as
 
 test("nothing is decoded ahead unless an allowance is given", async () => {
   const player = new DecodingPlayer();
-  const { c, run } = await setup(ownRecordings, { player });
-  await c.play();
+  const { run } = await setup(ownRecordings, { player });
   run(3);
   assert.equal(player.requests.length, 0);
+});
+
+// F: a piece with an outro that leads on to another piece. K: one that loops.
+const situation =
+  (value) =>
+  (extra = {}) => ({
+    ...extra,
+    before: (c) => {
+      c.setCondition("G", value);
+      extra.before?.(c);
+    },
+  });
+const finishWorld = situation("F"),
+  loopWorld = situation("K");
+
+test("switching from Finish to Carry on during the outro keeps the queued piece", async () => {
+  const { c, player, run } = await setup(null, finishWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(6.5);
+  c.choose(0, "carry");
+  run(7);
+  assert.deepEqual(ids(c), ["f1", "f2"]);
+  const [f2] = voicesOf(player, "f2");
+  near(f2.offset, 0, "starts from the beginning rather than clipping");
+  near(f2.start, 6.55, "starts promptly after picking carry on");
+});
+
+test("a natural finish in the previous log cannot restart a manually stopped entry", async () => {
+  const { c, run } = await setup(null, loopWorld());
+  run(12);
+  assert.equal(c.phase, "stopped");
+  c.reset();
+  await c.begin();
+  run(13);
+  c.stop();
+  c.choose(0, "carry");
+  assert.equal(c.entries[0].selected, "carry");
+  assert.equal(c.phase, "stopped");
+});
+
+test("export reports the recorded piece whose audio can no longer be prepared", async () => {
+  const { c, run } = await setup();
+  run(10);
+  c.segments.get("a2").broken = true;
+  await assert.rejects(
+    c.render({ Renderer: FakePlayer, Context: class {} }),
+    /Could not render .*\(a2\).*no resolved audio/,
+  );
+  assert.equal(c.busy, null);
+});
+
+test("finish sits right after carry on, only where there is an outro, and carry on stays the default while the playlist leads elsewhere", async () => {
+  const { c, run } = await setup(null, finishWorld());
+  run(1);
+  let e = c.snapshot().entries[0];
+  assert.deepEqual(
+    e.options.slice(0, 2).map((o) => o.id),
+    ["carry", "finish"],
+  );
+  assert.equal(e.options[0].label, "Carry on · Part 2 of 2");
+  assert.equal(e.selected, "carry", "the game's next piece wins");
+  assert.equal(e.isDefault, true);
+  run(6.3);
+  assert.deepEqual(ids(c), ["f1", "f2"], "untouched: on at the exit cue");
+  e = c.snapshot().entries[1];
+  assert.ok(!e.options.some((o) => o.id === "finish"), "f2 exits at its end");
+  assert.equal(e.selected, "carry");
+});
+
+test("finish is the default over playing a piece again", async () => {
+  const { c, run } = await setup(null, loopWorld());
+  run(1);
+  const e = c.snapshot().entries[0];
+  assert.deepEqual(
+    e.options.slice(0, 2).map((o) => o.label),
+    ["Play it again", "Finish"],
+  );
+  assert.equal(e.selected, "finish");
+  assert.equal(e.isDefault, true);
+});
+
+test("left alone, a looping piece with an outro plays it out and stops", async () => {
+  const { c, player, run } = await setup(null, loopWorld());
+  run(9.5);
+  assert.equal(c.snapshot().phase, "playing", "still in the outro");
+  assert.equal(voicesOf(player, "g1").length, 1, "nothing follows");
+  const [g1] = voicesOf(player, "g1");
+  assert.ok(
+    !g1.master.gain.events.some(([, v]) => v === 0),
+    "not cut at the exit",
+  );
+  run(10.3);
+  const s = c.snapshot();
+  assert.equal(s.phase, "stopped");
+  near(s.entries[0].position, 10, "at its end");
+  assert.ok(player.voices.every((v) => player.ended.includes(v)));
+  // Play replays the finished entry, as after any stop.
+  await c.playPause();
+  near(voicesOf(player, "g1").at(-1).offset, 0, "from the start");
+  assert.equal(c.entries.length, 1);
+});
+
+test("another pick after a finish starts the next piece at once as a new entry", async () => {
+  const { c, player, run, at } = await setup(null, loopWorld());
+  run(12);
+  assert.equal(c.snapshot().phase, "stopped");
+  c.choose(0, "carry");
+  assert.equal(c.snapshot().phase, "playing");
+  run(12.2);
+  assert.deepEqual(ids(c), ["g1", "g1"]);
+  const voices = voicesOf(player, "g1");
+  assert.equal(voices.length, 2, "the finished one is not replayed");
+  near(voices[1].start, 12.05, "straight away");
+  const s = c.snapshot();
+  near(s.entries[0].position, 10, "the finished entry stays played out");
+  assert.deepEqual(
+    s.entries.map((e) => e.state),
+    ["past", "current"],
+  );
+  near(c.records()[1].at, 10, "the download puts it after the outro");
+  // An alternative after a finish works the same way.
+  const two = await setup(null, loopWorld());
+  two.run(12);
+  two.c.choose(0, "G=B");
+  two.run(12.2);
+  assert.deepEqual(ids(two.c), ["g1", "b1"]);
+  assert.equal(at(), 12.2);
+});
+
+test("a finish stored in the log ends playback again when replayed", async () => {
+  const { c, player, run } = await setup(
+    null,
+    finishWorld({ before: (c) => c.setDecisionMode("wait") }),
+  );
+  run(2);
+  assert.equal(
+    c.snapshot().entries[0].selected,
+    null,
+    "wait mode preselects nothing",
+  );
+  c.choose(0, "finish");
+  run(11);
+  assert.equal(c.snapshot().phase, "stopped");
+  c.seek(0, 0);
+  await c.playPause();
+  run(23);
+  assert.equal(c.snapshot().phase, "stopped");
+  assert.deepEqual(ids(c), ["f1"]);
+  assert.equal(voicesOf(player, "f1").length, 2);
+  const last = c.records()[0].items.find((x) => x.kind === "segment");
+  near(last.end - last.origin, 10, "the download plays the outro out");
+});
+
+test("only the playing entry shows as locked; earlier entries stay open for a new choice", async () => {
+  const { c, run } = await setup();
+  run(12);
+  const [past, current] = c.snapshot().entries;
+  assert.equal(past.locked, false);
+  assert.equal(current.locked, false);
+  run(26.2);
+  assert.equal(c.snapshot().entries[1].locked, true, "past its commit point");
+});
+
+test("the whole log is one timeline: its position, entry starts and seeking by it", async () => {
+  const { c, run } = await setup();
+  const about = (a, b, msg) =>
+    assert.ok(Math.abs(a - b) < 0.11, msg + ": " + a + " vs " + b);
+  run(3.2);
+  game(c, "G", "B");
+  run(6);
+  c.choose(1, "G=C");
+  run(14);
+  assert.deepEqual(ids(c), ["a1", "b1", "c1"]);
+  // a1 hands over at 5 s, b1 at its exit (13 s); c1 would exit 8 s into itself.
+  const whole = c.snapshot().timeline;
+  about(whole.position, 13.95, "position on the log");
+  about(whole.duration, 20.5, "ends at the last piece's exit");
+  about(whole.marks[0], 5, "b1 starts");
+  about(whole.marks[1], 13, "c1 starts");
+  c.seekLog(6);
+  run(14.3);
+  const back = c.snapshot();
+  assert.equal(back.current.index, 1);
+  assert.ok(Math.abs(back.current.position - 1.2) < 0.2, "1 s into b1");
+  assert.deepEqual(ids(c), ["a1", "b1", "c1"], "the log is kept");
+  assert.ok(Math.abs(back.timeline.position - 6.2) < 0.2);
+});
+
+test("concurrent begin calls while activating only start once", async () => {
+  let release;
+  const player = new FakePlayer();
+  player.activate = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const w = world();
+  const c = new Conductor({
+    player,
+    ...w,
+    events: [{ id: "START", name: "Play_Global_Music" }],
+    clock: () => 0,
+    random: () => 0,
+  });
+  const first = c.begin();
+  const second = c.begin();
+  release();
+  await Promise.all([first, second]);
+  assert.equal(c.phase, "playing");
+  assert.equal(c.entries.length, 1);
+  assert.equal(c.log.filter((e) => e.text.startsWith("Started:")).length, 1);
+});
+
+test("overlapping render calls keep busy set until the latest finishes", async () => {
+  const { c, run } = await setup();
+  run(2);
+  const resolvers = [];
+  class DeferredContext {
+    startRendering() {
+      return new Promise((resolve) => resolvers.push(resolve));
+    }
+  }
+  const fakeBuffer = {
+    getChannelData: () => new Float32Array(2),
+  };
+  const first = c.render({ Renderer: FakePlayer, Context: DeferredContext });
+  const second = c.render({ Renderer: FakePlayer, Context: DeferredContext });
+  while (resolvers.length < 2) await new Promise((r) => setImmediate(r));
+  assert.equal(resolvers.length, 2);
+  assert.ok(c.busy);
+  resolvers[0](fakeBuffer);
+  await first;
+  assert.ok(c.busy, "busy stays set while second render is still running");
+  resolvers[1](fakeBuffer);
+  await second;
+  assert.equal(c.busy, null);
 });

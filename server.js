@@ -60,7 +60,8 @@ const server = http.createServer(async (req, res) => {
       end = info.size - 1,
       status = 200;
     const headers = {
-      "Content-Type": types[path.extname(file)] || "application/octet-stream",
+      "Content-Type":
+        types[path.extname(file).toLowerCase()] || "application/octet-stream",
       "Accept-Ranges": "bytes",
     };
     if (req.headers.range) {

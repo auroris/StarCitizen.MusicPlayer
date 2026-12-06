@@ -110,6 +110,7 @@ export class Player {
     this.pendingGeneration = 0;
     this.voices = new Set();
     this.buffers = new Map();
+    this.inFlight = new Map();
     this.cachedBytes = 0;
     // The game-driven part of the mix: catalog defaults and transition times,
     // and the state and game parameter values currently in force.
@@ -162,21 +163,27 @@ export class Player {
     // Audio a caller decoded ahead of time and is keeping ready.
     const held = this.pinned?.get(path);
     if (held) return held;
-    const response = await fetch("/data/" + path);
-    if (!response.ok) throw Error("Missing audio: " + path);
-    const b = await this.ctx.decodeAudioData(await response.arrayBuffer());
-    const bytes = b.length * b.numberOfChannels * 4;
-    const limit = 300 * 1024 * 1024;
-    if (bytes <= limit && !this.buffers.has(path)) {
-      while (this.cachedBytes + bytes > limit) {
-        const [key, oldest] = this.buffers.entries().next().value;
-        this.cachedBytes -= oldest.length * oldest.numberOfChannels * 4;
-        this.buffers.delete(key);
+    const inflight = this.inFlight.get(path);
+    if (inflight) return inflight;
+    const task = (async () => {
+      const response = await fetch("/data/" + path);
+      if (!response.ok) throw Error("Missing audio: " + path);
+      const b = await this.ctx.decodeAudioData(await response.arrayBuffer());
+      const bytes = b.length * b.numberOfChannels * 4;
+      const limit = 300 * 1024 * 1024;
+      if (bytes <= limit && !this.buffers.has(path)) {
+        while (this.cachedBytes + bytes > limit && this.buffers.size) {
+          const [key, oldest] = this.buffers.entries().next().value;
+          this.cachedBytes -= oldest.length * oldest.numberOfChannels * 4;
+          this.buffers.delete(key);
+        }
+        this.buffers.set(path, b);
+        this.cachedBytes += bytes;
       }
-      this.buffers.set(path, b);
-      this.cachedBytes += bytes;
-    }
-    return b;
+      return b;
+    })().finally(() => this.inFlight.delete(path));
+    this.inFlight.set(path, task);
+    return task;
   }
   async prepare(segment, variants) {
     const clips = [];
@@ -210,7 +217,7 @@ export class Player {
       this.output.channelCount = 2;
       this.output.channelCountMode = "explicit";
       this.output.connect(ctx.destination);
-      if (ctx instanceof AudioContext) {
+      if (typeof AudioContext !== "undefined" && ctx instanceof AudioContext) {
         const splitter = ctx.createChannelSplitter(2);
         this.output.connect(splitter);
         this.stereo = [analyser(ctx), analyser(ctx)];
@@ -273,11 +280,13 @@ export class Player {
       // A clip stretched past either end of its recording repeats it.
       const span = Math.min(buffer.duration, c.source || buffer.duration),
         repeats =
+          span > 0 &&
           c.source > 0 &&
           (c.offset < -0.001 || c.offset + c.length > c.source + 0.01);
+      const startPos = repeats ? ((pos % span) + span) % span : Math.max(0, pos);
       const len = Math.min(
         c.length - skip,
-        repeats ? Infinity : buffer.duration - pos,
+        repeats ? Infinity : buffer.duration - startPos,
         segment.durationMs / 1000 - Math.max(offset, c.at),
       );
       if (len <= 0) continue;
@@ -313,7 +322,7 @@ export class Player {
         s.loop = true;
         s.loopEnd = span;
       }
-      s.start(when, repeats ? ((pos % span) + span) % span : pos, len);
+      s.start(when, startPos, len);
       v.sources.push(s);
     }
     this.voices.add(v);

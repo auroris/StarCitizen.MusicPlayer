@@ -27,3 +27,49 @@ test("the desktop audio service serves archive ranges and clears old entries on 
   service.select({ ...install, key: "second" });
   assert.equal((await service.audio(request, "track.ogg")).status, 404);
 });
+
+test("the desktop audio service parallelizes concurrent WEM decodes across workers", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-pool-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const archive = path.join(dir, "Data.p4k");
+  fs.writeFileSync(archive, "AAAABBBB");
+  const stat = fs.statSync(archive),
+    install = { archive, size: stat.size, mtime: stat.mtimeMs, key: "pool" };
+  let spawned = 0,
+    inFlight = 0,
+    maxInFlight = 0;
+  const resolvers = [];
+  const service = createAudioService({
+    maxWorkers: 2,
+    startWorker: () => {
+      spawned++;
+      return {
+        request: ({ bytes }) =>
+          new Promise((resolve) => {
+            inFlight++;
+            maxInFlight = Math.max(maxInFlight, inFlight);
+            resolvers.push(() => {
+              inFlight--;
+              resolve(Buffer.from("WAV:" + bytes.toString("ascii")));
+            });
+          }),
+        close() {},
+      };
+    },
+  });
+  t.after(() => service.close());
+  service.select(install);
+  service.mount({
+    "audio/a.wav": { offset: 0, size: 4, packed: 4, method: 0 },
+    "audio/b.wav": { offset: 4, size: 4, packed: 4, method: 0 },
+  });
+  const reqA = service.audio(new Request("https://player/data/audio/a.wav"), "audio/a.wav");
+  const reqB = service.audio(new Request("https://player/data/audio/b.wav"), "audio/b.wav");
+  while (resolvers.length < 2) await new Promise((r) => setImmediate(r));
+  assert.equal(spawned, 2);
+  assert.equal(maxInFlight, 2);
+  resolvers.forEach((fn) => fn());
+  const [resA, resB] = await Promise.all([reqA, reqB]);
+  assert.equal(await resA.text(), "WAV:AAAA");
+  assert.equal(await resB.text(), "WAV:BBBB");
+});

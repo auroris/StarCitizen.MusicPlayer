@@ -48,7 +48,8 @@ const LEAD = 1, // audio nodes are created this long before they sound
   LOADING = 0.25, // extra room asked for when a piece is still loading
   SETTLE = 0.5, // a choice is committed this much before its piece must start
   LOG_SIZE = 400,
-  CARRY = "carry";
+  CARRY = "carry",
+  FINISH = "finish";
 const num = (x) => Number(x) || 0;
 const clone = (sync) => ({
   ...sync,
@@ -158,8 +159,17 @@ export class Conductor {
     label,
     random = Math.random,
     warmBytes = 0,
+    onError = (e) => console.error(e),
   }) {
-    Object.assign(this, { player, nodes, segments, media, settings, random });
+    Object.assign(this, {
+      player,
+      nodes,
+      segments,
+      media,
+      settings,
+      random,
+      onError,
+    });
     // Memory allowed for audio decoded ahead for the options on offer; 0 = off.
     this.warmBytes = warmBytes;
     this.warm = { key: null, plans: new Map(), queue: [], busy: false };
@@ -182,6 +192,9 @@ export class Conductor {
     this.index = -1;
     this.pendingSeek = null;
     this.busy = null;
+    this.renderToken = 0;
+    this.transitioning = false;
+    this.transportGen = 0;
     this.force = null;
     this.uid = 0;
     this.stats = {};
@@ -291,7 +304,7 @@ export class Conductor {
     if (mode !== "auto" && mode !== "wait") return;
     this.mode = mode;
     for (const e of this.entries.slice(Math.max(0, this.index)))
-      if (!e.picked && !e.locked) e.selected = mode === "auto" ? CARRY : null;
+      if (!e.picked && !e.locked) e.selected = this.defaultOf(e);
     if (this.phase === "playing") this.safely(() => this.requeue(this.music()));
   }
   // A new situation starts a new log: the listener presses Begin again.
@@ -324,53 +337,86 @@ export class Conductor {
 
   // ── Transport ──────────────────────────────────────────────────────────
   async begin() {
-    if (this.phase !== "setup" || !this.startEvent) return;
-    await this.player.activate?.();
-    const now = this.clock();
-    this.now = now;
-    this.seed = Math.floor(this.random() * 4294967296) >>> 0;
-    this.phase = "playing";
-    this.started = now;
-    this.log = [];
-    this.entries = [];
-    this.index = -1;
-    this.pendingSeek = null;
-    this.delayed = [];
-    this.lanes = [];
-    this.sequences = new Map();
-    this.player.settings = this.settings;
-    this.player.sync = this.sync;
-    this.note("event", "Started: " + this.eventLabel(this.startEvent));
-    this.post(this.startEvent, now, this.chosen.groups);
-    this.reresolve();
-    this.tick(now);
+    if (this.phase !== "setup" || !this.startEvent || this.transitioning)
+      return;
+    this.transitioning = true;
+    const gen = ++this.transportGen;
+    try {
+      await this.player.activate?.();
+      if (gen !== this.transportGen || this.phase !== "setup") return;
+      const now = this.clock();
+      this.now = now;
+      this.seed = Math.floor(this.random() * 4294967296) >>> 0;
+      this.phase = "playing";
+      this.started = now;
+      this.log = [];
+      this.entries = [];
+      this.index = -1;
+      this.pendingSeek = null;
+      this.delayed = [];
+      this.lanes = [];
+      this.sequences = new Map();
+      this.player.settings = this.settings;
+      this.player.sync = this.sync;
+      this.note("event", "Started: " + this.eventLabel(this.startEvent));
+      this.post(this.startEvent, now, this.chosen.groups);
+      this.reresolve();
+      this.tick(now);
+    } finally {
+      if (gen === this.transportGen) this.transitioning = false;
+    }
   }
   async playPause() {
     if (this.phase === "setup") return this.begin();
     if (this.phase === "playing") return this.pause();
+    if (this.transitioning) return;
     if (this.phase === "paused") {
-      await this.player.ctx?.resume?.();
-      if (this.pendingSeek) {
-        const { index, seconds } = this.pendingSeek;
-        return this.resume(index, seconds);
+      this.transitioning = true;
+      const gen = ++this.transportGen;
+      try {
+        await this.player.ctx?.resume?.();
+        if (gen !== this.transportGen || this.phase !== "paused") return;
+        if (this.pendingSeek) {
+          const { index, seconds } = this.pendingSeek;
+          return this.resume(index, seconds);
+        }
+        this.phase = "playing";
+        return this.tick();
+      } finally {
+        if (gen === this.transportGen) this.transitioning = false;
       }
-      this.phase = "playing";
-      return this.tick();
     }
     if (this.phase === "stopped") {
-      await this.player.activate?.();
-      const at = this.pendingSeek ?? { index: Math.max(0, this.index), seconds: 0 };
-      return this.resume(at.index, at.seconds);
+      this.transitioning = true;
+      const gen = ++this.transportGen;
+      try {
+        await this.player.activate?.();
+        if (gen !== this.transportGen || this.phase !== "stopped") return;
+        const at = this.pendingSeek ?? {
+          index: Math.max(0, this.index),
+          seconds: 0,
+        };
+        return this.resume(at.index, at.seconds);
+      } finally {
+        if (gen === this.transportGen) this.transitioning = false;
+      }
     }
   }
   async pause() {
     if (this.phase !== "playing") return;
+    this.transportGen++;
+    this.transitioning = false;
     this.phase = "paused";
     await this.player.ctx?.suspend?.();
   }
   stop() {
     if (this.phase === "setup") return;
-    const at = this.pendingSeek ?? { index: Math.max(0, this.index), seconds: 0 };
+    this.transportGen++;
+    this.transitioning = false;
+    const at = this.pendingSeek ?? {
+      index: Math.max(0, this.index),
+      seconds: 0,
+    };
     this.halt();
     this.player.ctx?.resume?.();
     this.phase = "stopped";
@@ -379,11 +425,14 @@ export class Conductor {
   // Clears the log back to the situation the listener set.
   reset() {
     if (this.phase === "setup") return;
+    this.transportGen++;
+    this.transitioning = false;
     this.halt();
     this.player.ctx?.resume?.();
     this.entries = [];
     this.index = -1;
     this.pendingSeek = null;
+    this.finishedAt = null;
     this.phase = "setup";
     this.sync = this.setupSync();
     this.player.sync = this.sync;
@@ -416,6 +465,7 @@ export class Conductor {
       this.now = this.clock();
       this.phase = "playing";
       this.pendingSeek = null;
+      this.finishedAt = null;
       this.index = index - 1;
       this.sync = clone(r.sync);
       this.player.sync = this.sync;
@@ -520,7 +570,7 @@ export class Conductor {
     } catch (e) {
       const text = "Something went wrong: " + (e?.message ?? e);
       if (this.log.at(-1)?.text !== text) this.note("event", text);
-      console.error(e);
+      this.onError?.(e);
     }
   }
   startLane(root) {
@@ -555,6 +605,8 @@ export class Conductor {
     for (const lane of this.lanes) {
       const r = resolve(lane.root, this.nodes, this.sync, this.settings);
       lane.steps = r.steps;
+      // A lane restarting at a logged entry plays that piece first.
+      if (lane.floating?.resume != null || lane.finish) continue;
       const aim = lane.pending ? lane.pending.target : lane.target;
       if (r.target === aim) continue;
       if (lane.pending && r.target === lane.target) {
@@ -704,8 +756,7 @@ export class Conductor {
             ?.AkMusicRanSeqPlaylistItem,
         )[0];
         const item = findItem(root, jump);
-        if (counted)
-          this.count(item ? "jump to item" : "jump target missing");
+        if (counted) this.count(item ? "jump to item" : "jump target missing");
         if (item) {
           const sub = createPlaylist(
             "jump",
@@ -753,6 +804,7 @@ export class Conductor {
     const cur = lane.cur;
     if (!cur || lane.next || lane.target == null || cur.kind !== "segment")
       return;
+    if (lane.finish) return;
     let id = this.nextId(lane),
       fromCursor = id != null,
       repeat = false,
@@ -776,7 +828,7 @@ export class Conductor {
         id = this.nextId(lane);
         fromCursor = id != null;
       }
-      if (e)
+      if (e) {
         e.options[0].label =
           peek == null
             ? this.audible(lane.target) && cur.length >= 1
@@ -785,6 +837,9 @@ export class Conductor {
             : peek === cur.segment.id
               ? "Play it again"
               : "Carry on · " + this.segmentName(this.segments.get(peek));
+        e.repeats = e.options[0].label === "Play it again";
+        if (!e.picked && !e.locked) e.selected = this.defaultOf(e);
+      }
     }
     const segment = id && this.segments.get(id);
     if (!segment) return;
@@ -793,15 +848,23 @@ export class Conductor {
       b = found?.b ?? PLAIN.b;
     if (found && found.sync !== "ExitMarker")
       this.count("playlist rule at exit");
-    const c = cues(segment);
+    const c = cues(segment),
+      entry = c.entry / 1000,
+      pre = +(b.bPlayPreEntry ?? 1);
+    // If cur's exit cue already passed (e.g. leaving Finish during an outro),
+    // start the next piece cleanly from now instead of clipping its opening.
+    const anchor =
+      cur.exitAt < this.now + MARGIN
+        ? this.now + MARGIN + (pre ? entry : 0)
+        : cur.exitAt;
     const next = this.item(lane, segment, {
-      anchor: cur.exitAt,
-      at: c.entry / 1000,
-      pre: +(b.bPlayPreEntry ?? 1),
+      anchor,
+      at: entry,
+      pre,
       load: this.load(segment, takes),
     });
     Object.assign(next, { fromCursor, repeat });
-    if (!+(a.bPlayPostExit ?? 1)) this.cut(cur, cur.exitAt, PLAIN.a, false);
+    if (!+(a.bPlayPostExit ?? 1)) this.cut(cur, anchor, PLAIN.a, false);
     lane.items.push(next);
     lane.next = next;
   }
@@ -1269,6 +1332,8 @@ export class Conductor {
     }
     this.settle(now);
     const music = this.music();
+    if (music?.finish && now >= music.finish.stopAt)
+      return this.finished(music);
     for (const lane of this.lanes) {
       const p = lane.pending;
       if (p) {
@@ -1290,7 +1355,15 @@ export class Conductor {
         if (lane.pending && item.start >= lane.pending.boundary.at - 1e-6)
           continue;
         // The piece a pending choice replaces is not started.
-        if (holdBack && item === lane.next) continue;
+        if (holdBack && item === lane.next && !item.fresh) continue;
+        // Nor one a planned change replaces before it would be heard.
+        if (
+          lane.pending &&
+          item === lane.next &&
+          !item.fresh &&
+          item !== lane.pending.boundary.item
+        )
+          continue;
         const virtual = item.load.virtual;
         if (now < item.start - (virtual ? 0 : LEAD)) continue;
         if (virtual) item.committed = true;
@@ -1353,6 +1426,7 @@ export class Conductor {
     } else if (n.fresh)
       this.note("transition", "Game logic · " + this.segmentName(n.segment));
     if (!lane.next) this.queueNext(lane);
+    if (n.resume != null) this.reresolve();
   }
 
   // ── The log ────────────────────────────────────────────────────────────
@@ -1372,21 +1446,26 @@ export class Conductor {
     }
     const index = n.resume ?? this.index + 1;
     let e = this.entries[index];
-    const same =
-      e && e.segmentId === n.segment.id && e.target === lane.target;
+    const same = e && e.segmentId === n.segment.id && e.target === lane.target;
     if (n.resume == null && !same) {
       this.entries.length = index;
       e = this.newEntry(lane, n, index);
       this.entries.push(e);
     } else this.entries.length = Math.max(this.entries.length, index + 1);
-    if (prev && prev !== e) {
-      prev.endPos = Math.min(prev.duration, Math.max(0, n.entryAt - prev.anchor));
-      prev.layers = this.layersOf(lane.cur === n ? prev.main : prev.main);
+    if (prev && prev !== e && n.resume == null && lane.afterFinish != null) {
+      e.gap = lane.afterFinish;
+      prev.locked = true;
+    } else if (prev && prev !== e && n.resume == null) {
+      prev.endPos = Math.min(
+        prev.duration,
+        Math.max(0, n.entryAt - prev.anchor),
+      );
+      prev.layers = this.layersOf(prev.main);
       prev.holding = false;
       prev.locked = true;
-      if (n.resume == null && index === this.index + 1)
-        e.gap = n.origin - prev.anchor;
+      if (index === this.index + 1) e.gap = n.origin - prev.anchor;
     }
+    lane.afterFinish = null;
     this.index = index;
     const old = e.records?.get("main");
     if (n.resume != null) {
@@ -1402,7 +1481,8 @@ export class Conductor {
     e.locked = false;
     e.applied = false;
     e.lead = null;
-    if (!e.picked) e.selected = this.mode === "auto" ? CARRY : null;
+    e.before = null;
+    if (!e.picked) e.selected = this.defaultOf(e);
     e.record = {
       sync: clone(this.sync),
       sequences: [...this.sequences],
@@ -1448,6 +1528,10 @@ export class Conductor {
       choices: new Map(shortlist.map((c) => [c.id, c])),
       options: [
         { id: CARRY, label: "Carry on", detail: "" },
+        // What follows the exit cue is an outro: the listener can let it end.
+        ...(n.length - n.exit >= 1
+          ? [{ id: FINISH, label: "Finish", detail: "" }]
+          : []),
         ...shortlist.map((c) => ({
           id: c.id,
           label: c.groupName + ": " + c.label,
@@ -1464,6 +1548,13 @@ export class Conductor {
       selected: null,
       picked: false,
     };
+  }
+  // Left alone, the music goes where the game's playlist leads. Only when
+  // that would repeat the same piece does an outro win: the piece finishes,
+  // which costs little since any other pick afterwards carries straight on.
+  defaultOf(e) {
+    if (this.mode !== "auto") return null;
+    return e.repeats && e.options.some((o) => o.id === FINISH) ? FINISH : CARRY;
   }
   // True while the playing entry has an alternative chosen that is not yet
   // committed: the piece the playlist queued after it must not start.
@@ -1483,8 +1574,12 @@ export class Conductor {
       if (choice) {
         const sync = clone(this.sync);
         for (const [g, v] of choice.changes) sync.groups[g] = v;
-        const target = resolve(this.musicRoot, this.nodes, sync, this.settings)
-          .target;
+        const target = resolve(
+          this.musicRoot,
+          this.nodes,
+          sync,
+          this.settings,
+        ).target;
         const w = target ? this.foresee(cur, target, sync, true) : null;
         if (w?.bridge?.segment)
           pre = +w.bridge.obj.bPlayPreEntry
@@ -1505,11 +1600,12 @@ export class Conductor {
       cur = lane?.cur,
       e = this.entries[this.index];
     if (!e || !cur || cur.entryRef !== e || cur.kind !== "segment") return;
-    if (e.locked || now < this.commitAt(e, cur)) return;
+    if (e.selected == null || e.locked || now < this.commitAt(e, cur)) return;
     e.locked = true;
     if (this.awaiting()) this.applyChoice(e);
   }
   applyChoice(e) {
+    if (e.selected === FINISH) return this.finishAt(e);
     const choice = e.choices.get(e.selected),
       lane = this.music();
     if (!choice || !lane) return;
@@ -1532,19 +1628,62 @@ export class Conductor {
       this.requeue(lane);
     }
   }
+  // Nothing follows this piece: it plays its outro to the end, then playback
+  // stops with the log kept.
+  finishAt(e) {
+    const lane = this.music(),
+      cur = lane?.cur;
+    if (!cur || cur.entryRef !== e) return;
+    e.applied = true;
+    lane.pending = null;
+    if (lane.next?.fromCursor) lane.ahead.unshift(lane.next.segment.id);
+    for (const item of [...lane.items])
+      if (item.start > this.now) this.drop(lane, item);
+    lane.next = null;
+    if (cur.stopAt < cur.endAt) {
+      cur.points = cur.points.filter(([t]) => t < cur.exitAt);
+      cur.stopAt = cur.endAt;
+      if (cur.voice) automate(cur.voice.master.gain, cur.points, this.now);
+      this.snap(cur);
+    }
+    lane.finish = cur;
+    this.note("choice", "Chosen: finish with " + e.name);
+  }
+  finished(lane) {
+    const item = lane.finish,
+      e = item.entryRef;
+    lane.finish = null;
+    e.after = {
+      sync: clone(this.sync),
+      sequences: [...this.sequences],
+      gap: item.stopAt - item.origin,
+    };
+    this.halt();
+    this.phase = "stopped";
+    e.endPos = e.duration;
+    this.finishedAt = this.index;
+    this.pendingSeek = { index: this.index, seconds: 0, shown: e.duration };
+    this.note("event", "Finished");
+  }
   choose(index, id) {
     this.safely(() => this.pick(index, id));
   }
   pick(index, id) {
     const e = this.entries[index];
     if (!e || !e.options.some((o) => o.id === id)) return;
-    const current = this.phase === "pending" ? -1 : this.at().index;
+    const current = this.phase === "setup" ? -1 : this.at().index;
     if (e.selected === id && e.picked) return;
     const was = e.selected;
     e.selected = id;
     e.picked = true;
     // A different choice here means a different future: later entries go.
     this.entries.length = index + 1;
+    if (
+      this.phase === "stopped" &&
+      this.finishedAt === index &&
+      index === current
+    )
+      return this.carryOn(index, id);
     if (index < current) {
       if (this.phase === "playing") this.resume(index, 0);
       else this.pendingSeek = { index, seconds: 0 };
@@ -1552,6 +1691,12 @@ export class Conductor {
     }
     if (index !== this.index || this.phase !== "playing") return;
     const lane = this.music();
+    if (e.applied && was === FINISH && lane) {
+      lane.finish = null;
+      e.applied = false;
+      if (id === CARRY || e.selected == null) lane.next = null;
+      if (!lane.next) this.queueNext(lane);
+    }
     if (e.applied && was !== id && e.before) {
       // Undo the choice already committed before applying the new one.
       this.force = "ExitMarker";
@@ -1566,15 +1711,66 @@ export class Conductor {
     else if (e.locked) this.applyChoice(e);
     else if (lane?.next?.repeat) this.requeue(lane);
   }
+  // After a finished entry, another pick starts what it leads to at once, as
+  // the next entry: the finished one stays in the log, played out.
+  carryOn(index, id) {
+    const e = this.entries[index];
+    if (!e?.after || id === FINISH) return this.resume(index, 0);
+    this.safely(() => {
+      this.halt();
+      const r = e.record;
+      this.now = this.clock();
+      this.phase = "playing";
+      this.pendingSeek = null;
+      this.finishedAt = null;
+      this.index = index;
+      this.sync = clone(e.after.sync);
+      this.sequences = new Map(e.after.sequences);
+      const choice = e.choices.get(id);
+      if (choice) for (const [g, v] of choice.changes) this.sync.groups[g] = v;
+      this.player.sync = this.sync;
+      for (const root of this.roots) this.startLane(root);
+      const lane = this.music();
+      if (lane) {
+        lane.afterFinish = e.after.gap;
+        if (!choice && r.target) {
+          lane.target = r.target;
+          lane.steps = r.steps;
+          lane.cursor = r.cursor && this.rebuild(r.cursor.spec, r.cursor.count);
+          lane.ahead = [...r.ahead];
+          let next = this.nextId(lane);
+          if (next == null && this.audible(r.target)) {
+            lane.cursor = this.cursor(
+              r.target,
+              null,
+              "c|" + (index + 1) + "|" + r.target + "|again",
+            );
+            next = this.nextId(lane);
+          }
+          const segment = next && this.segments.get(next);
+          if (segment) lane.floating = { segment, load: this.load(segment) };
+        }
+      }
+      this.note("choice", "Carrying on after " + e.name);
+      this.reresolve();
+      this.step(this.now);
+    });
+  }
   // Where playback is, or will restart from.
   at() {
     if (this.phase !== "playing" && this.pendingSeek)
-      return { ...this.pendingSeek };
+      return {
+        index: this.pendingSeek.index,
+        seconds: this.pendingSeek.shown ?? this.pendingSeek.seconds,
+      };
     const cur = this.music()?.cur,
       e = this.entries[this.index];
     const seconds =
       cur && cur.entryRef === e
-        ? Math.min(cur.length, Math.max(0, this.now - cur.origin))
+        ? Math.min(
+            cur.length,
+            Math.max(0, Math.max(this.now, cur.start) - cur.origin),
+          )
         : (e?.endPos ?? 0);
     return { index: this.index, seconds };
   }
@@ -1606,6 +1802,56 @@ export class Conductor {
     });
   }
   // The whole log on one timeline (seconds from the first entry's origin).
+  // The log as one stretch of time: where each entry takes over from the one
+  // before, and where the last one ends. `zero` is each piece's own start.
+  spans() {
+    let zero = 0;
+    const spans = [];
+    this.entries.forEach((e, i) => {
+      const prev = spans[i - 1],
+        before = this.entries[i - 1];
+      if (prev)
+        zero =
+          prev.zero +
+          (e.gap ?? (before.endPos ?? before.exit) - (e.entry ?? 0));
+      const start = prev
+        ? prev.zero + (before.endPos ?? before.duration)
+        : zero + (e.records?.get("main")?.offset ?? 0);
+      spans.push({ zero, start: Math.max(start, prev?.start ?? start) });
+    });
+    const last = this.entries.at(-1),
+      tail = spans.at(-1);
+    if (tail)
+      tail.end =
+        tail.zero +
+        (last.endPos ??
+          (last.selected === FINISH || last.exit <= 0
+            ? last.duration
+            : last.exit));
+    return spans;
+  }
+  timeline() {
+    const spans = this.spans();
+    if (!spans.length) return { position: 0, duration: 0, marks: [] };
+    const from = spans[0].start,
+      at = this.at(),
+      here = spans[Math.min(Math.max(at.index, 0), spans.length - 1)];
+    const duration = Math.max(0, spans.at(-1).end - from);
+    return {
+      position: Math.min(duration, Math.max(0, here.zero + at.seconds - from)),
+      duration,
+      marks: spans.slice(1).map((s) => s.start - from),
+    };
+  }
+  // Seeks by a position on the whole log.
+  seekLog(seconds) {
+    const spans = this.spans();
+    if (!spans.length) return;
+    const t = spans[0].start + Math.max(0, Number(seconds) || 0);
+    let index = 0;
+    while (index + 1 < spans.length && t >= spans[index + 1].start) index++;
+    this.seek(index, t - spans[index].zero);
+  }
   records() {
     let T = 0;
     return this.entries.map((e, i) => {
@@ -1628,6 +1874,7 @@ export class Conductor {
     Context = globalThis.OfflineAudioContext,
     rate = 48000,
   } = {}) {
+    const token = ++this.renderToken;
     this.busy = "Rendering the log…";
     try {
       const items = this.records()
@@ -1647,12 +1894,16 @@ export class Conductor {
         own(path);
       for (const item of items) {
         const segment = this.segments.get(item.segmentId);
-        if (!segment) continue;
+        if (!segment) throw Error("Missing recorded segment " + item.segmentId);
         let prepared;
         try {
           prepared = await r.prepare(segment, item.takes ?? {});
-        } catch {
-          continue;
+        } catch (cause) {
+          throw Error(
+            "Could not render " + this.segmentName(segment) + " (" +
+              segment.id + "): " + (cause?.message ?? cause),
+            { cause },
+          );
         }
         r.sync = item.sync;
         const voice = r.schedule(
@@ -1676,7 +1927,7 @@ export class Conductor {
         buffer.getChannelData(1).slice().buffer,
       ];
     } finally {
-      this.busy = null;
+      if (token === this.renderToken) this.busy = null;
     }
   }
 
@@ -1810,10 +2061,11 @@ export class Conductor {
     };
   }
   snapshot() {
-    const at = this.phase === "setup" ? null : this.at(),
+    const at = this.phase === "setup" ? { index: -1, seconds: 0 } : this.at(),
       cur = this.music()?.cur;
     const entries = this.entries.map((e, i) => {
-      const state = i < at.index ? "past" : i === at.index ? "current" : "ahead";
+      const state =
+        i < at.index ? "past" : i === at.index ? "current" : "ahead";
       const playingHere =
         state === "current" && this.phase === "playing" && cur?.entryRef === e;
       return {
@@ -1835,12 +2087,15 @@ export class Conductor {
           : (e.layers ?? { total: 0, audible: 0 }),
         options: e.options.map((o) => ({ ...o })),
         selected: e.selected,
-        isDefault: !e.picked && e.selected === CARRY,
-        locked: !!e.locked && state !== "ahead",
+        isDefault:
+          !e.picked && e.selected != null && e.selected === this.defaultOf(e),
+        // Only the piece playing locks, between its commit point and its exit:
+        // earlier entries stay open, since choosing again there branches.
+        locked: !!e.locked && playingHere,
         holding: !!e.holding && state === "current",
       };
     });
-    const current = at && this.entries[at.index];
+    const current = this.entries[at.index];
     return {
       phase: this.phase,
       startEvents: this.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
@@ -1862,6 +2117,7 @@ export class Conductor {
             duration: current.duration,
           }
         : null,
+      timeline: this.timeline(),
       canDownload: this.entries.length > 0 && !this.busy,
       busy: this.busy,
     };

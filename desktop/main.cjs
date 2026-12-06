@@ -36,6 +36,8 @@ let window,
 function handle(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
     if (
+      !window ||
+      window.isDestroyed() ||
       event.senderFrame !== window.webContents.mainFrame ||
       !event.senderFrame.url.startsWith(origin + "/")
     )

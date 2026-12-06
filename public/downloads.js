@@ -95,8 +95,11 @@ save.onclick = async () => {
   try {
     status.textContent = t.path
       ? "Preparing recording…"
-      : "Rendering selected layers…";
-    const channels = t.path ? null : await mix(t);
+      : t.render
+        ? "Rendering the log…"
+        : "Rendering selected layers…";
+    // A selection can bring its own renderer: two 48 kHz channels.
+    const channels = t.path ? null : t.render ? await t.render() : await mix(t);
     if (job !== generation) return;
     status.textContent = "Encoding…";
     worker = new Worker("/encode-worker.js");

@@ -77,7 +77,7 @@ export async function desktopCatalog(status) {
     previous = now;
     frame = requestAnimationFrame(animate);
   }
-  api.progress(({ step, done, total }) => {
+  const offProgress = api.progress(({ step, done, total }) => {
     if (!Object.hasOwn(steps, step)) return;
     advance(step, done, total);
     status(steps[step]);
@@ -115,6 +115,7 @@ export async function desktopCatalog(status) {
     await api.mount(source.key, catalog.entries);
     return { ...catalog, channel: source.channel };
   } finally {
+    offProgress?.();
     cancelAnimationFrame(frame);
     bar.remove();
     db?.close();

@@ -54,9 +54,9 @@ function indexNodes(results) {
         };
       }
       nodes.set(id, kept);
-      collectBranches(branches, id, n);
     }
   }
+  for (const [id, n] of nodes) collectBranches(branches, id, n);
   return { nodes, music, branches };
 }
 export function assembleCues(bindings, results) {

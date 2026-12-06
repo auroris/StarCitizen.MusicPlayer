@@ -492,6 +492,7 @@ function downloadSelection() {
   const part = segment?.id.startsWith("part:")
     ? media[segment.id.slice(5)]
     : null;
+  const rawPath = draft.custom ? null : selected.audio || part?.audio;
   openDownload({
     name:
       records.find((r) => r.id === loadedId)?.name ||
@@ -499,8 +500,8 @@ function downloadSelection() {
         (choices.length > 1
           ? " - Variation " + (choices.indexOf(segment?.id) + 1)
           : ""),
-    path: draft.custom ? null : selected.audio || part?.audio,
-    channels: part?.channels,
+    path: rawPath,
+    channels: rawPath ? part?.channels : undefined,
     segment,
     media,
     nodes,
@@ -667,7 +668,7 @@ function render() {
       nodes,
       settings: player.settings,
       sync: player.sync,
-      baseline,
+      baseline: impliedFor(segment.id, baseline) ?? baseline,
       onChange: applyGameSync,
     });
     if (gameState) frag.append(gameState);
@@ -817,7 +818,7 @@ function setupSidebar() {
   return toggle;
 }
 
-// Live mode: the conductor plays on a player of its own, so neither mode
+// Music Logic: the conductor plays on a player of its own, so neither mode
 // can disturb the other's voices; switching modes stops the one left.
 function setupLive() {
   const refresh = () => {
@@ -829,7 +830,9 @@ function setupLive() {
     (fn) =>
     (...args) => {
       try {
-        fn(...args);
+        const done = fn(...args);
+        if (done?.then)
+          done.then(refresh, (e) => (status(e.message), refresh()));
       } catch (e) {
         status(e.message);
       }
@@ -866,18 +869,24 @@ function setupLive() {
     });
     const c = conductor;
     const view = createLiveView({
-      onStartEvent: act((id) => c.setStartEvent(id)),
+      onBegin: act(() => c.begin()),
+      onPlayPause: act(() => c.playPause()),
+      onStop: act(() => c.stop()),
+      onReset: act(() => c.reset()),
+      onDownload: act(() =>
+        openDownload({
+          name: "Music Logic log",
+          // Rendered when the listener saves, from the log as it stands then.
+          render: () => c.render().finally(refresh),
+        }),
+      ),
+      onSeek: act((index, seconds) => c.seek(index, seconds)),
+      onSeekLog: act((seconds) => c.seekLog(seconds)),
+      onChoose: act((index, id) => c.choose(index, id)),
       onCondition: act((group, value) => c.setCondition(group, value)),
       onParameter: act((id, value) => c.setParameter(id, value)),
-      onPlay: () =>
-        c.play().then(
-          () => (refresh(), status("Music Logic")),
-          (e) => status(e.message),
-        ),
-      onStop: act(() => c.stop()),
-      onChoose: act((id) => c.choose(id)),
-      onMaster: act((db) => c.setMaster(db)),
       onDecisionMode: act((mode) => c.setDecisionMode(mode)),
+      onStartEvent: act((id) => c.setStartEvent(id)),
     });
     live = { conductor, view, player: livePlayer };
     $("#live").replaceChildren(view.element);
@@ -887,6 +896,7 @@ function setupLive() {
     liveMode = on;
     $("#mode-library").setAttribute("aria-pressed", String(!on));
     $("#mode-live").setAttribute("aria-pressed", String(on));
+    $("#sidebar-toggle").hidden = on;
     $("#workspace").hidden = on;
     $("#live").hidden = !on;
     if (on) {
@@ -918,7 +928,7 @@ function setupLive() {
 
 function setupShortcuts(toggleSidebar) {
   window.addEventListener("keydown", (e) => {
-    // The Library's keys belong to the Library; Live has its own.
+    // The Library's keys belong to the Library; Music Logic has its own.
     if (liveMode) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
       e.preventDefault();
@@ -927,6 +937,7 @@ function setupShortcuts(toggleSidebar) {
     }
     const tag = document.activeElement?.tagName;
     if (
+      e.repeat ||
       tag === "INPUT" ||
       tag === "SELECT" ||
       tag === "TEXTAREA" ||
@@ -935,7 +946,7 @@ function setupShortcuts(toggleSidebar) {
       return;
     if (e.code === "Space" && selected) {
       e.preventDefault();
-      if (player.loopVoice) stop();
+      if (player.loopVoice || audition) stop();
       else if (player.current || busy) pause();
       else play().catch((err) => status(err.message));
     } else if (e.key === "[" && choices.length > 1 && segment) {
@@ -1009,6 +1020,7 @@ async function init() {
   if (cues.length)
     choose(cues.find((q) => q.name.includes("Moonlight Sonata")) || cues[0]);
 
+  let wasActive = false;
   setInterval(() => {
     if (liveMode) return refreshLive();
     const before = player.current;
@@ -1026,6 +1038,9 @@ async function init() {
       status("Playback finished");
     }
     const loop = player.loopVoice;
+    const active = Boolean(v || loop || audition);
+    if (!active && !wasActive) return;
+    wasActive = active;
     let dt = audition ? audition.currentTime : elapsed();
     if (loop) {
       const { loopStart, loopEnd } = loop.sources[0];
@@ -1050,9 +1065,9 @@ async function init() {
     for (const meter of document.querySelectorAll("[data-signal]")) {
       const key = meter.dataset.signal,
         main = ["left", "right"].indexOf(key);
-      const level = peak(
-        main >= 0 ? player.stereo?.[main] : v?.meters?.get(key),
-      );
+      const level = active
+        ? peak(main >= 0 ? player.stereo?.[main] : v?.meters?.get(key))
+        : 0;
       const pct = Math.min(100, Math.round(Math.min(1, level) * 100));
       meter.style.height = pct + "%";
       meter.classList.toggle("hot", level >= 0.8 && level < 1);

@@ -116,8 +116,11 @@ function seekBar(label, commit, onDrag) {
     delete input.dataset.drag;
     commit(Number(input.value));
   };
+  const release = () => delete input.dataset.drag;
   input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
-  input.addEventListener("blur", () => delete input.dataset.drag);
+  input.addEventListener("pointerup", release);
+  input.addEventListener("pointercancel", release);
+  input.addEventListener("blur", release);
   input.set = (value, max) => {
     if (input.dataset.drag) return false;
     const m = String(Math.max(0, max || 0));
@@ -184,7 +187,7 @@ export function createLiveView(handlers) {
   const topTime = el("span", "0:00 / 0:00", "time");
   const topSeek = seekBar(
     "Seek",
-    (s) => snap?.current && handlers.onSeek(snap.current.index, s),
+    (s) => snap?.current && handlers.onSeekLog(s),
     (s) => setText(topTime, timeLabel(s, Number(topSeek.max))),
   );
   deck.append(play, stop, topSeek, topTime);
@@ -218,9 +221,16 @@ export function createLiveView(handlers) {
     root.classList.toggle("show-idle");
     patchIdleToggle();
   };
+  const setupNote = el(
+    "span",
+    "Changing a condition starts a new log",
+    "live-setup-note",
+  );
+  setupNote.hidden = true;
   const begin = button("Begin", () => handlers.onBegin(), "primary live-begin");
   setupHead.append(
     el("h2", "Initial conditions"),
+    setupNote,
     modeWrap,
     startWrap,
     idleToggle,
@@ -280,6 +290,7 @@ export function createLiveView(handlers) {
     const release = () => delete input.dataset.drag;
     input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
     input.addEventListener("pointerup", release);
+    input.addEventListener("pointercancel", release);
     input.addEventListener("change", release);
     input.oninput = () => {
       value.textContent = trim(input.value);
@@ -343,11 +354,10 @@ export function createLiveView(handlers) {
       b.type = "button";
       const key = el("span", i < 9 ? String(i + 1) : "", "live-option-key");
       key.setAttribute("aria-hidden", "true");
-      const tag = el("span", "default", "live-tag");
-      b.append(key, el("span", o.label, "live-option-label"), tag);
+      b.append(key, el("span", o.label, "live-option-label"));
       b.title = o.label + (o.detail ? " — " + o.detail : "");
       b.onclick = () => handlers.onChoose(r.index, o.id);
-      return { b, tag, id: o.id };
+      return { b, id: o.id };
     });
     place(
       r.options,
@@ -382,20 +392,26 @@ export function createLiveView(handlers) {
       const on = e.selected === o.id;
       toggle(o.b, "selected", on);
       setAttr(o.b, "aria-pressed", String(on));
-      o.tag.hidden = !(on && e.isDefault);
-      if (o.b.disabled !== !!e.locked) o.b.disabled = !!e.locked;
     }
   }
 
-  // ── Keyboard: 1–9 picks an option of the current entry ──
+  // ── Keyboard: Space plays/pauses; 1–9 picks an option of the current entry ──
   document.addEventListener("keydown", (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     if (!snap || typingTarget(ev.target)) return;
+    if (document.querySelector("dialog[open]")) return;
     if (!root.isConnected || root.closest("[hidden]") || !root.offsetParent)
       return;
+    if (ev.code === "Space") {
+      if (ev.target?.tagName === "BUTTON") return;
+      ev.preventDefault();
+      const action = playAction(snap.phase);
+      handlers[action.handler]();
+      return;
+    }
     const index = currentIndex(snap.entries);
     const e = snap.entries[index];
-    if (!e || e.locked) return;
+    if (!e) return;
     const i = optionIndex(ev.key, e.options.length);
     if (i < 0) return;
     ev.preventDefault();
@@ -418,8 +434,10 @@ export function createLiveView(handlers) {
     title.title = c?.name ?? "";
     setText(kicker, c ? "#" + (c.index + 1) + " of " + s.entries.length : "");
     topSeek.disabled = !c;
-    if (topSeek.set(c?.position ?? 0, c?.duration ?? 0))
-      setText(topTime, timeLabel(c?.position ?? 0, c?.duration ?? 0));
+    // The top bar spans the whole log; each entry has its own bar below.
+    const whole = s.timeline ?? { position: 0, duration: 0 };
+    if (topSeek.set(whole.position, whole.duration))
+      setText(topTime, timeLabel(whole.position, whole.duration));
     const say = c && s.phase !== "setup" ? c.index + "|" + c.name : "";
     if (say !== announced) {
       announced = say;
@@ -447,6 +465,7 @@ export function createLiveView(handlers) {
     if (start.value !== s.startEvent && document.activeElement !== start)
       start.value = s.startEvent;
     begin.hidden = s.phase !== "setup";
+    setupNote.hidden = !s.entries.length;
     patchIdleToggle();
     renderGrid(
       [

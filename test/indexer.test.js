@@ -216,3 +216,37 @@ test("ZIP64 sizes and P4K encryption survive unrelated and reordered fields", ()
     assert.throws(() => entryMetadata(dir, 0, extra.subarray(0, -1)));
   }
 });
+
+test("inspectWem handles odd-sized RIFF chunks and PCM recordings", () => {
+  const oddChunk = chunk("JUNK", Buffer.from("abc"));
+  const fmt = Buffer.alloc(16);
+  fmt.writeUInt16LE(1, 0); // PCM
+  fmt.writeUInt16LE(2, 2); // stereo
+  fmt.writeUInt32LE(48000, 4);
+  fmt.writeUInt16LE(4, 12); // blockAlign (2ch * 16-bit)
+  fmt.writeUInt16LE(16, 14);
+  const silentData = Buffer.alloc(48000 * 4);
+  const audibleData = Buffer.alloc(48000 * 4);
+  audibleData.writeInt16LE(1000, 0);
+  const makeWav = (data) =>
+    chunk(
+      "RIFF",
+      Buffer.concat([
+        Buffer.from("WAVE"),
+        oddChunk,
+        Buffer.from([0]), // RIFF pad byte after 3-byte JUNK chunk
+        chunk("fmt ", fmt),
+        chunk("data", data),
+      ]),
+    );
+  assert.deepEqual(inspectWem(makeWav(silentData)), {
+    silent: true,
+    sampleRate: 48000,
+    channels: 2,
+    samples: 48000,
+    channelLayout: 0,
+    loopingInfo: null,
+    durationSeconds: 1,
+  });
+  assert.equal(inspectWem(makeWav(audibleData)).silent, false);
+});

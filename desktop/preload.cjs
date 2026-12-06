@@ -3,6 +3,9 @@ contextBridge.exposeInMainWorld("desktopMusic", {
   install: (choose) => ipcRenderer.invoke("install", choose),
   index: (key) => ipcRenderer.invoke("index", key),
   mount: (key, entries) => ipcRenderer.invoke("mount", key, entries),
-  progress: (callback) =>
-    ipcRenderer.on("progress", (_, step) => callback(step)),
+  progress: (callback) => {
+    const listener = (_, step) => callback(step);
+    ipcRenderer.on("progress", listener);
+    return () => ipcRenderer.removeListener("progress", listener);
+  },
 });

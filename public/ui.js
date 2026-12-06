@@ -7,6 +7,7 @@ export function el(tag, text = "", cls = "") {
 }
 export function button(text, fn, cls = "") {
   const b = el("button", text, cls);
+  b.type = "button";
   b.onclick = () =>
     Promise.resolve()
       .then(fn)

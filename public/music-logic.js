@@ -198,7 +198,8 @@ export function createPlaylist(playlistId, nodes, random = Math.random) {
         pick = allowed[k];
         break;
       }
-    s.history = [...s.history.slice(-8), pick];
+    const keep = Math.max(avoid, 8);
+    s.history = [...s.history.slice(-keep), pick];
     if (shuffle) s.pool = s.pool.filter((i) => i !== pick);
     return pick;
   }

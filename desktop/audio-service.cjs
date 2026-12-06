@@ -1,10 +1,41 @@
 const fs = require("node:fs/promises");
+const os = require("node:os");
 const { identify } = require("./install.cjs");
-function createAudioService() {
-  let install, entries, decoder;
+function createAudioService({
+  maxWorkers = Math.min(4, Math.max(1, os.availableParallelism?.() ?? os.cpus().length)),
+  startWorker,
+} = {}) {
+  let install, entries;
   const pending = new Map(),
-    cache = new Map();
+    cache = new Map(),
+    pool = [];
   let cachedBytes = 0;
+  function spawnWorker() {
+    const slot = { active: 0, promise: null };
+    const remove = () => {
+      const i = pool.indexOf(slot);
+      if (i >= 0) pool.splice(i, 1);
+    };
+    slot.promise = (
+      startWorker
+        ? Promise.resolve(startWorker(remove))
+        : import("../extractor/audio.js").then(({ audioWorker }) =>
+            audioWorker(remove),
+          )
+    ).catch((error) => {
+      remove();
+      throw error;
+    });
+    pool.push(slot);
+    return slot;
+  }
+  function pickWorker() {
+    let best = pool.find((slot) => slot.active === 0);
+    if (!best && pool.length < maxWorkers) best = spawnWorker();
+    if (!best)
+      best = pool.reduce((a, b) => (b.active < a.active ? b : a));
+    return best;
+  }
   async function decode(name, entry, source) {
     const f = await fs.open(source.archive, "r");
     let bytes;
@@ -30,17 +61,13 @@ function createAudioService() {
     const { unpack } = await import("../extractor/archive.js");
     bytes = unpack(bytes, entry);
     if (name.endsWith(".ogg")) return bytes;
-    decoder ??= import("../extractor/audio.js")
-      .then(({ audioWorker }) =>
-        audioWorker(() => {
-          decoder = null;
-        }),
-      )
-      .catch((error) => {
-        decoder = null;
-        throw error;
-      });
-    return Buffer.from(await (await decoder).request({ bytes }));
+    const slot = pickWorker();
+    slot.active++;
+    try {
+      return Buffer.from(await (await slot.promise).request({ bytes }));
+    } finally {
+      slot.active--;
+    }
   }
   async function audio(req, name) {
     const entry = entries?.get(name);
@@ -117,7 +144,8 @@ function createAudioService() {
       entries = new Map(Object.entries(map));
     },
     close() {
-      decoder?.then((worker) => worker.close()).catch(() => {});
+      for (const slot of pool.splice(0))
+        slot.promise?.then((worker) => worker.close()).catch(() => {});
     },
   };
 }

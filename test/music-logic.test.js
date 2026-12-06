@@ -368,6 +368,22 @@ test("playlists made only of empty groups end instead of looping forever", () =>
   assert.equal(createPlaylist("missing", {}).next(), null);
 });
 
+test("wAvoidRepeatCount above 9 is honoured across large playlists", () => {
+  const kids = Array.from({ length: 12 }, (_, i) => seg("s" + i));
+  const root = group("StepRandom", kids, {
+    Loop: "0",
+    wAvoidRepeatCount: "11",
+    bIsShuffle: "0",
+  });
+  // Deterministic PRNG cycling across 12 items; with avoid=11, every window
+  // of 12 consecutive picks must contain all 12 distinct segments.
+  let s = 1;
+  const rng = () => ((s = (s * 48271) % 2147483647) - 1) / 2147483646;
+  const played = play(root, 24, rng);
+  assert.equal(new Set(played.slice(0, 12)).size, 12);
+  assert.equal(new Set(played.slice(12, 24)).size, 12);
+});
+
 const settings = {
   names: {
     G0: "MUS_SC_Game_Mode",

@@ -92,6 +92,50 @@ test("a container split across banks keeps the children from every copy", () => 
   assert.deepEqual(assembleCues(new Map(), banks.reverse()).objects, objects);
 });
 
+test("duplicate switch containers across banks do not duplicate conditionalBranches", () => {
+  const bindings = new Map([["ev", [{ name: "Switch event" }]]]);
+  const container = () => [
+    "sw",
+    {
+      type: "CAkMusicSwitchCntr",
+      children: ["seg"],
+      pArguments: { AkGameSync: { ulGroup: "grp" } },
+      AkDecisionTree: {
+        pNodes: {
+          Node: {
+            key: "0",
+            pNodes: { Node: { key: "val", audioNodeId: "seg" } },
+          },
+        },
+      },
+    },
+  ];
+  const banks = [
+    {
+      file: "MUS_One.bnk",
+      objects: [
+        ["ev", { actions: ["act"] }],
+        [
+          "act",
+          {
+            type: "CAkActionSetState",
+            action: { ulStateGroupID: "grp", ulTargetStateID: "val" },
+          },
+        ],
+        container(),
+      ],
+    },
+    {
+      file: "MUS_Two.bnk",
+      objects: [container()],
+    },
+  ];
+  const { events } = assembleCues(bindings, banks);
+  assert.deepEqual(events[0].conditionalBranches, [
+    { container: "sw", node: "seg", conditions: [["grp", "val"]] },
+  ]);
+});
+
 test("the indexing entry point accepts an in-memory archive without creating export files", () => {
   const archive = {
     build: "fixture",

@@ -4,10 +4,13 @@ export function inspectWem(b) {
     b.toString("ascii", 8, 12) !== "WAVE"
   )
     throw Error("Unsupported recording header");
-  let sampleRate,
+  let formatTag,
+    sampleRate,
     channels,
     samples,
-    channelLayout,
+    blockAlign,
+    bitsPerSample = 16,
+    channelLayout = 0,
     firstPacket,
     data,
     loopingInfo = null;
@@ -17,13 +20,21 @@ export function inspectWem(b) {
       size = b.readUInt32LE(p + 4);
     if (i + size > b.length) throw Error("Incomplete recording");
     if (tag === "fmt ") {
-      if (b.readUInt16LE(i) !== 65535 || size !== 66)
+      formatTag = b.readUInt16LE(i);
+      if (formatTag === 65535 && size === 66) {
+        channels = b.readUInt16LE(i + 2);
+        sampleRate = b.readUInt32LE(i + 4);
+        samples = b.readUInt32LE(i + 24);
+        channelLayout = b.readUInt32LE(i + 20) >>> 12;
+        firstPacket = b.readUInt32LE(i + 44);
+      } else if ((formatTag === 1 || formatTag === 3) && size >= 16) {
+        channels = b.readUInt16LE(i + 2);
+        sampleRate = b.readUInt32LE(i + 4);
+        blockAlign = b.readUInt16LE(i + 12);
+        bitsPerSample = b.readUInt16LE(i + 14);
+      } else {
         throw Error("Unsupported Wwise recording format");
-      channels = b.readUInt16LE(i + 2);
-      sampleRate = b.readUInt32LE(i + 4);
-      samples = b.readUInt32LE(i + 24);
-      channelLayout = b.readUInt32LE(i + 20) >>> 12;
-      firstPacket = b.readUInt32LE(i + 44);
+      }
     }
     if (tag === "data") data = { start: i, end: i + size };
     if (tag === "smpl" && size >= 60 && b.readUInt32LE(i + 28))
@@ -31,19 +42,30 @@ export function inspectWem(b) {
         start: b.readUInt32LE(i + 44),
         end: b.readUInt32LE(i + 48) + 1,
       };
-    p = i + size;
+    p = i + size + (size & 1);
   }
+  if ((formatTag === 1 || formatTag === 3) && data && blockAlign > 0)
+    samples = Math.floor((data.end - data.start) / blockAlign);
   if (!sampleRate || !samples) throw Error("Missing recording metadata");
   // Digital silence encodes as nothing but one-byte Vorbis packets, while any
   // sound needs far larger ones. Wwise projects use silent recordings as
   // timing filler, so the catalog marks them.
   let silent = false;
-  if (data && data.start + firstPacket + 2 <= data.end) {
+  if (formatTag === 65535 && data && data.start + firstPacket + 2 <= data.end) {
     silent = true;
     for (let p = data.start + firstPacket; silent && p + 2 <= data.end;) {
       const length = b.readUInt16LE(p);
       silent = length <= 2;
       p += 2 + length;
+    }
+  } else if ((formatTag === 1 || formatTag === 3) && data) {
+    const zero = formatTag === 1 && bitsPerSample === 8 ? 0x80 : 0;
+    silent = true;
+    for (let p = data.start; p < data.end; p++) {
+      if (b[p] !== zero) {
+        silent = false;
+        break;
+      }
     }
   }
   return {
