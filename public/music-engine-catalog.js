@@ -2,7 +2,7 @@
 // base, catalog lookups converted to integer samples once, playlist cursors,
 // keyed random sources and gain envelopes. Nothing here holds runtime state.
 import { createPlaylist, cues, eventCues, transition } from "./music-logic.js";
-import { ancestors, meterOf } from "./wwise.js";
+import { ancestors, glideValue, meterOf } from "./wwise.js";
 
 export const RATE = 48000; // samples per second of engine time
 export const fromMs = (ms) => Math.round((Number(ms) || 0) * (RATE / 1000));
@@ -74,6 +74,23 @@ export function fadePoints(points, start, duration, from, to, curve, shape) {
   }
 }
 
+export { glideValue };
+// The first sample in (start, end] at which a glide reaches `level`, or null
+// when it never does. Glides are monotonic, so a bisection finds it.
+export function glideCrossing(g, level) {
+  const above = (t) => glideValue(g, t) >= level,
+    side = above(g.start);
+  if (above(g.end) === side) return null;
+  let lo = g.start,
+    hi = g.end;
+  while (hi - lo > 1) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (above(mid) === side) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
 export const fade = (p) => ({
   time: fromMs(p?.transitionTime),
   offset: fromMs(p?.iFadeOffset),
@@ -91,7 +108,10 @@ export const destinationRule = (b) => ({
   entry: b?.eEntryType?.label ?? "EntryMarker",
   preEntry: !!+(b?.bPlayPreEntry ?? 1),
   filter: hash(b?.uCueFilterHash),
-  jump: hash(b?.uJumpToID),
+  // The item id only counts for "Specific item"; "Last played segment" and
+  // "Next segment" are not in the catalog's data and start the playlist.
+  jumpType: b?.eJumpToType?.label ?? "SpecificItem",
+  jump: (b?.eJumpToType?.label ?? "SpecificItem") === "SpecificItem" ? hash(b?.uJumpToID) : null,
   matchCue: !!+b?.bDestMatchSourceCueName,
 });
 export const PLAIN = { a: sourceRule({}), b: destinationRule({}) };
@@ -140,6 +160,17 @@ export class Catalog {
   silent(id) {
     return this.segment(id).silent;
   }
+  // The values of a game parameter at which a switch group it drives changes.
+  thresholds(parameter) {
+    const memo = (this.memo.thresholds ??= new Map());
+    if (!memo.has(parameter)) {
+      const xs = Object.values(this.settings?.switchGroups ?? {})
+        .filter((d) => d.parameter === parameter)
+        .flatMap((d) => d.points.map(([x]) => x));
+      memo.set(parameter, [...new Set(xs)].sort((a, b) => a - b));
+    }
+    return memo.get(parameter);
+  }
   // True when some segment below `target` has audio.
   audible(target) {
     const memo = this.memo.audible;
@@ -169,8 +200,8 @@ export class Catalog {
     }
     return nextGrid(unit, first, lo);
   }
-  rule(from, to) {
-    return transition(from, to, this.nodes);
+  rule(from, to, owner) {
+    return transition(from, to, this.nodes, owner);
   }
   stinger(segmentId, trigger) {
     return ancestors(segmentId, this.nodes)

@@ -444,7 +444,19 @@ test("game parameter actions read their value, value meaning and fade curve", ()
         id: "4089115350",
         value: 1,
         transitionMs: 1000,
+        curve: "Linear",
       },
     ],
   );
+});
+
+test("stop actions read their fade time and curve", () => {
+  // A Stop_E_O with a 1 s TransitionTime; the byte after the properties
+  // carries the curve (Linear), then the stop flags and no exceptions.
+  const [, n] = parseObject(3, Buffer.from("2624cc0e030142cb3e0200013be8030000000406" + "00", "hex"), "bank");
+  assert.equal(n.type, "CAkActionStop");
+  assert.deepEqual(n.action, { idExt: "37669698", eFadeCurve: { value: "4", label: "Linear" } });
+  assert.deepEqual(eventEffects("E", { E: { type: "CAkEvent", actions: ["a"] }, a: n }), [
+    { delayMs: 0, kind: "stop", id: "37669698", transitionMs: 1000, curve: "Linear" },
+  ]);
 });

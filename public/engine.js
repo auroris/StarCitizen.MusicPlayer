@@ -6,6 +6,7 @@ import {
   hasGameSync,
   list,
   meterOf,
+  syncAt,
   syncChange,
   syncDb,
   syncTime,
@@ -174,13 +175,14 @@ export class Player {
     const follow = (id, node) => {
       if (!hasGameSync(id, this.nodes)) return node;
       const gain = ctx.createGain();
-      faders.set(
-        id,
-        new Fader(
-          gain.gain,
-          mix.custom ? 1 : amplitude(syncDb(id, this.nodes, this.sync, this.settings)),
-        ),
+      const fader = new Fader(
+        gain.gain,
+        mix.custom ? 1 : amplitude(syncDb(id, this.nodes, syncAt(this.sync, start), this.settings)),
       );
+      // A voice starting while a game parameter glides joins the glide.
+      const path = !mix.custom && this.glidePath(id, this.sync, start);
+      if (path) fader.follow(path, start);
+      faders.set(id, fader);
       return node.connect(gain);
     };
     ancestors(segment.id, this.nodes)
@@ -327,9 +329,24 @@ export class Player {
         if (this.current === v) this.current = null;
       }
   }
+  // The gain of object `id` from `now` while game parameters glide
+  // (sync.glides, times in context seconds), as [time, gain] points; null
+  // when no glide moves it.
+  glidePath(id, sync, now, pieces = 16) {
+    const glides = Object.values(sync?.glides ?? {}),
+      until = Math.max(now, ...glides.map((g) => g.end));
+    if (until <= now) return null;
+    const points = [];
+    for (let k = 0; k <= pieces; k++) {
+      const t = now + ((until - now) * k) / pieces;
+      points.push([t, amplitude(syncDb(id, this.nodes, syncAt(sync, t), this.settings))]);
+    }
+    return points.some(([, g]) => g !== points[0][1]) ? points : null;
+  }
   // Applies new state and game parameter values to everything playing, the
   // way Wwise does: each object waits for its state group's sync point, then
-  // moves over that group's transition time. Parameters follow at once.
+  // moves over that group's transition time. Parameters follow at once, or
+  // along their glides (next.glides, times in context seconds).
   // `at` applies the change at that context time instead (offline renders).
   gameSync(next, at) {
     const before = this.sync;
@@ -339,6 +356,11 @@ export class Player {
     for (const v of this.voices) {
       if (v.custom) continue;
       for (const [id, fader] of v.faders ?? []) {
+        const path = this.glidePath(id, next, now);
+        if (path) {
+          fader.follow(path, now);
+          continue;
+        }
         const change = syncChange(id, this.nodes, before, next, this.settings);
         if (!change) continue;
         const origin = v.start + cues(v.segment).entry / 1000 - v.offset;
@@ -380,7 +402,7 @@ export class Player {
     }
     const inherited = chain.reduce((db, key) => db + authoredDb(key, this.nodes), 0);
     const game = mix?.custom ? 0 : [id, ...chain].reduce(
-      (db, key) => db + syncDb(key, this.nodes, this.sync, this.settings), 0,
+      (db, key) => db + syncDb(key, this.nodes, syncAt(this.sync, this.ctx?.currentTime ?? 0), this.settings), 0,
     );
     return game + 20 * Math.log10(loudest * this.layerGain({ inherited }, id, mix));
   }
@@ -398,7 +420,7 @@ export class Player {
     if (custom !== voice.custom) {
       voice.custom = custom;
       for (const [id, fader] of voice.faders) {
-        const gain = custom ? 1 : amplitude(syncDb(id, this.nodes, this.sync, this.settings));
+        const gain = custom ? 1 : amplitude(syncDb(id, this.nodes, syncAt(this.sync, this.ctx.currentTime), this.settings));
         fader.set(gain, this.ctx.currentTime);
       }
     }

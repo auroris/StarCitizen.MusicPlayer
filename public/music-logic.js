@@ -32,6 +32,7 @@ export function eventEffects(eventId, nodes) {
       if (!a) continue;
       const delayMs = delay + (prop(a, "DelayTime") || 0),
         fade = prop(a, "TransitionTime"),
+        curve = x.eFadeCurve?.label,
         add = (kind, id, value) =>
           out.push({
             delayMs,
@@ -39,6 +40,7 @@ export function eventEffects(eventId, nodes) {
             id,
             ...(value !== undefined && { value }),
             ...(fade !== undefined && { transitionMs: fade }),
+            ...(curve !== undefined && { curve }),
           });
       if (a.type === "CAkActionSetState")
         add("group", x.ulStateGroupID, x.ulTargetStateID);
@@ -55,6 +57,8 @@ export function eventEffects(eventId, nodes) {
         );
         if (meaning === "Offset") out.at(-1).offset = true;
         if (meaning === "Default") out.at(-1).reset = true;
+        // Skips the game parameter's own interpolation (slew or filtering).
+        if (+x.bBypassTransition) out.at(-1).bypass = true;
       } else if (a.type === "CAkActionPlay") add("play", x.idExt);
       else if (a.type === "CAkActionStop") add("stop", x.idExt);
       else if (a.type === "CAkActionTrigger") add("trigger", x.idExt);
@@ -271,11 +275,14 @@ export function cues(segment) {
 }
 
 // The transition rule that applies from one object to another: the last
-// matching rule on the nearest container both sit under.
-export function transition(from, to, nodes) {
-  const src = ancestors(from, nodes),
-    dst = ancestors(to, nodes);
-  for (const id of src.filter((k) => dst.includes(k))) {
+// matching rule on the nearest container both sit under. A null side is
+// nothing (silence, rule id "0"), which sits in `owner`: the switch that
+// chose nothing, or the root a lane starts from. "Any" (-1) matches it too.
+export function transition(from, to, nodes, owner) {
+  const branch = (id) => (id == null ? ["0", ...ancestors(owner, nodes)] : ancestors(id, nodes));
+  const src = branch(from),
+    dst = branch(to);
+  for (const id of src.filter((k) => k !== "0" && dst.includes(k))) {
     const rules = list(nodes[id].pRules?.AkMusicTransitionRule);
     const matches = (ids, branch) =>
       list(ids).some((i) => i === "-1" || branch.includes(i));

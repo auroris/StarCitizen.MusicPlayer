@@ -100,7 +100,7 @@ test("source sync types find their boundary in the current piece, then the queue
     ["NextBeat", {}, 3.55],
     ["NextBar", {}, 5.05],
     ["NextGrid", {}, 4.05],
-    ["NextMarker", {}, 4.05],
+    ["NextMarker", {}, 4.05, "ToHigher"],
     ["NextUserMarker", { filter: cueHash("ToHigher") }, 4.05, "ToHigher"],
     ["ExitMarker", {}, 9.05],
   ];
@@ -216,16 +216,31 @@ test("destination entry types: same time, matching cue name and random marker", 
       ...names.map(([name, at], i) => ({ id: "d" + i, pMarkerName: name, fPosition: String(at) })),
     );
   };
-  const match = setup((w) => {
-    marks(w, [["ToLower", 1000], ["ToHigher", 2000]]);
+  // "Match source cue name" narrows a random cue to the one named like the
+  // cue the source left at, after a next-cue or a next-custom-cue exit.
+  for (const [sync, filter] of [["NextUserMarker", cueHash("ToHigher")], ["NextMarker", "0"]])
+    for (const seed of [1, 2, 3, 4]) {
+      const match = setup((w) => {
+        marks(w, [["ToLower", 1000], ["ToHigher", 2000], ["Other", 3000]]);
+        const r = rule("PD", sync, { filter, entry: "RandomUserMarker" });
+        r.AkMusicTransDstRule.bDestMatchSourceCueName = "1";
+        w.nodes.MUSIC.pRules.AkMusicTransitionRule[2] = r;
+      }, { seed });
+      match.run(3.2);
+      game(match, "G", "D");
+      match.run(4.5);
+      const [d1] = voicesOf(match.seen, "d1");
+      assert.equal(d1.start, S(4.05), sync);
+      assert.equal(d1.offset, S(2), sync + ": enters at the cue named like the source's");
+    }
+  const plain = setup((w) => {
+    marks(w, [["ToHigher", 2000]]);
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[2].AkMusicTransDstRule.bDestMatchSourceCueName = "1";
   });
-  match.run(3.2);
-  game(match, "G", "D");
-  match.run(4.5);
-  const [d1] = voicesOf(match.seen, "d1");
-  assert.equal(d1.start, S(4.05));
-  assert.equal(d1.offset, S(2), "enters at the cue named like the source's");
+  plain.run(3.2);
+  game(plain, "G", "D");
+  plain.run(4.5);
+  assert.equal(voicesOf(plain.seen, "d1")[0].offset, 0, "an entry-cue destination is not a random cue: it enters at its entry cue");
   const offsets = new Set();
   for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
     const s = setup((w) => {
@@ -497,18 +512,27 @@ test("random playlists and takes are reproducible from the seed", () => {
 });
 
 test("jumping to a playlist item starts the destination there", () => {
-  const s = setup((w) => {
-    const items = w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
-    items.forEach((item, i) => (item.playlistItemID = String(100 + i)));
-    const r = rule("PA", "Immediate");
-    r.AkMusicTransDstRule.uJumpToID = "101";
-    w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
-  }, { sync: { G: "B" } });
-  s.run(2);
-  game(s, "G", "A");
-  s.run(40);
+  const jump = (type) => {
+    const s = setup((w) => {
+      const items = w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
+      items.forEach((item, i) => (item.playlistItemID = String(100 + i)));
+      const r = rule("PA", "Immediate");
+      r.AkMusicTransDstRule.uJumpToID = "101";
+      r.AkMusicTransDstRule.eJumpToType = { label: type };
+      w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
+    }, { sync: { G: "B" } });
+    s.run(2);
+    game(s, "G", "A");
+    s.run(40);
+    return s;
+  };
+  const s = jump("SpecificItem");
   assert.deepEqual(entered(s.log).slice(0, 3), ["b1", "a2", "a1"]);
-  assert.equal(s.e.stats()["jump to item"], 1);
+  // Also as START first resolves to A: the Any rule's source matches nothing.
+  assert.equal(s.e.stats()["jump to item"], 2);
+  const start = jump("StartOfPlaylist");
+  assert.deepEqual(entered(start.log).slice(0, 3), ["b1", "a1", "a2"], "the item id only counts for a specific item");
+  assert.equal(start.e.stats()["jump to item"], undefined);
 });
 
 test("play, stop and seek actions; non-music plays are counted", () => {
@@ -525,6 +549,179 @@ test("play, stop and seek actions; non-music plays are counted", () => {
   assert.equal(s.e.stats()["seek skipped"], 1);
   assert.equal(s.e.stats()["non-music play skipped"], 1);
   assert.ok(!s.e.voices().some((v) => v.root === "CTRL"));
+});
+
+test("an event that stops a lane and starts one resolves the new lane", () => {
+  const s = setup((w) => {
+    w.nodes.RESTART = { type: "CAkEvent", actions: ["st", "pc"] };
+    w.nodes.st = action("CAkActionStop", { idExt: "CTRL" });
+    w.nodes.pc = action("CAkActionPlay", { idExt: "CTRL" });
+  });
+  s.run(1);
+  s.cmd({ type: "postEvent", event: "RESTART" });
+  s.run(2);
+  assert.ok(s.log.some((n) => n.kind === "laneStopped" && n.root === "CTRL"));
+  assert.deepEqual(entered(s.log, "CTRL"), ["cl", "cl"], "the restarted lane plays again");
+  assert.equal(s.e.lanes().find((l) => l.root === "CTRL").target, "PL");
+});
+
+test("an immediate change to a same-time destination shares the playing piece's position", () => {
+  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "Immediate", { entry: "SameTime" })));
+  s.run(3.2);
+  game(s, "G", "B");
+  s.run(4);
+  const [b1] = voicesOf(s.seen, "b1");
+  assert.equal(b1.start, S(3.25));
+  assert.equal(b1.offset, S(3.2), "a1's position at the boundary");
+});
+
+// N switches MUSIC to nothing; the rules to and from nothing fade.
+const nothing = (w) => {
+  w.nodes.MUSIC.AkDecisionTree.pNodes.Node.pNodes.Node.push({ key: "N", audioNodeId: "0" });
+  const out = rule("0", "NextBar", { fadeOut: 2000 });
+  out.AkMusicTransSrcRule.iFadeOffset = "2000";
+  const back = rule("-1", "NextBar", { fadeIn: 1000 });
+  back.srcID = "0";
+  w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(out, back);
+};
+
+test("switching to nothing uses the rule to nothing; leaving it starts at once with the rule from nothing", () => {
+  const s = setup(nothing);
+  s.run(3.2);
+  game(s, "G", "N");
+  const [p] = planned(s.log);
+  assert.equal(p.target, null);
+  assert.equal(p.sync, "NextBar");
+  assert.equal(p.boundary, S(5.05), "on the bar, not at the exit cue");
+  s.run(6);
+  const [a1] = voicesOf(s.seen, "a1");
+  assert.equal(a1.stopAt, S(7.05), "faded out over two seconds from the bar");
+  assert.equal(a1.points.at(-1)[1], 0);
+  game(s, "G", "A");
+  assert.equal(planned(s.log).length, 1, "no transition from nothing: a start");
+  s.run(8);
+  const back = voicesOf(s.seen, "a1").at(-1);
+  assert.notEqual(back.id, a1.id);
+  assert.equal(back.start, S(6.05), "at once");
+  assert.equal(back.role, "start");
+  assert.deepEqual(back.points.slice(0, 2), [[S(6.05), 0, true], [S(7.05), 0, true]], "silent pre-entry, then");
+  assert.deepEqual(back.points.at(-1), [S(8.05), 1, false], "the rule from nothing fades it in from its entry cue");
+  assert.equal(voicesOf(s.seen, "a1")[0].stopAt, S(7.05), "the old piece finishes its fade");
+  assert.deepEqual(entered(s.log), ["a1", "a1"]);
+});
+
+test("a lane starting from nothing plays the rule's transition segment first", () => {
+  const s = setup(
+    (w) => {
+      w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
+      w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+      const r = rule("PB", "ExitMarker");
+      r.srcID = "0";
+      r.AllocTransObjectFlag = "1";
+      r.AkMusicTransitionObject = {
+        segmentID: "tr",
+        fadeInParams: { transitionTime: "0", iFadeOffset: "0" },
+        fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
+        bPlayPreEntry: "1",
+        bPlayPostExit: "1",
+      };
+      w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
+    },
+    { sync: { G: "B" } },
+  );
+  s.run(3);
+  const [tr] = voicesOf(s.seen, "tr"),
+    [b1] = voicesOf(s.seen, "b1");
+  assert.equal(tr.kind, "bridge");
+  assert.equal(tr.start, S(0.05));
+  assert.equal(b1.entryAt, S(2.05), "the destination on the bridge's exit");
+  assert.deepEqual(entered(s.log), ["b1"]);
+  assert.equal(s.e.stats()["transition segment"], 1);
+});
+
+test("a stop with a fade lets what sounds fade out as a tail; Stop All stops every lane", () => {
+  const s = setup((w) => {
+    w.nodes.FADE = { type: "CAkEvent", actions: ["sf"] };
+    w.nodes.sf = action("CAkActionStop", { idExt: "MUSIC", eFadeCurve: { label: "Linear" } });
+    w.nodes.sf.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "2000" }] };
+    w.nodes.ALL = { type: "CAkEvent", actions: ["sa"] };
+    w.nodes.sa = action("CAkActionStop", { idExt: "0" });
+  });
+  s.run(3);
+  s.cmd({ type: "postEvent", event: "FADE" });
+  const stopped = s.log.find((n) => n.kind === "laneStopped" && n.root === "MUSIC");
+  assert.equal(stopped.until, S(5));
+  assert.deepEqual(s.e.lanes().map((l) => l.root), ["CTRL"]);
+  const tail = s.e.voices().find((v) => v.segment === "a1");
+  assert.equal(tail.stopAt, S(5));
+  assert.deepEqual(tail.points.slice(-1), [[S(5), 0, false]]);
+  assert.ok(!s.e.voices().some((v) => v.segment === "a2"), "the queued piece goes at once");
+  s.run(4);
+  assert.equal(s.e.voices().find((v) => v.segment === "a1").points.length, tail.points.length);
+  s.run(5.1);
+  assert.ok(!s.e.voices().some((v) => v.root === "MUSIC"), "gone after its fade");
+  s.cmd({ type: "postEvent", event: "START" });
+  s.cmd({ type: "postEvent", event: "ALL" });
+  assert.deepEqual(s.e.lanes(), []);
+  s.cmd({ type: "postEvent", event: "START" });
+  s.run(6);
+  s.cmd({ type: "stopAll", transitionMs: 500 });
+  assert.equal(s.e.voices().filter((v) => v.root === "MUSIC").at(-1).stopAt, S(6.5), "a command's fade");
+});
+
+// I follows game parameter P instead of being set: Low below 50, High from it.
+const driven = (ramp) => (w) => {
+  w.nodes.START.actions = w.nodes.START.actions.filter((a) => a !== "s2");
+  w.settings.switchGroups = { I: { parameter: "P", points: [[0, "Low"], [50, "High"]] } };
+  w.settings.parameters = { P: 0 };
+  if (ramp) w.settings.ramps = { P: ramp };
+};
+const planAt = (s) => planned(s.log, "CTRL")[0]?.at;
+
+test("a game parameter moved over a transition time changes its switches as it crosses them", () => {
+  const s = setup(driven());
+  s.run(1.2);
+  s.cmd({ type: "setParameter", parameter: "P", value: 100, transitionMs: 1000 });
+  assert.equal(s.e.gameSync().parameters.P, 100, "the value set");
+  assert.deepEqual(s.e.gameSync().glides.P, { from: 0, to: 100, start: S(1.2), end: S(2.2), curve: "Linear" });
+  const change = s.log.findLast((n) => n.kind === "gameSyncChanged").changes[0];
+  assert.deepEqual(change.glide, s.e.gameSync().glides.P);
+  assert.equal(planAt(s), undefined, "not yet at 50");
+  s.run(2.3);
+  assert.equal(planAt(s), S(1.7), "planned as it reaches 50");
+  assert.equal(s.e.gameSync().glides, undefined, "arrived");
+  // An action's TransitionTime does the same.
+  const a = setup((w) => {
+    driven()(w);
+    w.nodes.UP = { type: "CAkEvent", actions: ["up"] };
+    w.nodes.up = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: "100", eFadeCurve: { label: "Linear" } });
+    w.nodes.up.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "1000" }] };
+  });
+  a.run(1.2);
+  a.cmd({ type: "postEvent", event: "UP" });
+  a.run(2.3);
+  assert.equal(planAt(a), S(1.7));
+});
+
+test("a game parameter moves by its authored slew rate or filtering unless bypassed", () => {
+  const slew = setup(driven({ type: "SlewRate", up: 100, down: 100 }));
+  slew.run(1.2);
+  slew.cmd({ type: "setParameter", parameter: "P", value: 100 });
+  slew.run(2.3);
+  assert.equal(planAt(slew), S(1.7), "100 units a second reach 50 in half a second");
+  const filter = setup(driven({ type: "FilteringOverTime", up: 2, down: 2 }));
+  filter.run(1.2);
+  filter.cmd({ type: "setParameter", parameter: "P", value: 100 });
+  assert.equal(filter.e.gameSync().glides.P.filter, true);
+  filter.run(4);
+  // 99.5% of the way in two seconds: half way after 2 * ln 2 / ln 200 s.
+  const half = S(1.2) + (2 * RATE * Math.log(2)) / Math.log(200);
+  assert.ok(Math.abs(planAt(filter) - half) <= 1, "crosses 50 on its exponential approach");
+  const bypass = setup(driven({ type: "FilteringOverTime", up: 2, down: 2 }));
+  bypass.run(1.2);
+  bypass.cmd({ type: "setParameter", parameter: "P", value: 100, bypass: true });
+  assert.equal(planAt(bypass), S(1.2), "at once");
+  assert.equal(bypass.e.gameSync().glides, undefined);
 });
 
 test("returning to the current target calls a pending change off", () => {
@@ -559,10 +756,14 @@ test("an exhausted playlist leaves its lane idle", () => {
 // ── Determinism ──────────────────────────────────────────────────────────
 
 // A busy scenario: logic cue moving the music, delayed effects, stingers,
-// a random playlist, a transition replaced while pending.
+// a random playlist, a transition replaced while pending, a filtered game
+// parameter driving a switch track, a stop fading out.
 const busyWorld = (w) => {
   accent({ SyncPlayAt: { label: "NextBeat" }, DontRepeatTime: "500" })(w);
   w.nodes.PB.pStingers = w.nodes.PA.pStingers;
+  w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
+  w.settings.switchGroups = { S: { parameter: "fps", points: [[0, "s0"], [15, "s1"]] } };
+  w.settings.ramps = { fps: { type: "FilteringOverTime", up: 2, down: 1 } };
 };
 const busyCommands = [
   [1.2, { type: "setSwitch", group: "I", value: "High" }],
@@ -573,6 +774,7 @@ const busyCommands = [
   [12.02, { type: "setState", group: "G", value: "D" }],
   [20.0, { type: "setState", group: "G", value: "C" }],
   [21.0, { type: "resetParameter", parameter: "fps" }],
+  [35.0, { type: "stopLane", root: "MUSIC", transitionMs: 3000 }],
 ];
 function busy({ seed = 3, stops = [], from, upTo = 40 } = {}) {
   const w = world();
@@ -618,11 +820,13 @@ test("one big advance and many small ones give the same run", () => {
   assert.ok(big.log.some((n) => n.kind === "stingerScheduled"));
   assert.ok(big.log.some((n) => n.kind === "cueFired"));
   assert.ok(big.log.some((n) => n.kind === "transitionCancelled" && n.reason === "replaced"));
+  assert.ok(big.log.some((n) => n.kind === "gameSyncChanged" && n.changes.some((c) => c.glide?.filter)));
+  assert.ok(big.log.some((n) => n.kind === "laneStopped" && n.until > n.at), "a tail fades out");
 });
 
 test("snapshot and restore continue exactly as the uninterrupted run", () => {
   const whole = busy();
-  const times = [S(0.05), S(3.05), S(5), S(5.05), S(9.05), S(12.5), S(13), S(20.5), S(33.333)];
+  const times = [S(0.05), S(3.05), S(5), S(5.05), S(9.05), S(9.5), S(12.5), S(13), S(20.5), S(21.2), S(33.333), S(36)];
   const stopped = busy({ stops: times });
   for (const { at, snapshot, logLength } of stopped.snapshots) {
     const resumed = busy({ from: { snapshot } });

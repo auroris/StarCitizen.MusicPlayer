@@ -338,6 +338,69 @@ test("game sync reaches the player; immediate sets the mix without fades", async
   assert.deepEqual(player.sync, { groups: { G: "C" }, parameters: {} });
 });
 
+test("a gliding game parameter reaches the player on the audio clock", async () => {
+  const { host, player } = await setup({ base: 0.5 });
+  const glide = { from: 0, to: 100, start: S(1), end: S(2), curve: "Linear" };
+  host.gameSync({ groups: {}, parameters: { P: 100 }, glides: { P: glide } });
+  assert.deepEqual(player.syncs[0].glides.P, { ...glide, start: 1.5, end: 2.5 });
+  host.gameSync({ groups: {}, parameters: { P: 100 } });
+  assert.equal(player.syncs[1].glides, undefined);
+});
+
+test("a stopped lane's fading tail keeps sounding and ends after its fade", async () => {
+  const w = world();
+  const engine = new MusicEngine({ ...w, seed: 1 });
+  const { host, player, sync } = await setup({ w });
+  engine.command({ type: "postEvent", event: "START" });
+  const run = (to) => {
+    for (let t = engine.time + S(0.05); t <= S(to); t += S(0.05)) {
+      engine.advance(t);
+      sync(engine.voices(), toSeconds(t));
+    }
+  };
+  run(3);
+  engine.command({ type: "stopLane", root: "MUSIC", transitionMs: 1000 });
+  sync(engine.voices(), toSeconds(engine.time));
+  const [a1] = player.voices;
+  assert.equal(player.ended.length, 0, "still sounding");
+  assert.deepEqual(a1.master.gain.events.slice(-2), [["ramp", 0, 4], ["set", 0, 4]], "fading to silence at 4 s");
+  run(4.2);
+  assert.deepEqual(player.ended, [a1]);
+});
+
+// b1's volume follows game parameter P: silent at 0, full at 100.
+const rtpcVolume = (w) => {
+  w.nodes.b1.pRTPCMgr = {
+    RTPC: {
+      RTPCID: "P",
+      rtpcType: { label: "GameParameter" },
+      ParamID: { label: "Volume" },
+      eScaling: { label: "dB" },
+      pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "-1" }, { From: "100", To: "0" }] },
+    },
+  };
+};
+
+test("a gliding parameter moves a volume curve along the glide; a voice starting mid-glide joins it", async () => {
+  const { host, player } = await setup({ tweak: rtpcVolume });
+  player.buffers = buffers();
+  const { made, Recorder } = renderer();
+  const b = rec({ id: "b", segment: "b1", takes: {}, origin: S(1), start: S(1), stopAt: S(9), endAt: S(9), sync: { groups: {}, parameters: {} } }),
+    late = rec({ id: "late", segment: "b1", takes: {}, origin: S(2.5), start: S(2.5), stopAt: S(9), endAt: S(9) });
+  const glide = { from: 0, to: 100, start: S(2), end: S(3), curve: "Linear" };
+  const changes = [{ at: S(2), sync: { groups: {}, parameters: { P: 100 }, glides: { P: glide } } }];
+  await host.render({ voices: [b, late], syncChanges: changes, initialSync: {}, Context: FakeOfflineContext, Renderer: Recorder });
+  const [rb, rl] = [...made[0].voices];
+  const fader = rb.faders.get("b1");
+  near(fader.at(1.5), amplitude(-96.3), "silent before the glide");
+  near(fader.at(2.5), 0.5, "half way up the curve half way through");
+  near(fader.at(3), 1, "full at its end");
+  assert.ok(fader.param.events.some(([kind, , t]) => kind === "ramp" && t === 3));
+  const joined = rl.faders.get("b1");
+  near(joined.at(2.5), 0.5, "starts where the glide is");
+  near(joined.at(3), 1, "and follows it");
+});
+
 test("a real engine's schedule is played on time, each voice once", async () => {
   const w = world();
   const engine = new MusicEngine({ ...w, seed: 1 });

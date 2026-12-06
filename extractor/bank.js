@@ -429,6 +429,12 @@ export function parseObject(type, bytes, bank) {
       r.skip(1);
       props(r, n);
       props(r, n, true);
+      // Stop, Pause and Resume: the fade curve sits in the low bits of the
+      // first byte after the properties.
+      if (code >= 1 && code <= 3) {
+        const curve = r.u8() & 31;
+        n.action.eFadeCurve = { value: String(curve), label: enums.AkCurveInterpolation[curve] ?? "?" };
+      }
       if (code === 18)
         Object.assign(
           n.action,
@@ -584,12 +590,18 @@ export function parseSettings(bytes) {
     });
     if (points.length) switchGroups[id] = { parameter, points };
   });
+  // A game parameter's default, then its interpolation: slew rate (units
+  // per second) or filtering over time (seconds), rising and falling.
+  const ramps = {};
   r.list(r.u32(), () => {
     const id = r.id();
     parameters[id] = r.bytes.readFloatLE(r.pos);
+    const type = ["None", "SlewRate", "FilteringOverTime"][r.bytes.readUInt32LE(r.pos + 4)];
+    if (type === "SlewRate" || type === "FilteringOverTime")
+      ramps[id] = { type, up: r.bytes.readFloatLE(r.pos + 8), down: r.bytes.readFloatLE(r.pos + 12) };
     r.skip(17);
   });
-  return { stateGroups, switchGroups, parameters };
+  return { stateGroups, switchGroups, parameters, ...(Object.keys(ramps).length && { ramps }) };
 }
 export function scanBank(
   bytes,
