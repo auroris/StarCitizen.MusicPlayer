@@ -47,6 +47,7 @@ export function snapshot(s) {
       locked: false,
       holding: state === "current" && s.mode === "wait" && selected == null,
       waiting: held,
+      inLibrary: !!s.inLibrary(e.segmentId),
       points: (e.points ??= s.record.points(e)),
       landings: landings(s, e, state === "current"),
     };
@@ -64,6 +65,7 @@ export function snapshot(s) {
     decisionMode: s.mode,
     inputTiming: s.inputWhen,
     warning: warning(s, sync),
+    audition: s.trial ? { index: s.trial.index, id: s.trial.id } : null,
     canUndo: s.undos.length > 0,
     canRedo: s.redos.length > 0,
     conditions: activeConditions.filter((c) => !s.settings.switchGroups?.[c.id]?.points?.length).map((c) => ({ ...c, waiting: waiting.has(c.id) })),

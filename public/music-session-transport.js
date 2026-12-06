@@ -8,12 +8,14 @@ import { Schedule } from "./music-session-schedule.js";
 import { copySync } from "./music-session-sync.js";
 import { leave, newEpoch, restart, tick } from "./music-session-playback.js";
 import { spans } from "./music-session-view.js";
+import { endAudition } from "./music-session-audition.js";
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 // Starts the music: from the start event and settings, or (`start`, from
 // libraryStart) where a Library piece comes up.
 export async function begin(s, start) {
+  endAudition(s);
   if (start) {
     reset(s);
     // Supersedes a start still activating (reset leaves setup alone).
@@ -83,6 +85,12 @@ function reach(s, T) {
 }
 
 export async function playPause(s) {
+  // Play during an audition goes back to the log.
+  if (s.trial) {
+    const resumes = s.trial.resume;
+    endAudition(s);
+    if (resumes) return;
+  }
   if (s.phase === "setup") return begin(s);
   if (s.phase === "playing") return pause(s);
   if (s.transitioning) return;
@@ -118,6 +126,8 @@ export async function playPause(s) {
 }
 
 export async function pause(s) {
+  if (s.trial) s.trial.resume = false;
+  endAudition(s);
   if (s.phase !== "playing" && !s.transitioning) return;
   const gen = ++s.transportGen;
   s.transitioning = true;
@@ -131,6 +141,7 @@ export async function pause(s) {
 
 // Stops at the start of the entry playing; play starts it again.
 export function stop(s) {
+  endAudition(s);
   if (s.phase === "setup") return;
   s.transportGen++;
   s.transitioning = false;
@@ -146,6 +157,7 @@ export function stop(s) {
 
 // Clears the log back to the situation the listener set.
 export function reset(s) {
+  endAudition(s);
   if (s.phase === "setup") return;
   s.checkpoint();
   s.transportGen++;
@@ -159,6 +171,7 @@ export function reset(s) {
 }
 
 export function seek(s, index, seconds = 0) {
+  endAudition(s);
   const e = s.entries[index];
   if (!e || s.phase === "setup") return;
   seconds = clamp(Number(seconds) || 0, 0, e.duration);

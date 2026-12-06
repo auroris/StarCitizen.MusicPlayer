@@ -310,6 +310,7 @@ export function createLiveView(handlers) {
   let pointed = new Map();
   const ways = createOptionsWindow({
     onChoose: (index, id, when) => handlers.onChoose(index, id, when),
+    onAudition: (index, id, when) => handlers.onAudition?.(index, id, when),
     onPoint: (p) => {
       pointed = new Map((p?.needs ?? []).map((n) => [n.group, n.valueName]));
       if (handlers.onPoint) handlers.onPoint(p && { index: p.index, id: p.id, when: p.when });
@@ -433,7 +434,9 @@ export function createLiveView(handlers) {
     r.holding.title = "Repeating until you pick";
     r.fading = el("span", "Fading out", "live-tag");
     r.layers = el("span", "", "live-layers");
-    r.tags.append(r.holding, r.fading, r.layers);
+    r.library = button("Open in Library", () => handlers.onOpenInLibrary?.(r.index), "tiny-btn");
+    r.library.title = "Open this piece in the Library, with the game state it had here";
+    r.tags.append(r.holding, r.fading, r.layers, r.library);
     head.append(r.num, r.name, r.path, r.tags);
     const seekRow = el("div", "", "live-entry-seek");
     const track = el("div", "", "live-seek-wrap");
@@ -532,6 +535,7 @@ export function createLiveView(handlers) {
     const path = (e.path ?? []).join(" › ");
     setText(r.path, path);
     r.path.title = path;
+    r.library.hidden = !e.inLibrary;
     r.holding.hidden = !e.holding;
     r.fading.hidden = !e.fading;
     setText(r.layers, layersLabel(e.layers));

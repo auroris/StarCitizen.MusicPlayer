@@ -244,9 +244,14 @@ export function createOptionsWindow(handlers) {
     b.onpointerenter = b.onfocus = () => point(quick ? null : o, index);
     b.onpointerleave = b.onblur = () => point(null);
     if (quick) return { node: b, b, id: o.id };
-    const li = el("li");
-    li.append(b);
-    return { node: li, b, id: o.id };
+    // Beside the pick: hear where it leads first. The log is not touched.
+    const a = el("button", "▶", "where-next-audition");
+    a.type = "button";
+    a.setAttribute("aria-label", "Audition " + (o.music || o.label));
+    a.onclick = () => handlers.onAudition?.(index, o.id, when());
+    const li = el("li", "", "where-next-row");
+    li.append(b, a);
+    return { node: li, b, a, id: o.id };
   }
 
   function update(s) {
@@ -289,6 +294,13 @@ export function createOptionsWindow(handlers) {
     }
     for (const r of rows) {
       const on = e?.selected === r.id;
+      if (r.a) {
+        const playing = s.audition?.index === index && s.audition.id === r.id;
+        setText(r.a, playing ? "■" : "▶");
+        toggle(r.a, "playing", playing);
+        const title = playing ? "Stop the audition" : "Hear where this leads: a few seconds across the change. The log is not touched.";
+        if (r.a.title !== title) r.a.title = title;
+      }
       toggle(r.b, "selected", on);
       if (r.b.getAttribute("aria-pressed") !== String(on)) r.b.setAttribute("aria-pressed", String(on));
     }

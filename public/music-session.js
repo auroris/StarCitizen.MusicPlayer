@@ -23,6 +23,7 @@
 //                               stop on silence) and what the host is told
 //   music-session-voices.js     voice records per playback epoch
 //   music-session-view.js       the snapshot the view renders
+//   music-session-audition.js   hearing a way on without touching the log
 //   music-session-undo.js       undo and redo
 //   music-session-log.js        saved logs
 //   music-session-points.js     decision points
@@ -44,6 +45,7 @@ import * as transport from "./music-session-transport.js";
 import * as playback from "./music-session-playback.js";
 import * as view from "./music-session-view.js";
 import * as undo from "./music-session-undo.js";
+import { endAudition, startAudition, tickAudition } from "./music-session-audition.js";
 
 const INTERVAL = 10 * RATE, // timeline snapshot spacing
   LOG_SIZE = 400; // history lines kept
@@ -51,8 +53,8 @@ const TIMINGS = ["now", "beat", "bar", "last"];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export class MusicSession {
-  constructor({ host, nodes, segments, media, events = [], settings = {}, label, random = Math.random, clock, onError = (e) => console.error(e) }) {
-    Object.assign(this, { host, nodes, segments, media, settings, random, onError });
+  constructor({ host, nodes, segments, media, events = [], settings = {}, label, inLibrary = () => false, random = Math.random, clock, onError = (e) => console.error(e) }) {
+    Object.assign(this, { host, nodes, segments, media, settings, inLibrary, random, onError });
     this.catalog = new Catalog({ nodes, segments, media, settings });
     this.clock = clock ?? (() => host.now());
     this.label = label ?? (() => "");
@@ -103,6 +105,7 @@ export class MusicSession {
       finishing: null, // a Finish playing out
       finished: null, // the Finish that stopped the music
       applied: null, // the change just made, marked for a moment
+      trial: null, // an audition playing (music-session-audition.js)
       pointed: null, // the option the view points at
       parked: null, // where a stopped session plays from
       stalled: false, // waiting for the first audio
@@ -214,6 +217,7 @@ export class MusicSession {
   // (with whatever was already held back). One that moves the music takes
   // the place of a Finish picked for the piece: the music is to go on.
   edit(diff, ids, gesture) {
+    endAudition(this);
     const index = this.at().index,
       probe = { type: "setGameSync", ...diff };
     if (gesture == null || gesture !== this.lastGesture) this.checkpoint();
@@ -273,6 +277,7 @@ export class MusicSession {
     this.safely(() => this.pick(index, id, when));
   }
   pick(index, id, when = "soon", again = false) {
+    endAudition(this);
     const e = this.entries[index];
     if (!e || !e.options.some((o) => o.id === id)) return;
     const current = this.phase === "setup" ? -1 : this.at().index;
@@ -481,7 +486,18 @@ export class MusicSession {
     transport.seekLog(this, seconds);
   }
   tick(now) {
+    if (this.trial) return void this.safely(() => tickAudition(this, now));
     playback.tick(this, now);
+  }
+  // Hears where a way on leads, the log left as it is (see
+  // music-session-audition.js). Asking again for the one playing stops it;
+  // anything else the listener does ends it first.
+  audition(index, id, when) {
+    return startAudition(this, index, id, when);
+  }
+  // True while there is something to keep ticking for.
+  get sounding() {
+    return this.phase === "playing" || !!this.trial;
   }
   forget() {
     this.host.forget();
@@ -558,6 +574,14 @@ export class MusicSession {
   get queued() {
     const h = this.schedule.held;
     return h?.kind === "input" ? h : null;
+  }
+  // What the Library needs to open an entry's piece as it was heard here:
+  // the piece and the game state last in force during it.
+  libraryPiece(index) {
+    const e = this.entries[index];
+    if (!e || !this.inLibrary(e.segmentId)) return null;
+    const live = index === this.at().index && this.phase !== "setup";
+    return { segmentId: e.segmentId, sync: live ? this.sync : copySync(e.changes.at(-1)?.sync ?? e.record.sync) };
   }
   get finishedAt() {
     return this.finished?.index ?? null;

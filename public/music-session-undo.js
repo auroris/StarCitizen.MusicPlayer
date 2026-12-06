@@ -8,6 +8,7 @@ import { readLog, writeLog } from "./music-session-log.js";
 import { Schedule } from "./music-session-schedule.js";
 import { copySync } from "./music-session-sync.js";
 import { restart } from "./music-session-playback.js";
+import { endAudition } from "./music-session-audition.js";
 
 const UNDOS = 100; // changes that can be taken back
 
@@ -27,6 +28,7 @@ export function checkpoint(s) {
 // Returns to the last state of `from` (undos or redos), keeping this one in
 // `to`. Playing, it plays on from there; the decision mode stays.
 export function revert(s, from, to) {
+  endAudition(s);
   const now = s.timeline ? state(s) : null,
     // The same log and the same changes scheduled: that step changed nothing.
     idle = (x) => now && x.key === now.key;
@@ -48,6 +50,7 @@ export function revert(s, from, to) {
 
 // Takes on a saved log, re-simulated, paused; the caller places the playhead.
 export function adopt(s, data) {
+  endAudition(s);
   const before = s.startEvent;
   s.startEvent = data.startEvent;
   s.setupRoots();
