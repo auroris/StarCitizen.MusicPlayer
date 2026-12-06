@@ -12,7 +12,9 @@
 //     media     source id → { audio, silent }. A clip whose source is "0",
 //               missing here or silent is silent; a segment of only silent
 //               clips is "silent": it draws no takes, commits without LEAD.
-//     settings  { stateGroups, switchGroups, parameters, names }
+//     settings  { stateGroups, switchGroups, parameters, ramps, names }
+//               ramps: game parameter id → { type: "SlewRate" |
+//               "FilteringOverTime", up, down } (Init.bnk; optional)
 //     seed      uint32. Every random draw (takes, playlists, random markers)
 //               uses keyed(seed, kind|lane root|time|id): it depends on where
 //               in the simulation it happens, never on draws made before.
@@ -49,21 +51,33 @@
 //   { type: "postEvent", event }
 //       Runs the event's actions, nested PlayEvent flattened. Delayed actions
 //       fire later at their own time. Play starts a lane per music root (one
-//       lane per root), Stop ends that lane at once, Trigger fires stingers,
-//       Seek is counted ("seek skipped"), a Play of a non-music object too.
+//       lane per root), Stop ends that lane (a Stop of id "0", Stop All, ends
+//       every lane) over the action's TransitionTime and fade curve, Trigger
+//       fires stingers, Seek is counted ("seek skipped"), a Play of a
+//       non-music object too.
 //   { type: "setState", group, value }     value null clears it
 //   { type: "setSwitch", group, value }    (states and switches share sync.groups)
-//   { type: "setParameter", parameter, value }   RTPC; value null resets
-//   { type: "resetParameter", parameter }
+//   { type: "setParameter", parameter, value, transitionMs?, curve?, bypass? }
+//       RTPC (SetRTPCValue); value null resets to the default. transitionMs
+//       moves it along `curve` (default Linear); without one it moves by the
+//       parameter's authored interpolation (settings.ramps) unless bypass.
+//   { type: "resetParameter", parameter, transitionMs?, curve?, bypass? }
 //   { type: "setGameSync", groups?: {id: value|null},
 //       parameters?: {id: number|null} }   several changes, one re-resolution
+//       (parameters move by their authored interpolation)
 //   { type: "postTrigger", trigger }
-//   { type: "stopLane", root }   { type: "stopAll" }
+//   { type: "stopLane", root, transitionMs?, curve? }
+//   { type: "stopAll", transitionMs?, curve? }
 //   On every game-sync change each lane re-resolves its switch hierarchy: an
 //   unchanged target does nothing, returning to the current target cancels a
 //   pending transition, anything else plans one (replacing a pending one).
-//   Lanes start only through Play actions; an exhausted playlist leaves its
-//   lane idle.
+//   Switching to nothing (a switch branch "0") uses the rules whose
+//   destination is nothing (or Any); a lane starting, or leaving nothing,
+//   uses the destination side of the rules whose source is nothing (or Any):
+//   fade-in, entry cue, jump and transition segment, at once. A parameter
+//   that moves over time changes the switches it drives when it crosses
+//   their thresholds. Lanes start only through Play actions; an exhausted
+//   playlist leaves its lane idle.
 //
 // ── Not part of the runtime: preview and seeking ─────────────────────────
 //   These are the only additions beyond Wwise behaviour; neither changes
@@ -84,7 +98,18 @@
 //   time, gameSync(), stats(), lanes(), voices(), nextEventTime(),
 //   snapshot(), restore(snapshot) (returns this), fork(), silent(segmentId),
 //   audible(targetId)
-//   voices(): every voice of every lane, planned and sounding:
+//   gameSync(): { groups, parameters, glides? }: parameters hold the values
+//     set (targets). glides, present while any parameter is still moving:
+//     { id: { from, to, start, end, curve } | { from, to, start, end,
+//     filter: true } }. A curve glide goes from→to between start and end
+//     along the curve (shape(curve, u) rising, 1 - shape(curve, 1 - u)
+//     falling); a filter glide closes 99.5% of the gap by end, exponentially
+//     (to + (from - to) * 200^-u), then holds `to`. The value in force at t
+//     is glideValue(glide, t), the whole sync syncAt(gameSync(), t) (wwise.js).
+//   voices(): every voice of every lane, planned and sounding, then the
+//     tails of stopped lanes: what was sounding when a Stop with a fade came,
+//     fading out from then (their lane id names the stopped lane; they fire
+//     no more event cues). Queued pieces of a stopped lane go at once.
 //     [{ id, lane, root, kind: "segment"|"bridge"|"stinger",
 //        role: "start"|"playlist"|"transition"|"bridge"|"stinger",
 //        segment, takes, silent, origin, start, offset, entryAt, exitAt,
@@ -106,7 +131,8 @@
 //     audible: the target has a segment with audio (silent logic lanes: false)
 //
 // ── Notifications [{ kind, at, ... }] (at in samples, in order) ───────────
-//   laneStarted {lane, root}    laneStopped {lane, root, reason: "stop"}
+//   laneStarted {lane, root}    laneStopped {lane, root, reason: "stop", until}
+//     until: when the last of its voices fades out (= at without a fade)
 //   laneIdle {lane, root}       nothingToPlay {lane, root, target}
 //   pieceEntered {lane, root, voice, segment, voiceKind, role, target, steps,
 //     entryAt, transition, playlist}
@@ -116,13 +142,15 @@
 //   transitionCancelled {lane, root, target, reason: "returned"|"replaced"|"stopped"}
 //   transitionCommitted {lane, root, target, boundary}
 //   eventPosted {event, source}   cueFired {lane, root, voice, event, cueAt}
-//   gameSyncChanged {changes: [{type: "group"|"parameter", id, before, after}],
-//     source}  source: {type: "command"} | {type: "command"|"cue", event, ...}
+//   gameSyncChanged {changes: [{type: "group"|"parameter", id, before, after,
+//     glide?}], source}  before/after: the values set; glide: as in
+//     gameSync() when the parameter moves there over time
+//     source: {type: "command"} | {type: "command"|"cue", event, ...}
 //     | {type: "delayed", event}; a cue source names its lane, root, voice.
 //   stingerScheduled {lane, root, voice, trigger, segment, host}
 //   count {what, total}   the session's `stats` counters, also in stats()
-import { applyEffects, eventEffects, resolve } from "./music-logic.js";
-import { followSwitches, shape } from "./wwise.js";
+import { SWITCH, applyEffects, eventEffects, resolve } from "./music-logic.js";
+import { followSwitches, parameterValue, shape, syncAt } from "./wwise.js";
 import {
   Catalog,
   MUSIC,
@@ -134,6 +162,8 @@ import {
   fade,
   fadePoints,
   fromMs,
+  glideCrossing,
+  glideValue,
   keyed,
   sourceRule,
   valueAt,
@@ -174,6 +204,8 @@ export class MusicEngine {
       delayed: [],
       lanes: [],
       voices: {},
+      tails: [],
+      glides: {},
       stats: {},
     };
     this.outbox = [];
@@ -232,10 +264,10 @@ export class MusicEngine {
       this.setGameSync({ groups: { [c.group]: c.value } });
     },
     setParameter(c) {
-      this.setGameSync({ parameters: { [c.parameter]: c.value } });
+      this.setGameSync({ parameters: { [c.parameter]: c.value } }, { [c.parameter]: c });
     },
     resetParameter(c) {
-      this.setGameSync({ parameters: { [c.parameter]: null } });
+      this.setGameSync({ parameters: { [c.parameter]: null } }, { [c.parameter]: c });
     },
     setGameSync(c) {
       this.setGameSync(c);
@@ -244,10 +276,10 @@ export class MusicEngine {
       this.triggerStinger(String(c.trigger));
     },
     stopLane(c) {
-      this.stopLane(c.root, "stop");
+      this.stopLane(c.root, "stop", c);
     },
-    stopAll() {
-      for (const lane of [...this.state.lanes]) this.stopLane(lane.root, "stop");
+    stopAll(c) {
+      for (const lane of [...this.state.lanes]) this.stopLane(lane.root, "stop", c);
     },
   };
   // Hypothetical commands run on a fork, so this engine is left as it was.
@@ -288,7 +320,9 @@ export class MusicEngine {
     return { time: f.time, notes, voices: [...seen.values()], sync: f.gameSync(), lanes: f.lanes() };
   }
   gameSync() {
-    return cloneSync(this.state.sync);
+    const entries = Object.entries(this.state.glides);
+    if (!entries.length) return cloneSync(this.state.sync);
+    return { ...cloneSync(this.state.sync), glides: Object.fromEntries(entries.map(([id, { steps, ...g }]) => [id, g])) };
   }
   stats() {
     return { ...this.state.stats };
@@ -304,6 +338,8 @@ export class MusicEngine {
   }
   restore(snapshot) {
     this.state = structuredClone(snapshot);
+    this.state.tails ??= [];
+    this.state.glides ??= {};
     this.outbox = [];
     this.iterators = new Map();
     return this;
@@ -312,32 +348,32 @@ export class MusicEngine {
     return new MusicEngine({ catalog: this.catalog }).restore(this.state);
   }
   voices() {
-    const out = [];
-    for (const lane of this.state.lanes)
-      for (const id of [...lane.items, ...(lane.pending?.items ?? [])]) {
-        const v = this.voice(id);
-        out.push({
-          id: v.id,
-          lane: v.lane,
-          root: v.root,
-          kind: v.kind,
-          role: v.role,
-          segment: v.segment,
-          takes: copy(v.takes),
-          silent: v.silent,
-          origin: v.origin,
-          start: v.start,
-          offset: v.start - v.origin,
-          entryAt: v.entryAt,
-          exitAt: v.exitAt,
-          stopAt: v.stopAt,
-          endAt: v.endAt,
-          points: copy(v.points),
-          sync: copy(v.sync),
-          planned: !!v.planned,
-          committed: v.committed,
-        });
-      }
+    const out = [],
+      ids = this.state.lanes.flatMap((lane) => [...lane.items, ...(lane.pending?.items ?? [])]);
+    for (const id of [...ids, ...this.state.tails]) {
+      const v = this.voice(id);
+      out.push({
+        id: v.id,
+        lane: v.lane,
+        root: v.root,
+        kind: v.kind,
+        role: v.role,
+        segment: v.segment,
+        takes: copy(v.takes),
+        silent: v.silent,
+        origin: v.origin,
+        start: v.start,
+        offset: v.start - v.origin,
+        entryAt: v.entryAt,
+        exitAt: v.exitAt,
+        stopAt: v.stopAt,
+        endAt: v.endAt,
+        points: copy(v.points),
+        sync: copy(v.sync),
+        planned: !!v.planned,
+        committed: v.committed,
+      });
+    }
     return out;
   }
   lanes() {
@@ -429,7 +465,7 @@ export class MusicEngine {
       }
       if (pick !== undefined) takes[track.id] = pick;
     }
-    return followSwitches(takes, segment, this.nodes, this.state.sync, this.settings);
+    return followSwitches(takes, segment, this.nodes, this.syncNow(), this.settings);
   }
   // One scheduled instance of a segment: position `at` of the segment lands
   // on `anchor`; with `pre` the part before it plays too.
@@ -472,7 +508,9 @@ export class MusicEngine {
   }
 
   // ── Game sync and events ─────────────────────────────────────────────────
-  setGameSync({ groups = {}, parameters = {} }) {
+  // `how`: per parameter, the transition it moves by ({transitionMs, curve,
+  // bypass}); without one it moves by its authored interpolation.
+  setGameSync({ groups = {}, parameters = {} }, how = {}) {
     const next = cloneSync(this.state.sync);
     for (const [g, v] of Object.entries(groups ?? {}))
       if (v == null || v === "") delete next.groups[g];
@@ -481,7 +519,36 @@ export class MusicEngine {
       if (v == null) delete next.parameters[p];
       else next.parameters[p] = Number(v);
     if (sameSync(next, this.state.sync)) return;
-    this.changeSync(next, { type: "command" });
+    this.changeSync(next, { type: "command" }, how);
+  }
+  // The game sync the music follows now: parameters still moving count at
+  // the value they have reached.
+  syncNow() {
+    const { sync, glides, time } = this.state;
+    return Object.keys(glides).length ? syncAt({ ...sync, glides }, time) : sync;
+  }
+  // How a parameter goes from where it is now to `to`: along a transition's
+  // curve, by its authored slew rate or filtering, or at once (null).
+  glide(id, to, { transitionMs, curve, bypass } = {}) {
+    const now = this.state.time,
+      g = this.state.glides[id],
+      from = g ? glideValue(g, now) : parameterValue(id, this.state.sync, this.settings);
+    if (from === to) return null;
+    const time = fromMs(transitionMs);
+    if (time > 0) return { from, to, start: now, end: now + time, curve: curve ?? "Linear" };
+    const ramp = !bypass && this.settings.ramps?.[id],
+      rate = ramp && (to > from ? ramp.up : ramp.down);
+    if (!(rate > 0)) return null;
+    // Slew: units per second; filtering: seconds to close 99.5% of the gap.
+    if (ramp.type === "SlewRate")
+      return { from, to, start: now, end: now + Math.max(1, Math.ceil((Math.abs(to - from) / rate) * RATE)), curve: "Linear" };
+    if (ramp.type === "FilteringOverTime") return { from, to, start: now, end: now + Math.max(1, Math.round(rate * RATE)), filter: true };
+    return null;
+  }
+  // The times a glide changes a switch group it drives, then its end.
+  glideSteps(id, g) {
+    const at = this.catalog.thresholds(id).map((x) => glideCrossing(g, x)).filter((t) => t != null && t < g.end);
+    return [...new Set([...at, g.end])].sort((a, b) => a - b);
   }
   post(eventId, at, source) {
     const effects = eventEffects(eventId, this.nodes);
@@ -495,25 +562,38 @@ export class MusicEngine {
   }
   apply(effects, source) {
     const s = this.state,
-      values = effects.filter((e) => e.kind === "group" || e.kind === "parameter"),
-      lanes = s.lanes.length;
+      values = effects.filter((e) => e.kind === "group" || e.kind === "parameter");
     for (const e of effects)
       if (e.kind === "play") this.startLane(e.id);
-      else if (e.kind === "stop") this.stopLane(e.id, "stop");
+      // A Stop without a target (Stop All) stops every lane.
+      else if (e.kind === "stop")
+        for (const root of e.id === "0" ? s.lanes.map((l) => l.root) : [e.id]) this.stopLane(root, "stop", e);
       else if (e.kind === "trigger") this.triggerStinger(e.id);
       else if (e.kind === "seek") this.count("seek skipped");
     const applied = applyEffects(s.sync, values, this.settings),
-      next = { groups: applied.groups, parameters: applied.parameters };
-    if (!sameSync(next, s.sync)) this.changeSync(next, source);
-    else if (s.lanes.length !== lanes) this.reresolve();
+      next = { groups: applied.groups, parameters: applied.parameters },
+      how = Object.fromEntries(values.filter((e) => e.kind === "parameter").map((e) => [e.id, e]));
+    if (!sameSync(next, s.sync)) this.changeSync(next, source, how);
+    // A lane started (perhaps in place of one stopped) resolves at once.
+    else if (s.lanes.some((l) => l.unresolved)) this.reresolve();
   }
-  changeSync(next, source) {
+  changeSync(next, source, how = {}) {
     const before = this.state.sync,
+      glides = this.state.glides,
       changes = [];
     for (const [type, key] of [["group", "groups"], ["parameter", "parameters"]])
       for (const id of new Set([...Object.keys(before[key]), ...Object.keys(next[key])]))
-        if (before[key][id] !== next[key][id])
-          changes.push({ type, id, before: before[key][id] ?? null, after: next[key][id] ?? null });
+        if (before[key][id] !== next[key][id]) {
+          const change = { type, id, before: before[key][id] ?? null, after: next[key][id] ?? null };
+          if (type === "parameter") {
+            const g = this.glide(id, parameterValue(id, next, this.settings), how[id]);
+            if (g) {
+              glides[id] = { ...g, steps: this.glideSteps(id, g) };
+              change.glide = g;
+            } else delete glides[id];
+          }
+          changes.push(change);
+        }
     this.state.sync = next;
     this.notify("gameSyncChanged", { changes, source });
     this.refreshTakes();
@@ -521,7 +601,7 @@ export class MusicEngine {
   }
   // Switch tracks follow the game sync until their piece is committed.
   refreshTakes() {
-    const { sync } = this.state,
+    const sync = this.syncNow(),
       move = (id, takes) => {
         if (!takes) return takes;
         const moved = followSwitches({ ...takes }, this.catalog.segments.get(id), this.nodes, sync, this.settings);
@@ -541,12 +621,15 @@ export class MusicEngine {
         if (p.dest) p.destTakes = move(p.dest, p.destTakes);
         if (p.bridge) p.bridge.takes = move(p.bridge.segment, p.bridge.takes);
       }
-      if (lane.floating) lane.floating.takes = move(lane.floating.segment, lane.floating.takes);
+      const f = lane.floating;
+      if (f) f.takes = move(f.segment, f.takes);
+      if (f?.bridge) f.bridge.takes = move(f.bridge.segment, f.bridge.takes);
     }
   }
   reresolve() {
+    const sync = this.syncNow();
     for (const lane of [...this.state.lanes]) {
-      const r = resolve(lane.root, this.nodes, this.state.sync, this.settings);
+      const r = resolve(lane.root, this.nodes, sync, this.settings);
       lane.steps = r.steps;
       const aim = lane.pending ? lane.pending.target : lane.target;
       if (!lane.unresolved && r.target === aim) continue;
@@ -554,7 +637,8 @@ export class MusicEngine {
         this.cancelPlan(lane, "returned");
         continue;
       }
-      this.plan(lane, r.target);
+      // Nothing sits in the switch that chose it.
+      this.plan(lane, r.target, r.path.findLast((id) => this.nodes[id]?.type === SWITCH) ?? lane.root);
     }
   }
 
@@ -578,18 +662,34 @@ export class MusicEngine {
       lastExits: {},
       stingerUntil: {},
       idle: false,
+      // Where the silence the lane plays sits (rules from nothing).
+      nothing: root,
     };
     this.state.lanes.push(lane);
     this.notify("laneStarted", this.laneInfo(lane));
     return lane;
   }
-  stopLane(root, reason) {
-    const lane = this.lane(root);
+  // `fade` {transitionMs, curve}: what is sounding fades out from now and
+  // finishes as a tail of the stopped lane; the rest goes at once.
+  stopLane(root, reason, fade) {
+    const lane = this.lane(root),
+      now = this.state.time,
+      T = fromMs(fade?.transitionMs);
     if (!lane) return;
     if (lane.pending) this.cancelPlan(lane, "stopped");
-    for (const id of lane.items) this.removeVoice(id);
+    let until = now;
+    for (const id of lane.items) {
+      const v = this.voice(id);
+      if (T > 0 && v.committed && !v.silent && v.start <= now && v.stopAt > now) {
+        const points = v.points.filter(([at]) => at < now);
+        fadePoints(points, now, T, valueAt(v.points, now), 0, fade.curve ?? "Linear", shape);
+        Object.assign(v, { points, stopAt: Math.min(v.stopAt, now + T), cues: [], then: null });
+        this.state.tails.push(id);
+        until = Math.max(until, v.stopAt);
+      } else this.removeVoice(id);
+    }
     this.state.lanes = this.state.lanes.filter((l) => l !== lane);
-    this.notify("laneStopped", { ...this.laneInfo(lane), reason });
+    this.notify("laneStopped", { ...this.laneInfo(lane), reason, until });
   }
   queueFirst(lane) {
     const id = this.nextId(lane);
@@ -667,16 +767,19 @@ export class MusicEngine {
   }
 
   // ── Transitions ──────────────────────────────────────────────────────────
-  // What a change to `target` starts if the lane leaves `src`: the rule, the
-  // first piece and its takes, the transition segment.
-  foresee(lane, src, target) {
+  // What a change to `target` starts if the lane leaves segment `from` (null:
+  // nothing, sitting in `owner`): the rule, the first piece and its takes,
+  // the transition segment.
+  foresee(lane, from, target, owner) {
     const probe = this.newCursor(lane, target),
       probeFirst = this.catalog.playlist(probe.spec, (k) => this.rng(k)).next(),
       probeDest = this.catalog.has(probeFirst) ? probeFirst : null;
     const w = { probeFirst, probeDest };
     if (!probeDest) return w;
-    w.found = this.catalog.rule(src.segment, probeFirst);
-    const jump = w.found ? destinationRule(w.found.b).jump : null;
+    w.found = this.catalog.rule(from, probeFirst, owner);
+    const b = w.found ? destinationRule(w.found.b) : null,
+      jump = b?.jump ?? null;
+    if (b && b.jumpType !== "StartOfPlaylist" && b.jumpType !== "SpecificItem") this.count(b.jumpType + " jump");
     const missing = this.state.stats["jump target missing"];
     w.cursor = this.newCursor(lane, target, jump);
     w.jumpMissing = this.state.stats["jump target missing"] !== missing;
@@ -697,25 +800,20 @@ export class MusicEngine {
     }
     return w;
   }
-  plan(lane, target) {
-    const src = this.voice(lane.cur) ?? this.voice(lane.next),
+  plan(lane, target, owner = lane.root) {
+    const silence = lane.unresolved || lane.target == null,
+      src = silence ? null : (this.voice(lane.cur) ?? this.voice(lane.next)),
       now = this.state.time;
     this.cancelPlan(lane, "replaced");
     lane.unresolved = false;
-    if (!src) {
-      for (const id of lane.items) this.removeVoice(id);
-      Object.assign(lane, { items: [], cur: null, next: null, floating: null, target, ahead: [] });
-      if (!target) return void this.notify("nothingToPlay", { ...this.laneInfo(lane), target });
-      lane.cursor = this.newCursor(lane, target);
-      return void this.queueFirst(lane);
-    }
-    const p = { target, from: lane.target, at: now, notes: [], items: [] };
-    const w = target ? this.foresee(lane, src, target) : null;
+    if (!src) return this.start(lane, target, silence ? lane.nothing : lane.root);
+    const p = { target, from: lane.target, at: now, notes: [], items: [], owner };
+    const w = target ? this.foresee(lane, src.segment, target) : null;
     if (target && !w.probeDest) {
       p.target = null;
       this.notify("nothingToPlay", { ...this.laneInfo(lane), target });
     }
-    const found = p.target ? w.found : null;
+    const found = p.target ? w.found : target == null ? this.catalog.rule(src.segment, null, owner) : null;
     p.a = found ? sourceRule(found.a) : PLAIN.a;
     p.b = found ? destinationRule(found.b) : PLAIN.b;
     p.sync = SYNCS.has(p.a.sync) ? p.a.sync : "ExitMarker";
@@ -739,6 +837,29 @@ export class MusicEngine {
     this.layout(lane, p);
     lane.pending = p;
     this.notify("transitionPlanned", this.planInfo(lane, p));
+  }
+  // The lane plays nothing (it starts, or a switch chose nothing earlier):
+  // new music starts at once, entered the way the rule from nothing says.
+  // What still sounds of the music it left finishes on its own.
+  start(lane, target, owner) {
+    const now = this.state.time;
+    for (const id of [...lane.items]) {
+      const v = this.voice(id);
+      if (!v.committed || v.start > now) this.drop(lane, id);
+    }
+    Object.assign(lane, { cur: null, next: null, floating: null, target, ahead: [], cursor: null });
+    if (!target) return void this.notify("nothingToPlay", { ...this.laneInfo(lane), target });
+    const w = this.foresee(lane, null, target, owner);
+    if (!w.probeDest) {
+      lane.cursor = this.newCursor(lane, target);
+      return void this.queueFirst(lane);
+    }
+    lane.cursor = w.cursor;
+    lane.floating = { segment: w.dest, takes: w.takes, b: w.found ? destinationRule(w.found.b) : PLAIN.b, bridge: null };
+    if (w.bridge?.segment) {
+      lane.floating.bridge = w.bridge;
+      this.count("transition segment");
+    } else if (w.bridge) this.count("transition segment missing");
   }
   planInfo(lane, p) {
     return {
@@ -777,9 +898,15 @@ export class MusicEngine {
         cue = null;
       if (p.sync === "NextBeat" || p.sync === "NextBar" || p.sync === "NextGrid")
         at = this.catalog.gridPoint(item.segment, p.sync, barAt, lo);
-      else if (p.sync === "NextMarker")
-        at = [barAt, item.exitAt, ...marks.map((m) => m.at)].filter((t) => t >= lo).sort((x, y) => x - y)[0] ?? null;
-      else if (p.sync === "EntryMarker") at = barAt >= lo ? barAt : null;
+      else if (p.sync === "NextMarker") {
+        // Any cue; a name filter leaves only the custom cues it matches.
+        const options = [
+          ...(p.filter ? [] : [{ at: barAt, cue: null }, { at: item.exitAt, cue: null }]),
+          ...marks.filter((m) => !p.filter || cueHash(m.name) === p.filter).map((m) => ({ at: m.at, cue: m })),
+        ].filter((o) => o.at >= lo);
+        const first = options.sort((x, y) => x.at - y.at || !x.cue - !y.cue)[0];
+        ((at = first?.at ?? null), (cue = first?.cue ?? null));
+      } else if (p.sync === "EntryMarker") at = barAt >= lo ? barAt : null;
       else if (p.sync === "NextUserMarker") {
         cue = marks.find((m) => m.at >= lo && (!p.filter || cueHash(m.name) === p.filter)) ?? null;
         at = cue?.at ?? null;
@@ -819,37 +946,17 @@ export class MusicEngine {
       anchor = bridge.exitAt;
       p.items.push(bridge.id);
     }
-    const s = this.catalog.segment(p.dest),
-      b = p.b,
-      type = b.entry,
-      custom = s.marks.filter((m) => m.at < s.exit),
-      source = this.voice(p.boundary.item);
-    let at = s.entry,
-      pre = b.preEntry;
-    if (b.matchCue && p.boundary.cue) {
-      const same = custom.find((m) => m.name === p.boundary.cue.name);
-      if (same) ((at = same.at), (pre = false));
-    } else if (type === "LastExitTime") {
-      const position = lane.lastExits[p.dest];
-      if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
-    } else if (type === "SameTime" && source && !p.bridge) {
-      const position = B - source.origin;
-      if (position < s.exit) ((at = position), (pre = false));
-      else this.count("same time past exit");
-    } else if (type === "RandomMarker" || type === "RandomUserMarker") {
-      const options = [
-        ...(type === "RandomMarker" ? [{ at: s.entry }] : []),
-        ...custom.filter((m) => !b.filter || cueHash(m.name) === b.filter),
-      ];
-      if (options.length) {
-        const random = this.rng("m|" + lane.root + "|" + p.at + "|" + p.dest);
-        at = options[Math.floor(random() * options.length)].at;
-        pre = false;
-      } else this.count("random marker missing");
-    } else if (type !== "EntryMarker") {
-      p.notes.push("entryFallback");
-      this.count(type + " entry");
-    }
+    // An immediate change leaves the piece playing at the boundary: the one
+    // a "same time" destination shares its position with.
+    const cur = this.voice(lane.cur),
+      source = this.voice(p.boundary.item) ?? (p.sync === "Immediate" && cur?.kind === "segment" ? cur : null);
+    const { at, pre, fallback } = this.entryPoint(lane, p.dest, p.b, {
+      key: p.at,
+      source: p.bridge ? null : source,
+      boundary: B,
+      cue: p.boundary.cue,
+    });
+    if (fallback) p.notes.push("entryFallback");
     const dest = this.item(lane, p.dest, {
       anchor,
       at,
@@ -860,10 +967,47 @@ export class MusicEngine {
     });
     dest.fresh = true;
     dest.fromCursor = true;
-    this.fadeIn(dest, anchor, b);
+    this.fadeIn(dest, anchor, p.b);
     p.items.push(dest.id);
     for (const id of p.items) this.voice(id).planned = true;
     p.startAt = Math.min(sourceStart, ...p.items.map((id) => this.voice(id).start));
+  }
+  // Where a destination is entered, per the rule's destination side: the
+  // segment position `at` that lands on the anchor, with the part before it
+  // (pre) or not. "Same time" needs the source piece and the boundary;
+  // "match source cue name" narrows a random cue to the source cue's name.
+  entryPoint(lane, dest, b, { key, source = null, boundary, cue = null }) {
+    const s = this.catalog.segment(dest),
+      type = b.entry,
+      custom = s.marks.filter((m) => m.at < s.exit);
+    let at = s.entry,
+      pre = b.preEntry,
+      fallback = false;
+    if (type === "LastExitTime") {
+      const position = lane.lastExits[dest];
+      if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
+    } else if (type === "SameTime") {
+      const position = source ? boundary - source.origin : null;
+      if (position != null && position < s.exit) ((at = position), (pre = false));
+      else if (position != null) this.count("same time past exit");
+    } else if (type === "RandomMarker" || type === "RandomUserMarker") {
+      const named = b.matchCue && cue ? custom.filter((m) => m.name === cue.name) : [];
+      const options = named.length
+        ? named
+        : [
+            ...(type === "RandomMarker" ? [{ at: s.entry }] : []),
+            ...custom.filter((m) => !b.filter || cueHash(m.name) === b.filter),
+          ];
+      if (options.length) {
+        const random = this.rng("m|" + lane.root + "|" + key + "|" + dest);
+        at = options[Math.floor(random() * options.length)].at;
+        pre = false;
+      } else this.count("random marker missing");
+    } else if (type !== "EntryMarker") {
+      fallback = true;
+      this.count(type + " entry");
+    }
+    return { at, pre, fallback };
   }
   fadeIn(item, anchor, params) {
     const T = params?.time;
@@ -916,6 +1060,7 @@ export class MusicEngine {
     lane.next = null;
     lane.pending = null;
     lane.target = p.target;
+    if (p.target == null) lane.nothing = p.owner;
     lane.ahead = [];
     lane.cursor = p.target ? p.cursor : null;
     const [first, second] = p.items;
@@ -992,6 +1137,8 @@ export class MusicEngine {
       if (x != null && x < t) t = x;
     };
     if (s.delayed.length) due(s.delayed[0].due);
+    for (const g of Object.values(s.glides)) due(g.steps[0]);
+    for (const id of s.tails) due(this.voice(id).stopAt);
     for (const lane of s.lanes) {
       if (lane.floating) due(s.time);
       due(this.promotable(lane));
@@ -1015,6 +1162,18 @@ export class MusicEngine {
       const { effect, event } = s.delayed.shift();
       this.apply([effect], { type: "delayed", event });
     }
+    // A moving parameter crossing a switch threshold, or arriving.
+    let moved = false;
+    for (const [id, g] of Object.entries(s.glides)) {
+      while (g.steps.length && g.steps[0] <= now) ((moved = true), g.steps.shift());
+      if (!g.steps.length) delete s.glides[id];
+    }
+    if (moved) {
+      this.refreshTakes();
+      this.reresolve();
+    }
+    for (const id of s.tails) if (now >= this.voice(id).stopAt) this.removeVoice(id);
+    s.tails = s.tails.filter((id) => this.voice(id));
     for (const lane of s.lanes) {
       if (lane.floating) this.place(lane, now);
       this.promoteDue(lane, now);
@@ -1069,15 +1228,36 @@ export class MusicEngine {
       lane.idle = !active;
     }
   }
+  // The first sound lands a margin from now: a transition segment first if
+  // the rule has one, then the destination at its entry point.
   place(lane, now) {
-    const { segment, takes } = lane.floating,
-      s = this.catalog.segment(segment),
-      origin = now + MARGIN;
+    const { segment, takes, b = PLAIN.b, bridge } = lane.floating,
+      soonest = now + MARGIN;
     lane.floating = null;
-    const first = this.item(lane, segment, { anchor: origin + s.entry, at: s.entry, pre: true, role: "start", takes });
+    let anchor = null,
+      head = null;
+    if (bridge) {
+      const entry = this.catalog.segment(bridge.segment).entry;
+      head = this.item(lane, bridge.segment, {
+        anchor: soonest + (bridge.preEntry ? entry : 0),
+        at: entry,
+        pre: bridge.preEntry,
+        kind: "bridge",
+        takes: bridge.takes,
+      });
+      this.fadeIn(head, head.entryAt, bridge.fadeIn);
+      this.cut(head, head.exitAt, bridge.fadeOut, true);
+      anchor = head.exitAt;
+      lane.items.push(head.id);
+    }
+    const { at, pre } = this.entryPoint(lane, segment, b, { key: now });
+    anchor ??= soonest + (pre ? at : 0);
+    const first = this.item(lane, segment, { anchor, at, pre, role: "start", takes });
     first.fresh = true;
+    this.fadeIn(first, anchor, b);
     lane.items.push(first.id);
-    lane.next = first.id;
+    if (head) head.then = first.id;
+    lane.next = (head ?? first).id;
   }
   commitVoice(v, now) {
     v.committed = true;

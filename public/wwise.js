@@ -108,6 +108,25 @@ function stateDb(state) {
 }
 export const parameterValue = (id, sync, settings) =>
   sync?.parameters?.[id] ?? settings?.parameters?.[id] ?? 0;
+// A game parameter moving over time ({ from, to, start, end, curve } or
+// { ..., filter: true }; see MusicEngine.gameSync()): along a curve, or by
+// filtering over time, which closes 99.5% of the gap by `end` and then holds
+// the target. Times in any unit, as long as `t` uses the same one.
+export function glideValue(g, t) {
+  if (t >= g.end) return g.to;
+  if (t <= g.start) return g.from;
+  const u = (t - g.start) / (g.end - g.start);
+  if (g.filter) return g.to + (g.from - g.to) * 200 ** -u;
+  const f = g.to > g.from ? shape(g.curve, u) : 1 - shape(g.curve, 1 - u);
+  return g.from + (g.to - g.from) * f;
+}
+// The game sync in force at `t`: gliding parameters at the value reached.
+export function syncAt(sync, t) {
+  if (!sync?.glides) return sync;
+  const parameters = { ...sync.parameters };
+  for (const [id, g] of Object.entries(sync.glides)) parameters[id] = glideValue(g, t);
+  return { groups: sync.groups, parameters };
+}
 // The switch a group is on: one set by hand, else the one its driving game
 // parameter selects, else the caller's default.
 export function groupValue(id, sync, settings, fallback = NONE) {
@@ -220,8 +239,17 @@ export class Fader {
       [start + seconds, gain],
     ];
     this.path = path;
+    this.schedule(path, now);
+  }
+  // Moves along [time, gain] points from the first, linearly between them
+  // (a game parameter gliding through a volume curve).
+  follow(points, now) {
+    this.path = points;
+    this.schedule(points, now);
+  }
+  schedule(path, now) {
     this.param.cancelScheduledValues(now);
-    this.param.setValueAtTime(path[0][1], now);
+    this.param.setValueAtTime(path[0][1], path[0][0]);
     for (let i = 1; i < path.length; i++)
       if (path[i][0] > path[i - 1][0])
         this.param.linearRampToValueAtTime(path[i][1], path[i][0]);
