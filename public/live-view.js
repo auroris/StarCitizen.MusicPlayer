@@ -149,6 +149,11 @@ function segmented(label, options, pick) {
   return group;
 }
 
+const historyTime = (seconds) => {
+  const tenths = Math.round(seconds * 10);
+  return clock(tenths / 10) + "." + tenths % 10;
+};
+
 const trim = (v) => String(Number(Number(v).toPrecision(4)));
 
 // ── The view ───────────────────────────────────────────────────────────
@@ -173,7 +178,18 @@ export function createLiveView(handlers) {
     "ghost-btn",
   );
   download.title = "Download the whole log as one file";
-  actions.append(reset, download);
+  const file = el("input");
+  file.type = "file";
+  file.accept = ".json,application/json";
+  file.hidden = true;
+  file.onchange = () => {
+    const selected = file.files[0];
+    file.value = "";
+    if (selected) handlers.onLoadLog(selected);
+  };
+  const save = button("Save Log", () => handlers.onSaveLog(), "ghost-btn");
+  const load = button("Load Log", () => file.click(), "ghost-btn");
+  actions.append(reset, save, load, download, file);
   head.append(titleWrap, actions);
   const deck = el("div", "", "transport-deck");
   const play = button("▶ Play", () => {
@@ -203,7 +219,7 @@ export function createLiveView(handlers) {
 
   // ── Initial conditions ──
   const setup = el("section", "", "live-setup");
-  setup.setAttribute("aria-label", "Initial conditions");
+  setup.setAttribute("aria-label", "Game Inputs");
   const setupHead = el("div", "", "live-setup-head");
   const modeWrap = el("div", "", "live-inline");
   const mode = segmented("If I don't pick", MODES, (m) =>
@@ -221,16 +237,9 @@ export function createLiveView(handlers) {
     root.classList.toggle("show-idle");
     patchIdleToggle();
   };
-  const setupNote = el(
-    "span",
-    "Changing a condition starts a new log",
-    "live-setup-note",
-  );
-  setupNote.hidden = true;
   const begin = button("Begin", () => handlers.onBegin(), "primary live-begin");
   setupHead.append(
-    el("h2", "Initial conditions"),
-    setupNote,
+    el("h2", "Game Inputs"),
     modeWrap,
     startWrap,
     idleToggle,
@@ -240,7 +249,7 @@ export function createLiveView(handlers) {
   const renderGrid = keyed(grid);
   setup.append(setupHead, grid);
 
-  root.append(top, log, setup, announce);
+  root.append(top, setup, log, announce);
 
   function patchIdleToggle() {
     const idle = (snap?.conditions ?? []).filter((c) => c.relevant === false);
@@ -287,14 +296,18 @@ export function createLiveView(handlers) {
     input.max = p.max;
     input.step = "any";
     input.setAttribute("aria-label", p.name);
-    const release = () => delete input.dataset.drag;
+    let gesture;
+    const release = () => {
+      delete input.dataset.drag;
+      gesture = undefined;
+    };
     input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
     input.addEventListener("pointerup", release);
     input.addEventListener("pointercancel", release);
     input.addEventListener("change", release);
     input.oninput = () => {
       value.textContent = trim(input.value);
-      handlers.onParameter(p.id, Number(input.value));
+      handlers.onParameter(p.id, Number(input.value), gesture ??= {});
     };
     input.ondblclick = () => {
       input.value = p.initial;
@@ -345,7 +358,9 @@ export function createLiveView(handlers) {
     r.options.setAttribute("aria-label", "Next");
     r.optionsSig = null;
     r.buttons = [];
-    node.append(head, seekRow, r.options);
+    r.history = el("ul", "", "live-history");
+    r.history.setAttribute("aria-label", "Input changes and decisions");
+    node.append(head, seekRow, r.options, r.history);
     return r;
   }
   function buildOptions(r, options) {
@@ -383,6 +398,15 @@ export function createLiveView(handlers) {
     r.exitTick.hidden = !(e.duration && e.exit > 0 && e.exit < e.duration);
     setPercent(r.entryTick, "left", fraction(e.entry, e.duration));
     setPercent(r.exitTick, "left", fraction(e.exit, e.duration));
+    const history = e.history ?? [];
+    r.history.hidden = !history.length;
+    for (let i = 0; i < history.length; i++) {
+      const line = history[i];
+      const row = r.history.children[i] ?? r.history.appendChild(el("li"));
+      setText(row, historyTime(line.at) + "  " + line.text +
+        (line.when == null ? "" : " at " + historyTime(line.when)));
+    }
+    while (r.history.children.length > history.length) r.history.lastChild.remove();
     const sig = optionsKey(e.options);
     if (sig !== r.optionsSig) {
       r.optionsSig = sig;
@@ -427,6 +451,8 @@ export function createLiveView(handlers) {
     play.title = action.title;
     stop.disabled = s.phase === "setup" || s.phase === "stopped";
     reset.disabled = !s.entries.length;
+    save.disabled = !s.entries.length;
+    load.disabled = !!s.busy;
     download.disabled = !s.canDownload || !!s.busy;
     setText(download, s.busy ?? "↓ Download");
     const c = s.current;
@@ -465,7 +491,6 @@ export function createLiveView(handlers) {
     if (start.value !== s.startEvent && document.activeElement !== start)
       start.value = s.startEvent;
     begin.hidden = s.phase !== "setup";
-    setupNote.hidden = !s.entries.length;
     patchIdleToggle();
     renderGrid(
       [

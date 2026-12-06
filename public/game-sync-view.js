@@ -8,10 +8,11 @@ const trim = (value) => String(Number(value.toPrecision(4)));
 // groups and game parameters. Returns null when nothing reaches the segment.
 export function gameSyncView(
   segment,
-  { nodes, settings, sync, baseline, onChange },
+  { nodes, settings, sync, baseline, onChange, onPlayInMusicLogic },
 ) {
   const { groups, parameters } = syncControls(segment, nodes, settings);
-  if (!groups.length && !parameters.length) return null;
+  const hasControls = groups.length || parameters.length;
+  if (!hasControls && !onPlayInMusicLogic) return null;
   let current = sync;
   const panel = el("div", "", "game-sync"),
     note = el("span", "", "game-sync-note");
@@ -51,7 +52,9 @@ export function gameSyncView(
     onChange(current, true);
   });
   reset.title = "Return every state and parameter to where the game starts";
-  head.append(title, note, reset);
+  head.append(title, note);
+  if (hasControls) head.append(reset);
+  if (onPlayInMusicLogic) head.append(button("Play in Music Logic", onPlayInMusicLogic));
   panel.append(head);
   const fields = el("div", "", "game-sync-fields");
   for (const group of groups) {

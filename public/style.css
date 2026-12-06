@@ -995,7 +995,7 @@ button:disabled {
   cursor: pointer;
 }
 
-.clip {
+.lane > .clip {
   position: absolute;
   top: 2px;
   bottom: 2px;
@@ -1553,3 +1553,11 @@ dialog::backdrop {
     margin-left: auto;
   }
 }
+
+.live-history {
+  margin: 6px 0 0;
+  padding-inline-start: 1.5em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.live-conditions[inert] { opacity: 0.6; }

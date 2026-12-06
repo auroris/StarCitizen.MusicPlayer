@@ -90,6 +90,12 @@ export function authoredDb(id, nodes) {
   return db;
 }
 const amplitude = (db) => 10 ** (db / 20);
+function clipAutomation(node, index) {
+  return list(node?.pItems?.AkClipAutomation).filter(
+    (a) => Number(a.uClipIndex) === index &&
+      ["Volume", "FadeIn", "FadeOut"].includes(a.eAutoType?.label),
+  );
+}
 function analyser(ctx) {
   const node = ctx.createAnalyser();
   node.fftSize = 2048;
@@ -192,9 +198,7 @@ export class Player {
       for (const c of t.clips.filter((c) => c.trackID === sub)) {
         const path = c.audio || this.media[c.sourceID]?.audio;
         if (path) {
-          const envelopes = list(
-            this.nodes[t.id]?.pItems?.AkClipAutomation,
-          ).filter((a) => Number(a.uClipIndex) === t.clips.indexOf(c));
+          const envelopes = clipAutomation(this.nodes[t.id], t.clips.indexOf(c));
           clips.push({ ...timing(c), path, track: t.id, envelopes });
         }
       }
@@ -268,6 +272,7 @@ export class Player {
       faders,
       inherited,
       meters: new Map(),
+      clipGains: new Map(),
       sources: [],
       layers: new Map(),
       end: start + segment.durationMs / 1000 - offset,
@@ -306,17 +311,19 @@ export class Player {
       s.buffer = buffer;
       let tail = s;
       const when = start + Math.max(0, c.at - offset);
+      const gains = [];
       for (const automation of c.envelopes) {
-        const type = automation.eAutoType?.label;
-        if (!["Volume", "FadeIn", "FadeOut"].includes(type)) continue;
         const steps = envelope(automation, skip);
         if (!steps.length) continue;
         const shaped = ctx.createGain();
         for (const step of steps)
           if (step.jump) shaped.gain.setValueAtTime(step.gain, when + step.at);
           else shaped.gain.linearRampToValueAtTime(step.gain, when + step.at);
+        gains.push(shaped.gain);
         tail = tail.connect(shaped);
       }
+      if (!v.clipGains.has(c.track)) v.clipGains.set(c.track, []);
+      v.clipGains.get(c.track).push({ start: when, end: when + len, gains });
       tail.connect(v.layers.get(c.track));
       if (repeats) {
         s.loop = true;
@@ -474,6 +481,39 @@ export class Player {
           change.seconds,
         );
       }
+  }
+  // Layer gain before the user-controlled master. Overlapping clips share
+  // a strip, so display the highest active clip gain.
+  layerDb(segment, track, take, position, mix) {
+    const id = track.id, chain = ancestors(segment.id, this.nodes);
+    const voice = this.current;
+    let loudest = 0;
+    if (voice?.segment === segment) {
+      const now = this.ctx.currentTime;
+      for (const clip of voice.clipGains.get(id) ?? []) {
+        if (now >= clip.start && now < clip.end)
+          loudest = Math.max(loudest, clip.gains.reduce((g, p) => g * p.value, 1));
+      }
+      let gain = (voice.layers.get(id)?.gain.value ?? 0) * voice.master.gain.value;
+      for (const key of [id, ...chain]) gain *= voice.faders.get(key)?.at(now) ?? 1;
+      return 20 * Math.log10(gain * loudest);
+    }
+    // With no audio graph, preview the same mix at the transport cursor.
+    for (const [index, clip] of track.clips.entries()) {
+      if (clip.trackID !== (take ?? track.clips[0]?.trackID) ||
+          !(clip.audio || this.media[clip.sourceID]?.audio)) continue;
+      const { at, length } = timing(clip);
+      if (position < at || position >= at + length) continue;
+      let gain = 1;
+      for (const a of clipAutomation(this.nodes[id], index))
+        gain *= envelope(a, position - at)[0]?.gain ?? 1;
+      loudest = Math.max(loudest, gain);
+    }
+    const inherited = chain.reduce((db, key) => db + authoredDb(key, this.nodes), 0);
+    const game = [id, ...chain].reduce(
+      (db, key) => db + syncDb(key, this.nodes, this.sync, this.settings), 0,
+    );
+    return game + 20 * Math.log10(loudest * this.layerGain({ inherited }, id, mix));
   }
   layerGain(voice, id, { levels = {}, mutes = [], solos = [] }) {
     if (mutes.includes(id) || (solos.length && !solos.includes(id))) return 0;

@@ -22,7 +22,7 @@ import {
   resetDraft,
 } from "./mix-state.js";
 import { savedMixes, storeMix, deleteMix } from "./variations.js";
-import { openDownload } from "./downloads.js";
+import { download, openDownload } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak, transition } from "./engine.js";
 import { followSwitches } from "./wwise.js";
@@ -251,6 +251,7 @@ function applyGameSync(next, redraw = false) {
   player.gameSync(next);
   applyMix(draft.custom);
   if (redraw) render();
+  else refreshLayerLevels();
 }
 
 function currentMix() {
@@ -309,6 +310,19 @@ function applyMix(mode = true) {
   player.mix(currentMix());
 }
 
+const layerDisplays = new Map();
+function refreshLayerLevels() {
+  const mix = currentMix(), position = elapsed();
+  for (const [track, display] of layerDisplays) {
+    const id = track.id;
+    display(
+      player.layerDb(segment, track, variants[id], position, mix),
+      draft.custom,
+      draft.levels[id] ?? authoredDb(id, nodes),
+    );
+  }
+}
+
 function strip(label, track, id) {
   const master = id === null;
   const base = master ? 0 : authoredDb(id, nodes);
@@ -321,6 +335,7 @@ function strip(label, track, id) {
   return mixerStrip(label, id, {
     base,
     level,
+    registerLevel: (display) => layerDisplays.set(track, display),
     custom: draft.custom,
     muted: draft.mutes.includes(id),
     solo: solos.has(id),
@@ -337,6 +352,7 @@ function strip(label, track, id) {
       setLevel(draft, id, v);
       applyMix();
       syncMode();
+      refreshLayerLevels();
     },
     onLevelCommit: refreshMixBar,
     onMute: () => {
@@ -521,6 +537,7 @@ function seekTo(seconds) {
     .seek(seconds, player.current || busy, play)
     ?.catch((e) => status(e.message));
   updatePlayheads(seconds);
+  refreshLayerLevels();
 }
 
 function updatePlayheads(seconds) {
@@ -574,6 +591,7 @@ function refreshMixBar() {
 }
 
 function render() {
+  layerDisplays.clear();
   const panel = $("#detail");
   const deskEl = $("#desk");
   const deskTop = deskEl?.scrollTop ?? 0;
@@ -670,6 +688,8 @@ function render() {
       sync: player.sync,
       baseline: impliedFor(segment.id, baseline) ?? baseline,
       onChange: applyGameSync,
+      onPlayInMusicLogic: live?.conductor?.libraryStart(segment.id, player.sync)
+        ? live.playFromLibrary : null,
     });
     if (gameState) frag.append(gameState);
 
@@ -715,6 +735,7 @@ function render() {
   }
 
   panel.replaceChildren(frag);
+  refreshLayerLevels();
   const nextVarList = panel.querySelector(".var-list");
   if (nextVarList && varListTop !== null) {
     void nextVarList.offsetHeight;
@@ -873,6 +894,15 @@ function setupLive() {
       onPlayPause: act(() => c.playPause()),
       onStop: act(() => c.stop()),
       onReset: act(() => c.reset()),
+      onSaveLog: act(() => {
+        const url = URL.createObjectURL(new Blob([c.saveLog()], { type: "application/json" }));
+        download(url, "Music Logic log.json");
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }),
+      onLoadLog: act(async (file) => {
+        c.loadLog(await file.text());
+        status("Loaded " + file.name);
+      }),
       onDownload: act(() =>
         openDownload({
           name: "Music Logic log",
@@ -884,11 +914,19 @@ function setupLive() {
       onSeekLog: act((seconds) => c.seekLog(seconds)),
       onChoose: act((index, id) => c.choose(index, id)),
       onCondition: act((group, value) => c.setCondition(group, value)),
-      onParameter: act((id, value) => c.setParameter(id, value)),
+      onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
       onDecisionMode: act((mode) => c.setDecisionMode(mode)),
       onStartEvent: act((id) => c.setStartEvent(id)),
     });
-    live = { conductor, view, player: livePlayer };
+    const playFromLibrary = act(async () => {
+      const route = c.libraryStart(segment.id, player.sync);
+      if (!route) return;
+      if (c.entries.length && !window.confirm("Replace the current Music Logic log and play this variation?")) return;
+      const start = { ...route, sync: structuredClone(player.sync), takes: { ...variants } };
+      setMode(true);
+      await c.begin(start);
+    });
+    live = { conductor, view, player: livePlayer, playFromLibrary };
     $("#live").replaceChildren(view.element);
   }
   function setMode(on) {
@@ -902,9 +940,9 @@ function setupLive() {
     if (on) {
       stop();
       mount();
-      status("Music Logic");
+      status("");
     } else {
-      live?.conductor?.stop();
+      live?.conductor?.pause().catch((e) => status(e.message));
       status("");
     }
     refresh();
@@ -923,6 +961,7 @@ function setupLive() {
       return player;
     },
   };
+  mount();
   return refresh;
 }
 
@@ -1041,6 +1080,7 @@ async function init() {
     const active = Boolean(v || loop || audition);
     if (!active && !wasActive) return;
     wasActive = active;
+    refreshLayerLevels();
     let dt = audition ? audition.currentTime : elapsed();
     if (loop) {
       const { loopStart, loopEnd } = loop.sources[0];

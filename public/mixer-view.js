@@ -12,6 +12,7 @@ export function mixerStrip(
     takes = [],
     activeTake,
     onTake,
+    registerLevel,
     onLevel,
     onLevelCommit,
     onMute,
@@ -84,6 +85,22 @@ export function mixerStrip(
   value.onclick = resetToBase;
 
   card.append(head, bay, value);
+
+  if (!master) {
+    const effective = el("small", "", "effective-level");
+    effective.title = "Effective layer gain before master volume";
+    card.append(effective);
+    registerLevel((db, manual, setting) => {
+      const text = Number.isFinite(db) ? formatDb(db) + " dB" : "−∞ dB";
+      effective.hidden = !manual;
+      if (manual) effective.textContent = "Effective " + text;
+      const shown = manual ? setting : db;
+      slider.max = Math.max(12, base, Number.isFinite(shown) ? shown : 0);
+      slider.value = Math.max(Number(slider.min), shown);
+      value.textContent = manual ? formatDb(setting) + " dB" : text;
+      slider.setAttribute("aria-valuetext", value.textContent);
+    });
+  }
 
   if (master) {
     const clip = el("span", "CLIP", "clip-light");

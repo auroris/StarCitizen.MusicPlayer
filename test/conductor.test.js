@@ -572,15 +572,14 @@ test("choosing differently in an older entry drops the later ones and plays on f
   assert.deepEqual(ids(c), ["a1", "c1"]);
 });
 
-test("changing a condition clears the log; reset keeps the conditions", async () => {
+test("changing a live condition keeps the log and reset keeps the conditions", async () => {
   const { c, run } = await setup();
   run(3);
   c.setCondition("G", "B");
-  assert.equal(c.snapshot().phase, "setup");
-  assert.equal(c.snapshot().entries.length, 0);
-  await c.begin();
-  run(6);
-  assert.deepEqual(ids(c), ["b1"]);
+  assert.equal(c.snapshot().phase, "playing");
+  assert.deepEqual(ids(c), ["a1"]);
+  run(8);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
   c.reset();
   const s = c.snapshot();
   assert.equal(s.phase, "setup");
@@ -992,4 +991,247 @@ test("overlapping render calls keep busy set until the latest finishes", async (
   resolvers[1](fakeBuffer);
   await second;
   assert.equal(c.busy, null);
+});
+
+test("saved music logs restore choices, audio records and replay from a selected entry", async () => {
+  const { c, run } = await setup();
+  run(12);
+  c.choose(1, "G=B");
+  run(37);
+  const saved = c.saveLog();
+  const restored = await setup();
+  restored.c.loadLog(saved);
+  assert.equal(restored.c.phase, "paused");
+  assert.deepEqual(restored.c.records(), c.records());
+  assert.equal(restored.c.saveLog(), saved);
+  restored.c.seek(1, 5);
+  await restored.c.playPause();
+  restored.run(16);
+  assert.equal(restored.c.entries[restored.c.index].segmentId, "b1");
+  for (const invalid of ["{", saved.replace('"segmentId":"a1"', '"segmentId":"missing"')]) {
+    const entries = restored.c.entries;
+    assert.throws(() => restored.c.loadLog(invalid));
+    assert.equal(restored.c.entries, entries);
+    assert.equal(restored.c.phase, "playing");
+  }
+});
+
+test("Library handoff starts at the displayed playlist variation and continues in order", async () => {
+  const { c, run } = await setup();
+  run(2);
+  const sync = { groups: { G: "A", I: "Low" }, parameters: { level: 12 } };
+  const route = c.libraryStart("a2", sync);
+  assert.equal(route.event, "START");
+  assert.equal(c.libraryStart("file:standalone", sync), null);
+  assert.equal(c.libraryStart("cl", sync), null);
+  await c.begin({ ...route, sync, takes: { ta2: "0" } });
+  run(4);
+  assert.deepEqual(ids(c), ["a2"]);
+  assert.deepEqual(c.entries[0].record.sync, sync);
+  assert.deepEqual(c.entries[0].record.takes, { ta2: "0" });
+  run(24);
+  assert.deepEqual(ids(c), ["a2", "a1"]);
+  c.loadLog(c.saveLog());
+  await c.playPause();
+  run(46);
+  assert.deepEqual(ids(c).slice(0, 2), ["a2", "a1"]);
+});
+
+test("Library handoff preserves a selected take and allows an authored transition", async () => {
+  const { c, run } = await setup();
+  const sync = { groups: { G: "R", I: "Low" }, parameters: {} };
+  await c.begin({ ...c.libraryStart("r1", sync), sync, takes: { tr1: "1" } });
+  run(2);
+  assert.equal(c.entries[0].segmentId, "r1");
+  assert.equal(c.entries[0].record.takes.tr1, "1");
+  c.choose(0, "G=B");
+  run(22);
+  assert.ok(ids(c).includes("b1"));
+});
+
+test("Library handoff protects only the first controller cue when no stage matches", async () => {
+  const { c, run } = await setup((w) => {
+    const clips = w.segments.get("ch1").tracks[0].clips;
+    clips.push({ ...clips.at(-1), fPlayAt: "1500" });
+  });
+  const sync = { groups: { G: "A", I: "High" }, parameters: {} };
+  await c.begin({ ...c.libraryStart("a1", sync), sync, takes: {} });
+  run(1);
+  assert.deepEqual(ids(c), ["a1"]);
+  assert.equal(c.sync.groups.G, "A");
+  run(2);
+  assert.equal(c.sync.groups.G, "B");
+  run(6);
+  assert.ok(ids(c).includes("b1"));
+});
+
+test("Library handoff starts the matching controller stage and follows later input", async () => {
+  const { c, run } = await setup((w) => {
+    const clip = w.segments.get("ch1").tracks[0].clips.at(-1);
+    w.segments.get("cl").tracks[0].clips.push({ ...clip, eventID: "SET_A" });
+    w.nodes.SET_A = { type: "CAkEvent", actions: ["s1"] };
+  });
+  const sync = { groups: { G: "A", I: "High" }, parameters: {} };
+  await c.begin({ ...c.libraryStart("a1", sync), sync, takes: {} });
+  run(1);
+  assert.equal(c.lanes.find((l) => l.logic).target, "PL");
+  assert.deepEqual(c.sync, sync);
+  game(c, "I", "Low");
+  run(2);
+  game(c, "I", "High");
+  run(8);
+  assert.ok(ids(c).includes("b1"));
+});
+
+test("active controller switches expose their parameter, and a drag records one input", async () => {
+  const { c, run } = await setup((w) => {
+    w.settings.switchGroups = { I: { parameter: "intensity", points: [[0, "Low"], [10, "High"]] } };
+  });
+  run(1);
+  const slider = c.snapshot().parameters.find((p) => p.id === "intensity");
+  assert.equal(slider.max, 10);
+  assert.ok(!c.snapshot().conditions.some((g) => g.id === "I"));
+  const gesture = {};
+  c.setParameter("intensity", 8, gesture);
+  c.setParameter("intensity", 10, gesture);
+  run(7);
+  const history = c.entries[0].history;
+  assert.equal(history.filter((line) => line.text.startsWith("You set")).length, 1);
+  assert.ok(history.some((line) => line.text.includes("0 → 10")));
+  assert.ok(history.some((line) => line.text.includes("Battle")));
+  assert.ok(history.some((line) => line.when > line.at));
+  c.stopLane("CTRL");
+  assert.ok(!c.snapshot().parameters.some((p) => p.id === "intensity"));
+  const file = JSON.parse(c.saveLog());
+  c.loadLog(JSON.stringify(file));
+  assert.deepEqual(c.entries[0].history, history);
+  file.entries.forEach((e) => delete e.history);
+  c.loadLog(JSON.stringify(file));
+  assert.deepEqual(c.snapshot().entries[0].history, []);
+});
+
+test("transition history follows a deferred boundary and records cancellation", async () => {
+  const { c, run, player } = await setup();
+  run(1);
+  const prepare = player.prepare.bind(player);
+  player.prepare = (s, takes) => s.id === "b1" ? new Promise(() => {}) : prepare(s, takes);
+  game(c, "G", "B");
+  const line = c.entries[0].history.find((l) => l.when != null);
+  const original = line.when;
+  run(original + 0.5);
+  assert.ok(line.when > original);
+  game(c, "G", "A");
+  assert.match(line.text, /cancelled/);
+});
+
+test("seeking restores inputs on either side of a change and a paused edit branches there", async () => {
+  const { c, run } = await setup();
+  run(3);
+  c.setParameter("fps", 5500);
+  run(6);
+  c.setParameter("fps", 6200);
+  run(12);
+  const saved = c.saveLog();
+  c.loadLog(saved);
+  c.seek(0, 2);
+  assert.equal(c.sync.parameters.fps, undefined);
+  c.seek(0, 4);
+  assert.equal(c.sync.parameters.fps, 5500);
+  c.setParameter("fps", 5500);
+  assert.equal(c.saveLog(), saved);
+  c.setParameter("fps", 3300);
+  assert.deepEqual(ids(c), ["a1"]);
+  assert.equal(c.phase, "paused");
+  assert.equal(c.entries[0].history.some((line) => line.text.includes("6200")), false);
+  assert.equal(c.entries[0].changes.at(-1).at, 4);
+  await c.playPause();
+  run(14);
+  assert.equal(c.sync.parameters.fps, 3300);
+  c.seek(0, 1);
+  assert.equal(c.sync.parameters.fps, undefined);
+  run(18);
+  assert.equal(c.sync.parameters.fps, 3300);
+});
+
+test("a live edit in an earlier piece removes the old future immediately", async () => {
+  const { c, run } = await setup();
+  run(3);
+  c.setParameter("fps", 5500);
+  run(12);
+  c.seek(0, 1);
+  c.setParameter("fps", 700);
+  assert.deepEqual(ids(c), ["a1"]);
+  assert.equal(c.entries[0].changes.length, 1);
+  assert.equal(c.entries[0].record.sync.parameters.fps, undefined);
+  run(16);
+  assert.equal(c.sync.parameters.fps, 700);
+});
+
+test("pausing for Library keeps the same timed transition on return", async () => {
+  const { c, run } = await setup();
+  run(2);
+  game(c, "G", "B");
+  const lane = c.music(), plan = lane.pending;
+  assert.ok(plan);
+  const position = c.at();
+  await c.pause();
+  await c.playPause();
+  assert.deepEqual(c.at(), position);
+  assert.equal(c.music(), lane);
+  assert.equal(lane.pending, plan);
+  assert.deepEqual(ids(c), ["a1"]);
+  run(plan.boundary.at + 1);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+});
+
+for (const viaFile of [false, true]) {
+  test("controller timers, queued cues and transitions survive a " +
+    (viaFile ? "saved-log" : "live") + " branch", async () => {
+    const original = await setup();
+    const followed = await setup();
+    for (const w of [original, followed]) {
+      w.run(1.2);
+      game(w.c, "I", "High"); // The silent controller waits for its named marker.
+      w.run(2);
+    }
+    const position = followed.c.at().seconds;
+    const file = followed.c.saveLog();
+    followed.run(8);
+    if (viaFile) followed.c.loadLog(file);
+    await followed.c.seek(0, position);
+    if (viaFile) await followed.c.playPause();
+    const controller = (c) => c.lanes.find((l) => l.logic);
+    const relative = (c, t) => t - c.entries[0].anchor;
+    for (const w of [original, followed]) w.c.setParameter("fps", 600);
+    near(relative(original.c, controller(original.c).pending.boundary.at),
+      relative(followed.c, controller(followed.c).pending.boundary.at), "controller boundary");
+    near(relative(original.c, original.c.delayed[0].due),
+      relative(followed.c, followed.c.delayed[0].due), "delayed state change");
+    const offset = followed.c.entries[0].anchor - original.c.entries[0].anchor;
+    for (const at of [2.9, 3.4, 4.9, 5.3, 7]) {
+      original.run(at);
+      followed.run(at + offset);
+      assert.deepEqual(followed.c.sync, original.c.sync);
+      assert.deepEqual(ids(followed.c), ids(original.c));
+      assert.equal(controller(followed.c).cur?.segment.id, controller(original.c).cur?.segment.id);
+    }
+  });
+}
+
+test("seeking inside a queued audible transition preserves the boundary and destination", async () => {
+  const { c, run } = await setup();
+  run(3.2);
+  game(c, "G", "B");
+  run(3.4);
+  const e = c.entries[0], pos = c.at().seconds;
+  const boundary = c.music().pending.boundary.at - e.anchor;
+  const file = c.saveLog();
+  run(8);
+  c.loadLog(file);
+  c.seek(0, pos);
+  await c.playPause();
+  near(c.music().pending.boundary.at - c.entries[0].anchor, boundary, "audible boundary");
+  c.setParameter("fps", 1);
+  run(11);
+  assert.deepEqual(ids(c), ["a1", "b1"]);
 });

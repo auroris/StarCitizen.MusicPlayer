@@ -147,7 +147,16 @@ const rootItem = (node) =>
 const itemsOf = (item) =>
   list([].concat(item.pPlayList ?? [])[0]?.AkMusicRanSeqPlaylistItem);
 
-export function createPlaylist(playlistId, nodes, random = Math.random) {
+function containsSegment(item, id) {
+  return !!item && (item.SegmentID === id ||
+    (item.SegmentID === "0" && itemsOf(item).some((child) => containsSegment(child, id))));
+}
+
+export function playlistContains(node, id) {
+  return containsSegment(rootItem(node), id);
+}
+
+export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment) {
   const root = rootItem(nodes[playlistId]),
     states = new Map(),
     known = new Map();
@@ -173,7 +182,7 @@ export function createPlaylist(playlistId, nodes, random = Math.random) {
     if (low || high) count += low + Math.floor(random() * (high - low + 1));
     return Math.max(1, count);
   }
-  function choose(item, kids) {
+  function choose(item, kids, forced = -1) {
     const s = state(item),
       shuffle = +item.bIsShuffle,
       all = kids.flatMap((k, i) => (playable(k) ? [i] : []));
@@ -198,6 +207,7 @@ export function createPlaylist(playlistId, nodes, random = Math.random) {
         pick = allowed[k];
         break;
       }
+    if (forced >= 0) pick = forced;
     const keep = Math.max(avoid, 8);
     s.history = [...s.history.slice(-keep), pick];
     if (shuffle) s.pool = s.pool.filter((i) => i !== pick);
@@ -207,23 +217,27 @@ export function createPlaylist(playlistId, nodes, random = Math.random) {
     if (!item || !playable(item)) return;
     const times = loops(item);
     if (item.SegmentID !== "0") {
+      firstSegment = null;
       for (let k = 0; k < times; k++) yield item.SegmentID;
       return;
     }
     const kids = itemsOf(item),
       type = item.eRSType?.label;
-    for (let k = 0; k < times; k++)
+    for (let k = 0; k < times; k++) {
+      const first = firstSegment == null ? -1 :
+        kids.findIndex((child) => containsSegment(child, firstSegment));
       if (type === "StepSequence") {
         const s = state(item);
-        let i = s.index;
+        let i = first >= 0 ? first : s.index;
         while (!playable(kids[i % kids.length])) i++;
         s.index = (i + 1) % kids.length;
         yield* play(kids[i % kids.length]);
-      } else if (type === "StepRandom") yield* play(kids[choose(item, kids)]);
+      } else if (type === "StepRandom") yield* play(kids[choose(item, kids, first)]);
       else if (type === "ContinuousRandom") {
         const count = kids.filter((c) => playable(c)).length;
-        for (let j = 0; j < count; j++) yield* play(kids[choose(item, kids)]);
-      } else for (const kid of kids) yield* play(kid);
+        for (let j = 0; j < count; j++) yield* play(kids[choose(item, kids, j === 0 ? first : -1)]);
+      } else for (let j = Math.max(first, 0); j < kids.length; j++) yield* play(kids[j]);
+    }
   }
   const cursor = play(root);
   return { next: () => cursor.next().value ?? null };

@@ -10,9 +10,12 @@
 // by position in the log, so rebuilding playback at an entry (seeking,
 // branching) plays the same pieces again. Time comes from `clock()`; nothing
 // here sets timers, so tests drive it with tick(now) and a fake player.
+import { captureScheduler, restoreScheduler } from "./controller-state.js";
+import { readMusicLog, saveMusicLog } from "./music-log.js";
 import { Player, transition as ruleFor } from "./engine.js";
 import {
   followSwitches,
+  groupValue,
   meterOf,
   parameterValue,
   shape,
@@ -33,6 +36,8 @@ import {
   groupName,
   initialSync,
   logicOnly,
+  impliedSync,
+  playlistContains,
   resolve,
   startEvents,
   valueName,
@@ -201,21 +206,17 @@ export class Conductor {
     this.memo = { silent: new Map(), audible: new Map(), logic: new Map() };
     this.sequences = new Map();
     this.chosen = { groups: {}, parameters: {} };
+    this.startRoots = new Map(this.starts.map(({ id }) => {
+      const effects = eventEffects(id, nodes);
+      return [id, [...new Set(effects.filter((e) => e.kind === "play" &&
+        MUSIC.has(nodes[e.id]?.type)).map((e) => e.id))]];
+    }));
     this.setupRoots();
   }
 
   // ── Setup ──────────────────────────────────────────────────────────────
   setupRoots() {
-    const effects = this.startEvent
-      ? eventEffects(this.startEvent, this.nodes)
-      : [];
-    this.roots = [
-      ...new Set(
-        effects
-          .filter((e) => e.kind === "play" && MUSIC.has(this.nodes[e.id]?.type))
-          .map((e) => e.id),
-      ),
-    ];
+    this.roots = this.startRoots.get(this.startEvent) ?? [];
     this.musicRoot = this.roots.find((r) => !this.logic(r)) ?? null;
     this.baseline = this.startEvent
       ? initialSync(
@@ -307,36 +308,136 @@ export class Conductor {
       if (!e.picked && !e.locked) e.selected = this.defaultOf(e);
     if (this.phase === "playing") this.safely(() => this.requeue(this.music()));
   }
-  // A new situation starts a new log: the listener presses Begin again.
   setCondition(group, value) {
-    if (this.phase !== "setup") this.reset();
     const next = clone(this.sync);
     if (value) {
-      this.chosen.groups[group] = value;
       next.groups[group] = value;
     } else {
-      delete this.chosen.groups[group];
       delete next.groups[group];
     }
-    this.changeSync(this.complete(next, [[group, value || undefined]]), null);
+    const changed = this.complete(next, [[group, value || undefined]]);
+    if (!this.prepareEdit(changed)) return;
+    if (value) this.chosen.groups[group] = value;
+    else delete this.chosen.groups[group];
+    this.recordChange("You set", group, "group", changed);
+    this.changeSync(changed, null);
+    this.checkpoint();
   }
-  setParameter(id, value) {
+  setParameter(id, value, gesture) {
     const next = clone(this.sync);
     if (value == null) {
-      delete this.chosen.parameters[id];
       delete next.parameters[id];
     } else {
-      this.chosen.parameters[id] = Number(value);
       next.parameters[id] = Number(value);
     }
+    // A switch explicitly set by a Library handoff yields to its live driver.
+    for (const group of Object.keys(next.groups)) {
+      if (this.settings.switchGroups?.[group]?.parameter === id) {
+        delete next.groups[group];
+      }
+    }
+    if (!this.prepareEdit(next)) return;
+    if (value == null) delete this.chosen.parameters[id];
+    else this.chosen.parameters[id] = Number(value);
+    for (const group of Object.keys(this.chosen.groups))
+      if (this.settings.switchGroups?.[group]?.parameter === id) delete this.chosen.groups[group];
+    this.recordChange("You set", id, "parameter", next, gesture);
     this.changeSync(next, null);
+    this.checkpoint();
+  }
+  stateAt(entry, seconds) {
+    const point = entry.changes?.findLast((p) => p.at <= seconds);
+    return clone(point?.sync ?? entry.record.sync);
+  }
+  prepareEdit(next) {
+    if (JSON.stringify(next) === JSON.stringify(this.sync)) return false;
+    const { index, seconds } = this.at();
+    const e = this.entries[index];
+    if (!e) return true;
+    if (this.phase !== "playing") this.pendingSeek = { index, seconds };
+    if (this.replay || this.pendingSeek || index < this.entries.length - 1) {
+      this.entries.length = index + 1;
+      e.controller = e.controller?.filter((point) => point.at <= seconds);
+      this.checkpointKey = null;
+      e.changes = e.changes?.filter((p) => p.at <= seconds);
+      e.history = e.history?.filter((p) => p.at <= seconds);
+      const checkpoint = e.controller?.at(-1);
+      const pending = checkpoint?.state.lanes.find((l) => l.root === this.musicRoot)?.pending;
+      for (const p of e.history ?? []) {
+        if (p === e.history[pending?.historyIndex]) continue;
+        if (p.when > seconds && !p.text.endsWith("(cancelled)")) p.text += " (cancelled)";
+      }
+      if (e.picked && (e.pickedAt ?? Infinity) > seconds) {
+        e.picked = false;
+        e.selected = this.defaultOf(e);
+      }
+      delete e.endPos;
+      delete e.after;
+      this.finishedAt = null;
+      e.heardTo = seconds;
+      this.replay = null;
+    }
+    return true;
   }
   kindOf(group) {
     return this.settings?.stateGroups?.[group] ? "state" : "switch";
   }
 
   // ── Transport ──────────────────────────────────────────────────────────
-  async begin() {
+  libraryStart(segmentId, sync) {
+    const segment = this.segments.get(segmentId);
+    if (!segment || !this.nodes[segmentId] || this.silent(segment)) return null;
+    const implied = impliedSync(segmentId, this.nodes, sync, this.settings);
+    for (const [event, roots] of this.startRoots) {
+      const root = roots.find((id) => !this.logic(id));
+      if (!root) continue;
+      for (const state of [sync, implied]) {
+        const route = resolve(root, this.nodes, state, this.settings);
+        if (route.target === segmentId || playlistContains(this.nodes[route.target], segmentId))
+          return { event, segmentId, ...route };
+      }
+    }
+    return null;
+  }
+  // A Library selection can start partway up a controller's intensity ladder.
+  // Compare the opening events of the stages in this same switch container.
+  alignController(lane, musicTarget) {
+    const input = resolve(lane.root, this.nodes, this.sync, this.settings);
+    const openingState = (target) => {
+      const id = this.cursor(target).next();
+      if (!this.segments.has(id)) return null;
+      let sync = this.sync;
+      for (const cue of eventCues(this.segments.get(id))) {
+        if (cue.atMs !== 0) break;
+        const effects = eventEffects(cue.eventId, this.nodes).filter((e) => !e.delayMs);
+        sync = applyEffects(sync, effects, this.settings);
+      }
+      return sync;
+    };
+    const matches = (sync) => sync &&
+      resolve(this.musicRoot, this.nodes, sync, this.settings).target === musicTarget;
+    if (!input.target || matches(openingState(input.target))) return;
+    const parent = input.steps.at(-1)?.container;
+    for (const target of this.nodes[parent]?.children ?? []) {
+      if (![PLAYLIST, SEGMENT].includes(this.nodes[target]?.type)) continue;
+      const state = openingState(target);
+      if (state === this.sync || !matches(state)) continue;
+      // Stay in the selected stage until the controller inputs request a
+      // different target. No switch override masks later parameter changes.
+      lane.initialInput = input.target;
+      this.plan(lane, target);
+      return;
+    }
+    lane.protectOpening = musicTarget;
+  }
+  async begin(start) {
+    if (start) {
+      this.reset();
+      this.startEvent = start.event;
+      this.chosen = clone(start.sync);
+      this.setupRoots();
+      this.sync = clone(start.sync);
+    }
     if (this.phase !== "setup" || !this.startEvent || this.transitioning)
       return;
     this.transitioning = true;
@@ -359,7 +460,23 @@ export class Conductor {
       this.player.settings = this.settings;
       this.player.sync = this.sync;
       this.note("event", "Started: " + this.eventLabel(this.startEvent));
-      this.post(this.startEvent, now, this.chosen.groups);
+      if (start) {
+        this.startLane(this.musicRoot);
+        const lane = this.music();
+        lane.target = start.target;
+        lane.steps = start.steps;
+        lane.cursor = this.rebuild({
+          target: start.target, key: "library|" + start.target, firstSegment: start.segmentId,
+        });
+        const segment = this.segments.get(lane.cursor.next());
+        lane.floating = { segment, load: this.load(segment, start.takes) };
+        lane.libraryStart = true;
+      }
+      this.post(this.startEvent, now, start ? {} : this.chosen.groups, !!start);
+      if (start) {
+        for (const lane of this.lanes)
+          if (lane.logic) this.alignController(lane, start.target);
+      }
       this.reresolve();
       this.tick(now);
     } finally {
@@ -374,7 +491,8 @@ export class Conductor {
       this.transitioning = true;
       const gen = ++this.transportGen;
       try {
-        await this.player.ctx?.resume?.();
+        if (this.player.ctx) await this.player.ctx.resume?.();
+        else await this.player.activate?.();
         if (gen !== this.transportGen || this.phase !== "paused") return;
         if (this.pendingSeek) {
           const { index, seconds } = this.pendingSeek;
@@ -403,7 +521,14 @@ export class Conductor {
     }
   }
   async pause() {
-    if (this.phase !== "playing") return;
+    if (this.phase !== "playing") {
+      if (this.transitioning) {
+        this.transportGen++;
+        this.transitioning = false;
+        await this.player.ctx?.suspend?.();
+      }
+      return;
+    }
     this.transportGen++;
     this.transitioning = false;
     this.phase = "paused";
@@ -437,16 +562,65 @@ export class Conductor {
     this.sync = this.setupSync();
     this.player.sync = this.sync;
   }
+  checkpoint() {
+    const e = this.entries[this.index];
+    if (this.phase !== "playing" || this.replay || !e || this.music()?.cur?.entryRef !== e) return;
+    const key = JSON.stringify([e.id, e.locked, e.applied, this.delayed,
+      ...this.lanes.map((l) => [l.root, l.target, l.cur?.uid, l.next?.uid, l.finish?.uid,
+        l.cursor?.count, l.ahead, l.pending?.target, l.pending?.boundary.at,
+        l.pending?.items.map((i) => i.uid), l.floating?.segment.id,
+        l.items.map((i) => [i.uid, i.cues.length, i.stopAt, i.load.takes])])]);
+    if (key === this.checkpointKey) return;
+    this.checkpointKey = key;
+    const at = this.at().seconds;
+    const points = e.controller ??= [];
+    const point = { at, state: structuredClone(captureScheduler(this, e)) };
+    if (points.at(-1)?.at === at) points[points.length - 1] = point;
+    else points.push(point);
+  }
+  saveLog() {
+    this.checkpoint();    return saveMusicLog(this);
+  }
+  loadLog(text) {
+    const saved = readMusicLog(text, this);
+    this.transportGen++;
+    this.transitioning = false;
+    this.halt();
+    this.startEvent = saved.startEvent;
+    this.chosen = saved.chosen;
+    this.memo = { silent: new Map(), audible: new Map(), logic: new Map() };
+    this.setupRoots();
+    this.mode = saved.mode;
+    this.seed = saved.seed;
+    this.entries = saved.entries;
+    this.uid += this.entries.length;
+    this.index = 0;
+    this.finishedAt = null;
+    this.pendingSeek = { index: 0, seconds: 0 };
+    this.phase = "paused";
+    this.started = this.now = this.clock();
+    this.log = [];
+    this.sync = this.stateAt(this.entries[0], 0);
+    this.player.settings = this.settings;
+    this.player.sync = this.sync;
+  }
   seek(index, seconds = 0) {
     const e = this.entries[index];
     if (!e) return;
     seconds = Math.min(Math.max(0, Number(seconds) || 0), e.duration);
     if (this.phase === "playing") this.resume(index, seconds);
-    else if (this.phase !== "setup") this.pendingSeek = { index, seconds };
+    else if (this.phase !== "setup") {
+      this.pendingSeek = { index, seconds };
+      this.sync = this.stateAt(e, seconds);
+    }
   }
-  halt() {
-    for (const lane of this.lanes)
+  halt(preserveHistory = false) {
+    this.replay = null;
+    this.resumingAt = null;
+    for (const lane of this.lanes) {
+      if (!preserveHistory) this.cancelPlan(lane);
       for (const item of lane.items) this.endVoice(item);
+    }
     this.player.stop?.();
     this.lanes = [];
     this.delayed = [];
@@ -454,21 +628,31 @@ export class Conductor {
   }
   // Rebuilds playback at an entry from what was recorded when it started:
   // the game state, sequence counters, the music's target and playlist
-  // position. The silent logic lanes start afresh from that state; their
-  // phase and any delayed effects pending then are not restored.
+  // position. Older logs have no scheduler checkpoint and rebuild the lanes.
   resume(index, seconds = 0) {
     const e = this.entries[index];
     if (!e) return;
     this.safely(() => {
-      this.halt();
+      this.halt(true);
       const r = e.record;
       this.now = this.clock();
       this.phase = "playing";
       this.pendingSeek = null;
       this.finishedAt = null;
       this.index = index - 1;
-      this.sync = clone(r.sync);
+      this.sync = this.stateAt(e, seconds);
+      this.replay = e.heardTo == null && !e.changes ? null : { entry: e, from: seconds };
+      this.resumingAt = { index, seconds };
       this.player.sync = this.sync;
+      const checkpoint = e.controller?.findLast((point) => point.at <= seconds);
+      if (checkpoint) {
+        this.index = index;
+        this.resumingAt = null;
+        restoreScheduler(this, checkpoint.state, e, this.now + MARGIN - seconds, seconds, ruleFor, PLAIN);
+        this.reresolve();
+        this.step(this.now);
+        return;
+      }
       this.sequences = new Map(r.sequences);
       for (const root of this.roots) this.startLane(root);
       const lane = this.music();
@@ -486,6 +670,10 @@ export class Conductor {
           at: seconds,
           resume: index,
         };
+      }
+      if (lane) {
+        for (const controller of this.lanes)
+          if (controller.logic) this.alignController(controller, r.target);
       }
       this.note("event", "Playing from " + e.name);
       this.reresolve();
@@ -510,11 +698,22 @@ export class Conductor {
     return e.kind;
   }
   // `keep` holds group values the listener set; the event does not undo them.
-  post(eventId, at, keep = {}) {
+  post(eventId, at, keep = {}, keepInitialSync = false, keepTarget) {
     const effects = eventEffects(eventId, this.nodes).filter(
       (e) => !(e.kind === "group" && e.id in keep),
     );
-    const now = effects.filter((e) => e.delayMs <= 0);
+    let now = effects.filter((e) => e.delayMs <= 0 &&
+      !(keepInitialSync && (e.kind === "group" || e.kind === "parameter")));
+    if (keepTarget) {
+      let sync = this.sync;
+      now = now.filter((effect) => {
+        if (effect.kind !== "group" && effect.kind !== "parameter") return true;
+        const next = applyEffects(sync, [effect], this.settings);
+        if (resolve(this.musicRoot, this.nodes, next, this.settings).target !== keepTarget) return false;
+        sync = next;
+        return true;
+      });
+    }
     for (const e of effects)
       if (e.delayMs > 0)
         this.delayed.push({
@@ -523,11 +722,11 @@ export class Conductor {
           source: this.eventLabel(eventId),
         });
     this.delayed.sort((a, b) => a.due - b.due);
-    this.apply(now);
+    this.apply(now, this.eventLabel(eventId));
   }
-  apply(effects) {
+  apply(effects, source = "Game") {
     const values = effects.filter(
-      (e) => e.kind === "group" || e.kind === "parameter",
+      (e) => !this.replay && (e.kind === "group" || e.kind === "parameter"),
     );
     const lanes = this.lanes.length;
     for (const e of effects)
@@ -541,6 +740,8 @@ export class Conductor {
         );
       }
     const next = applyEffects(this.sync, values, this.settings);
+    for (const [id, kind] of new Map(values.map((e) => [e.id, e.kind])))
+      this.recordChange(source, id, kind, next);
     const changed = values.filter(
       (e) => e.kind === "group" && this.sync.groups[e.id] !== e.value,
     );
@@ -551,12 +752,23 @@ export class Conductor {
       this.reresolve();
   }
   changeSync(next, entry) {
+    const { index, seconds } = this.at();
+    const e = this.entries[index];
+    if (e && !this.replay && JSON.stringify(this.sync) !== JSON.stringify(next)) {
+      const points = e.changes ??= [];
+      const point = { at: seconds, sync: clone(next) };
+      if (points.at(-1)?.at === seconds) points[points.length - 1] = point;
+      else points.push(point);
+    }
     this.sync = next;
     if (this.phase !== "playing") {
       this.player.sync = next;
       return;
     }
-    if (entry) this.note(entry.kind, entry.text);
+    if (entry) {
+      this.note(entry.kind, entry.text);
+      this.historyLine(entry.text);
+    }
     this.safely(() => {
       this.player.gameSync(next);
       this.refreshTakes();
@@ -604,13 +816,18 @@ export class Conductor {
   reresolve() {
     for (const lane of this.lanes) {
       const r = resolve(lane.root, this.nodes, this.sync, this.settings);
+      if (lane.initialInput != null) {
+        if (r.target === lane.initialInput) continue;
+        delete lane.initialInput;
+      }
+      if (lane.libraryStart) continue;
       lane.steps = r.steps;
       // A lane restarting at a logged entry plays that piece first.
       if (lane.floating?.resume != null || lane.finish) continue;
       const aim = lane.pending ? lane.pending.target : lane.target;
       if (r.target === aim) continue;
       if (lane.pending && r.target === lane.target) {
-        lane.pending = null;
+        this.cancelPlan(lane);
         this.note("transition", this.laneName(lane) + ": change called off");
         continue;
       }
@@ -748,7 +965,7 @@ export class Conductor {
       let done = false;
       inner = { next: () => (done ? null : ((done = true), target)) };
     } else {
-      const main = createPlaylist(target, this.nodes, this.rng(key));
+      const main = createPlaylist(target, this.nodes, this.rng(key), spec.firstSegment);
       inner = main;
       if (jump) {
         const root = list(
@@ -1023,7 +1240,7 @@ export class Conductor {
   plan(lane, target) {
     const src = lane.cur ?? lane.next,
       name = target ? this.label(target) || "another piece" : "silence";
-    lane.pending = null;
+    this.cancelPlan(lane);
     if (!src) {
       for (const item of lane.items) this.endVoice(item);
       lane.items = [];
@@ -1067,6 +1284,8 @@ export class Conductor {
       if (w.jumpMissing) p.notes.push("starts at the top of its playlist");
       p.cursor = w.cursor;
       p.firstId = w.firstId;
+      p.ruleSource = w.src;
+      p.ruleDest = w.probeFirst;
       p.dest = w.dest;
       p.destLoad = this.load(p.dest, w.takes);
       if (w.bridge?.segment) {
@@ -1081,6 +1300,11 @@ export class Conductor {
     p.boundary = this.syncPoint(lane, p, this.now + MARGIN);
     this.layout(lane, p);
     lane.pending = p;
+    if (lane === this.music()) {
+      p.history = this.historyLine("");
+      p.historyOrigin = lane.cur?.entryRef?.anchor;
+      this.describeBoundary(p);
+    }
     this.note(
       "transition",
       this.laneName(lane) +
@@ -1281,13 +1505,26 @@ export class Conductor {
   tick(now = this.clock()) {
     this.now = now;
     if (this.phase !== "playing") return;
-    this.safely(() => this.step(now));
+    this.safely(() => {
+      const { index, seconds } = this.at();
+      const entry = this.entries[index];
+      if (entry && this.replay?.entry === entry) {
+        const point = entry.changes?.findLast((p) => p.at > this.replay.from && p.at <= seconds);
+        if (point) this.changeSync(clone(point.sync), null);
+        this.replay.from = seconds;
+        if (index === this.entries.length - 1 && seconds >= (entry.heardTo ?? 0))
+          this.replay = null;
+      }
+      if (entry && !this.replay) entry.heardTo = Math.max(entry.heardTo ?? 0, seconds);
+      this.step(now);
+      this.checkpoint();
+    });
   }
   step(now) {
     while (this.delayed[0]?.due <= now + 1e-9) {
       const { effect, source } = this.delayed.shift();
       this.note("event", source + " (later): " + this.effectText(effect));
-      this.apply([effect]);
+      this.apply([effect], source);
     }
     for (const lane of this.lanes) {
       if (lane.floating?.load.done) {
@@ -1312,6 +1549,11 @@ export class Conductor {
               });
         first.fresh = true;
         if (resume != null) first.resume = resume;
+        if (lane.protectOpening) {
+          for (const cue of first.cues)
+            if (cue.at === first.origin) cue.keepTarget = lane.protectOpening;
+          delete lane.protectOpening;
+        }
         lane.items.push(first);
         lane.next = first;
       }
@@ -1328,7 +1570,7 @@ export class Conductor {
     due.sort((a, b) => a.at - b.at);
     for (const cue of due) {
       this.note("event", this.eventLabel(cue.eventId));
-      this.post(cue.eventId, cue.at);
+      this.post(cue.eventId, cue.at, {}, false, cue.keepTarget);
     }
     this.settle(now);
     const music = this.music();
@@ -1343,6 +1585,7 @@ export class Conductor {
           if (ready) this.commitPending(lane, p);
           else if (now >= p.startAt - MARGIN) {
             p.boundary = this.syncPoint(lane, p, now + MARGIN + LOADING);
+            this.describeBoundary(p);
             this.layout(lane, p);
             this.count("waited for audio");
           }
@@ -1426,7 +1669,10 @@ export class Conductor {
     } else if (n.fresh)
       this.note("transition", "Game logic · " + this.segmentName(n.segment));
     if (!lane.next) this.queueNext(lane);
-    if (n.resume != null) this.reresolve();
+    if (lane.libraryStart || n.resume != null) {
+      lane.libraryStart = false;
+      this.reresolve();
+    }
   }
 
   // ── The log ────────────────────────────────────────────────────────────
@@ -1445,8 +1691,16 @@ export class Conductor {
       return;
     }
     const index = n.resume ?? this.index + 1;
+    if (n.resume != null) this.resumingAt = null;
     let e = this.entries[index];
     const same = e && e.segmentId === n.segment.id && e.target === lane.target;
+    if (this.replay && n.resume == null) {
+      this.replay = same ? { entry: e, from: -1 } : null;
+      if (same) {
+        this.sync = clone(e.record.sync);
+        this.player.gameSync(this.sync);
+      }
+    }
     if (n.resume == null && !same) {
       this.entries.length = index;
       e = this.newEntry(lane, n, index);
@@ -1483,7 +1737,7 @@ export class Conductor {
     e.lead = null;
     e.before = null;
     if (!e.picked) e.selected = this.defaultOf(e);
-    e.record = {
+    if (!e.record) e.record = {
       sync: clone(this.sync),
       sequences: [...this.sequences],
       target: lane.target,
@@ -1635,7 +1889,7 @@ export class Conductor {
       cur = lane?.cur;
     if (!cur || cur.entryRef !== e) return;
     e.applied = true;
-    lane.pending = null;
+    this.cancelPlan(lane);
     if (lane.next?.fromCursor) lane.ahead.unshift(lane.next.segment.id);
     for (const item of [...lane.items])
       if (item.start > this.now) this.drop(lane, item);
@@ -1666,7 +1920,10 @@ export class Conductor {
     this.note("event", "Finished");
   }
   choose(index, id) {
-    this.safely(() => this.pick(index, id));
+    this.safely(() => {
+      this.pick(index, id);
+      this.checkpoint();
+    });
   }
   pick(index, id) {
     const e = this.entries[index];
@@ -1675,7 +1932,9 @@ export class Conductor {
     if (e.selected === id && e.picked) return;
     const was = e.selected;
     e.selected = id;
+    e.pickedAt = index === current ? this.at().seconds : 0;
     e.picked = true;
+    this.replay = null;
     // A different choice here means a different future: later entries go.
     this.entries.length = index + 1;
     if (
@@ -1685,6 +1944,10 @@ export class Conductor {
     )
       return this.carryOn(index, id);
     if (index < current) {
+      e.controller = e.controller?.filter((point) => point.at <= 0);
+      e.changes = undefined;
+      e.history = undefined;
+      e.heardTo = 0;
       if (this.phase === "playing") this.resume(index, 0);
       else this.pendingSeek = { index, seconds: 0 };
       return;
@@ -1758,6 +2021,7 @@ export class Conductor {
   }
   // Where playback is, or will restart from.
   at() {
+    if (this.resumingAt && !this.pendingSeek) return this.resumingAt;
     if (this.phase !== "playing" && this.pendingSeek)
       return {
         index: this.pendingSeek.index,
@@ -1932,6 +2196,42 @@ export class Conductor {
   }
 
   // ── What the view shows ────────────────────────────────────────────────
+  historyLine(text) {
+    const { index, seconds } = this.at();
+    const entry = this.entries[index];
+    if (!entry || this.replay) return;
+    const line = { at: seconds, text };
+    (entry.history ??= []).push(line);
+    return line;
+  }
+  recordChange(source, id, kind, next, gesture) {
+    const label = groupName(id, this.settings);
+    const display = (sync) => kind === "parameter"
+      ? String(Number(parameterValue(id, sync, this.settings).toFixed(2)))
+      : valueName(groupValue(id, sync, this.settings), id, this.settings);
+    const before = display(this.sync), after = display(next);
+    if (before === after) return;
+    const prefix = source + " · " + label + " " + before + " → ";
+    const entry = this.entries[this.at().index];
+    if (gesture?.line && entry === gesture.entry) {
+      gesture.line.text = gesture.prefix + after;
+    } else {
+      const line = this.historyLine(prefix + after);
+      if (gesture && line) Object.assign(gesture, { line, prefix, entry });
+    }
+  }
+  describeBoundary(p) {
+    if (!p.history) return;
+    const rule = p.boundary.fallback ? "available boundary" :
+      p.boundary.cue?.name || spaced(p.sync);
+    p.history.text = "Transition to " + p.name + " · " + rule;
+    p.history.when = Math.max(0, p.boundary.at - p.historyOrigin);
+  }
+  cancelPlan(lane) {
+    if (lane.pending?.history && !lane.pending.history.text.endsWith("(cancelled)"))
+      lane.pending.history.text += " (cancelled)";
+    lane.pending = null;
+  }
   note(kind, text) {
     const at =
       this.phase === "setup" ? 0 : Math.max(0, this.now - (this.started ?? 0));
@@ -1996,10 +2296,12 @@ export class Conductor {
     }
     return this.memo.shortlist.list;
   }
-  parameterList() {
+  parameterList(activeConditions) {
     const segs = [];
     const cur = this.music()?.cur;
-    if (this.phase === "playing" && cur) segs.push(cur.segment);
+    const selected = this.entries[this.at().index];
+    if (this.pendingSeek && selected) segs.push(this.segments.get(selected.segmentId));
+    else if (cur) segs.push(cur.segment);
     if (!segs.length && this.musicRoot) {
       const target = resolve(
           this.musicRoot,
@@ -2015,7 +2317,9 @@ export class Conductor {
       if (first && this.segments.get(first))
         segs.push(this.segments.get(first));
     }
-    const key = segs.map((s) => s.id).join();
+    const drivers = activeConditions.map((c) => this.settings.switchGroups?.[c.id])
+      .filter((d) => d?.points?.length);
+    const key = JSON.stringify([segs.map((s) => s.id), activeConditions.map((c) => c.id)]);
     if (this.memo.parameters?.key !== key) {
       const found = new Map();
       for (const s of segs)
@@ -2032,6 +2336,15 @@ export class Conductor {
               : p,
           );
         }
+      for (const { parameter: id, points } of drivers) {
+        const initial = parameterValue(id, null, this.settings);
+        const p = found.get(id) ?? { id, initial, min: initial, max: initial };
+        for (const [threshold] of points) {
+          p.min = Math.min(p.min, threshold);
+          p.max = Math.max(p.max, threshold);
+        }
+        found.set(id, p);
+      }
       this.memo.parameters = { key, list: [...found.values()] };
     }
     return this.memo.parameters.list.map((p) => ({
@@ -2082,6 +2395,7 @@ export class Conductor {
               ? (e.endPos ?? e.duration)
               : 0,
         state,
+        history: e.history ?? [],
         layers: playingHere
           ? this.layersOf(cur)
           : (e.layers ?? { total: 0, audible: 0 }),
@@ -2096,18 +2410,19 @@ export class Conductor {
       };
     });
     const current = this.entries[at.index];
+    const activeConditions = conditions(
+        this.phase === "playing" ? this.lanes.map((l) => l.root) : this.roots,
+        this.nodes,
+        this.sync,
+        this.settings,
+      );
     return {
       phase: this.phase,
       startEvents: this.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
       startEvent: this.startEvent,
       decisionMode: this.mode,
-      conditions: conditions(
-        this.phase === "playing" ? this.lanes.map((l) => l.root) : this.roots,
-        this.nodes,
-        this.sync,
-        this.settings,
-      ),
-      parameters: this.parameterList(),
+      conditions: activeConditions.filter((c) => !this.settings.switchGroups?.[c.id]?.points?.length),
+      parameters: this.parameterList(activeConditions),
       entries,
       current: current
         ? {
