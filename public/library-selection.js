@@ -146,7 +146,7 @@ export function createLibrarySelection({
     if (implied && JSON.stringify(implied) !== JSON.stringify(player.sync))
       player.gameSync(implied);
     playback.setPosition(0);
-    onSegment();
+    onSegment(selected, id);
     const key = JSON.stringify([selected.id, id]);
     draft = drafts.get(key) ?? {
       levels: {},

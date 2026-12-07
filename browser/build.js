@@ -1,3 +1,4 @@
+import { writeSongPages } from "./song-pages.js";
 import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
@@ -11,7 +12,8 @@ const out = "dist/web";
 await mkdir(out + "/encoder", { recursive: true });
 await cp("public", out, { recursive: true });
 const html = await readFile("public/index.html", "utf8");
-await writeFile(out + "/index.html", html.replace('src="/app.js"', 'src="/browser-start.js"'));
+const playerHtml = html.replace('src="/app.js"', 'src="/browser-start.js"');
+await writeFile(out + "/index.html", playerHtml);
 await cp("browser/start.js", out + "/browser-start.js");
 await cp("browser/versions.js", out + "/browser-versions.js");
 const decoder = await ensureDecoder();
@@ -43,14 +45,18 @@ await cp(encoder + ".js", out + "/encoder/ffmpeg-core.js");
 // Store compressed bytes explicitly so the encoder fits Cloudflare's per-asset limit.
 await writeFile(out + "/encoder/ffmpeg-core.wasm.gz", gzipSync(await readFile(encoder + ".wasm")));
 
+let latest;
 const registered = new Map();
 const assets = new Set();
 await mkdir(out + "/snapshots", { recursive: true });
 for (const name of (await readdir("snapshots")).sort()) {
   if (!/\.json(?:\.gz)?$/i.test(name)) continue;
   const bytes = await readFile(path.join("snapshots", name));
-  const info = versionSummary(await readSnapshot(new Blob([bytes])));
+  const snapshot = await readSnapshot(new Blob([bytes]));
+  const info = versionSummary(snapshot);
   if (registered.has(info.id)) continue;
+  if (!latest || info.build.localeCompare(latest.build, "en", { numeric: true }) > 0)
+    latest = { build: info.build, snapshot };
   assets.add(name);
   registered.set(info.id, { ...info, url: "/snapshots/" + encodeURIComponent(name) });
   await writeFile(path.join(out, "snapshots", name), bytes);
@@ -60,3 +66,4 @@ for (const entry of await readdir(out + "/snapshots", { withFileTypes: true })) 
     await unlink(path.join(out, "snapshots", entry.name));
 }
 await writeFile(out + "/snapshot-list.json", JSON.stringify([...registered.values()]));
+await writeSongPages(out, playerHtml, latest?.snapshot);

@@ -1,3 +1,4 @@
+import { libraryLinks } from "./library-links.js";
 import {
   renderVariationPanel,
   renderVersionsPane,
@@ -101,7 +102,7 @@ const catalogView = {
   },
 };
 
-let toggleSidebarFn = null;
+let links, toggleSidebarFn = null;
 const PANE_OPEN_KEY = "sc-music-versions-open";
 const PANE_TAB_KEY = "sc-music-versions-tab";
 
@@ -183,7 +184,8 @@ const selection = createLibrarySelection({
   playback,
   makeAudio: () => new Audio(),
   // A new segment drops the solos and the loaded mix.
-  onSegment: () => {
+  onSegment: (cue, variation) => {
+    links?.record(cue, variation);
     solos.clear();
     presets.clearLoaded();
   },
@@ -483,7 +485,7 @@ function render() {
   }
 
   const shared = selection.segment ? selection.getSharedCues() : [];
-  const historyProps = {
+  const historyProps = links?.controls() ?? {
     canBack: selection.history.canBack(),
     canForward: selection.history.canForward(),
     previous: selection.history.previous(),
@@ -872,6 +874,7 @@ function setupLive(catalog) {
 function setupShortcuts(toggleSidebar) {
   window.addEventListener("keydown", (e) => {
     if (liveMode) return;
+    if (links && e.altKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     const active = document.activeElement;
     const action = libraryKeyAction(e, {
       liveMode,
@@ -969,8 +972,29 @@ async function init() {
   $("#region").onchange = () => browse();
   $("#search").oninput = () => browse();
   browse();
-  if (cues.length)
-    choose(cues.find((q) => q.name.includes("Moonlight Sonata")) || cues[0]);
+  if (cues.length) {
+    const defaultCue = cues.find(q => q.name.includes("Moonlight Sonata")) || cues[0];
+    if (window.desktopMusic) choose(defaultCue);
+    else {
+      links = libraryLinks({
+        cues, defaultCue, status,
+        routes: window.browserMusic ? (await import("/song-routes.js")).default : [],
+        select(cue, variation) {
+          if (liveMode) $("#mode-library").click();
+          choose(cue, variation, { recordHistory: false, autoPlay: false });
+        },
+        reveal() {
+          $("#region").value = "";
+          $("#search").value = "";
+          $("#added-only").checked = false;
+          toggleSidebarFn(false);
+          browse();
+          $("#results input:checked")?.closest("label")?.scrollIntoView({ block: "nearest" });
+        },
+      });
+      links.start();
+    }
+  }
 
   let wasActive = false;
   setInterval(() => {

@@ -8,6 +8,8 @@ Browse music cues in a Star Citizen build, audition Wwise game-state mixing, bui
 
 The left sidebar lists playable cues indexed from the active build. Selecting a cue opens its default arrangement; clicking the active cue restarts playback from `0:00`.
 
+In the web player, copy the address bar to share the selected song and variation. Songs in the newest published snapshot have readable `/song/` URLs with Discord previews. Other builds can share local-only selections using hash links. Recipients open an archive or snapshot to browse the linked variation.
+
 - **Search tracks:** Filters by cue name and location tags (for example, `TSG`).
 - **Location dropdown:** Filters by star system, planet, mission group, or shared category derived from event aliases and switch values. Choosing **SC Music** lists full recordings ≥ 1 minute long whose indexed clips cover under 50% of the source (overlapping excerpts count once), showing a referencing cue, searchable recording ID, used/full duration, and a **Play** button for full-length playback.
 - **Badges:** `Nv` (distinct segment versions), `★N` (saved mixes), `New cue` and `+N rec` (additions relative to the active [comparison baseline](versions-and-extraction.md#compare-game-builds)).

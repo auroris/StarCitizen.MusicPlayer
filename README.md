@@ -35,6 +35,7 @@ Open **Manage versions** to load a published snapshot or use it as a comparison 
 | [Library mode](docs/library.md) | Browsing, Game state controls, mixer, saved mixes, versions, shared stems, timeline, exports, shortcuts |
 | [Music Logic mode](docs/music-logic.md) | Game Inputs, interactive audio log, branching, seeking, lookahead, log save/load/render |
 | [Versions, build comparisons, and browser mode](docs/versions-and-extraction.md) | Version management, build diffs, `.json.gz` snapshots, web player, CLI extraction, local catalog server |
+| [Serve an exported catalog with nginx](docs/nginx.md) | Static hosting for the player, pre-decoded music, and audio encoder |
 | [Developing and releasing](docs/developing.md) | Setup, tests, smoke harness, architecture map, security boundaries, packaging, release workflow |
 
 ## Run from source
