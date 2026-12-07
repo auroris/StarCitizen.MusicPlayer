@@ -1,4 +1,4 @@
-import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "./index-snapshot.js";
+import { archiveIdentity, encodeSnapshot, identityKey, readSnapshot, snapshot } from "./index-snapshot.js";
 import { versionStore } from "./version-store.js";
 import { renderVersionManager, sortVersions } from "./version-manager-view.js";
 import { download } from "./downloads.js";
@@ -170,10 +170,8 @@ export async function desktopCatalog() {
           run(async () => {
             const data = await db.get(id);
             if (!data) throw Error("Saved music index is unavailable.");
-            const url = URL.createObjectURL(
-              new Blob([JSON.stringify(data)], { type: "application/json" }),
-            );
-            download(url, "Music index " + label + ".json");
+            const url = URL.createObjectURL(await encodeSnapshot(data));
+            download(url, "Music index " + label + ".json.gz");
             setTimeout(() => URL.revokeObjectURL(url), 60000);
             setDialogStatus("Exported " + label, "info");
             renderDialog();
@@ -240,7 +238,7 @@ export async function desktopCatalog() {
 
   async function importFile(selectedFile) {
     if (!selectedFile) return;
-    const data = parseSnapshot(await selectedFile.text());
+    const data = await readSnapshot(selectedFile);
     const id = identityKey(data.archive);
     // A snapshot built from an install here stays; startup would re-index over an imported one.
     const local = installs.some((item) => item.id === id) && versions.find((item) => item.id === id);

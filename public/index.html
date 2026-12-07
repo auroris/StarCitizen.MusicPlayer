@@ -106,11 +106,11 @@
           <button
             type="button"
             id="import-index"
-            title="Import an exported .json music index"
+            title="Import a .json.gz or .json music index"
           >
             ↑ Import index…
           </button>
-          <input id="index-file" type="file" accept=".json" hidden />
+          <input id="index-file" type="file" accept=".json.gz,.gz,.json" hidden />
           <button
             type="button"
             id="close-versions-x"
@@ -126,7 +126,7 @@
         <div id="vm-populated" class="vm-populated">
           <div class="vm-list-caption">
             <span>Select a library version to open</span>
-            <span class="vm-hint">Double-click to open · Drop .json to import</span>
+            <span class="vm-hint">Double-click to open · Drop an index to import</span>
           </div>
           <div
             id="version-list"
@@ -158,7 +158,7 @@
               + Add game installation…
             </button>
             <button type="button" id="empty-import-index">
-              ↑ Import music index (.json)
+              ↑ Import music index (.json.gz or .json)
             </button>
           </div>
         </div>

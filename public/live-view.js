@@ -1,4 +1,6 @@
-import { parameterSlider } from "./parameter-slider.js";
+import { segmented } from "./ui/choices.js";
+import { seekBar } from "./ui/seek-bar.js";
+import { parameterSlider } from "./ui/parameter-slider.js";
 import { el, button, clock } from "./ui.js";
 import { createOptionsWindow } from "./live-options.js";
 
@@ -49,8 +51,7 @@ export const playAction = (phase) =>
 export const layersLabel = (layers) =>
   layers?.total ? layers.audible + "/" + layers.total + " layers" : "";
 
-export const timeLabel = (position, duration) =>
-  clock(position) + " / " + clock(duration);
+export { timeLabel } from "./ui/seek-bar.js";
 
 // Entries newest first, each with its index in the snapshot (oldest first).
 export const newestFirst = (entries) =>
@@ -139,59 +140,6 @@ function keyed(box) {
   };
 }
 
-// A seek bar that never fights update(): it is left alone while dragged and
-// commits on release, like the Library's.
-function seekBar(label, commit, onDrag) {
-  const input = el("input", "", "seek-slider");
-  input.type = "range";
-  input.min = 0;
-  input.step = 0.01;
-  input.setAttribute("aria-label", label);
-  input.oninput = () => {
-    input.dataset.drag = "yes";
-    onDrag(Number(input.value));
-  };
-  input.onchange = () => {
-    delete input.dataset.drag;
-    commit(Number(input.value));
-  };
-  const release = () => delete input.dataset.drag;
-  input.addEventListener("lostpointercapture", release);
-  input.addEventListener("pointerdown", event => {
-    input.setPointerCapture?.(event.pointerId);
-    input.dataset.drag = "yes";
-  });
-  input.addEventListener("pointerup", release);
-  input.addEventListener("pointercancel", release);
-  input.addEventListener("blur", release);
-  input.set = (value, max) => {
-    if (input.dataset.drag) return false;
-    const m = String(Math.max(0, max || 0));
-    if (input.max !== m) input.max = m;
-    if (Math.abs(Number(input.value) - value) > 0.005) input.value = value;
-    return true;
-  };
-  return input;
-}
-
-function segmented(label, options, pick) {
-  const group = el("div", "", "seg-group");
-  group.setAttribute("role", "group");
-  group.setAttribute("aria-label", label);
-  const buttons = options.map(([id, text, hint]) => {
-    const b = button(text, () => pick(id), "seg-btn");
-    b.type = "button";
-    b.title = hint;
-    group.append(b);
-    return [id, b];
-  });
-  group.set = (value) => {
-    for (const [id, b] of buttons)
-      setAttr(b, "aria-pressed", String(id === value));
-  };
-  return group;
-}
-
 const historyTime = (seconds) => {
   const tenths = Math.round(seconds * 10);
   return clock(tenths / 10) + "." + tenths % 10;
@@ -246,13 +194,8 @@ export function createLiveView(handlers) {
   const stop = button("■", () => handlers.onStop(), "icon-btn");
   stop.title = "Stop";
   stop.setAttribute("aria-label", "Stop");
-  const topTime = el("span", "0:00 / 0:00", "time");
-  const topSeek = seekBar(
-    "Seek",
-    (s) => snap?.current && handlers.onSeekLog(s),
-    (s) => setText(topTime, timeLabel(s, Number(topSeek.max))),
-  );
-  deck.append(play, stop, topSeek, topTime);
+  const topSeek = seekBar("Seek", (s) => snap?.current && handlers.onSeekLog(s));
+  deck.append(play, stop, topSeek.input, topSeek.time);
   top.append(head, deck);
 
   // ── The log ──
@@ -397,12 +340,7 @@ export function createLiveView(handlers) {
     head.append(r.num, r.name, r.path, r.tags);
     const seekRow = el("div", "", "live-entry-seek");
     const track = el("div", "", "live-seek-wrap");
-    r.time = el("span", "", "time");
-    r.seek = seekBar(
-      "Seek in " + e.name,
-      (s) => handlers.onSeek(r.index, s),
-      (s) => setText(r.time, timeLabel(s, Number(r.seek.max))),
-    );
+    r.seek = seekBar("Seek in " + e.name, (s) => handlers.onSeek(r.index, s));
     // Where the piece can be left: its entry and exit cues, the decision
     // points between them, and where a change is (or would be) heard.
     r.entryTick = el("span", "", "live-tick entry");
@@ -413,9 +351,9 @@ export function createLiveView(handlers) {
     r.landings = LANDINGS.map((kind) => el("span", "", "live-tick landing " + kind));
     const ticks = el("div", "", "live-ticks");
     ticks.append(r.anywhere, r.points, r.entryTick, r.exitTick, ...r.landings);
-    track.append(r.seek, ticks);
+    track.append(r.seek.input, ticks);
     track.title = "Blue: entry cue · Yellow: exit cue · Small yellow: decision points, where a change of game input can be heard · Bright: where a change is heard · Thin blue: where it was made";
-    seekRow.append(track, r.time);
+    seekRow.append(track, r.seek.time);
     r.options = el("div", "", "live-options");
     r.options.setAttribute("role", "group");
     r.options.setAttribute("aria-label", "Next");
@@ -495,8 +433,7 @@ export function createLiveView(handlers) {
     r.library.hidden = !e.inLibrary;
     r.fading.hidden = !e.fading;
     setText(r.layers, layersLabel(e.layers));
-    if (r.seek.set(e.position, e.duration))
-      setText(r.time, timeLabel(e.position, e.duration));
+    r.seek.update(e.position, e.duration);
     r.entryTick.hidden = !(e.duration && e.entry > 0);
     r.exitTick.hidden = !(e.duration && e.exit > 0 && e.exit < e.duration);
     setPercent(r.entryTick, "left", fraction(e.entry, e.duration));
@@ -587,11 +524,10 @@ export function createLiveView(handlers) {
     setText(title, c?.name ?? "Music Logic");
     title.title = c?.name ?? "";
     setText(kicker, c ? "#" + (c.index + 1) + " of " + s.entries.length : "");
-    topSeek.disabled = !c;
+    topSeek.input.disabled = !c;
     // The top bar spans the whole log; each entry has its own bar below.
     const whole = s.timeline ?? { position: 0, duration: 0 };
-    if (topSeek.set(whole.position, whole.duration))
-      setText(topTime, timeLabel(whole.position, whole.duration));
+    topSeek.update(whole.position, whole.duration);
     const say = c && s.phase !== "setup" ? c.index + "|" + c.name : "";
     if (say !== announced) {
       announced = say;

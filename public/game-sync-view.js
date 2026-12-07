@@ -1,4 +1,4 @@
-import { parameterSlider } from "./parameter-slider.js";
+import { parameterSlider } from "./ui/parameter-slider.js";
 import { el, button, clean } from "./ui.js";
 import { syncControls } from "./wwise.js";
 import { silenceAt, silenceNote } from "./music-advisor.js";

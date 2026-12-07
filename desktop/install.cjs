@@ -1,3 +1,4 @@
+const { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds } = require("../extractor/zip64-directory.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -14,27 +15,11 @@ async function readFully(f, buf, offset) {
 async function directoryHash(file, size) {
   const f = await fs.open(file, "r");
   try {
-    const tail = await readFully(
-      f,
-      Buffer.alloc(Math.min(65536 + 128, size)),
-      size - Math.min(65536 + 128, size),
-    );
-    const end = tail.lastIndexOf(Buffer.from([80, 75, 5, 6]));
-    if (end < 20 || tail.readUInt32LE(end - 20) !== 0x07064b50)
-      throw Error("Unsupported game archive directory");
-    const offset = Number(tail.readBigUInt64LE(end - 12));
-    if (!Number.isSafeInteger(offset) || offset > size - 56) throw Error("Invalid ZIP64 offset");
-    const zip64 = await readFully(
-      f,
-      Buffer.alloc(56),
-      offset,
-    );
-    if (zip64.readUInt32LE(0) !== 0x06064b50)
-      throw Error("Invalid ZIP64 directory");
-    const length = Number(zip64.readBigUInt64LE(40)),
-      start = Number(zip64.readBigUInt64LE(48));
-    if (!length || !Number.isSafeInteger(length) || !Number.isSafeInteger(start) || start > size - length)
-      throw Error("Invalid archive directory bounds");
+    const tailSize = Math.min(size, ZIP_TAIL_SIZE);
+    const tail = await readFully(f, Buffer.alloc(tailSize), size - tailSize);
+    const header = await readFully(f, Buffer.alloc(ZIP64_HEADER_SIZE), zip64HeaderOffset(tail, size));
+    const { start, length } = directoryBounds(header, size);
+    if (!length) throw Error("Invalid archive directory bounds");
     const hash = crypto.createHash("sha256");
     for await (const chunk of f.createReadStream({
       start,

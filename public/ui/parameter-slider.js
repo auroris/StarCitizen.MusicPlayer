@@ -1,4 +1,4 @@
-import { el } from "./ui.js";
+import { el } from "../ui.js";
 
 export function parameterSlider(parameter, change) {
   const input = el("input", "", "parameter-rail");

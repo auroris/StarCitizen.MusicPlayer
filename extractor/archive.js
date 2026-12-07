@@ -1,3 +1,6 @@
+import { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds } from "./zip64-directory.cjs";
+import { entryMetadata } from "./p4k-entry.js";
+export { entryMetadata };
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -89,74 +92,18 @@ export function unpack(bytes, entry) {
   return bytes.subarray(entry.start, entry.start + entry.length);
 }
 
-// P4K counts the four-byte header in each field length. Standard ZIP
-// extra fields count only the payload.
-function fields(bytes, inclusive) {
-  const result = new Map();
-  for (let p = 0; p < bytes.length; ) {
-    if (p + 4 > bytes.length) return null;
-    const id = bytes.readUInt16LE(p);
-    const end = p + bytes.readUInt16LE(p + 2) + (inclusive ? 0 : 4);
-    if (end < p + 4 || end > bytes.length) return null;
-    result.set(id, bytes.subarray(p + 4, end));
-    p = end;
-  }
-  return result;
-}
-export function entryMetadata(directory, p, extra) {
-  const cig = fields(extra, true);
-  const tags = cig?.has(0x5002) ? cig : fields(extra, false);
-  if (!tags) throw Error("Invalid ZIP extra fields");
-  const zip64 = tags.get(1);
-  let pos = 0;
-  function value(offset) {
-    const small = directory.readUInt32LE(p + offset);
-    if (small !== 0xffffffff) return small;
-    if (!zip64 || pos + 8 > zip64.length) throw Error("Incomplete ZIP64 field");
-    const large = Number(zip64.readBigUInt64LE(pos));
-    if (!Number.isSafeInteger(large)) throw Error("Unsupported ZIP64 value");
-    pos += 8;
-    return large;
-  }
-  const flags = tags.get(0x5002);
-  if (flags && !flags.length) throw Error("Incomplete P4K encryption field");
-  return {
-    size: value(24),
-    packed: value(20),
-    header: value(42),
-    encrypted: !!flags?.[0],
-  };
-}
-
 export class Archive {
   constructor(folder, filter = () => true) {
     this.folder = folder;
     this.fd = fs.openSync(path.join(folder, "Data.p4k"), "r");
     try {
       const size = this.size = fs.fstatSync(this.fd).size;
-      const tail = readAt(
-        this.fd,
-        Math.max(0, size - 65664),
-        Math.min(size, 65664),
-      );
-      const end = tail.lastIndexOf(Buffer.from([80, 75, 5, 6]));
-      if (end < 20 || tail.readUInt32LE(end - 20) !== 0x07064b50)
-        throw Error("Missing ZIP64 directory");
-      const zip64Offset = Number(tail.readBigUInt64LE(end - 12));
-      if (!Number.isSafeInteger(zip64Offset) || zip64Offset + 56 > size)
-        throw Error("Invalid ZIP64 directory bounds");
-      const header = readAt(this.fd, zip64Offset, 56);
-      if (header.readUInt32LE() !== 0x06064b50)
-        throw Error("Invalid ZIP64 directory");
-      const dirLength = Number(header.readBigUInt64LE(40)),
-        dirStart = Number(header.readBigUInt64LE(48));
-      if (
-        !Number.isSafeInteger(dirStart) ||
-        !Number.isSafeInteger(dirLength) ||
-        dirLength > MAX_BYTES || dirStart > size - dirLength
-      )
-        throw Error("Invalid archive directory bounds");
-      const dir = readAt(this.fd, dirStart, dirLength);
+      const tailSize = Math.min(size, ZIP_TAIL_SIZE);
+      const tail = readAt(this.fd, size - tailSize, tailSize);
+      const header = readAt(this.fd, zip64HeaderOffset(tail, size), ZIP64_HEADER_SIZE);
+      const { start, length } = directoryBounds(header, size);
+      if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
+      const dir = readAt(this.fd, start, length);
       this.files = new Map();
       for (let p = 0; p < dir.length; ) {
         if (p + 46 > dir.length) throw Error("Truncated archive directory");

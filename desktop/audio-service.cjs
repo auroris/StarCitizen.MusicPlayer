@@ -1,3 +1,4 @@
+const { createAudioCache } = require("./audio-cache.cjs");
 const fs = require("node:fs/promises");
 const { byteRange } = require("./byte-range.cjs");
 const os = require("node:os");
@@ -11,10 +12,9 @@ function createAudioService({
   const waiting = [];
   const changed = "Install changed. Reopen the player to rebuild the index.";
   const pending = new Map(),
-    cache = new Map(),
+    cache = createAudioCache(300 * 1024 * 1024),
     checks = new WeakMap(),
     pool = [];
-  let cachedBytes = 0;
   function spawnWorker() {
     const slot = { active: 0, promise: null };
     const remove = () => {
@@ -82,29 +82,14 @@ function createAudioService({
     }
     const key = source.key + name;
     let bytes = cache.get(key);
-    if (bytes) {
-      cache.delete(key);
-      cache.set(key, bytes);
-    } else {
+    if (!bytes) {
       if (!pending.has(key))
         pending.set(
           key,
           decode(name, entry, source).finally(() => pending.delete(key)),
         );
       bytes = await pending.get(key);
-      if (
-        source === install &&
-        bytes.length <= 300 * 1024 * 1024 &&
-        !cache.has(key)
-      ) {
-        while (cachedBytes + bytes.length > 300 * 1024 * 1024 && cache.size) {
-          const k = cache.keys().next().value;
-          cachedBytes -= cache.get(k).length;
-          cache.delete(k);
-        }
-        cache.set(key, bytes);
-        cachedBytes += bytes.length;
-      }
+      if (source === install) cache.add(key, bytes);
     }
     const headers = {
       "Content-Type": name.endsWith(".ogg") ? "audio/ogg" : "audio/wav",
@@ -136,7 +121,6 @@ function createAudioService({
       install = next;
       entries = null;
       cache.clear();
-      cachedBytes = 0;
     },
     mount(map) {
       entries = new Map(Object.entries(map));

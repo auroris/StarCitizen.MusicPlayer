@@ -1,5 +1,7 @@
+import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.js";
+import { isCryXml } from "./cryxml.js";
 import path from "node:path";
-import { xml, serialize, elements } from "./xml.js";
+import { xml, serialize } from "./xml.js";
 import { musicPath } from "./archive.js";
 const stem = (p) => path.posix.parse(p).name;
 function hash(s) {
@@ -75,40 +77,30 @@ export function discover(archive, artifacts) {
       continue;
     }
     if (named)
-      for (const e of elements(root))
-        if (
-          /^Wwise(?:State|Switch|Value|Rtpc)$/.test(e.tag) &&
-          e.attrs.wwise_name
-        )
-          names[hash(e.attrs.wwise_name)] ??= e.attrs.wwise_name;
+      for (const name of declaredNames(root)) names[hash(name)] ??= name;
     if (!musical) continue;
     if (artifacts && selected)
       artifacts.source(
         file,
-        bytes.toString("ascii", 0, 7) === "CryXmlB" ? serialize(root) : bytes,
+        isCryXml(bytes) ? serialize(root) : bytes,
       );
     let relevant = false;
-    for (const t of elements(root)) {
-      if (t.tag !== "ATLTrigger") continue;
-      for (const ev of t.children.filter((e) => e.tag === "WwiseEvent")) {
-        const row = { file, trigger: t.attrs, event: ev.attrs };
-        if (selected && /(?:^|\/)gameaudio\/[^/]+$/.test(lower))
-          initialBindings.push(row);
-        if (
-          !selected &&
-          /music|jukebox|soundtrack|piano|(?:^|_)mus_/i.test(
-            JSON.stringify(row.trigger) + JSON.stringify(row.event),
-          )
-        ) {
-          extra.push(row);
-          relevant = true;
-        }
+    for (const { trigger, event } of triggerEvents(root)) {
+      const row = { file, trigger, event };
+      if (selected && /(?:^|\/)gameaudio\/[^/]+$/.test(lower))
+        initialBindings.push(row);
+      if (
+        !selected &&
+        /music|jukebox|soundtrack|piano|(?:^|_)mus_/i.test(
+          JSON.stringify(row.trigger) + JSON.stringify(row.event),
+        )
+      ) {
+        extra.push(row);
+        relevant = true;
       }
     }
     if (relevant && !lower.includes("dxhm"))
-      for (const e of elements(root))
-        if (e.tag === "WwiseFile")
-          extraBanks.add(e.attrs.wwise_name?.toLowerCase());
+      for (const name of referencedFiles(root)) extraBanks.add(name.toLowerCase());
   }
   initialBindings.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0).forEach(bind);
   extra.filter((e) => !e.file.toLowerCase().includes("dxhm")).forEach(bind);

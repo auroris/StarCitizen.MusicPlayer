@@ -1,6 +1,6 @@
 # Versions, build comparisons, and browser mode
 
-Manage multiple Star Citizen installations in the desktop player, compare cue and recording additions between game builds, share lightweight `.json` index snapshots, extract full catalogs from the CLI, and run the local browser player.
+Manage multiple Star Citizen installations in the desktop player, compare cue and recording additions between game builds, share compressed `.json.gz` index snapshots, extract full catalogs from the CLI, and run the local browser player.
 
 ## Manage versions in the desktop app
 
@@ -21,16 +21,16 @@ The desktop app stores the cue graph, recording metadata, and archive offsets in
 Each saved entry in **Manage versions** displays a status pill:
 
 - **Audio:** Backed by a remembered local installation folder containing the matching `Data.p4k`. Supports full Library playback, [Music Logic](music-logic.md), and audio downloads.
-- **Index only:** Imported from a `.json` snapshot or kept after removing its local game folder. Lets you browse cues, inspect versions and shared stems, and compare builds; playback requires the matching game archive.
+- **Index only:** Imported from a snapshot or kept after removing its local game folder. Lets you browse cues, inspect versions and shared stems, and compare builds; playback requires the matching game archive.
 
 Double-click any row (or select it and click **Open …**) to switch the active Library version. Click `✕` on any non-active version to remove it from the local database.
 
 ### Export and import index snapshots
 
-- **Export:** Click **Export** on any saved version to save its complete cue graph and metadata as a single `.json` file (`Music index <label>.json`).
-- **Import:** Click **↑ Import index…** or drag and drop a `.json` snapshot file onto the **Manage versions** dialog. The snapshot is added to the local database and selected in the dialog while keeping your current Library open until you choose to open it.
+- **Export:** Click **Export** on any saved version to save its complete cue graph and metadata as a gzip-compressed file (`Music index <label>.json.gz`).
+- **Import:** Click **↑ Import index…** or drag and drop a `.json.gz` or `.json` snapshot file onto the **Manage versions** dialog. The snapshot is added to the local database and selected in the dialog while keeping your current Library open until you choose to open it.
 
-The repository includes the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json) so you can import it directly and compare newer builds against LIVE 4.10 without keeping both installations on disk.
+The repository includes the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz) so you can import it directly and compare newer builds against LIVE 4.10 without keeping both installations on disk.
 
 When an imported snapshot matches a locally installed `Data.p4k`, Electron verifies the saved recording offsets against a local indexing digest before enabling playback, and re-indexes from the archive if the digest is absent or differs.
 
@@ -115,6 +115,6 @@ Open `http://127.0.0.1:4173` in a modern browser. Set the `PORT` environment var
 | Aspect | Desktop app (Electron) | Browser player (`npm start`) |
 | --- | --- | --- |
 | **Audio source** | Reads and decodes `Data.p4k` on demand | Streams pre-converted FLAC, WAV, and Ogg files from `SC_MUSIC_CATALOG` |
-| **Version switching & build diffs** | Built-in **Manage versions** dialog, IndexedDB store, and `.json` snapshot import/export | Serves one exported catalog directory per server run |
+| **Version switching & build diffs** | Built-in **Manage versions** dialog, IndexedDB store, and snapshot import/export | Serves one exported catalog directory per server run |
 | **Original recording downloads** | Decoded PCM WAV (or Ogg for standalone jukebox tracks) | Exported FLAC, WAV, or Ogg |
 | **Saved mixes** | Stored in Electron's IndexedDB profile | Stored separately in the browser's IndexedDB origin storage |

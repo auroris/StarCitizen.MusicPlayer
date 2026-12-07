@@ -23,6 +23,19 @@ export function snapshotCues({ catalog }) {
     catalog.objects, catalog.media, catalog.gameSync?.names);
 }
 
+export async function encodeSnapshot(data) {
+  const json = new Blob([JSON.stringify(data)]);
+  const compressed = json.stream().pipeThrough(new CompressionStream("gzip"));
+  return new Response(compressed, { headers: { "Content-Type": "application/gzip" } }).blob();
+}
+
+export async function readSnapshot(file) {
+  const text = file.name.toLowerCase().endsWith(".gz")
+    ? await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).text()
+    : await file.text();
+  return parseSnapshot(text);
+}
+
 export function parseSnapshot(text) {
   const data = JSON.parse(text);
   const { archive, catalog } = data ?? {};

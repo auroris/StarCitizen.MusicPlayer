@@ -18,7 +18,7 @@ Listen to the music in your Star Citizen installation. Browse tracks by location
 - **Hear the layers.** To try the cue pictured above, search for `TSG Solo` in a build that includes Nyx and select **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**. Move **SC Music FPS Intensity** during playback to hear the balance change, or solo a layer to hear its part.
 - **Make a mix.** For cues with multiple arrangements (such as **Nyx System · TSG**), choose a version or click **Shuffle**. Adjust the faders, then switch between **Original** and **Custom** to compare. **Save mix** keeps your settings. **Download** exports the arrangement as WAV, MP3, Ogg Vorbis, or Ogg Opus.
 - **Follow the game's music rules.** In **Music Logic**, choose a location and conditions — or click **Play in Music Logic** from a Library cue — to follow the game's playlists, timers, and transitions. Seek back through the log to replay a transition or try a different choice.
-- **Compare game builds.** In **Manage versions**, choose a Library build and a **Compare** baseline. **Added only** shows new cues and cues with newly indexed recordings. You can import the [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json) for comparison.
+- **Compare game builds.** In **Manage versions**, choose a Library build and a **Compare** baseline. **Added only** shows new cues and cues with newly indexed recordings. You can import the [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json.gz) for comparison.
 
 ## Documentation
 
@@ -26,7 +26,7 @@ Listen to the music in your Star Citizen installation. Browse tracks by location
 | --- | --- |
 | [Library mode](docs/library.md) | Browsing, Game state controls, mixing desk, saved mixes, versions, shared cues, timeline, downloads, shortcuts |
 | [Music Logic mode](docs/music-logic.md) | Game Inputs, interactive audio log, choices, seeking, branching, saving/loading/rendering logs |
-| [Versions, build comparisons, and browser mode](docs/versions-and-extraction.md) | Desktop installation indexing, build diffs, `.json` snapshots, CLI extraction, local browser server |
+| [Versions, build comparisons, and browser mode](docs/versions-and-extraction.md) | Desktop installation indexing, build diffs, `.json.gz` snapshots, CLI extraction, local browser server |
 | [Developing and releasing](docs/developing.md) | Local development, test suite, architecture map, desktop packaging, release workflow |
 
 ## Run from source

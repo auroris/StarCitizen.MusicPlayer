@@ -41,7 +41,7 @@ import { MusicHost } from "./music-host.js";
 import { MusicSession } from "./music-session.js";
 import { createLiveView } from "./live-view.js";
 import { createAutosave } from "./live-autosave.js";
-import { $, el, status, clock, typingTarget } from "./ui.js";
+import { $, el, status, typingTarget } from "./ui.js";
 
 const get = async (name) => {
   const r = await fetch("/data/" + name);
@@ -451,6 +451,7 @@ function refreshParameterRails() {
   for (const [id, display] of parameterDisplays)
     display(parameterValue(id, player.sync, player.settings), parameterValue(id, actual, player.settings));
 }
+const meterDisplays = [];
 const layerDisplays = new Map();
 function refreshLayerLevels() {
   if (!layerDisplays.size) return;
@@ -477,6 +478,7 @@ function strip(label, track, id) {
   return mixerStrip(label, id, {
     base,
     level,
+    registerMeters: display => meterDisplays.push(display),
     registerLevel: (display) => layerDisplays.set(track, display),
     custom: draft.custom,
     muted: draft.mutes.includes(id),
@@ -752,6 +754,7 @@ function buildMixBar() {
 }
 
 function buildDesk() {
+  meterDisplays.length = 0;
   layerDisplays.clear();
   const desk = el("div", "", "mix-desk");
   segment.tracks.forEach((t, i) => desk.append(strip("L" + (i + 1), t, t.id)));
@@ -816,8 +819,11 @@ function refreshMixBar() {
   else render();
 }
 
+let libraryTransport;
+
 function render() {
   parameterDisplays.clear();
+  meterDisplays.length = 0;
   layerDisplays.clear();
   const panel = $("#detail");
   const deskEl = $("#desk");
@@ -835,6 +841,7 @@ function render() {
     : null;
 
   if (!selected) {
+    libraryTransport = null;
     panel.replaceChildren();
     versionsPane?.replaceChildren();
     applyVersionsPaneState();
@@ -854,28 +861,27 @@ function render() {
   const frag = document.createDocumentFragment();
   const auditionDuration =
     audition && Number.isFinite(audition.duration) ? audition.duration : 0;
-  frag.append(
-    transportView(selected, segment, {
-      audioAvailable,
-      position: audition ? audition.currentTime : elapsed(),
-      duration: audition
-        ? auditionDuration
-        : (player.loopVoice?.duration ?? (segment?.durationMs || 0) / 1000),
-      running: Boolean(player.current || player.loopVoice || audition || busy),
-      auditioning: Boolean(audition),
-      onShowTracks: () => toggleSidebarFn?.(false),
-      onToggle: () =>
-        player.loopVoice || audition
-          ? stop()
-          : player.current || busy
-            ? pause()
-            : play(),
-      looping: Boolean(player.loopVoice),
-      onStop: stop,
-      onSeek: seekTo,
-      onDownload: downloadSelection,
-    }),
-  );
+  libraryTransport = transportView(selected, segment, {
+    audioAvailable,
+    position: audition ? audition.currentTime : elapsed(),
+    duration: audition
+      ? auditionDuration
+      : (player.loopVoice?.duration ?? (segment?.durationMs || 0) / 1000),
+    running: Boolean(player.current || player.loopVoice || audition || busy),
+    auditioning: Boolean(audition),
+    onShowTracks: () => toggleSidebarFn?.(false),
+    onToggle: () =>
+      player.loopVoice || audition
+        ? stop()
+        : player.current || busy
+          ? pause()
+          : play(),
+    looping: Boolean(player.loopVoice),
+    onStop: stop,
+    onSeek: seekTo,
+    onDownload: downloadSelection,
+  });
+  frag.append(libraryTransport.root);
 
   const varPanel = renderVariationPanel({
     choices,
@@ -1519,35 +1525,18 @@ async function init() {
             ? age
             : loopStart + ((age - loopEnd) % span);
       }
-      const seek = $("#seek"),
-        time = $(".time");
       const totalDuration = audition
         ? (Number.isFinite(audition.duration) ? audition.duration : 0)
         : (loop?.duration ?? (segment?.durationMs || 0) / 1000);
-      if (!seek?.dataset.drag) {
-        if (seek) {
-          if (audition && Number(seek.max) !== totalDuration)
-            seek.max = totalDuration;
-          seek.value = dt;
-        }
-        if (time)
-          time.textContent = clock(dt) + " / " + clock(totalDuration);
-        if (!loop && !audition) updatePlayheads(dt);
-      }
-      let clipped = false;
-      for (const meter of document.querySelectorAll("[data-signal]")) {
-        const key = meter.dataset.signal,
-          main = ["left", "right"].indexOf(key);
-        const level = active
-          ? peak(main >= 0 ? player.stereo?.[main] : v?.meters?.get(key))
-          : 0;
-        const pct = Math.min(100, Math.round(Math.min(1, level) * 100));
-        meter.style.height = pct + "%";
-        meter.classList.toggle("hot", level >= 0.8 && level < 1);
-        meter.classList.toggle("clip", level >= 1);
-        if (main >= 0 && level >= 1) clipped = true;
-      }
-      $("#clip-light")?.classList.toggle("over", clipped);
+      if (libraryTransport?.update(dt, totalDuration) && !loop && !audition)
+        updatePlayheads(dt);
+      const readPeak = key => {
+        if (!active) return 0;
+        if (key === "left") return peak(player.stereo?.[0]);
+        if (key === "right") return peak(player.stereo?.[1]);
+        return peak(v?.meters?.get(key));
+      };
+      for (const display of meterDisplays) display(readPeak);
     } catch (e) {
       status(e?.message ?? String(e));
     }

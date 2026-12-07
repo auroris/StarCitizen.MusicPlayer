@@ -1,0 +1,129 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { withFakeDom } from "./helpers/fake-dom.js";
+import { seekBar } from "../public/ui/seek-bar.js";
+import { gainFader } from "../public/ui/gain-fader.js";
+import { mixerStrip } from "../public/mixer-view.js";
+import { levelMeter } from "../public/ui/level-meter.js";
+import { segmented, tabList } from "../public/ui/choices.js";
+
+test("seek bars preview independently and commit only on native change", () =>
+  withFakeDom(() => {
+    const commits = [];
+    const first = seekBar("First", value => commits.push(value));
+    const second = seekBar("Second", () => assert.fail("unexpected seek"));
+    const root = document.createElement("div");
+    root.append(first.input, first.time, second.input, second.time);
+    first.update(2, 60);
+    second.update(3, 90);
+    first.input.dispatch("pointerdown");
+    first.input.value = "17";
+    first.input.oninput();
+    first.update(4, 62);
+    second.update(5, 90);
+    assert.equal(first.time.textContent, "0:17 / 1:00");
+    assert.equal(first.input.value, "17");
+    assert.equal(second.time.textContent, "0:05 / 1:30");
+    first.input.dispatch("pointerup");
+    first.input.onchange();
+    for (const event of ["pointercancel", "blur", "lostpointercapture"]) {
+      first.input.dispatch("pointerdown");
+      first.input.dispatch(event);
+      assert.equal(first.update(4, 62), true);
+      assert.equal(first.time.textContent, "0:04 / 1:02");
+    }
+    // Keyboard adjustments emit input and change without a pointer gesture.
+    first.input.value = "8";
+    first.input.oninput();
+    first.input.onchange();
+    assert.deepEqual(commits, [17, 8]);
+  }));
+
+test("gain fader distinguishes pointer snapping, keyboard steps, unity and authored reset", () =>
+  withFakeDom(() => {
+    const events = [];
+    const { input, value, update } = gainFader("Bass", {
+      level: -6, base: -6, resettable: true,
+      onLevel: db => events.push(db), onCommit: () => events.push("commit"),
+      onReset: () => events.push("reset"),
+    });
+    input.onpointerdown();
+    input.value = "0.5";
+    input.oninput();
+    input.onchange();
+    input.onkeydown();
+    input.value = "0.5";
+    input.oninput();
+    assert.equal(value.textContent, "+0.5 dB");
+    input.oncontextmenu({ preventDefault() {} });
+    value.onkeydown({ key: "Enter", preventDefault() {} });
+    assert.equal(value.textContent, "-6.0 dB");
+    assert.deepEqual(events, [0, "commit", 0.5, 0, "commit", "reset", "commit"]);
+    update(-Infinity, false, -6);
+    assert.equal(input.getAttribute("aria-valuetext"), "−∞ dB");
+    update(-12, true, 18);
+    assert.equal(input.max, 18);
+    assert.equal(value.textContent, "+18.0 dB");
+  }));
+
+test("level meters cap their fill and clear hot and clip states as peaks fall", () =>
+  withFakeDom(() => {
+    const { root, update } = levelMeter("Master left");
+    const fill = root.children[0];
+    for (const [peak, height, hot, clip] of [
+      [0.8, "80%", true, false], [1, "100%", false, true],
+      [1.5, "100%", false, true], [0, "0%", false, false],
+    ]) {
+      update(peak);
+      assert.equal(fill.style.height, height);
+      assert.equal(fill.classList.contains("hot"), hot);
+      assert.equal(fill.classList.contains("clip"), clip);
+    }
+  }));
+
+test("segmented choices update their pressed state in place", () =>
+  withFakeDom(() => {
+    const choices = segmented("Timing", [["now", "Now"], ["beat", "Beat"]], () => {});
+    const [now, beat] = choices.children;
+    choices.set("now");
+    assert.equal(now.getAttribute("aria-pressed"), "true");
+    choices.set("beat");
+    assert.equal(now.getAttribute("aria-pressed"), "false");
+    assert.equal(beat.getAttribute("aria-pressed"), "true");
+  }));
+
+test("tab navigation wraps and focuses the selected tab after the pane redraws", () =>
+  withFakeDom(() => {
+    const options = [["a", "First", 0], ["b", "Second", 1], ["c", "Third", 2]];
+    const pane = document.createElement("div");
+    let focused;
+    pane.querySelector = () => pane.find(node => node.getAttribute("aria-selected") === "true");
+    function select(id) {
+      const tabs = tabList("Versions", options, id, select, pane);
+      pane.replaceChildren(tabs);
+      for (const button of tabs.children) button.focus = () => { focused = button; };
+    }
+    select("a");
+    for (const [key, expected] of [["ArrowLeft", 2], ["ArrowRight", 0], ["End", 2], ["Home", 0]]) {
+      pane.querySelector().onkeydown({ key, preventDefault() {} });
+      assert.equal(focused, pane.children[0].children[expected]);
+      assert.equal(focused.tabIndex, 0);
+    }
+  }));
+
+test("the master strip displays both channels and lights CLIP when either peaks", () =>
+  withFakeDom(() => {
+    let update;
+    const strip = mixerStrip("Master", null, {
+      level: 0, base: 0, registerMeters: display => { update = display; },
+    });
+    const left = strip.find(node => node.getAttribute("aria-label") === "Master level left");
+    const right = strip.find(node => node.getAttribute("aria-label") === "Master level right");
+    const light = strip.find(node => node.id === "clip-light");
+    for (const [l, r] of [[1, 0.4], [0.2, 1], [0, 0]]) {
+      update(key => ({ left: l, right: r })[key]);
+      assert.equal(left.style.height, l * 100 + "%");
+      assert.equal(right.style.height, r * 100 + "%");
+      assert.equal(light.classList.contains("over"), l >= 1 || r >= 1);
+    }
+  }));

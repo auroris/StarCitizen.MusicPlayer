@@ -99,7 +99,7 @@ app.whenReady().then(async () => {
       const file = u.pathname.slice(1) || "index.html";
       if (
         file !== "music-engine-defaults.json" &&
-        !/^(?:[\w-]+\.(?:html|js|css)|encoder\/ffmpeg-core\.(?:wasm|js))$/.test(
+        !/^(?:[\w-]+\.(?:html|js|css)|ui\/[\w-]+\.js|encoder\/ffmpeg-core\.(?:wasm|js))$/.test(
           file,
         )
       )

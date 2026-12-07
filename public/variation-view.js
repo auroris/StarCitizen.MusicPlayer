@@ -1,3 +1,4 @@
+import { tabList } from "./ui/choices.js";
 import { availableTakes, isMixDirty } from "./mix-state.js";
 import {
   describeVariations,
@@ -232,27 +233,11 @@ export function renderVersionsPane(pane, {
 
   // ── Pane header with tab switcher & close button ──
   const head = el("div", "", "vp-head");
-  const tabs = el("div", "", "seg-group vp-tabs");
-  tabs.setAttribute("role", "tablist");
-  for (const [id, label, count] of [
+  const tabs = tabList("Versions", [
     ["cue", "This cue", items.length],
     ["shared", "Other cues", shared.length],
-  ]) {
-    const active = tab === id;
-    const b = button("", () => onSelectTab(id), "seg-btn" + (active ? " on" : ""));
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-selected", String(active));
-    b.tabIndex = active ? 0 : -1;
-    b.onkeydown = event => {
-      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-      event.preventDefault();
-      const next = event.key === "Home" ? "cue" : event.key === "End" ? "shared" : id === "cue" ? "shared" : "cue";
-      onSelectTab(next);
-      pane.querySelector('[role="tab"][aria-selected="true"]')?.focus();
-    };
-    b.append(el("span", label), el("span", String(count), "vp-tab-count"));
-    tabs.append(b);
-  }
+  ], tab, onSelectTab, pane);
+  tabs.classList.add("vp-tabs");
   const closeBtn = button("▸", onClose, "icon-btn vp-close");
   closeBtn.title = "Collapse Versions panel (Esc)";
   closeBtn.setAttribute("aria-label", "Collapse Versions panel");

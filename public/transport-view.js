@@ -1,4 +1,5 @@
-import { $, el, button, clock } from "./ui.js";
+import { seekBar, timeLabel } from "./ui/seek-bar.js";
+import { el, button } from "./ui.js";
 
 export function transportView(
   selected,
@@ -61,45 +62,21 @@ export function transportView(
 
   const durationSec =
     duration !== undefined ? duration : (segment?.durationMs || 0) / 1000;
+  let update;
   if ((segment || auditioning) && !looping) {
-    const seek = el("input", "", "seek-slider");
-    seek.id = "seek";
-    seek.type = "range";
-    seek.min = 0;
-    seek.max = durationSec;
-    seek.step = 0.01;
-    seek.value = Math.min(position, durationSec);
-    seek.setAttribute("aria-label", "Seek");
-    const endDrag = () => {
-      delete seek.dataset.drag;
-    };
-    seek.addEventListener("pointerdown", event => seek.setPointerCapture?.(event.pointerId));
-    seek.addEventListener("lostpointercapture", endDrag);
-    seek.addEventListener("pointerup", endDrag);
-    seek.addEventListener("pointercancel", endDrag);
-    seek.addEventListener("blur", endDrag);
-    seek.oninput = () => {
-      seek.dataset.drag = "yes";
-      const time = $(".time");
-      if (time) time.textContent = clock(+seek.value) + " / " + clock(+seek.max);
-    };
-    seek.onchange = () => {
-      endDrag();
-      onSeek(+seek.value);
-    };
-    deck.append(seek);
+    const seek = seekBar("Seek", onSeek);
+    seek.input.id = "seek";
+    deck.append(seek.input, seek.time);
+    update = seek.update;
   } else {
-    deck.append(el("span", looping ? "Looping embedded region" : "", "seek-spacer"));
+    const time = el("span", "", "time");
+    deck.append(el("span", looping ? "Looping embedded region" : "", "seek-spacer"), time);
+    update = (position, duration) => {
+      time.textContent = timeLabel(position, duration);
+      return true;
+    };
   }
-
-  deck.append(
-    el(
-      "span",
-      clock(position) + " / " + clock(durationSec),
-      "time",
-    ),
-  );
-
+  update(position, durationSec);
   bar.append(top, deck);
-  return bar;
+  return { root: bar, update };
 }
