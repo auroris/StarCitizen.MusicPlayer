@@ -522,6 +522,23 @@ test("render reuses decoded audio, skipping buffers with a different sample rate
   assert.equal(decoded, 1, "so is one decoded ahead");
 });
 
+test("log export trims only shared digital silence at the edges", async () => {
+  const { host } = await setup();
+  const quiet = 2 ** -30;
+  for (const [left, right, expected] of [
+    [[0, quiet, 0, 0, 0], [0, 0, 0, -quiet, 0], [[quiet, 0, 0], [0, 0, -quiet]]],
+    [[0, 0], [0, 0], [[0], [0]]],
+  ]) {
+    class Context {
+      startRendering() {
+        return { getChannelData: (i) => Float32Array.from([left, right][i]) };
+      }
+    }
+    const channels = await host.render({ Context, Renderer: FakePlayer });
+    assert.deepEqual(channels.map((b) => Array.from(new Float32Array(b))), expected);
+  }
+});
+
 test("overlapping renders both finish and busy stays set until the latest does", async () => {
   const { host } = await setup();
   const resolvers = [];

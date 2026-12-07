@@ -417,7 +417,14 @@ export class MusicHost {
       }
       while (k < changes.length) change(changes[k++]);
       const buffer = await ctx.startRendering();
-      return [buffer.getChannelData(0).slice().buffer, buffer.getChannelData(1).slice().buffer];
+      const left = buffer.getChannelData(0);
+      const right = buffer.getChannelData(1);
+      let start = 0;
+      let stop = left.length;
+      // Keep one frame for the encoder when the whole mix is silent.
+      while (start < stop - 1 && left[start] === 0 && right[start] === 0) start++;
+      while (stop > start + 1 && left[stop - 1] === 0 && right[stop - 1] === 0) stop--;
+      return [left.slice(start, stop).buffer, right.slice(start, stop).buffer];
     } finally {
       if (token === this.renderToken) this.busy = null;
     }
