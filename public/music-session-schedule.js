@@ -2,7 +2,7 @@
 // time, instead of at the playhead now. One shape for three kinds:
 //   { kind, at, heard, command, ... }
 //     at       when the session makes the change (the run loop fires it,
-//              inside a Hold loop or a Finish too)
+//              inside a Finish too)
 //     heard    when the listener hears it: where its transition lands, or
 //              the point itself for a change that only alters the mix
 //     command  the logged command it makes, as previews run it

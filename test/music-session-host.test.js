@@ -60,24 +60,6 @@ test("pausing, seeking back and resuming replays the entry through the host", as
   assert.deepEqual(errors, []);
 });
 
-test("Hold loops a piece through the host with its entry cue on its exit cue", async () => {
-  const { c, player, run, errors } = await setup({ before: (s) => s.setCondition("G", "K") });
-  c.setDecisionMode("wait");
-  run(1);
-  const e = c.entries[0],
-    v = c.timeline.engine.voices().find((x) => x.id === e.voice),
-    length = (v.exitAt - v.entryAt) / 48000;
-  run(0.05 + length * 2 + 2);
-  const plays = started(player, e.segmentId);
-  assert.ok(plays.length >= 3, "the piece came round: " + plays.length);
-  // Where a cue of the piece falls in audio time for one of its instances.
-  const heard = (play, cue) => play.start - play.offset + (cue - v.origin) / 48000;
-  near(heard(plays[1], v.entryAt), heard(plays[0], v.exitAt), "entry cue lands on exit cue", 0.001);
-  near(heard(plays[2], v.entryAt), heard(plays[1], v.exitAt), "and again on the next round", 0.001);
-  assert.equal(c.entries.length, 1, "the log is not lengthened");
-  assert.deepEqual(errors, []);
-});
-
 test("a download goes through the host's offline render", async () => {
   const { c, player, run, errors } = await setup();
   run(12);

@@ -187,42 +187,6 @@ test("an option is a game-input change at the playhead and the music moves by th
   assert.deepEqual(ids(c), ["a1", "b1"]);
 });
 
-test("Hold loops the piece seamlessly from its entry cue without lengthening the log", async () => {
-  const { c, host, run } = await setup(null, { before: (c) => c.setDecisionMode("wait") });
-  run(1);
-  assert.equal(c.snapshot().entries[0].selected, null);
-  run(8.1);
-  assert.ok(host.wanted.has("a1"));
-  run(12);
-  assert.deepEqual(ids(c), ["a1"]);
-  assert.equal(c.snapshot().entries[0].holding, true);
-  const [first, again] = voicesOf(host, "a1");
-  near(again.start, 9.05, "the entry cue lands on the exit cue");
-  near(again.offset, 1, "from the entry cue");
-  assert.ok(!first.points.some(([, g]) => g === 0), "the outgoing piece keeps its tail");
-  near(first.stopAt / RATE, 9.95, "to its end");
-  assert.equal(voicesOf(host, "a2").length, 0, "what would follow is not played");
-  assert.equal(c.timeline.length, 2, "nothing was logged for the loop");
-  run(17.2);
-  assert.equal(voicesOf(host, "a1").length, 3, "and again");
-  c.choose(0, "continue");
-  run(25.3);
-  assert.deepEqual(ids(c), ["a1", "a2"]);
-  assert.equal(c.snapshot().entries[0].holding, false);
-});
-
-test("a Hold loop keeps the inputs the listener changed during the piece", async () => {
-  const { c, run } = await setup(null, { before: (c) => c.setDecisionMode("wait") });
-  run(3);
-  c.setParameter("fps", 5);
-  run(9.3);
-  assert.equal(c.sync.parameters.fps, 5);
-  const inputs = c.timeline.commands.filter((x) => x.by === "input");
-  assert.deepEqual(inputs, [{ type: "setGameSync", parameters: { fps: 5 }, groups: {}, by: "input", at: S(1.05) }]);
-  assert.deepEqual(ids(c), ["a1"]);
-  assert.ok(c.entries[0].history.some((l) => l.text.startsWith("You set")));
-});
-
 test("a game event moving the music ends the entry early", async () => {
   const { c, run } = await setup();
   run(3.2);
@@ -405,5 +369,5 @@ test("errors never stop the clock", async () => {
 test("a situation with nothing to play is silent and says so", async () => {
   const { c, host } = await setup(null, { before: (c) => c.setCondition("G", "Z") });
   assert.equal(voicesOf(host, "a1").length, 0);
-  assert.ok(logged(c, /nothing to play/));
+  assert.ok(logged(c, /No music for this situation/));
 });

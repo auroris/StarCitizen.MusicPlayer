@@ -1281,7 +1281,6 @@ function setupLive(catalog) {
       onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
       onUndo: act(() => c.undo()),
       onRedo: act(() => c.redo()),
-      onDecisionMode: act((mode) => c.setDecisionMode(mode)),
       onInputTiming: act((when) => c.setInputTiming(when)),
       onStartEvent: act((id) => c.setStartEvent(id)),
     });
@@ -1306,7 +1305,7 @@ function setupLive(catalog) {
     if (on) {
       stop();
       mount();
-      status(restored ? "Restored your last Music Logic session, paused where you left it" : "");
+      status(restored ? "Restored last session" : "");
       restored = false;
     } else {
       live?.session?.pause().catch((e) => status(e.message));

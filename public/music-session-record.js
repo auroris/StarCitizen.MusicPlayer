@@ -100,7 +100,7 @@ export class Record {
         if (this.live) this.say("event", s.eventLabel(n.event));
         return;
       case "nothingToPlay":
-        if (this.live && n.root === music) this.say("segment", "Music: nothing to play for this situation");
+        if (this.live && n.root === music) this.say("segment", "No music for this situation");
         return;
     }
   }
@@ -267,7 +267,7 @@ export class Record {
     let source = "Game",
       ids = n.changes.map((c) => c.id),
       gesture = null;
-    if (cmd?.by === "keep") source = "Your start setting kept";
+    if (cmd?.by === "keep") source = "Kept start setting";
     else if (cmd?.by === "input") {
       source = "You set";
       if (cmd.input) ids = ids.filter((id) => cmd.input.includes(id));

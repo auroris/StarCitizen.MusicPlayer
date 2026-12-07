@@ -45,7 +45,6 @@ export function snapshot(s) {
       selected,
       isDefault: !e.picked && selected != null && !held,
       locked: false,
-      holding: state === "current" && s.mode === "wait" && selected == null,
       waiting: held,
       inLibrary: !!s.inLibrary(e.segmentId),
       points: (e.points ??= s.record.points(e)),
@@ -62,7 +61,6 @@ export function snapshot(s) {
     phase: s.phase,
     startEvents: s.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
     startEvent: s.startEvent,
-    decisionMode: s.mode,
     inputTiming: s.inputWhen,
     warning: warning(s, sync),
     audition: s.trial ? { index: s.trial.index, id: s.trial.id } : null,
@@ -197,7 +195,6 @@ function nextTrackName(s, e) {
   if (!e || !s.timeline || s.finishing || s.finished) return null;
   const sel = s.selectedOf(e);
   if (sel === FINISH && s.hasFinish(e)) return null;
-  if (s.loop || (sel == null && s.mode === "wait" && !s.musicLane()?.pending)) return e.name;
   const next = s.entries[e.index + 1];
   if (next) return next.name;
   const tl = s.timeline,

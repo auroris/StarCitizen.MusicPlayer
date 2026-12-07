@@ -29,7 +29,6 @@ export function writeLog(s) {
     version: 2,
     seed: s.seed,
     startEvent: s.startEvent,
-    mode: s.mode,
     chosen: s.chosen,
     handoff: s.handoff,
     head: s.head,
@@ -92,7 +91,6 @@ export function readLog(text, s) {
       count(data.seed) &&
       data.seed <= 0xffffffff &&
       s.starts.some((e) => e.id === data.startEvent) &&
-      ["auto", "wait"].includes(data.mode) &&
       sync(data.chosen) &&
       (data.handoff === null || (object(data.handoff) && time(data.handoff.at) && time(data.handoff.entered))) &&
       time(data.head) &&

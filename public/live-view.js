@@ -7,11 +7,6 @@ import { createOptionsWindow } from "./live-options.js";
 // update(snapshot) many times a second; nodes are kept per entry and patched
 // in place, and a new entry is inserted at the top without touching the rest.
 
-const MODES = [
-  ["auto", "Continue", "If I don't pick, the music goes on as the game would play it"],
-  ["wait", "Hold", "If I don't pick, the track repeats until I do"],
-];
-
 // When a change made under Game Inputs takes effect.
 const TIMINGS = [
   ["now", "At once", "The input changes now; the music moves when its transition allows"],
@@ -267,11 +262,6 @@ export function createLiveView(handlers) {
   const setup = el("section", "", "live-setup");
   setup.setAttribute("aria-label", "Game Inputs");
   const setupHead = el("div", "", "live-setup-head");
-  const modeWrap = el("div", "", "live-inline");
-  const mode = segmented("If I don't pick", MODES, (m) =>
-    handlers.onDecisionMode(m),
-  );
-  modeWrap.append(el("span", "If I don't pick", "live-label"), mode);
   const timingWrap = el("div", "", "live-inline");
   const timing = segmented("Changes apply", TIMINGS, (when) =>
     handlers.onInputTiming?.(when),
@@ -295,7 +285,6 @@ export function createLiveView(handlers) {
   setupHead.append(
     el("h2", "Game Inputs"),
     warning,
-    modeWrap,
     timingWrap,
     startWrap,
     idleToggle,
@@ -430,13 +419,11 @@ export function createLiveView(handlers) {
     r.name = el("h3", "");
     r.path = el("span", "", "live-path");
     r.tags = el("span", "", "live-tags");
-    r.holding = el("span", "holding", "live-tag hold");
-    r.holding.title = "Repeating until you pick";
     r.fading = el("span", "Fading out", "live-tag");
     r.layers = el("span", "", "live-layers");
     r.library = button("Open in Library", () => handlers.onOpenInLibrary?.(r.index), "tiny-btn");
     r.library.title = "Open this piece in the Library, with the game state it had here";
-    r.tags.append(r.holding, r.fading, r.layers, r.library);
+    r.tags.append(r.fading, r.layers, r.library);
     head.append(r.num, r.name, r.path, r.tags);
     const seekRow = el("div", "", "live-entry-seek");
     const track = el("div", "", "live-seek-wrap");
@@ -536,7 +523,6 @@ export function createLiveView(handlers) {
     setText(r.path, path);
     r.path.title = path;
     r.library.hidden = !e.inLibrary;
-    r.holding.hidden = !e.holding;
     r.fading.hidden = !e.fading;
     setText(r.layers, layersLabel(e.layers));
     if (r.seek.set(e.position, e.duration))
@@ -668,7 +654,6 @@ export function createLiveView(handlers) {
 
     setText(warning, s.warning ?? "");
     warning.hidden = !s.warning;
-    mode.set(s.decisionMode ?? "auto");
     timing.set(s.inputTiming ?? "now");
     timingWrap.hidden = s.phase === "setup";
     startWrap.hidden = s.startEvents.length < 2;

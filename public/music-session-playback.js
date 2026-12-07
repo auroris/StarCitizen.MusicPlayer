@@ -1,14 +1,14 @@
 // Playback: which part of the simulation is heard, and when. The host has
 // one clock; each epoch maps timeline time onto it (music-session-voices.js).
 // The run loop advances the timeline with that clock, makes the scheduled
-// changes as they fall due, plays out a Hold loop or a Finish, stops when
+// changes as they fall due, plays out a Finish, stops when
 // nothing more will sound, and tells the host what to play and to load.
 // None of this sends anything to the engine but the scheduled changes; audio
 // never changes the simulation, and only a stall before anything sounds
 // waits for it. Functions of the session `s`.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
 import { FINISH } from "./music-session-record.js";
-import { hostSync, noChange } from "./music-session-sync.js";
+import { hostSync } from "./music-session-sync.js";
 import { present } from "./music-session-voices.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
@@ -52,7 +52,7 @@ export function tick(s, now = s.clock()) {
 // seek, a stop, a branch elsewhere.
 export function leave(s) {
   s.host.halt();
-  Object.assign(s, { ringing: [], loop: null, finishing: null, finished: null, applied: null, told: null });
+  Object.assign(s, { ringing: [], finishing: null, finished: null, applied: null, told: null });
   s.schedule.release();
 }
 
@@ -61,19 +61,10 @@ function run(s, p) {
     const tl = s.timeline; // a branch replaces it
     let target = p - s.epoch.offset;
     if (target <= tl.time && tl.next() === tl.time) target = tl.time + 1;
-    // A scheduled change comes first where it falls inside the piece a loop
-    // or a finish is playing out.
-    const due = s.dueNext(),
-      inside = s.loop ?? s.finishing;
-    if (due && inside && target >= due.at && due.at < inside.exitAt) {
+    const due = s.dueNext();
+    if (due && s.finishing && target >= due.at && due.at < s.finishing.exitAt) {
       s.advanceTo(due.at);
       s.fire(due);
-      continue;
-    }
-    if (s.loop) {
-      if (target < s.loop.exitAt) return s.advanceTo(target);
-      s.advanceTo(s.loop.exitAt);
-      loopBack(s);
       continue;
     }
     if (s.finishing) {
@@ -88,7 +79,7 @@ function run(s, p) {
       continue;
     }
     if (plan && tl.time >= plan.prep && tl.time < plan.exitAt) {
-      prepare(s, plan);
+      s.finishing = plan;
       continue;
     }
     if (plan && tl.time < plan.prep && target >= plan.prep) {
@@ -102,8 +93,7 @@ function run(s, p) {
   }
 }
 
-// Whether the piece playing ends the music at its exit cue (Finish) or
-// comes round again (Hold), decided a second before.
+// Prepare Finish before the next piece is committed.
 function exitPlan(s) {
   const lane = s.musicLane();
   if (!lane?.cur || lane.pending) return null;
@@ -111,52 +101,11 @@ function exitPlan(s) {
     v = voices.find((x) => x.id === lane.cur),
     e = v && s.record.owner(v.id);
   if (!e || v.kind !== "segment" || e.voice !== v.id) return null;
-  const sel = s.selectedOf(e),
-    kind = sel === FINISH && s.hasFinish(e) ? "finish" : sel == null && s.mode === "wait" && v.exitAt > v.entryAt ? "hold" : null;
-  if (!kind) return null;
+  if (s.selectedOf(e) !== FINISH || !s.hasFinish(e)) return null;
   // Decided before anything that would follow is committed.
   const follow = voices.filter((x) => x.id !== v.id && !x.silent && x.entryAt >= v.exitAt).map((x) => x.start);
   const prep = Math.min(v.exitAt, ...follow) - LEAD;
-  return { kind, entry: e, voice: v.id, entryAt: v.entryAt, exitAt: v.exitAt, endAt: v.endAt, prep };
-}
-
-function prepare(s, plan) {
-  const { voice, entryAt, exitAt, endAt, entry } = plan;
-  if (plan.kind === "finish") return void (s.finishing = { voice, exitAt, endAt, index: entry.index });
-  // The piece's entry cue lands on its exit cue: the next epoch is laid out
-  // now so the host can schedule it.
-  s.loop = {
-    voice,
-    entryAt,
-    exitAt,
-    voices: s.timeline.stateAt(entryAt).voices(),
-    epoch: { n: ++s.epochs, from: entryAt, offset: s.epoch.offset + exitAt - entryAt, lead: 0, only: new Set([voice]) },
-  };
-}
-
-// Hold: back to the entry cue. Inputs the listener changed during the piece
-// are applied again at the loop start, so a loop never undoes them.
-function loopBack(s) {
-  const L = s.loop;
-  s.loop = null;
-  const plan = exitPlan(s);
-  if (plan?.kind !== "hold" || plan.voice !== L.voice) return;
-  s.ringing.push(...present(s.timeline.engine.voices(), s.epoch, { cut: L, floor: s.floor }));
-  const inputs = s.timeline.log.filter((c) => c.by === "input" && c.at > L.entryAt && c.at <= L.exitAt);
-  if (inputs.length) {
-    const want = { groups: {}, parameters: {} };
-    for (const c of inputs) {
-      Object.assign(want.groups, c.groups);
-      Object.assign(want.parameters, c.parameters);
-    }
-    s.branch(L.entryAt);
-    const now = s.timeline.engine.gameSync(),
-      diff = { groups: {}, parameters: {} };
-    for (const key of ["groups", "parameters"])
-      for (const [id, value] of Object.entries(want[key])) if ((now[key][id] ?? null) !== value) diff[key][id] = value;
-    if (!noChange(diff)) s.apply({ type: "setGameSync", ...diff, by: "input" });
-  } else s.timeline.seek(L.entryAt);
-  s.epoch = L.epoch;
+  return { index: e.index, voice: v.id, exitAt: v.exitAt, endAt: v.endAt, prep };
 }
 
 // A Finish given up: what it was playing out rings on and the music goes on.
@@ -196,10 +145,7 @@ function stopIfIdle(s, p) {
 
 // ── The host ─────────────────────────────────────────────────────────────
 function voicesNow(s) {
-  const cut = s.finishing ?? s.loop;
-  const out = [...s.ringing, ...present(s.timeline.engine.voices(), s.epoch, { cut, floor: s.floor })];
-  if (s.loop) out.push(...present(s.loop.voices, s.loop.epoch, { floor: s.floor }));
-  return out;
+  return [...s.ringing, ...present(s.timeline.engine.voices(), s.epoch, { cut: s.finishing, floor: s.floor })];
 }
 
 function firstReady(s) {
@@ -229,11 +175,10 @@ export function feedHost(s, p = (s.p = clock(s))) {
 // the changes already scheduled included.
 function lookahead(s) {
   const tl = s.timeline,
-    cut = s.finishing ?? s.loop,
+    cut = s.finishing,
     until = cut ? cut.exitAt : tl.time + AHEAD,
     ahead = until > tl.time ? tl.preview(s.schedule.preview(until), { until }).voices : [];
   const want = present(ahead, s.epoch, { cut, floor: s.floor });
-  if (s.loop) want.push(...present(s.loop.voices, s.loop.epoch, { floor: s.floor }));
   s.host.want(want);
 }
 

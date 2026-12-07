@@ -19,7 +19,7 @@
 // The rest of the layer, by responsibility:
 //   music-session-start.js      start-up planning and Library handoffs
 //   music-session-transport.js  start, play/pause, stop, reset, seek
-//   music-session-playback.js   the clock and run loop (Hold, Finish, the
+//   music-session-playback.js   the clock and run loop (Finish, the
 //                               stop on silence) and what the host is told
 //   music-session-voices.js     voice records per playback epoch
 //   music-session-view.js       the snapshot the view renders
@@ -62,7 +62,6 @@ export class MusicSession {
     this.bundles = setupBundles(events, nodes);
     this.starts = startEvents(events, nodes);
     this.startEvent = this.starts[0]?.id ?? null;
-    this.mode = "auto";
     this.inputWhen = "now";
     this.undos = [];
     this.redos = [];
@@ -101,7 +100,6 @@ export class MusicSession {
       schedule: new Schedule(),
       epoch: null,
       ringing: [], // voices of an earlier epoch ringing out
-      loop: null, // a Hold loop laid out
       finishing: null, // a Finish playing out
       finished: null, // the Finish that stopped the music
       applied: null, // the change just made, marked for a moment
@@ -163,13 +161,9 @@ export class MusicSession {
   *startMusic() {
     for (const [event, roots] of this.startRoots) yield [event, roots.find((id) => !this.isLogic(id))];
   }
-  // Hold and Finish are transport behaviour, so the mode is not logged.
-  setDecisionMode(mode) {
-    if (mode === "auto" || mode === "wait") this.mode = mode;
-  }
   // When a change made under Game Inputs takes effect: "now", or held back
   // for the next beat or bar of the piece playing, or for its last decision
-  // point. A transport setting, like the decision mode: it is not logged.
+  // point. This transport setting is not logged.
   setInputTiming(when) {
     if (TIMINGS.includes(when)) this.inputWhen = when;
   }
@@ -337,7 +331,6 @@ export class MusicSession {
       command = v && pickCommand(e, id),
       found = v && latest(this.timeline, this.musicRoot, command, Math.min(v.exitAt, v.stopAt));
     if (!found) return false;
-    this.loop = null;
     this.schedule.hold({ kind: "pick", ...found, entry: index, option: id, command });
     if (this.phase === "playing") playback.feedHost(this);
     return true;
@@ -352,7 +345,7 @@ export class MusicSession {
   // Left alone the music continues, doing whatever the music system would
   // (a piece its playlist repeats goes round again); Finish is only picked.
   defaultOf() {
-    return this.mode === "auto" ? CONTINUE : null;
+    return CONTINUE;
   }
   hasFinish(e) {
     return e.options.some((o) => o.id === FINISH);

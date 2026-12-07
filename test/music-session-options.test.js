@@ -137,9 +137,8 @@ test("a pick held back gives way to a seek, another pick or a changed input", as
   assert.deepEqual(ids(c), ["a1", "c1"], "only the input change happened");
 });
 
-test("a pick held back in Hold mode moves on instead of looping", async () => {
+test("a pick held back moves on at the decision point", async () => {
   const { c, run } = await setup();
-  c.setDecisionMode("wait");
   run(1.5);
   c.choose(0, "G=C", "last");
   run(14);
@@ -166,7 +165,7 @@ test("a start setting the start event's own timer would undo is kept", async () 
   const [keep] = commandsBy(c, "keep");
   assert.equal(keep.at, S(0.9) + 1);
   assert.deepEqual(keep.groups, { G: "B" });
-  assert.ok(c.entries[0].history.some((h) => /Your start setting kept/.test(h.text)));
+  assert.ok(c.entries[0].history.some((h) => /Kept start setting/.test(h.text)));
   run(12);
   assert.deepEqual([...new Set(ids(c))], ["b1"], "the music never left for the timer's value");
   c.loadLog(c.saveLog());

@@ -2230,10 +2230,6 @@ dialog::backdrop {
   text-transform: uppercase;
 }
 
-.live-tag.hold {
-  color: var(--amber);
-}
-
 .live-layers {
   font: var(--mono);
   color: var(--muted);

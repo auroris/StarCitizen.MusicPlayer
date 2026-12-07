@@ -184,9 +184,9 @@ test("after a finish, Continue goes on from the exit cue and another option appl
 });
 
 test("a finish stored in the log ends playback again when replayed", async () => {
-  const { c, host, run } = await setup(null, finishWorld({ before: (c) => c.setDecisionMode("wait") }));
+  const { c, host, run } = await setup(null, finishWorld());
   run(2);
-  assert.equal(c.snapshot().entries[0].selected, null, "wait mode preselects nothing");
+  assert.equal(c.snapshot().entries[0].selected, "continue");
   c.choose(0, "finish");
   run(11);
   assert.equal(c.snapshot().phase, "stopped");

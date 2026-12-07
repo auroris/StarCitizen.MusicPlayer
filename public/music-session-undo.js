@@ -26,7 +26,7 @@ export function checkpoint(s) {
 }
 
 // Returns to the last state of `from` (undos or redos), keeping this one in
-// `to`. Playing, it plays on from there; the decision mode stays.
+// `to`. Playing, it plays on from there.
 export function revert(s, from, to) {
   endAudition(s);
   const now = s.timeline ? state(s) : null,
@@ -36,11 +36,9 @@ export function revert(s, from, to) {
   while (x && idle(x)) x = from.pop();
   if (!x) return;
   if (now) to.push(now);
-  const playing = s.phase === "playing",
-    mode = s.mode;
+  const playing = s.phase === "playing";
   adopt(s, readLog(x.log, s));
   s.schedule = new Schedule(x.changes);
-  s.mode = mode;
   s.position(x.at);
   if (!playing) return;
   s.phase = "playing";
@@ -72,7 +70,6 @@ export function adopt(s, data) {
     handoff: data.handoff,
     floor: data.handoff?.at ?? 0,
     chosen: copySync(data.chosen),
-    mode: data.mode,
     marks: structuredClone(data.marks),
     head: data.head,
     timeline: d.tl,

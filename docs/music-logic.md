@@ -11,7 +11,7 @@ You can begin in either of two ways:
 - **Configure conditions directly:** Switch to **Music Logic** in the header, choose your starting conditions under **Game Inputs**, and click **Begin**.
 - **Launch from Library mode:** Open any eligible cue in [Library mode](library.md) — such as **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1** — adjust its **Game state** sliders if desired, and click **Play in Music Logic**. The player sets up the cue's switch path and the current game state, simulates the game forward from its start event to where the chosen piece comes up, and starts playback there (the piece's pre-entry included). If the piece never comes up under those inputs, playback starts from the top and the log says so. Takes are drawn by the music system as the game would draw them; the takes picked in the Library are not carried over.
 
-Either way, the values you start with describe the situation you want to hear, so they hold through the game's own start-up logic. The start event's delayed actions and the silent controllers' opening cues put the music where a game begins (for example, they set **Combat Intensity** to `Ambient`); each value of yours they change is set again at once, and the entry's history shows it as **Your start setting kept**. Where start-up would move the music before that can happen, it is left to finish unheard, your values are set again, and playback begins where they are first heard. After start-up the game's logic acts on the inputs as it would in game.
+Either way, the values you start with describe the situation you want to hear, so they hold through the game's own start-up logic. The start event's delayed actions and the silent controllers' opening cues put the music where a game begins (for example, they set **Combat Intensity** to `Ambient`); each value of yours they change is set again at once, and the entry's history shows it as **Kept start setting**. Where start-up would move the music before that can happen, it is left to finish unheard, your values are set again, and playback begins where they are first heard. After start-up the game's logic acts on the inputs as it would in game.
 
 ### Example: setting up TSG in Game Inputs
 
@@ -20,15 +20,12 @@ To configure the TSG infiltration scenario manually in **Game Inputs**:
 1. Set **Master** to `PU` and **System Or Shared** to `Star Systems`.
 2. Set **Star System** to `Nyx System`, **Ingame Mission** to `Mission Active`, and **Nyx Missions** to `TSG`.
 3. Choose **Nyx TSG Progress** (`TSG 5 Infiltrate`), **Nyx TSG Locations** (`Internal`), **Combat Intensity** (`Ambient`), and **Global State** (`FPS`).
-4. Choose what happens when you leave the music alone under **If I don't pick**, then click **Begin**.
+4. Click **Begin**.
 
 ![Music Logic Game Inputs configured for Nyx System, Mission Active, TSG, TSG 5 Infiltrate, Internal, Ambient, and FPS before pressing Begin](images/music-logic-setup.png)
 
 ### Game Inputs controls
 
-- **If I don't pick:**
-  - **Continue** preselects **Continue**: the music system goes on doing whatever it would do with the current inputs. A piece its playlist repeats comes round again until you pick something else.
-  - **Hold** selects nothing and loops the current piece: when it reaches its exit cue, playback jumps back to its entry cue. The pre-entry is not repeated, the tail past the exit cue rings out under the next round, and any inputs you changed during the piece stay in force. The loop ends when you pick an option or a game input change moves the music elsewhere.
 - **Changes apply** (shown once the music has started) sets when a change you make under **Game Inputs** takes effect:
   - **At once** changes the input now. The music then moves when its transition allows.
   - **Next beat** and **Next bar** hold the change back and time it so it is heard on the next beat or bar line of the piece playing. A transition that would otherwise cut in at once lands on that line instead.
@@ -54,7 +51,7 @@ Each entry card shows the exact state of that segment in the session:
 
 - **Header:** Entry number (`1`, `2`, …), track name, resolved Wwise switch path (for example, `PU › Star Systems › Nyx System › Cutscene Inactive › Mission Active › TSG Solo › Combat 2 › FPS`), and active layer count (`14/14 layers`).
 - **Open in Library:** On pieces the Library lists, opens that piece in [Library mode](library.md) with the game state it had at that point of the log, pausing Music Logic. It is the way back from **Play in Music Logic**. The game's silent rest pieces have no Library entry and no button.
-- **Status tags:** `holding` appears when **Hold** mode is repeating the track; `FADING OUT` appears on a previous entry while its authored fade-out overlaps the newly entered piece.
+- **Status tag:** `FADING OUT` appears on a previous entry while its authored fade-out overlaps the newly entered piece.
 - **Entry seek bar and cue markers:** Scrub within that piece. The blue marker is the **entry cue**, where the piece's main body starts; what comes before it is lead-in played over the end of the previous piece. The yellow marker is the **exit cue**, where the next piece comes in; what follows it is the tail or outro.
 - **Decision points:** The smaller yellow ticks between the two cues mark every other point where the piece can be left: the bars, beats, grid points or custom cues that the transitions on offer wait for. A change of game input is heard at the next of them its transition uses. Where a transition can leave at any moment (or its points are too dense to draw), the stretch between the cues is shaded instead.
 - **Where a change lands:** When you change a game input or pick a way on, a thin blue marker shows where the change was made (the playback position, when it applies at once) and a bright marker shows the point at which the music will move. A change or pick that is being held back shows a white marker where it will be heard. Pointing at an option in **Where next** shows an outlined marker where it would land, before you pick it.
@@ -82,7 +79,7 @@ The window lists every destination the decisions ahead allow. Each row names the
 - **Pointing at a row** highlights the **Game Inputs** it would set, with their new values, and shows on the seek bar where the change would be heard.
 - **Earlier pieces:** Opened from an earlier row, the window lists that piece's options; **Follow playback** returns it to the piece playing.
 
-Click a row or press keys `1` through `9` for the first nine options, in the order listed (**Continue** and **Finish** first). Any option other than **Continue** and **Finish** is a plain game-input change, exactly as if you had set those values under **Game Inputs**. The music then moves the way the game's rules say, with the authored transition's sync point, fades, and transition segments (for example, switching **Combat Intensity** from `Combat 1` to `Combat 2` on TSG Solo schedules a `Next Bar` transition into **Combat 2/Combat 3**). You can pick again, or change any input, at any time, and the newest input wins. Picking **Continue** leaves the inputs as they are and cancels a **Finish**, a **Hold** or a pick held back.
+Click a row or press keys `1` through `9` for the first nine options, in the order listed (**Continue** and **Finish** first). Any option other than **Continue** and **Finish** is a plain game-input change, exactly as if you had set those values under **Game Inputs**. The music then moves the way the game's rules say, with the authored transition's sync point, fades, and transition segments (for example, switching **Combat Intensity** from `Combat 1` to `Combat 2` on TSG Solo schedules a `Next Bar` transition into **Combat 2/Combat 3**). You can pick again, or change any input, at any time, and the newest input wins. Picking **Continue** leaves the inputs as they are and cancels a **Finish** or a pick held back.
 
 ## Seek, replay, and branch
 
@@ -107,9 +104,9 @@ The transport actions at the top right manage the session log:
 | --- | --- |
 | **↶ Undo** / **↷ Redo** | Take back or bring back the last change to the log's course (see above). |
 | **Reset** | Clears the log and returns to the initial **Game Inputs** setup. It can be undone. |
-| **Save Log** | Writes the session to `Music Logic log.json`: its random seed, start event, **If I don't pick** mode, starting game inputs, and every timed input change and pick. |
+| **Save Log** | Writes the session to `Music Logic log.json`: its random seed, start event, starting game inputs, and every timed input change and pick. |
 | **Load Log** | Opens a saved `.json` log against the matching catalog and pauses at the first entry. Seek to any entry before pressing **Play**. |
-| **↓ Download** | Renders the entire log as a single 48 kHz stereo mix in the same formats as Library mode (WAV, MP3 128/192/320 kbps, Ogg Vorbis quality 4/7, or Ogg Opus 96/160 kbps). The mix follows the simulation, mid-piece input changes included. **Hold** loops are not repeated in it, and a session started from the Library begins at the chosen piece. |
+| **↓ Download** | Renders the entire log as a single 48 kHz stereo mix in the same formats as Library mode (WAV, MP3 128/192/320 kbps, Ogg Vorbis quality 4/7, or Ogg Opus 96/160 kbps). The mix follows the simulation, mid-piece input changes included. A session started from the Library begins at the chosen piece. |
 
 The session is also kept automatically, per game version, in the app's local storage: the log and where playback was. Closing or reloading the app and returning to **Music Logic** restores it, paused where you left it. **Reset** clears what is kept. The undo history is not kept across a reload.
 
