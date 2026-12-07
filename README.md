@@ -11,6 +11,8 @@ Listen to the music in your Star Citizen installation. Browse tracks by location
 
 On the hosted player, choose **Open Data.p4k** and select the file inside your game's `LIVE` or `PTU` folder. The browser indexes the archive locally and reads each recording as you play it. On later visits, select the file again for playback or choose **Browse saved index** to explore the last catalog. The website identifies builds by archive fingerprint because the file picker grants access only to the selected file.
 
+Choose **Manage versions** to open a published snapshot or use it as a comparison baseline. The browser downloads a snapshot when you open it or apply the comparison, then caches it for later visits. Add a `.json` or `.json.gz` music index to `snapshots/` to include it in the next website build.
+
 ## Play in the desktop app
 
 1. Download the portable Windows x64 executable or Linux x86-64 AppImage from [GitHub Releases](https://github.com/auroris/StarCitizen.MusicPlayer/releases). On Linux, mark the AppImage executable before opening it.

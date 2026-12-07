@@ -1,6 +1,6 @@
 import { identityKey, snapshot, snapshotCues } from "./index-snapshot.js";
 
-function summary(data) {
+export function versionSummary(data) {
   const build = String(
     data.catalog.build ?? data.archive.build ?? data.archive.hash.slice(0, 8),
   );
@@ -41,7 +41,7 @@ function openDatabase(idb) {
           data = row.value;
         }
         if ([5, 6, 7].includes(data?.archive?.layout)) {
-          const info = summary(data);
+          const info = versionSummary(data);
           snapshots.put({ ...data, origin: install ? "local" : "import" }, info.id);
           versions.put(info);
           if (install)
@@ -89,7 +89,7 @@ export async function versionStore(idb = globalThis.indexedDB) {
     installs: () => fetch("installs"),
     get: id => fetch("snapshots", id),
     async save(data, install) {
-      const info = summary(data);
+      const info = versionSummary(data);
       const tx = (await database()).transaction(["snapshots", "versions", "installs"], "readwrite");
       tx.objectStore("snapshots").put({ ...data, origin: install ? "local" : "import" }, info.id);
       tx.objectStore("versions").put(info);

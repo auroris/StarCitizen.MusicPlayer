@@ -1,9 +1,13 @@
+import { browserVersions } from "./browser-versions.js";
 import { identityKey } from "./index-snapshot.js";
 import { versionStore } from "./version-store.js";
 import { indexProgress } from "./index-progress.js";
 import { setLocalRecordingReader } from "./recording-source.js";
 
-const back = document.querySelector("#manage-versions");
+const manage = document.querySelector("#manage-versions");
+const back = document.createElement("button");
+back.hidden = true;
+manage.after(back);
 const button = document.createElement("button");
 button.className = "archive-picker";
 const detail = document.querySelector("#detail");
@@ -29,20 +33,42 @@ try {
   status.textContent = "Browser storage unavailable. You can still open an archive.";
 }
 
-function launch(catalog, identity, available) {
+const versions = db && browserVersions(db, {
+  addInstall() {
+    document.querySelector("#version-manager").close();
+    if (window.browserMusic) location.reload();
+    else input.click();
+  },
+  async openVersion(id) {
+    if (window.browserMusic) {
+      const url = new URL(location.href);
+      url.searchParams.set("version", id);
+      location.assign(url);
+    } else await openSaved(id);
+  },
+});
+
+async function openSaved(id) {
+  const saved = await db.get(id);
+  if (!saved) throw Error("Saved snapshot is unavailable.");
+  await launch(saved.catalog, saved.archive, false, saved.channel);
+}
+
+async function launch(catalog, identity, available, channel = "Data.p4k") {
   browse.hidden = true;
   back.hidden = false;
   back.textContent = "Back to file picker";
   back.onclick = () => location.reload();
   detail.replaceChildren();
-  window.browserMusic = { ...catalog, channel: "Data.p4k · " + identity.hash.slice(0, 8), audioAvailable: available };
+  await versions?.activate(identityKey(identity), available);
+  window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + identity.hash.slice(0, 8),
+    audioAvailable: available, setupComparison: versions?.setupComparison };
   return import("./app.js");
 }
 
 browse.onclick = async () => {
   try {
-    const saved = await db.get(cachedId);
-    await launch(saved.catalog, saved.archive, false);
+    await openSaved(cachedId);
   } catch (error) { status.textContent = error.message; }
 };
 
@@ -80,7 +106,7 @@ input.onchange = async () => {
   const file = input.files[0];
   if (!file) return;
   input.value = "";
-  button.disabled = browse.disabled = true;
+  manage.disabled = button.disabled = browse.disabled = true;
   status.textContent = "";
   const card = document.querySelector("#index-card");
   const stage = document.querySelector("#index-stage");
@@ -111,7 +137,6 @@ input.onchange = async () => {
       try {
         await db.save({ format: "sc-music-index", version: 1, channel: "Data.p4k", archive, catalog },
           { folder: "browser", id });
-        if (cachedId && cachedId !== id) await db.remove(cachedId);
       } catch { status.textContent = "Index could not be saved for the next visit."; }
     }
     setLocalRecordingReader(path => client.call("read", path));
@@ -122,6 +147,16 @@ input.onchange = async () => {
   } finally {
     progress.stop();
     card.hidden = true;
-    button.disabled = browse.disabled = false;
+    manage.disabled = button.disabled = browse.disabled = false;
   }
 };
+
+// Consume a deliberate version switch once. Refreshing returns to the file picker.
+const url = new URL(location.href);
+const requested = url.searchParams.get("version");
+if (requested && db) {
+  url.searchParams.delete("version");
+  history.replaceState(null, "", url);
+  try { await openSaved(requested); }
+  catch (error) { status.textContent = error.message; }
+}

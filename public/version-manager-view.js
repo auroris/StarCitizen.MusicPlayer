@@ -55,7 +55,9 @@ export function describeVersionEntry(
   const folder = hasAudio ? (isActive ? activeFolder || matched?.folder || null : matched?.folder || null) : null;
 
   let subtitle;
-  if (hasAudio) {
+  if (item.url) {
+    subtitle = "Available to download";
+  } else if (hasAudio) {
     subtitle = folder || "Local installation";
   } else if (isActive && matched?.folder) {
     subtitle = "Saved folder unavailable";
@@ -139,7 +141,7 @@ export function renderVersionManager(els, state, handlers) {
   );
 
   els.count.textContent = entries.length
-    ? `${entries.length} saved`
+    ? `${entries.length} ${state.versions.some(item => item.url) ? "available" : "saved"}`
     : "Empty";
 
   const hasVersions = entries.length > 0;
@@ -238,7 +240,7 @@ export function renderVersionManager(els, state, handlers) {
       "ghost-btn",
     );
     exp.title = `Export ${entry.label} as JSON`;
-    actions.append(exp);
+    if (!sorted[index].url) actions.append(exp);
 
     const remove = button(
       "✕",
@@ -250,7 +252,7 @@ export function renderVersionManager(els, state, handlers) {
     remove.title = entry.isActive
       ? "Cannot remove the currently open version"
       : `Remove ${entry.label} from saved versions`;
-    actions.append(remove);
+    if (!sorted[index].url) actions.append(remove);
 
     row.append(info, actions);
     frag.append(row);
