@@ -5,7 +5,6 @@
 import { cueHash, sourceRule } from "./music-engine-catalog.js";
 import { playlistPieces } from "./music-logic.js";
 
-const SYNCS = new Set(["Immediate", "NextBeat", "NextBar", "NextGrid", "NextMarker", "NextUserMarker", "ExitMarker"]);
 // More points than this on one piece read as "anywhere".
 const DENSE = 160;
 
@@ -16,6 +15,7 @@ export const SYNC_LABEL = {
   NextGrid: "at the next grid point",
   NextMarker: "at the next cue",
   NextUserMarker: "at the next custom cue",
+  EntryMarker: "at the entry cue",
   ExitMarker: "at the exit cue",
 };
 
@@ -26,14 +26,14 @@ export function leaveBy(catalog, segmentId, target) {
   const first = catalog.has(target) ? target : playlistPieces(target, catalog.nodes).find((id) => catalog.has(id));
   const found = first ? catalog.rule(segmentId, first) : null,
     a = found ? sourceRule(found.a) : null;
-  return a && SYNCS.has(a.sync) ? { sync: a.sync, filter: a.filter } : { sync: "ExitMarker", filter: null };
+  return a && Object.hasOwn(SYNC_LABEL, a.sync) ? { sync: a.sync, filter: a.filter } : { sync: "ExitMarker", filter: null };
 }
 
 // The points of one way of leaving between a piece's entry and exit cues, in
 // samples from the start of the piece; null when it can leave anywhere.
 export function syncPoints(catalog, segmentId, { sync, filter = null }) {
   const s = catalog.segment(segmentId),
-    marks = s.marks.filter((m) => sync !== "NextUserMarker" || !filter || cueHash(m.name) === filter).map((m) => m.at),
+    marks = s.marks.filter((m) => !filter || cueHash(m.name) === filter).map((m) => m.at),
     within = (list) => [...new Set(list)].filter((t) => t >= s.entry && t <= s.exit).sort((a, b) => a - b);
   if (sync === "Immediate") return null;
   if (sync === "NextBeat" || sync === "NextBar" || sync === "NextGrid") {
@@ -46,8 +46,8 @@ export function syncPoints(catalog, segmentId, { sync, filter = null }) {
     }
     return out;
   }
-  if (sync === "NextMarker") return within([s.entry, s.exit, ...marks]);
-  if (sync === "NextUserMarker") return within(marks);
+  if (sync === "NextMarker" && !filter) return within([s.entry, s.exit, ...marks]);
+  if (sync === "NextMarker" || sync === "NextUserMarker") return within(marks);
   if (sync === "EntryMarker") return [s.entry];
   return [s.exit];
 }

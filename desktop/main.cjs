@@ -98,6 +98,7 @@ app.whenReady().then(async () => {
         return await audioService.audio(req, decodeURIComponent(u.pathname.slice(6)));
       const file = u.pathname.slice(1) || "index.html";
       if (
+        file !== "music-engine-defaults.json" &&
         !/^(?:[\w-]+\.(?:html|js|css)|encoder\/ffmpeg-core\.(?:wasm|js))$/.test(
           file,
         )

@@ -5,6 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fromSeconds as S } from "../public/music-engine.js";
 import { rule } from "./helpers/music-fixtures.js";
+import { cueHash } from "../public/music-engine-catalog.js";
+import { inputTiming } from "../public/music-session-schedule.js";
+import { leaveBy, syncPoints } from "../public/music-session-points.js";
 import { ids, loopWorld, near, setup } from "./helpers/music-session-setup.js";
 
 const current = (c) => c.snapshot().entries.find((e) => e.state === "current");
@@ -13,6 +16,32 @@ const commandsBy = (c, by) => c.timeline.commands.filter((x) => x.by === by);
 const condition = (c, id) => c.snapshot().conditions.find((x) => x.id === id);
 // R leaves A, and A leaves R, the moment the input changes.
 const immediate = (w) => w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(rule("PR", "Immediate"), rule("PA", "Immediate"));
+
+test("last timing finds an immediate transition's exact sample without repeated previews", async (t) => {
+  const { c, run } = await setup(immediate);
+  run(1.5);
+  const preview = t.mock.method(c.timeline, "preview");
+  const timing = inputTiming(c.timeline, c.musicRoot, c.catalog, "last", { type: "setGameSync", groups: { G: "R" } });
+  assert.deepEqual(timing, { at: 432000, heard: 434400 });
+  const times = preview.mock.calls.map(call => call.arguments[0][0].at);
+  assert.equal(new Set(times).size, times.length);
+  assert.ok(times.length <= 7);
+});
+
+for (const [sync, expected] of [["EntryMarker", 48000], ["NextMarker", 192000]]) {
+  test(`displayed ${sync} point matches the engine boundary`, async () => {
+    const { c } = await setup(w => {
+      w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", sync, { filter: cueHash("ToHigher") });
+    });
+    const way = leaveBy(c.catalog, "a1", "b1");
+    const engine = c.timeline.engine;
+    const voice = engine.voices().find(v => v.segment === "a1");
+    const point = engine.syncPoint(engine.lane(c.musicRoot), way, voice.entryAt, [voice]);
+    assert.equal(way.sync, sync);
+    assert.equal(point.at - voice.origin, expected);
+    assert.deepEqual(syncPoints(c.catalog, "a1", way), [expected]);
+  });
+}
 
 test("the ways on are ranked again when a game input changes during the piece", async () => {
   const { c, run } = await setup();

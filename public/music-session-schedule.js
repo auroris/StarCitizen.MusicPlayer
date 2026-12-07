@@ -93,7 +93,7 @@ export const pickCommand = (e, id) => ({
   option: id,
 });
 
-// ── Timing ───────────────────────────────────────────────────────────────
+// â”€â”€ Timing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // The transition a change made at t would plan on the music lane `root`
 // (where it is heard: `boundary`), or null when it plans none.
 export function planOf(tl, root, command, t) {
@@ -103,14 +103,27 @@ export function planOf(tl, root, command, t) {
   );
 }
 
+// A timing search previews one command against one unchanged timeline.
+function probes(tl, root, command) {
+  const plans = new Map();
+  return t => {
+    if (!plans.has(t)) plans.set(t, planOf(tl, root, command, t));
+    return plans.get(t);
+  };
+}
+
 // The last moment a change can be made and still be heard by `limit`,
 // with the transition it then plans; null when now is already too late.
 export function lastPlan(tl, root, command, limit) {
+  return lastBefore(tl.time, limit, probes(tl, root, command));
+}
+
+function lastBefore(now, limit, planAt) {
   const ok = (t) => {
-    const p = planOf(tl, root, command, t);
+    const p = planAt(t);
     return p && p.boundary <= limit ? p : null;
   };
-  let lo = tl.time,
+  let lo = now,
     hi = limit,
     plan = ok(lo);
   if (!plan) return null;
@@ -139,21 +152,29 @@ export function lastPlan(tl, root, command, limit) {
 // point as it gets, so its audio has its usual time to load. { at, heard },
 // or null when waiting gains nothing.
 export function latest(tl, root, command, limit) {
-  const last = lastPlan(tl, root, command, limit),
-    now = tl.time;
+  return latestBefore(tl.time, limit, probes(tl, root, command));
+}
+
+function latestBefore(now, limit, planAt) {
+  const last = lastBefore(now, limit, planAt);
   if (!last) return null;
   const B = last.plan.boundary;
   // Usually the commit itself lands on the desired boundary. In that case
   // it is already the answer and no second timing search is needed.
   const commit = Math.max(now, Math.min(last.at, last.plan.commitAt));
-  if (commit > now && planOf(tl, root, command, commit)?.boundary === B)
+  if (commit > now && planAt(commit)?.boundary === B)
     return { at: commit, heard: B };
+  // An immediate transition often lands on B at just one sample. Check
+  // its predecessor before bisecting the entire remaining piece.
+  if (last.plan.sync === "Immediate" && last.at > now && planAt(now)?.boundary !== B &&
+      (planAt(last.at - 1)?.boundary ?? -Infinity) < B)
+    return { at: last.at, heard: B };
   let a = now,
     b = last.at;
-  if (planOf(tl, root, command, a)?.boundary === B) b = a;
+  if (planAt(a)?.boundary === B) b = a;
   while (b - a > FINE) {
     const mid = Math.floor((a + b) / 2);
-    if (planOf(tl, root, command, mid)?.boundary >= B) b = mid;
+    if (planAt(mid)?.boundary >= B) b = mid;
     else a = mid;
   }
   const at = Math.max(b, Math.min(last.at, last.plan.commitAt));
@@ -175,8 +196,9 @@ export function inputTiming(tl, root, catalog, when, command) {
   if (when !== "last")
     point = Math.min(limit, catalog.gridPoint(v.segment, when === "beat" ? "NextBeat" : "NextBar", v.entryAt, Math.max(now + MARGIN, v.entryAt)));
   if (point <= now) return null;
-  const plan = planOf(tl, root, command, now);
+  const planAt = probes(tl, root, command);
+  const plan = planAt(now);
   if (!plan) return { at: point, heard: point };
   if (plan.boundary >= point) return null;
-  return latest(tl, root, command, point);
+  return latestBefore(now, point, planAt);
 }
