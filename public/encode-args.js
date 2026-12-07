@@ -1,7 +1,7 @@
 // The ffmpeg command line for an export preset ("mp3-192", "vorbis-4", ...).
 // A path means a recording file goes in; otherwise interleaved 48 kHz stereo
 // float PCM does. Returns the full argument list, ending with the output name.
-export function ffmpegArgs({ preset, path, channelCount }) {
+export function ffmpegArgs({ preset, path, channelCount, title }) {
   const input = path ? [] : ["-f", "f32le", "-ar", "48000", "-ac", "2"];
   const [kind, quality] = preset.split("-");
   const options = {
@@ -30,5 +30,9 @@ export function ffmpegArgs({ preset, path, channelCount }) {
       kind === "vorbis" ? "-q:a" : "-b:a",
       kind === "vorbis" ? quality : quality + "k",
     );
+  if (kind === "mp3") {
+    args.push("-id3v2_version", "3");
+    if (title) args.push("-metadata", "title=" + title);
+  }
   return { args: [...args, output], output, extension, mime };
 }

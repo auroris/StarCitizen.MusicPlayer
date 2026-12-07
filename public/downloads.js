@@ -33,14 +33,20 @@ export function exportOptions(selection) {
 // The source recording, saved as it is.
 export const originalFile = (selection) => ({
   url: "/data/" + selection.path,
-  name: selection.name + "." + extension(selection.path),
+  name: exportTitle(selection.name, "original") + "." + extension(selection.path),
 });
+
+function exportTitle(name, preset) {
+  const title = name.replaceAll(" · ", " - ");
+  if (!preset.startsWith("mp3-")) return title;
+  return title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]/gu, "_");
+}
 
 // The encode worker's message: the ffmpeg job plus its input (a recording
 // path, or two 48 kHz channel buffers).
 export function encodeJob(selection, preset, channels) {
   return {
-    ...ffmpegArgs({ preset, path: selection.path, channelCount: selection.channels }),
+    ...ffmpegArgs({ preset, path: selection.path, channelCount: selection.channels, title: exportTitle(selection.name, preset) }),
     path: selection.path,
     channels,
   };
@@ -175,7 +181,7 @@ export function createDownloads({
       if (preset === "wav" && channels) {
         const [left, right] = channels.map((b) => new Float32Array(b));
         const bytes = encodeFloat32Wav(left, right, 48000);
-        downloadBlob(new Blob([bytes], { type: "audio/wav" }), t.name + ".wav", saveUrl);
+        downloadBlob(new Blob([bytes], { type: "audio/wav" }), exportTitle(t.name, preset) + ".wav", saveUrl);
         dialog.close();
         return;
       }
@@ -197,7 +203,7 @@ export function createDownloads({
         }
         downloadBlob(
           new Blob([data.bytes], { type: data.mime }),
-          t.name + "." + data.extension,
+          exportTitle(t.name, preset) + "." + data.extension,
           saveUrl,
         );
         dialog.close();

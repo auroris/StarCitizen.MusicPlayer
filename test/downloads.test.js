@@ -61,7 +61,7 @@ test("original files keep their extension and encoded jobs carry the ffmpeg comm
     channels,
   });
   assert.deepEqual(encodeJob({ name: "Part", path: "audio/1.wav", channels: 6 }, "mp3-320", null), {
-    args: ["-i", "input", "-map", "0:a:0", "-c:a", "libmp3lame", "-ac", "2", "-b:a", "320k", "export.mp3"],
+    args: ["-i", "input", "-map", "0:a:0", "-c:a", "libmp3lame", "-ac", "2", "-b:a", "320k", "-id3v2_version", "3", "-metadata", "title=Part", "export.mp3"],
     output: "export.mp3",
     extension: "mp3",
     mime: "audio/mpeg",
@@ -233,16 +233,17 @@ test("a result from a superseded job is ignored", async (t) => {
   const [first] = FakeWorker.all;
   d.dialog.close();
   assert.equal(first.terminated, true);
-  d.openDownload({ name: "Second", path: "audio/2.wav", channels: 2 });
+  d.openDownload({ name: "Nýx · TSG · Combat 3_星", path: "audio/2.wav", channels: 2 });
   d.format.value = "mp3-192";
   await d.save.onclick();
   const second = FakeWorker.all[1];
+  assert.ok(second.posted[0].message.args.includes("title=Nyx - TSG - Combat 3__"));
   first.onmessage({ data: { bytes: new Uint8Array(4), extension: "mp3", mime: "audio/mpeg" } });
   first.onerror({ message: "late" });
   assert.deepEqual(d.saved, []);
   assert.equal(d.status.textContent, "Encoding…");
   second.onmessage({ data: { bytes: new Uint8Array(4), extension: "mp3", mime: "audio/mpeg" } });
-  assert.deepEqual(d.saved, [["blob:audio/mpeg", "Second.mp3"]]);
+  assert.deepEqual(d.saved, [["blob:audio/mpeg", "Nyx - TSG - Combat 3__.mp3"]]);
 });
 
 test("a render finishing after the dialog closed starts no encode", async (t) => {
