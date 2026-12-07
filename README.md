@@ -48,7 +48,7 @@ npm ci
 npm run desktop
 ```
 
-- **Static website:** Run `npm run build` and serve `dist/web` at the root of an HTTPS origin or localhost. Use `npx wrangler@4 dev` to preview and `npx wrangler@4 deploy` to publish to Cloudflare Workers Static Assets. The build bundles the player, codecs, and any `.json` or `.json.gz` index in `snapshots/`; users supply `Data.p4k`.
+- **Static website:** Run `npm run build` and serve `dist/web` at the root of an HTTPS origin or localhost. Use `npx wrangler@4 pages dev dist/web` to preview locally. Cloudflare Pages builds and publishes the site from `main` using `npm run build` and the `dist/web` output directory. The build bundles the player, codecs, and any `.json` or `.json.gz` index in `snapshots/`; users supply `Data.p4k`.
 - **Local catalog server:** [Extract a catalog from the CLI](docs/versions-and-extraction.md#extract-a-catalog-from-the-cli), then [run the local browser server](docs/versions-and-extraction.md#browser-player-from-an-exported-catalog).
 
 Star Citizen Music Player is an unofficial project. Star Citizen and its music belong to their respective owners.
