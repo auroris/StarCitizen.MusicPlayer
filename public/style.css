@@ -141,16 +141,24 @@ header > button {
   place-items: center;
 }
 
+#desk > #detail:has(.archive-picker),
+#index-card:not([hidden]) {
+  width: min(100%, 340px);
+}
+
+button.archive-picker,
+#index-card:not([hidden]) {
+  min-height: 102px;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
 button.archive-picker {
-  width: min(220px, 65vw);
-  height: auto;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  border: 2px solid var(--cyan);
-  padding: 24px;
+  width: 100%;
   color: var(--cyan);
-  font-size: 22px;
-  line-height: 1.3;
+  font-size: 20px;
   font-weight: 600;
   white-space: normal;
 }
@@ -158,11 +166,6 @@ button.archive-picker {
 #index-card:not([hidden]) {
   display: grid;
   gap: 8px;
-  width: min(100%, 340px);
-  padding: 20px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
 }
 
 #index-card:not([hidden]) + #detail {
