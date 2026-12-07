@@ -79,7 +79,7 @@ export function discover(archive, artifacts) {
     if (named)
       for (const name of declaredNames(root)) names[hash(name)] ??= name;
     if (!musical) continue;
-    if (artifacts && selected)
+    if (artifacts?.source && selected)
       artifacts.source(
         file,
         isCryXml(bytes) ? serialize(root) : bytes,
@@ -104,13 +104,15 @@ export function discover(archive, artifacts) {
   }
   initialBindings.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0).forEach(bind);
   extra.filter((e) => !e.file.toLowerCase().includes("dxhm")).forEach(bind);
-  artifacts?.triggers(extra);
+  artifacts?.triggers?.(extra);
   for (const file of bankFiles)
     if (referencedBank(file, extraBanks)) {
       banks.add(file);
       sourcePaths.add(file);
     }
-  if (artifacts)
+  if (artifacts?.standalone)
+    for (const track of standalone) artifacts.standalone(track.source, archive.read(track.source));
+  if (artifacts?.source)
     for (const file of sourcePaths)
       if (!/\.(xml|bnk)$/i.test(file))
         artifacts.source(file, archive.read(file));

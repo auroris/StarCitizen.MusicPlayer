@@ -11,6 +11,7 @@ export function parseCliOptions(argv) {
       install: { type: "string" },
       output: { type: "string" },
       compare: { type: "string" },
+      "keep-research": { type: "boolean" },
       "index-only": { type: "boolean" },
     },
   });
@@ -26,14 +27,15 @@ export function parseCliOptions(argv) {
     folder,
     dest: path.resolve(values.output),
     indexOnly,
+    keepResearch: values["keep-research"] ?? false,
     compare: values.compare ? path.resolve(values.compare) : undefined,
   };
 }
 
-// The index needs only audio; a full export also reads DataCore and gameplay scripts.
-export const archiveFilter = (indexOnly) => (p) =>
+// Research exports also read DataCore and gameplay scripts.
+export const archiveFilter = (audioOnly) => (p) =>
   musicPath(p) ||
-  (!indexOnly &&
+  (!audioOnly &&
     (/game2\.dcb$/i.test(p) ||
       (/\.(xml|lua|soc)$/i.test(p) &&
         /\/subsumption\/|\/mission|\/scripts\//i.test(p))));

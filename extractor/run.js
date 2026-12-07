@@ -12,11 +12,11 @@ async function main() {
     await ensureDecoder();
     return;
   }
-  const { folder, dest, indexOnly, compare } = options;
+  const { folder, dest, indexOnly, compare, keepResearch } = options;
   await writeStaged(dest, async (stage) => {
     let archive, other;
     try {
-      const filter = archiveFilter(indexOnly);
+      const filter = archiveFilter(indexOnly || !keepResearch);
       archive = new Archive(folder, filter);
       const report = (progress) => console.log(progressText(progress));
       if (indexOnly) {
@@ -26,7 +26,7 @@ async function main() {
         if (compare)
           other = new Archive(compare, filter);
         fs.mkdirSync(stage);
-        await exportCatalog(archive, other, stage, report);
+        await exportCatalog(archive, other, stage, report, keepResearch);
       }
     } finally {
       archive?.close();

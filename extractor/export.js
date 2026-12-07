@@ -38,26 +38,33 @@ function gameplay(archive, out) {
   json(out, "gameplay-references.json", hits);
   return gameLogic;
 }
-export async function exportCatalog(archive, other, out, report) {
+export async function exportCatalog(archive, other, out, report, keepResearch = false) {
   const { catalog, recordings, sourcePaths, standalone } = buildCatalog(
     archive,
-    { artifacts: exportArtifacts(out), report },
+    { artifacts: exportArtifacts(out, keepResearch), report },
   );
   const { media, events, segments, objects } = catalog;
   const difference = (file) => fileDifference(archive.files, other?.files, file);
-  const diffs = {},
-    objectDiff = {};
-  for (const file of sourcePaths) {
-    diffs[file] = difference(file);
-    if (other && isMusicSuiteBank(file))
-      objectDiff[file] = diffSignatures(signatures(archive, file), signatures(other, file));
+  const reports = {};
+  if (other || keepResearch) {
+    const diffs = {},
+      objectDiff = {};
+    for (const file of sourcePaths) {
+      diffs[file] = difference(file);
+      if (other && isMusicSuiteBank(file))
+        objectDiff[file] = diffSignatures(signatures(archive, file), signatures(other, file));
+    }
+    json(out, "live-diff.json", diffs);
+    json(out, "bank-object-diff.json", objectDiff);
+    reports.assetDiff = "live-diff.json";
+    reports.objectDiff = "bank-object-diff.json";
   }
-  json(out, "live-diff.json", diffs);
-  json(out, "bank-object-diff.json", objectDiff);
-  report({ step: "game" });
-  const gameLogic = gameplay(archive, out);
+  if (keepResearch) {
+    report({ step: "game" });
+    reports.gameLogic = gameplay(archive, out);
+  }
   report({ step: "finish_audio" });
-  await convertRecordings(out, recordings, media, difference, report);
+  await convertRecordings(out, recordings, media, difference, report, { keepResearch });
   for (const [file, data] of Object.entries({
     "nodes.json": objects,
     "cues.json": events,
@@ -75,9 +82,7 @@ export async function exportCatalog(archive, other, out, report) {
     objects: "nodes.json",
     media: "media.json",
     gameSync: "game-sync.json",
-    gameLogic,
-    assetDiff: "live-diff.json",
-    objectDiff: "bank-object-diff.json",
+    ...reports,
     standalone,
     counts: {
       namedEvents: events.length - standalone.length,

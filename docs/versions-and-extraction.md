@@ -55,7 +55,7 @@ With a baseline active, the Library sidebar shows:
 
 ## Extract a catalog from the CLI
 
-Use the CLI extractor to write a standalone catalog (decoded audio, metadata, and game references) or a compact index file.
+Use the CLI extractor to write a standalone catalog (decoded audio and player metadata) or a compact index file.
 
 ### Prerequisites
 
@@ -67,7 +67,7 @@ npm ci
 
 `postinstall` downloads and SHA-256-verifies the pinned `vgmstream` r2168 WebAssembly decoder into `.extract-tools/vgm-wasm-r2168` (run `npm run extract:setup` if install scripts were skipped).
 
-A full export requires ~12 GB of free disk space (measured on Star Citizen 5.0 PTU). Output writes to a sibling staging directory and moves into place atomically, so pass an unused destination path.
+Allow room for decoded audio and temporary WEM files during conversion. The measured 5.0 PTU catalog contains about 9.4 GiB of decoded audio and 3.3 GiB of raw WEMs. Output writes to a sibling staging directory and moves into place atomically, so pass an unused destination path.
 
 ### Run extraction
 
@@ -85,13 +85,14 @@ npm run extract -- --install "$install" --output "$catalog"
 | `--install <path>` | Yes | Folder directly containing `Data.p4k`. |
 | `--output <path>` | Yes | Unused destination directory (or `.json` path with `--index-only`). |
 | `--compare <path>` | No | Second folder containing `Data.p4k` for asset and per-bank HIRC diffs (`live-diff.json`, `bank-object-diff.json`). |
+| `--keep-research` | No | Retains raw WEMs, soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
 | `--index-only` | No | Writes only the JSON catalog index and skips audio decoding and gameplay reference dumps. |
 
 ### Exported catalog contents
 
 - **Player data:** `catalog.json`, `cues.json`, `segments.json`, `nodes.json`, `media.json`, `game-sync.json`.
-- **Audio:** Decoded FLAC and multichannel WAV under `audio/`, raw `.wem` files, and standalone jukebox `.ogg` files under `sources/mods/JukeboxMusic/`.
-- **Recovered game data:** Decoded DataCore music records (`datacore.json`), script/mission references (`gameplay-references.json`), original soundbanks under `sources/`, per-bank JSON hierarchies (chunks, HIRC offsets, embedded media, music fields), XML bindings, and optional build diffs.
+- **Audio:** Decoded FLAC and multichannel WAV under `audio/`, and standalone jukebox `.ogg` files under `sources/mods/JukeboxMusic/`.
+- **With `--keep-research`:** Raw recordings under `original/`, Decoded DataCore music records (`datacore.json`), script/mission references (`gameplay-references.json`), original soundbanks under `sources/`, per-bank JSON hierarchies (chunks, HIRC offsets, embedded media, music fields), XML bindings, and optional build diffs.
 
 The Wwise v154 reader targets the archive layout tested with Star Citizen 5.0 PTU; future archive or bank format changes may require extractor updates.
 

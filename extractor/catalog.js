@@ -25,13 +25,13 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
       const bytes = archive.read(file);
       const onMedia = (id, start, length) =>
         sources.embedded.set(id, { file, start, length });
-      if (sourcePaths.has(file)) artifacts?.source(file, bytes);
+      if (sourcePaths.has(file)) artifacts?.source?.(file, bytes);
       if (!banks.has(file)) {
         scanBank(bytes, { onMedia });
         continue;
       }
-      const result = parseSoundbank(file, bytes, Boolean(artifacts), onMedia);
-      if (artifacts) artifacts.hierarchy(result.bank, result.hierarchy);
+      const result = parseSoundbank(file, bytes, Boolean(artifacts?.hierarchy), onMedia);
+      artifacts?.hierarchy?.(result.bank, result.hierarchy);
       if (result.settings) Object.assign(gameSync, result.settings);
       results.set(file, { file, objects: result.objects });
     } catch (error) {

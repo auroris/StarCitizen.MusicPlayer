@@ -14,6 +14,7 @@ test("an export resolves its install, output and comparison folders", () => {
     folder: path.resolve("LIVE"),
     dest: path.resolve("out"),
     indexOnly: undefined,
+    keepResearch: false,
     compare: path.resolve("PTU"),
   });
   const indexOnly = parseCliOptions(["--install=LIVE", "--output=o.json", "--index-only", "--compare="]);

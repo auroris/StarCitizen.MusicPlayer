@@ -36,7 +36,7 @@ test("a worker startup failure drains active conversions before staged output is
         {},
         () => "",
         () => {},
-        startWorker,
+        { startWorker },
       );
     }),
     /startup failed/,
@@ -67,5 +67,58 @@ test("reused and recycled FLAC encoders preserve sample counts and PCM", async (
       flac.subarray(26, 42),
       createHash("md5").update(wav.subarray(44)).digest(),
     );
+  }
+});
+import { exportCatalog } from "../extractor/export.js";
+import { parseCliOptions } from "../extractor/cli-options.js";
+
+test("catalog exports retain playback files and only the requested reports", async (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "sc-catalog-test-"));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const source = "mods/JukeboxMusic/track.ogg";
+  const archive = {
+    folder: "PTU",
+    files: new Map([[source, { crc: 1, size: 4 }]]),
+    read: () => Buffer.from("OggS"),
+    descriptor: () => ({}),
+  };
+  for (const mode of ["default", "compare", "research"]) {
+    const out = path.join(parent, mode);
+    const args = ["--install", "PTU", "--output", out];
+    if (mode === "research") args.push("--keep-research");
+    const { keepResearch } = parseCliOptions(args);
+    await exportCatalog(archive, mode === "compare" ? archive : null, out, () => {}, keepResearch);
+    const manifest = JSON.parse(fs.readFileSync(path.join(out, "catalog.json")));
+    for (const field of ["events", "segments", "objects", "media", "gameSync"])
+      assert.ok(fs.existsSync(path.join(out, manifest[field])));
+    assert.equal(fs.readFileSync(path.join(out, manifest.standalone[0].audio), "utf8"), "OggS");
+    assert.equal(fs.existsSync(path.join(out, "gameplay-references.json")), mode === "research");
+    for (const [field, name] of [["assetDiff", "live-diff.json"], ["objectDiff", "bank-object-diff.json"]]) {
+      assert.equal(manifest[field], mode === "default" ? undefined : name);
+      assert.equal(fs.existsSync(path.join(out, name)), mode !== "default");
+    }
+  }
+});
+
+test("conversion keeps raw recordings and their catalog paths only on request", async (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "sc-wem-test-"));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  for (const keepResearch of [false, true]) {
+    const out = path.join(parent, String(keepResearch));
+    const original = path.join(out, "original", "1.wem");
+    fs.mkdirSync(path.dirname(original), { recursive: true });
+    fs.writeFileSync(original, "recording");
+    const media = {};
+    await convertRecordings(out, new Map([["1", { channels: 2 }]]), media, () => "", () => {}, {
+      keepResearch,
+      startWorker: async () => ({
+        request: ({ original, target }) => fs.copyFileSync(original, target),
+        close() {},
+      }),
+    });
+    assert.ok(fs.existsSync(path.join(out, media[1].audio)));
+    assert.equal(media[1].original, keepResearch ? "original/1.wem" : undefined);
+    assert.equal(fs.existsSync(original), keepResearch);
+    assert.equal(fs.existsSync(path.dirname(original)), keepResearch);
   }
 });

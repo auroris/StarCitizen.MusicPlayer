@@ -7,7 +7,7 @@ export async function convertRecordings(
   media,
   difference,
   report,
-  startWorker = audioWorker,
+  { keepResearch = false, startWorker = audioWorker } = {},
 ) {
   fs.mkdirSync(path.join(out, "audio"), { recursive: true });
   const jobs = recordings.entries();
@@ -25,10 +25,11 @@ export async function convertRecordings(
           original: path.join(out, original),
           target: path.join(out, audio),
         });
+        if (!keepResearch) fs.unlinkSync(path.join(out, original));
         media[id] = {
           ...media[id],
           samples: info.samples,
-          original,
+          ...(keepResearch && { original }),
           encoding: info.encoding ?? "Custom Vorbis",
           channelLayout: info.channelLayout,
           source: info.file,
@@ -54,4 +55,5 @@ export async function convertRecordings(
   if (failure) throw failure;
   const rejected = workers.find((result) => result.status === "rejected");
   if (rejected) throw rejected.reason;
+  if (!keepResearch && recordings.size) fs.rmdirSync(path.join(out, "original"));
 }
