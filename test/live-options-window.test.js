@@ -1,0 +1,98 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createOptionsWindow } from "../public/live-options.js";
+import { withFakeDom } from "./helpers/fake-dom.js";
+import { memoryStorage } from "./helpers/memory-storage.js";
+
+const STORE = "sc-music.where-next";
+const snapshot = {
+  entries: [{
+    id: "e1",
+    name: "Calm",
+    state: "current",
+    selected: null,
+    options: [
+      { id: "cont", label: "Continue" },
+      { id: "G=B", label: "Combat", music: "Battle", kind: "input", needs: [{ name: "Mode", valueName: "Combat" }] },
+    ],
+  }],
+};
+const keep = (w) => w.element.querySelector('input[type="checkbox"]');
+const escape = (w, target = w.element) =>
+  w.element.dispatch("keydown", { key: "Escape", target });
+
+test("the Where next window remembers Keep open and timing through its storage", () =>
+  withFakeDom(() => {
+    const storage = memoryStorage({ [STORE]: JSON.stringify({ keep: true, when: "last" }) });
+    const w = createOptionsWindow({ onChoose() {} }, { storage });
+    assert.equal(keep(w).checked, true);
+    assert.equal(w.when, "last");
+    keep(w).checked = false;
+    keep(w).onchange();
+    assert.deepEqual(JSON.parse(storage.map.get(STORE)), { keep: false, when: "last" });
+    const fresh = createOptionsWindow({ onChoose() {} }, { storage: memoryStorage() });
+    assert.equal(keep(fresh).checked, false);
+    assert.equal(fresh.when, "soon");
+    const broken = createOptionsWindow({ onChoose() {} }, {
+      storage: { getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); } },
+    });
+    assert.doesNotThrow(() => keep(broken).onchange(), "storage errors are swallowed");
+    assert.equal(createOptionsWindow({}).when, "soon", "no storage outside a browser window");
+  }));
+
+test("Escape clears the filter first, then closes the window", () =>
+  withFakeDom(() => {
+    const w = createOptionsWindow({ onChoose() {} }, { storage: memoryStorage() });
+    w.update(snapshot);
+    w.show();
+    assert.equal(w.open, true);
+    assert.equal(w.element.querySelector(".where-next-from").textContent, "from #1 · Calm");
+    const filter = w.element.querySelector(".where-next-filter");
+    filter.value = "battle";
+    filter.oninput();
+    const ev = escape(w, filter);
+    assert.equal(w.open, true, "the first Escape empties the filter");
+    assert.equal(filter.value, "");
+    assert.ok(ev.stopPropagation);
+    escape(w);
+    assert.equal(w.open, false);
+    escape(w);
+    assert.equal(w.open, false);
+  }));
+
+test("a pick closes the window unless Keep open is ticked", () =>
+  withFakeDom(() => {
+    const picks = [];
+    const storage = memoryStorage();
+    const w = createOptionsWindow({ onChoose: (...a) => picks.push(a) }, { storage });
+    w.update(snapshot);
+    w.show();
+    const option = () => w.element.querySelector(".where-next-option");
+    assert.equal(option().querySelector("strong").textContent, "Battle");
+    assert.equal(option().querySelector(".where-next-needs").textContent, "Mode: Combat");
+    option().onclick();
+    assert.deepEqual(picks, [[0, "G=B", "soon"]]);
+    assert.equal(w.open, false);
+
+    keep(w).checked = true;
+    keep(w).onchange();
+    w.show();
+    option().onclick();
+    assert.equal(w.open, true, "kept open after a pick");
+    assert.equal(JSON.parse(storage.map.get(STORE)).keep, true);
+    const reopened = createOptionsWindow({ onChoose() {} }, { storage });
+    assert.equal(keep(reopened).checked, true, "Keep open persists");
+  }));
+
+test("dragging starts on the window's head but not on its buttons", () =>
+  withFakeDom(() => {
+    const w = createOptionsWindow({}, { storage: memoryStorage() });
+    const head = w.element.querySelector(".where-next-head");
+    const close = head.querySelector(".where-next-close");
+    head.dispatch("pointerdown", { button: 0, target: close });
+    assert.equal(head.listeners.pointermove, undefined, "a button press is no drag");
+    head.dispatch("pointerdown", { button: 0, target: head, clientX: 0, clientY: 0 });
+    assert.equal(head.listeners.pointermove.length, 1);
+    head.dispatch("pointerup", {});
+    assert.equal(head.listeners.pointermove.length, 0, "released on pointerup");
+  }));

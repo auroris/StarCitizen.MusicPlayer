@@ -18,9 +18,17 @@ const { loadWindowState, saveWindowState } = require("./window-state.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
 const { pathToFileURL } = require("node:url");
+const { NOSNIFF } = require("./http-policy.cjs");
+const {
+  APP_ORIGIN,
+  resolveAppRequest,
+  statusForError,
+  isAppUrl,
+  isAppFrame,
+} = require("./app-routes.cjs");
 
 const root = path.resolve(__dirname, ".."),
-  origin = "scmusic://player";
+  origin = APP_ORIGIN;
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "scmusic",
@@ -46,13 +54,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 function handle(name, fn) {
   ipcMain.handle(name, (event, ...args) => {
-    if (
-      !window ||
-      window.isDestroyed() ||
-      event.senderFrame !== window.webContents.mainFrame ||
-      !event.senderFrame.url.startsWith(origin + "/")
-    )
-      throw Error("Invalid app frame");
+    if (!isAppFrame(window, event.senderFrame, origin)) throw Error("Invalid app frame");
     return fn(...args);
   });
 }
@@ -92,40 +94,20 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
   protocol.handle("scmusic", async (req) => {
     try {
-      const u = new URL(req.url);
-      if (u.host !== "player") return new Response(null, { status: 404 });
-      if (u.pathname.startsWith("/data/"))
-        return await audioService.audio(req, decodeURIComponent(u.pathname.slice(6)));
-      const file = u.pathname.slice(1) || "index.html";
-      if (
-        file !== "music-engine-defaults.json" &&
-        !/^(?:[\w-]+\.(?:html|js|css)|ui\/[\w-]+\.js|encoder\/ffmpeg-core\.(?:wasm|js))$/.test(
-          file,
-        )
-      )
-        return new Response(null, { status: 404 });
-      const target = file.startsWith("encoder/")
-        ? path.join(
-            root,
-            "node_modules/@ffmpeg/core/dist/umd",
-            path.basename(file),
-          )
-        : path.join(root, "public", file);
-      await fs.access(target);
-      const resource = await net.fetch(pathToFileURL(target).href);
+      const route = resolveAppRequest(req.url, root);
+      if (route.status) return new Response(null, { status: route.status });
+      if (route.kind === "audio") return await audioService.audio(req, route.name);
+      await fs.access(route.target);
+      const resource = await net.fetch(pathToFileURL(route.target).href);
       const headers = new Headers(resource.headers);
-      const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm" };
-      headers.set("Content-Type", mime[path.extname(file)]);
-      headers.set("Content-Security-Policy", file === "encode-worker.js"
-        ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
-        : "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+      headers.set("Content-Type", route.contentType);
+      headers.set("Content-Security-Policy", route.csp);
+      for (const [name, value] of Object.entries(NOSNIFF)) headers.set(name, value);
       return new Response(resource.body, { status: resource.status, headers });
     } catch (e) {
-      if (e instanceof URIError) return new Response(null, { status: 400 });
-      if (e.code === "ENOENT" || e.code === "ENOTDIR")
-        return new Response(null, { status: 404 });
-      console.error(e);
-      return new Response(null, { status: 500 });
+      const status = statusForError(e);
+      if (status === 500) console.error(e);
+      return new Response(null, { status });
     }
   });
   const savedWindow = await loadWindowState(
@@ -176,10 +158,10 @@ app.whenReady().then(async () => {
   if (process.platform !== "darwin") window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(origin + "/")) event.preventDefault();
+    if (!isAppUrl(url, origin)) event.preventDefault();
   });
   window.webContents.on("will-redirect", (event, url) => {
-    if (!url.startsWith(origin + "/")) event.preventDefault();
+    if (!isAppUrl(url, origin)) event.preventDefault();
   });
   window.webContents.on("will-attach-webview", event => event.preventDefault());
   await window.loadURL(origin + "/").catch(error => {

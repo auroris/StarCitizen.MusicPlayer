@@ -87,7 +87,8 @@ export class Schedule {
 // A way on (an option of entry `e`) as the command that takes it.
 export const pickCommand = (e, id) => ({
   type: "setGameSync",
-  groups: Object.fromEntries(e.choices.get(id).changes),
+  ...(e.choices.get(id).inputs ?? { groups: Object.fromEntries(e.choices.get(id).changes) }),
+  ...(e.choices.get(id).file && { playlistPick: e.choices.get(id).file }),
   by: "pick",
   entry: e.index,
   option: id,
@@ -97,10 +98,16 @@ export const pickCommand = (e, id) => ({
 // The transition a change made at t would plan on the music lane `root`
 // (where it is heard: `boundary`), or null when it plans none.
 export function planOf(tl, root, command, t) {
-  return (
-    tl.preview([{ ...command, at: t }], { until: t + 1 }).notes.findLast((x) => x.kind === "transitionPlanned" && x.root === root && x.at === t) ??
-    null
-  );
+  const commands = [{ ...command, at: t }];
+  const preview = tl.preview(commands, { until: t + 1 });
+  const planned = n => n.kind === "transitionPlanned" && n.root === root;
+  const immediate = preview.notes.findLast(n => planned(n) && n.at === t);
+  if (immediate || !command.parameters) return immediate ?? null;
+  // A slider can plan the transition when its glide crosses a switch threshold.
+  const ends = Object.keys(command.parameters).map(id => preview.sync?.glides?.[id]?.end ?? t);
+  const until = Math.max(t, ...ends);
+  if (until <= t) return null;
+  return tl.preview(commands, { until, stop: n => planned(n) && n.at > t }).notes.find(n => planned(n) && n.at > t) ?? null;
 }
 
 // A timing search previews one command against one unchanged timeline.

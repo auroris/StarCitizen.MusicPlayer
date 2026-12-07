@@ -11,55 +11,7 @@ import { matchingCues, filterSharedCues } from "../public/other-cues.js";
 import { isMixDirty, resetDraft } from "../public/mix-state.js";
 import { Player } from "../public/engine.js";
 import { renderMixBar } from "../public/variation-view.js";
-
-// Just enough DOM for renderMixBar.
-class FakeNode {
-  constructor(tag) {
-    this.tagName = tag.toUpperCase();
-    this.children = [];
-    this.dataset = {};
-    this.attrs = {};
-    this.className = "";
-    this.ownText = "";
-  }
-  get classList() {
-    const node = this;
-    const list = () => node.className.split(/\s+/).filter(Boolean);
-    const set = (c, on) => {
-      const rest = list().filter((x) => x !== c);
-      node.className = (on ? [...rest, c] : rest).join(" ");
-    };
-    return {
-      contains: (c) => list().includes(c),
-      add: (c) => set(c, true),
-      remove: (c) => set(c, false),
-      toggle: (c, on = !list().includes(c)) => (set(c, on), on),
-    };
-  }
-  get textContent() {
-    return this.ownText + this.children.map((c) => c.textContent).join("");
-  }
-  set textContent(text) {
-    this.ownText = String(text);
-    this.children = [];
-  }
-  setAttribute(name, value) {
-    this.attrs[name] = String(value);
-  }
-  getAttribute(name) {
-    return this.attrs[name] ?? null;
-  }
-  append(...nodes) {
-    this.children.push(...nodes);
-  }
-  findAll(test, out = []) {
-    for (const c of this.children) {
-      if (test(c)) out.push(c);
-      c.findAll(test, out);
-    }
-    return out;
-  }
-}
+import { withFakeDom } from "./helpers/fake-dom.js";
 
 test("describeVariations and filterVariations handle large variation sets cleanly", () => {
   const choices = Array.from({ length: 840 }, (_, i) => "seg-" + (i + 1));
@@ -124,13 +76,8 @@ test("describeVariations and filterVariations handle large variation sets cleanl
   assert.ok(longest[0].durationMs >= longest[1].durationMs);
 });
 
-test("deleting an unlinked mix takes two clicks, like a linked one", async () => {
-  const saved = globalThis.document;
-  globalThis.document = {
-    createElement: (tag) => new FakeNode(tag),
-    querySelector: () => null,
-  };
-  try {
+test("deleting an unlinked mix takes two clicks, like a linked one", () =>
+  withFakeDom(async () => {
     const deleted = [];
     const mix = { levels: {}, takes: {}, mutes: [], master: 0 };
     const bar = renderMixBar({
@@ -160,10 +107,7 @@ test("deleting an unlinked mix takes two clicks, like a linked one", async () =>
     assert.equal(del.textContent, "Sure?");
     await del.onclick();
     assert.deepEqual(deleted, ["r1"]);
-  } finally {
-    globalThis.document = saved;
-  }
-});
+  }));
 
 test("adjacentVariation wraps around and randomVariation avoids repeating current", () => {
   const choices = ["a", "b", "c"];

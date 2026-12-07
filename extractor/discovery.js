@@ -3,12 +3,21 @@ import { isCryXml } from "./cryxml.js";
 import path from "node:path";
 import { xml, serialize } from "./xml.js";
 import { musicPath } from "./archive.js";
+import { wwiseId as hash } from "./fnv.js";
 const stem = (p) => path.posix.parse(p).name;
-function hash(s) {
-  let h = 2166136261;
-  for (const b of Buffer.from(s.toLowerCase())) h = Math.imul(h, 16777619) ^ b;
-  return String(h >>> 0);
-}
+// Banks, XML and OGG files with a music path, or named "init", are export sources.
+export const isSelectedSource = (file) =>
+  /\.(bnk|xml|ogg)$/i.test(file) &&
+  (/music|(?:^|\/)(?:sc_)?mus_|jukebox|soundtrack/i.test(file) ||
+    stem(file).toLowerCase() === "init");
+export const standaloneTrack = (file) =>
+  file.endsWith(".ogg") && file.startsWith("mods/JukeboxMusic/")
+    ? { id: stem(file), name: stem(file), audio: "sources/" + file, source: file }
+    : null;
+// Triggers name banks either by file name or relative to the Wwise folder.
+export const referencedBank = (file, names) =>
+  names.has(path.posix.basename(file).toLowerCase()) ||
+  names.has(file.toLowerCase().replace(/^data\/sounds\/wwise\//, ""));
 export function discover(archive, artifacts) {
   const paths = [...archive.files.keys()].filter(musicPath),
     sourcePaths = new Set(),
@@ -37,10 +46,7 @@ export function discover(archive, artifacts) {
   let externalRecordings = 0;
   for (const file of paths) {
     const lower = file.toLowerCase();
-    const selected =
-      /\.(bnk|xml|ogg)$/i.test(file) &&
-      (/music|(?:^|\/)(?:sc_)?mus_|jukebox|soundtrack/i.test(file) ||
-        stem(file).toLowerCase() === "init");
+    const selected = isSelectedSource(file);
     if (selected) sourcePaths.add(file);
     if (lower.endsWith(".wem")) {
       externalRecordings++;
@@ -52,14 +58,8 @@ export function discover(archive, artifacts) {
       bankFiles.push(file);
       continue;
     }
-    if (file.endsWith(".ogg") && file.startsWith("mods/JukeboxMusic/")) {
-      standalone.push({
-        id: stem(file),
-        name: stem(file),
-        audio: "sources/" + file,
-        source: file,
-      });
-    }
+    const track = standaloneTrack(file);
+    if (track) standalone.push(track);
     if (!lower.endsWith(".xml") || (!selected && !lower.includes("/gameaudio/")))
       continue;
     const bytes = archive.read(file),
@@ -106,8 +106,7 @@ export function discover(archive, artifacts) {
   extra.filter((e) => !e.file.toLowerCase().includes("dxhm")).forEach(bind);
   artifacts?.triggers(extra);
   for (const file of bankFiles)
-    if (extraBanks.has(path.posix.basename(file).toLowerCase()) ||
-        extraBanks.has(file.toLowerCase().replace(/^data\/sounds\/wwise\//, ""))) {
+    if (referencedBank(file, extraBanks)) {
       banks.add(file);
       sourcePaths.add(file);
     }

@@ -1,4 +1,5 @@
-import { el, button } from "./ui.js";
+import { el, button, setText, toggle } from "./ui.js";
+import { prefs } from "./prefs.js";
 
 // Music Logic's "Where next" window: every place the music can go from the
 // piece it belongs to, as the decisions ahead allow, ranked the way the
@@ -67,38 +68,30 @@ export function clampTo(x, y, width, height, viewWidth, viewHeight, margin = 8) 
 
 // ── The window ─────────────────────────────────────────────────────────
 
-const toggle = (node, cls, on) => {
-  if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
-};
-const setText = (node, value) => {
-  if (node.textContent !== value) node.textContent = value;
-};
-
-function remembered() {
-  if (typeof window === "undefined") return {};
+// Outside a browser window nothing is remembered unless a storage is given.
+const defaultStorage = () => {
+  if (typeof window === "undefined") return null;
   try {
-    return JSON.parse(localStorage.getItem(STORE) || "{}") ?? {};
+    return globalThis.localStorage ?? null;
   } catch {
-    return {};
+    return null;
   }
-}
+};
 
 // handlers: onChoose(index, optionId), onPoint(option | null) as the pointer
 // or focus moves over a row, so the view can show which inputs it would set.
-export function createOptionsWindow(handlers) {
-  const saved = remembered();
+// storage: where "Keep open", the timing and the position are remembered.
+export function createOptionsWindow(handlers, { storage = defaultStorage() } = {}) {
+  const store = prefs(storage);
+  const saved = store.getJSON(STORE, {});
   let snap = null,
     pinned = null,
     sig = null,
     rows = [],
     query = "",
     place = saved.x != null ? { x: saved.x, y: saved.y } : null;
-  const remember = () => {
-    if (typeof window === "undefined") return;
-    try {
-      localStorage.setItem(STORE, JSON.stringify({ keep: keep.checked, when: when(), ...place }));
-    } catch {}
-  };
+  const remember = () =>
+    store.setJSON(STORE, { keep: keep.checked, when: when(), ...place });
 
   const root = el("section", "", "where-next");
   root.setAttribute("role", "dialog");

@@ -150,24 +150,11 @@
 //   stingerScheduled {lane, root, voice, trigger, segment, host}
 //   count {what, total}   the session's `stats` counters, also in stats()
 import { SWITCH, applyEffects, eventEffects, resolve } from "./music-logic.js";
-import { authoredGlide, followSwitches, parameterValue, shape, syncAt } from "./wwise.js";
-import {
-  Catalog,
-  MUSIC,
-  PLAIN,
-  PLAYLIST,
-  RATE,
-  cueHash,
-  destinationRule,
-  fade,
-  fadePoints,
-  fromMs,
-  glideCrossing,
-  glideValue,
-  keyed,
-  sourceRule,
-  valueAt,
-} from "./music-engine-catalog.js";
+import { followSwitches, syncAt } from "./wwise.js";
+import { Catalog, MUSIC, PLAIN, PLAYLIST, RATE, destinationRule, fade, fromMs, keyed, sourceRule } from "./music-engine-catalog.js";
+import { entryPoint, syncPoint } from "./music-engine-sync.js";
+import { cut, fadeIn, tailFade } from "./music-engine-envelope.js";
+import { cloneSync, glide, glideSteps, nextSync, planChanges, sameEntries, stepGlides, syncChanged } from "./music-engine-gamesync.js";
 
 export {
   RATE,
@@ -184,12 +171,6 @@ const PASSES = 1000;
 const PREVIEW = 60 * RATE;
 
 const copy = (x) => (x === undefined ? undefined : structuredClone(x));
-const cloneSync = (s) => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });
-const sameEntries = (a = {}, b = {}) => {
-  const ka = Object.keys(a);
-  return ka.length === Object.keys(b).length && ka.every((k) => k in b && a[k] === b[k]);
-};
-const sameSync = (a, b) => sameEntries(a.groups, b.groups) && sameEntries(a.parameters, b.parameters);
 
 export class MusicEngine {
   constructor({ nodes, segments, media = {}, settings = {}, seed = 0, time = 0, catalog }) {
@@ -512,15 +493,12 @@ export class MusicEngine {
   // ── Game sync and events ─────────────────────────────────────────────────
   // `how`: per parameter, the transition it moves by ({transitionMs, curve,
   // bypass}); without one it moves by its authored interpolation.
-  setGameSync({ groups = {}, parameters = {} }, how = {}) {
-    const next = cloneSync(this.state.sync);
-    for (const [g, v] of Object.entries(groups ?? {}))
-      if (v == null || v === "") delete next.groups[g];
-      else next.groups[g] = String(v);
-    for (const [p, v] of Object.entries(parameters ?? {}))
-      if (v == null) delete next.parameters[p];
-      else next.parameters[p] = Number(v);
-    if (sameSync(next, this.state.sync) && !Object.keys(how).some(id => this.state.glides[id])) return;
+  setGameSync(change, how = {}) {
+    const selection = change.playlistPick;
+    const lane = selection && this.lane(selection.root);
+    if (lane) lane.playlistPick = selection;
+    const next = nextSync(this.state.sync, change);
+    if (!syncChanged(this.state.sync, next, this.state.glides, how)) return;
     this.changeSync(next, { type: "command" }, how);
   }
   // The game sync the music follows now: parameters still moving count at
@@ -531,19 +509,13 @@ export class MusicEngine {
   }
   // How a parameter goes from where it is now to `to`: along a transition's
   // curve, by its authored slew rate or filtering, or at once (null).
-  glide(id, to, { transitionMs, curve, bypass } = {}) {
-    const now = this.state.time,
-      g = this.state.glides[id],
-      from = g ? glideValue(g, now) : parameterValue(id, this.state.sync, this.settings);
-    if (from === to) return null;
-    const time = fromMs(transitionMs);
-    if (time > 0) return { from, to, start: now, end: now + time, curve: curve ?? "Linear" };
-    return authoredGlide(!bypass && this.settings.ramps?.[id], from, to, now, RATE);
+  glide(id, to, how = {}) {
+    const { time: now, sync, glides } = this.state;
+    return glide(id, to, how, { now, sync, glides, settings: this.settings });
   }
   // The times a glide changes a switch group it drives, then its end.
   glideSteps(id, g) {
-    const at = this.catalog.thresholds(id).map((x) => glideCrossing(g, x)).filter((t) => t != null && t < g.end);
-    return [...new Set([...at, g.end])].sort((a, b) => a - b);
+    return glideSteps(this.catalog.thresholds(id), g);
   }
   post(eventId, at, source) {
     const effects = eventEffects(eventId, this.nodes);
@@ -568,27 +540,16 @@ export class MusicEngine {
     const applied = applyEffects(s.sync, values, this.settings),
       next = { groups: applied.groups, parameters: applied.parameters },
       how = Object.fromEntries(values.filter((e) => e.kind === "parameter").map((e) => [e.id, e]));
-    if (!sameSync(next, s.sync) || Object.keys(how).some(id => s.glides[id])) this.changeSync(next, source, how);
+    if (syncChanged(s.sync, next, s.glides, how)) this.changeSync(next, source, how);
     // A lane started (perhaps in place of one stopped) resolves at once.
     else if (s.lanes.some((l) => l.unresolved)) this.reresolve();
   }
   changeSync(next, source, how = {}) {
-    const before = this.state.sync,
-      glides = this.state.glides,
-      changes = [];
-    for (const [type, key] of [["group", "groups"], ["parameter", "parameters"]])
-      for (const id of new Set([...Object.keys(before[key]), ...Object.keys(next[key]), ...(type === "parameter" ? Object.keys(how) : [])]))
-        if (before[key][id] !== next[key][id] || (type === "parameter" && glides[id] && Object.hasOwn(how, id))) {
-          const change = { type, id, before: before[key][id] ?? null, after: next[key][id] ?? null };
-          if (type === "parameter") {
-            const g = this.glide(id, parameterValue(id, next, this.settings), how[id]);
-            if (g) {
-              glides[id] = { ...g, steps: this.glideSteps(id, g) };
-              change.glide = g;
-            } else delete glides[id];
-          }
-          changes.push(change);
-        }
+    const changes = planChanges(this.state.sync, next, this.state.glides, how, {
+      now: this.state.time,
+      settings: this.settings,
+      thresholds: (id) => this.catalog.thresholds(id),
+    });
     this.state.sync = next;
     this.notify("gameSyncChanged", { changes, source });
     this.refreshTakes();
@@ -676,9 +637,7 @@ export class MusicEngine {
     for (const id of lane.items) {
       const v = this.voice(id);
       if (T > 0 && v.committed && !v.silent && v.start <= now && v.stopAt > now) {
-        const points = v.points.filter(([at]) => at < now);
-        fadePoints(points, now, T, valueAt(v.points, now), 0, fade.curve ?? "Linear", shape);
-        Object.assign(v, { points, stopAt: Math.min(v.stopAt, now + T), cues: [], then: null });
+        Object.assign(v, { ...tailFade(v, now, T, fade.curve), cues: [], then: null });
         this.state.tails.push(id);
         until = Math.max(until, v.stopAt);
       } else this.removeVoice(id);
@@ -766,8 +725,11 @@ export class MusicEngine {
   // nothing, sitting in `owner`): the rule, the first piece and its takes,
   // the transition segment.
   foresee(lane, from, target, owner) {
-    const probe = this.newCursor(lane, target),
-      probeFirst = this.catalog.playlist(probe.spec, (k) => this.rng(k)).next(),
+    const selection = lane.playlistPick?.target === target ? lane.playlistPick : null;
+    if (selection) delete lane.playlistPick;
+    const probe = this.newCursor(lane, target);
+    if (selection) probe.spec.draws = selection.draws;
+    const probeFirst = this.catalog.playlist(probe.spec, (k) => this.rng(k)).next(),
       probeDest = this.catalog.has(probeFirst) ? probeFirst : null;
     const w = { probeFirst, probeDest };
     if (!probeDest) return w;
@@ -777,6 +739,7 @@ export class MusicEngine {
     if (b && b.jumpType !== "StartOfPlaylist" && b.jumpType !== "SpecificItem") this.count(b.jumpType + " jump");
     const missing = this.state.stats["jump target missing"];
     w.cursor = this.newCursor(lane, target, jump);
+    if (selection) Object.assign(w.cursor.spec, { draws: selection.draws, jumpDraws: selection.jumpDraws });
     w.jumpMissing = this.state.stats["jump target missing"] !== missing;
     const first = this.draw(w.cursor);
     w.dest = this.catalog.has(first) ? first : probeDest;
@@ -878,41 +841,10 @@ export class MusicEngine {
     return p.startAt - (silent ? 0 : LEAD);
   }
   // The first point at or after `earliest` where the rule lets the music
-  // leave: searched in the current piece, then in the one queued after it.
+  // leave: searched in the current piece, then in the one queued after it
+  // (music-engine-sync.js).
   syncPoint(lane, p, earliest, candidates = [this.voice(lane.cur), this.voice(lane.next)]) {
-    if (p.sync === "Immediate") return { at: earliest, item: null, cue: null, fallback: false };
-    for (const item of candidates) {
-      if (!item || item.kind === "bridge") continue;
-      const s = this.catalog.segment(item.segment),
-        barAt = item.origin + s.entry,
-        lo = Math.max(earliest, item.entryAt),
-        hi = Math.min(item.exitAt, item.stopAt);
-      if (lo > hi) continue;
-      const marks = s.marks.map((m) => ({ name: m.name, at: item.origin + m.at }));
-      let at = null,
-        cue = null;
-      if (p.sync === "NextBeat" || p.sync === "NextBar" || p.sync === "NextGrid")
-        at = this.catalog.gridPoint(item.segment, p.sync, barAt, lo);
-      else if (p.sync === "NextMarker") {
-        // Any cue; a name filter leaves only the custom cues it matches.
-        const options = [
-          ...(p.filter ? [] : [{ at: barAt, cue: null }, { at: item.exitAt, cue: null }]),
-          ...marks.filter((m) => !p.filter || cueHash(m.name) === p.filter).map((m) => ({ at: m.at, cue: m })),
-        ].filter((o) => o.at >= lo);
-        const first = options.sort((x, y) => x.at - y.at || !x.cue - !y.cue)[0];
-        ((at = first?.at ?? null), (cue = first?.cue ?? null));
-      } else if (p.sync === "EntryMarker") at = barAt >= lo ? barAt : null;
-      else if (p.sync === "NextUserMarker") {
-        cue = marks.find((m) => m.at >= lo && (!p.filter || cueHash(m.name) === p.filter)) ?? null;
-        at = cue?.at ?? null;
-      } else at = item.exitAt >= lo ? item.exitAt : null;
-      if (at != null && at <= hi) return { at, item: item.id, cue, fallback: false };
-    }
-    const next = this.voice(lane.next),
-      last = next?.kind === "segment" ? next : this.voice(lane.cur);
-    if (last && Math.min(last.exitAt, last.stopAt) >= earliest)
-      return { at: Math.min(last.exitAt, last.stopAt), item: last.id, cue: null, fallback: true };
-    return { at: earliest, item: null, cue: null, fallback: true };
+    return syncPoint(this.catalog, p, earliest, candidates, { cur: this.voice(lane.cur), next: this.voice(lane.next) });
   }
   // Places the new pieces of a planned change around its boundary.
   layout(lane, p) {
@@ -967,76 +899,28 @@ export class MusicEngine {
     for (const id of p.items) this.voice(id).planned = true;
     p.startAt = Math.min(sourceStart, ...p.items.map((id) => this.voice(id).start));
   }
-  // Where a destination is entered, per the rule's destination side: the
-  // segment position `at` that lands on the anchor, with the part before it
-  // (pre) or not. "Same time" needs the source piece and the boundary;
-  // "match source cue name" narrows a random cue to the source cue's name.
+  // Where a destination is entered, per the rule's destination side
+  // (music-engine-sync.js); a random cue draws from "m|root|key|dest".
   entryPoint(lane, dest, b, { key, source = null, boundary, cue = null }) {
-    const s = this.catalog.segment(dest),
-      type = b.entry,
-      custom = s.marks.filter((m) => m.at < s.exit);
-    let at = s.entry,
-      pre = b.preEntry,
-      fallback = false;
-    if (type === "LastExitTime") {
-      const position = lane.lastExits[dest];
-      if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
-    } else if (type === "SameTime") {
-      const position = source ? boundary - source.origin : null;
-      if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
-      else if (position != null) this.count("same time past exit");
-    } else if (type === "RandomMarker" || type === "RandomUserMarker") {
-      const named = b.matchCue && cue ? custom.filter((m) => m.name === cue.name) : [];
-      const options = named.length
-        ? named
-        : [
-            ...(type === "RandomMarker" ? [{ at: s.entry }] : []),
-            ...custom.filter((m) => !b.filter || cueHash(m.name) === b.filter),
-          ];
-      if (options.length) {
-        const random = this.rng("m|" + lane.root + "|" + key + "|" + dest);
-        at = options[Math.floor(random() * options.length)].at;
-        pre = false;
-      } else this.count("random marker missing");
-    } else if (type !== "EntryMarker") {
-      fallback = true;
-      this.count(type + " entry");
-    }
-    return { at, pre, fallback };
+    return entryPoint(this.catalog, dest, b, {
+      rng: (k) => this.rng(k),
+      root: lane.root,
+      key,
+      lastExits: lane.lastExits,
+      source,
+      boundary,
+      cue,
+      count: (what) => this.count(what),
+    });
   }
+  // Fades and cuts: music-engine-envelope.js.
   fadeIn(item, anchor, params) {
-    const T = params?.time;
-    if (!(T > 0)) return;
-    const from = anchor + params.offset;
-    if (from + T <= item.start) return;
-    const points = [];
-    fadePoints(points, from, T, 0, 1, params.curve, shape);
-    item.points = from >= item.start ? [[item.start, 0, true], ...points] :
-      [[item.start, valueAt(points, item.start), true], ...points.filter(([t]) => t > item.start)];
+    fadeIn(item, anchor, params);
   }
   // Ends an item at `B` the way the rule's source side says: a fade, a cut at
   // the sync point, or the rest of the piece after its exit cue.
   cut(item, B, params, atExit) {
-    const T = params.time,
-      keep = (t) => item.points.filter(([at]) => at < t);
-    let stop;
-    if (T > 0) {
-      // A source offset places the end of the fade relative to the sync point.
-      const end = B + params.offset,
-        from = end - T;
-      stop = Math.min(item.endAt, end);
-      if (from >= item.stopAt) return;
-      item.fadeOutAt = from;
-      const points = keep(from);
-      fadePoints(points, from, T, valueAt(item.points, from), 0, params.curve, shape);
-      item.points = from >= item.start ? points :
-        [[item.start, valueAt(points, item.start), true], ...points.filter(([t]) => t > item.start)];
-    } else {
-      stop = params.postExit && atExit ? item.endAt : B;
-      if (stop >= item.stopAt) return;
-      item.points = [...keep(stop), [stop, 0, true]];
-    }
-    item.stopAt = Math.max(item.start, Math.min(item.stopAt, stop));
+    cut(item, B, params, atExit);
   }
   commitPending(lane, p) {
     const B = p.boundary.at,
@@ -1159,12 +1043,7 @@ export class MusicEngine {
       this.apply([effect], { type: "delayed", event });
     }
     // A moving parameter crossing a switch threshold, or arriving.
-    let moved = false;
-    for (const [id, g] of Object.entries(s.glides)) {
-      while (g.steps.length && g.steps[0] <= now) ((moved = true), g.steps.shift());
-      if (!g.steps.length) delete s.glides[id];
-    }
-    if (moved) {
+    if (stepGlides(s.glides, now)) {
       this.refreshTakes();
       this.reresolve();
     }

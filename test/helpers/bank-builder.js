@@ -1,0 +1,235 @@
+// Writes Wwise v154 bank bytes in the order extractor/bank-*.js reads them,
+// so a test can describe one HIRC object without offset arithmetic. Block
+// helpers return Buffers; BankWriter chains primitives and raw blocks.
+export class BankWriter {
+  constructor() {
+    this.parts = [];
+  }
+  put(size, write) {
+    const b = Buffer.alloc(size);
+    write(b);
+    this.parts.push(b);
+    return this;
+  }
+  u8(v) {
+    return this.put(1, (b) => b.writeUInt8(v));
+  }
+  u16(v) {
+    return this.put(2, (b) => b.writeUInt16LE(v));
+  }
+  s16(v) {
+    return this.put(2, (b) => b.writeInt16LE(v));
+  }
+  u32(v) {
+    return this.put(4, (b) => b.writeUInt32LE(v >>> 0));
+  }
+  s32(v) {
+    return this.put(4, (b) => b.writeInt32LE(v));
+  }
+  f32(v) {
+    return this.put(4, (b) => b.writeFloatLE(v));
+  }
+  d64(v) {
+    return this.put(8, (b) => b.writeDoubleLE(v));
+  }
+  // Big-endian 7-bit groups, high bit set on every byte but the last.
+  vari(v) {
+    const out = [v % 128];
+    for (v = Math.floor(v / 128); v > 0; v = Math.floor(v / 128))
+      out.unshift((v % 128) | 128);
+    this.parts.push(Buffer.from(out));
+    return this;
+  }
+  // -1 is written as 0xffffffff, which Reader.id() reads back as "-1".
+  id(v) {
+    return this.u32(+v === -1 ? 0xffffffff : +v);
+  }
+  str(v) {
+    this.parts.push(Buffer.from(v + "\0", "utf8"));
+    return this;
+  }
+  zeros(n) {
+    this.parts.push(Buffer.alloc(n));
+    return this;
+  }
+  raw(...bufs) {
+    this.parts.push(...bufs);
+    return this;
+  }
+  // A typed value: a number is f32, [kind, v] picks the writer.
+  value(v) {
+    return Array.isArray(v) ? this[v[0]](v[1]) : this.f32(v);
+  }
+  build() {
+    return Buffer.concat(this.parts);
+  }
+}
+export const w = () => new BankWriter();
+
+// Property bundle: [[propId, value]], value as for BankWriter.value.
+export function props(entries = []) {
+  const out = w().u8(entries.length);
+  for (const [id] of entries) out.u8(id);
+  for (const [, v] of entries) out.value(v);
+  return out.build();
+}
+// Ranged property bundle: [[propId, min, max]].
+export function rangeProps(entries = []) {
+  const out = w().u8(entries.length);
+  for (const [id] of entries) out.u8(id);
+  for (const [, min, max] of entries) out.value(min).value(max);
+  return out.build();
+}
+// State property bundle: u16 count and ids, f32 values.
+export function stateProps(entries = []) {
+  const out = w().u16(entries.length);
+  for (const [id] of entries) out.u16(id);
+  for (const [, v] of entries) out.f32(v);
+  return out.build();
+}
+// Graph points: [[from, to, interp]].
+export function graph(points = []) {
+  const out = w();
+  for (const [from, to, interp = 4] of points) out.f32(from).f32(to).u32(interp);
+  return out.build();
+}
+export function rtpcCurve({
+  rtpcId = 0, type = 0, accum = 0, param = 0, curveId = 0, scaling = 0, points = [],
+} = {}) {
+  return w().id(rtpcId).u8(type).u8(accum).vari(param).id(curveId).u8(scaling)
+    .u16(points.length).raw(graph(points)).build();
+}
+export function rtpc(curves = []) {
+  return w().u16(curves.length).raw(...curves.map(rtpcCurve)).build();
+}
+// State chunks: props are [[vari propId, u16 extra]] entries the parser skips;
+// groups are [{ id, sync, states: [{ id, props: [[paramId, f32]] }] }].
+export function states({ props: ids = [], groups = [] } = {}) {
+  const out = w().vari(ids.length);
+  for (const [id, extra = 0] of ids) out.vari(id).u16(extra);
+  out.vari(groups.length);
+  for (const g of groups) {
+    out.id(g.id).u8(g.sync ?? 0).vari(g.states.length);
+    for (const s of g.states) out.id(s.id).raw(stateProps(s.props));
+  }
+  return out.build();
+}
+// NodeBaseParams. With no options it is the 31-byte empty block.
+export function base({
+  fx = [], parent = 0, props: p = [], ranges = [], positioning, aux,
+  virtualQueue = 0, states: s, rtpc: curves = [],
+} = {}) {
+  const out = w().u8(0).u8(fx.length);
+  if (fx.length) out.u8(0).zeros(6 * fx.length);
+  out.u8(0).u8(0).u32(0).id(parent).u8(0).raw(props(p), rangeProps(ranges));
+  // positioning: { bits, paths: [count16, count20] } writes the 3D path block.
+  const bits = positioning?.bits ?? 0;
+  out.u8(bits);
+  if ((bits & 3) === 3) {
+    out.u8(0);
+    if ((bits >> 5) & 3) {
+      const [a = 0, b = 0] = positioning.paths ?? [];
+      out.zeros(5).u32(a).zeros(16 * a).u32(b).zeros(20 * b);
+    }
+  }
+  out.u8(aux ? 8 : 0);
+  if (aux) out.zeros(16);
+  out.zeros(5).u8(virtualQueue).zeros(4).raw(states(s), rtpc(curves));
+  return out.build();
+}
+export const emptyBase = base;
+export function children(ids = []) {
+  const out = w().u32(ids.length);
+  for (const id of ids) out.id(id);
+  return out.build();
+}
+// Media source; plugin types with low nibble 2 carry a sized parameter blob.
+export function source({ plugin = 0x00040001, media = 0, blob } = {}) {
+  const out = w().u32(plugin).u8(0).id(media).zeros(9);
+  if ((plugin & 15) === 2) out.u32(blob?.length ?? 0).raw(blob ?? Buffer.alloc(0));
+  return out.build();
+}
+export function fade({ time = 0, curve = 4, offset = 0 } = {}) {
+  return w().s32(time).u32(curve).s32(offset).build();
+}
+export function rule({
+  src = [], dst = [], srcFade, sync = 0, srcCue = 0, postExit = 0,
+  dstFade, dstCue = 0, jumpTo = 0, jumpType = 0, entry = 0, preEntry = 0,
+  matchCue = 0, object,
+} = {}) {
+  const out = w().u32(src.length);
+  for (const id of src) out.id(id);
+  out.u32(dst.length);
+  for (const id of dst) out.id(id);
+  out.raw(fade(srcFade)).u32(sync).u32(srcCue).u8(postExit);
+  out.raw(fade(dstFade)).u32(dstCue).id(jumpTo).u16(jumpType).u16(entry)
+    .u8(preEntry).u8(matchCue);
+  out.u8(object ? 1 : 0);
+  if (object)
+    out.id(object.segment ?? 0).raw(fade(object.fadeIn), fade(object.fadeOut))
+      .u8(object.preEntry ?? 0).u8(object.postExit ?? 0);
+  return out.build();
+}
+export function rules(list = []) {
+  return w().u32(list.length).raw(...list.map(rule)).build();
+}
+export function meter({
+  gridPeriod = 1000, gridOffset = 0, tempo = 120, beats = 4, beatValue = 4, flag = 0,
+} = {}) {
+  return w().d64(gridPeriod).d64(gridOffset).f32(tempo).u8(beats).u8(beatValue)
+    .u8(flag).build();
+}
+export function stinger({
+  trigger = 0, segment = 0, sync = 0, cue = 0, dontRepeat = 0, lookAhead = 0,
+} = {}) {
+  return w().id(trigger).id(segment).u32(sync).u32(cue).s32(dontRepeat)
+    .u32(lookAhead).build();
+}
+// The prefix every music node shares: flags, base, children, meter, stingers.
+export function musicNode({ base: b, children: c = [], meter: m, stingers = [] } = {}) {
+  return w().u8(0).raw(base(b), children(c), meter(m)).u32(stingers.length)
+    .raw(...stingers.map(stinger)).build();
+}
+// A playlist item and its children (option objects), depth first.
+export function playlistItem({
+  segment = 0, id = 0, rsType = 0, loop = 1, loopMin = 0, loopMax = 0,
+  weight = 50000, avoidRepeat = 0, useWeight = 0, shuffle = 0, children: kids = [],
+} = {}) {
+  return w().id(segment).id(id).u32(kids.length).id(rsType).s16(loop)
+    .s16(loopMin).s16(loopMax).u32(weight).u16(avoidRepeat).u8(useWeight)
+    .u8(shuffle).raw(...kids.map((kid) => playlistItem(kid))).build();
+}
+// What parseObject receives: the object id, then the body.
+export function payload(id, ...body) {
+  return w().id(id).raw(...body).build();
+}
+// A HIRC entry as stored in the chunk: type, size, id, body.
+export function hircObject(type, id, ...body) {
+  const p = payload(id, ...body);
+  return w().u8(type).u32(p.length).raw(p).build();
+}
+export function chunk(tag, data) {
+  const header = Buffer.alloc(8);
+  header.write(tag, "ascii");
+  header.writeUInt32LE(data.length, 4);
+  return Buffer.concat([header, data]);
+}
+// A soundbank: BKHD, optional STMG, DIDX/DATA for embedded media
+// ([[id, Buffer]]), then HIRC when objects (hircObject buffers) are given.
+export function bank({ version = 154, bankId = 0, settings, media = [], objects } = {}) {
+  const out = [chunk("BKHD", w().u32(version).u32(bankId).build())];
+  if (settings) out.push(chunk("STMG", settings));
+  if (media.length) {
+    const index = w(), data = [];
+    let offset = 0;
+    for (const [id, bytes] of media) {
+      index.u32(id).u32(offset).u32(bytes.length);
+      data.push(bytes);
+      offset += bytes.length;
+    }
+    out.push(chunk("DIDX", index.build()), chunk("DATA", Buffer.concat(data)));
+  }
+  if (objects)
+    out.push(chunk("HIRC", w().u32(objects.length).raw(...objects).build()));
+  return Buffer.concat(out);
+}

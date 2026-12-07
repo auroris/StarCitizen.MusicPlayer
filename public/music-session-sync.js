@@ -4,15 +4,26 @@
 // in simulation time): those are for the host's mix only.
 
 export const copySync = (s) => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });
+// Each value compared as JSON would be, in any key order.
+const sameEntries = (a, b) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 // The same values; a parameter still gliding to its value does not count.
-export const sameSync = (a, b) => JSON.stringify(copySync(a)) === JSON.stringify(copySync(b));
+export const sameSync = (a, b) => {
+  const x = copySync(a),
+    y = copySync(b);
+  return sameEntries(x.groups, y.groups) && sameEntries(x.parameters, y.parameters);
+};
+// A game sync with its glide times mapped through `time`.
+export function timedGlides(sync, time) {
+  if (!sync?.glides) return sync;
+  const glides = {};
+  for (const [id, g] of Object.entries(sync.glides)) glides[id] = { ...g, start: time(g.start), end: time(g.end) };
+  return { ...sync, glides };
+}
 // Engine sync for the host, its glides moved by `k` samples onto the
 // clock the host is given voices on.
 export function hostSync(sync, k) {
-  if (!sync?.glides) return sync;
-  const glides = {};
-  for (const [id, g] of Object.entries(sync.glides)) glides[id] = { ...g, start: g.start + k, end: g.end + k };
-  return { ...sync, glides };
+  return timedGlides(sync, (t) => t + k);
 }
 export const noChange = (d) => !Object.keys(d.groups).length && !Object.keys(d.parameters).length;
 

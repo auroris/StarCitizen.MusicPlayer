@@ -1,18 +1,13 @@
 import path from "node:path";
-import { crc32 } from "node:zlib";
 import { scanBank } from "./bank.js";
+import { fileDifference, bankSignatures, diffSignatures } from "./bank-diff.js";
+import { isMusicSuiteBank } from "./music-suite.js";
 import { buildCatalog } from "./catalog.js";
 import { json, exportArtifacts } from "./artifacts.js";
 import { musicRecords } from "./datacore.js";
 import { convertRecordings } from "./convert-recordings.js";
 function signatures(archive, file) {
-  const result = new Map();
-  if (archive.files.has(file))
-    scanBank(archive.read(file), {
-      onObject: (type, data) =>
-        result.set(String(data.readUInt32LE()), type + "/" + crc32(data)),
-    });
-  return result;
+  return archive.files.has(file) ? bankSignatures(archive.read(file), scanBank) : new Map();
 }
 function gameplay(archive, out) {
   const hits = [];
@@ -49,31 +44,13 @@ export async function exportCatalog(archive, other, out, report) {
     { artifacts: exportArtifacts(out), report },
   );
   const { media, events, segments, objects } = catalog;
-  function difference(file) {
-    if (!other) return "uncompared";
-    const a = archive.files.get(file),
-      b = other.files.get(file);
-    return !b
-      ? "added"
-      : a.crc === b.crc && a.size === b.size
-        ? "unchanged"
-        : "changed";
-  }
+  const difference = (file) => fileDifference(archive.files, other?.files, file);
   const diffs = {},
     objectDiff = {};
   for (const file of sourcePaths) {
     diffs[file] = difference(file);
-    if (other && /\/(?:MUS_|MXGS_|ENVP_Music|ENVA_Music).*\.bnk$/i.test(file)) {
-      const a = signatures(archive, file),
-        b = signatures(other, file);
-      objectDiff[file] = {
-        added: [...a.keys()].filter((id) => !b.has(id)).sort(),
-        removed: [...b.keys()].filter((id) => !a.has(id)).sort(),
-        changed: [...a.keys()]
-          .filter((id) => b.has(id) && a.get(id) !== b.get(id))
-          .sort(),
-      };
-    }
+    if (other && isMusicSuiteBank(file))
+      objectDiff[file] = diffSignatures(signatures(archive, file), signatures(other, file));
   }
   json(out, "live-diff.json", diffs);
   json(out, "bank-object-diff.json", objectDiff);

@@ -1,6 +1,6 @@
 const { createAudioCache } = require("./audio-cache.cjs");
 const fs = require("node:fs/promises");
-const { byteRange } = require("./byte-range.cjs");
+const { NOSNIFF, rangeResponse } = require("./http-policy.cjs");
 const os = require("node:os");
 const { identify } = require("./install.cjs");
 function createAudioService({
@@ -91,19 +91,19 @@ function createAudioService({
       bytes = await pending.get(key);
       if (source === install) cache.add(key, bytes);
     }
+    const range = rangeResponse(req.method, req.headers.get("range"), bytes.length);
+    if (range.status === 416)
+      return new Response(null, { status: 416, headers: { ...range.headers, ...NOSNIFF } });
     const headers = {
       "Content-Type": name.endsWith(".ogg") ? "audio/ogg" : "audio/wav",
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
+      ...NOSNIFF,
+      ...range.headers,
     };
-    const range = req.method === "GET" && byteRange(req.headers.get("range"), bytes.length);
-    if (range?.status === 416) return new Response(null, range);
-    const start = range?.start ?? 0, end = range?.end ?? bytes.length - 1;
-    Object.assign(headers, range?.headers);
-    headers["Content-Length"] = String(end - start + 1);
     return new Response(
-      req.method === "HEAD" ? null : bytes.subarray(start, end + 1),
-      { status: range ? 206 : 200, headers },
+      req.method === "HEAD" ? null : bytes.subarray(range.start, range.end + 1),
+      { status: range.status, headers },
     );
   }
   return {

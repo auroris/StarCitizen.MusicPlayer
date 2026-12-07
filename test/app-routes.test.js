@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import {
+  APP_ORIGIN,
+  resolveAppRequest,
+  statusForError,
+  isAppUrl,
+  isAppFrame,
+} from "../desktop/app-routes.cjs";
+import { APP_CSP, WORKER_CSP } from "../desktop/http-policy.cjs";
+
+const root = path.resolve("/app");
+const resolve = (p) => resolveAppRequest(APP_ORIGIN + p, root);
+const status = (p) => {
+  try {
+    return resolve(p).status ?? 200;
+  } catch (error) {
+    return statusForError(error);
+  }
+};
+
+test("app routes reject other hosts", () => {
+  assert.deepEqual(resolveAppRequest("scmusic://other/index.html", root), { status: 404 });
+  assert.deepEqual(resolveAppRequest("scmusic://player.evil/index.html", root), { status: 404 });
+});
+
+test("app routes send /data/ to the audio service with a decoded name", () => {
+  assert.deepEqual(resolve("/data/audio/a%20b.wav"), { kind: "audio", name: "audio/a b.wav" });
+  assert.deepEqual(resolve("/data/sources/x.ogg"), { kind: "audio", name: "sources/x.ogg" });
+  assert.throws(() => resolve("/data/%E0%A4%A"), URIError);
+  assert.equal(status("/data/%E0%A4%A"), 400);
+});
+
+test("app routes serve allowlisted public files", () => {
+  assert.deepEqual(resolve("/"), {
+    kind: "file",
+    target: path.join(root, "public", "index.html"),
+    file: "index.html",
+    contentType: "text/html",
+    csp: APP_CSP,
+  });
+  assert.equal(resolve("/ui/live-view.js").target, path.join(root, "public", "ui", "live-view.js"));
+  assert.equal(resolve("/ui/live-view.js").contentType, "text/javascript");
+  assert.equal(resolve("/style.css").contentType, "text/css");
+  assert.deepEqual(resolve("/music-engine-defaults.json"), {
+    kind: "file",
+    target: path.join(root, "public", "music-engine-defaults.json"),
+    file: "music-engine-defaults.json",
+    contentType: "application/json",
+    csp: APP_CSP,
+  });
+  assert.equal(resolve("/encode-worker.js").csp, WORKER_CSP);
+  assert.equal(resolve("/Encode-Worker.js").csp, WORKER_CSP);
+});
+
+test("app routes remap the encoder into the ffmpeg package", () => {
+  const wasm = resolve("/encoder/ffmpeg-core.wasm");
+  assert.equal(wasm.target, path.join(root, "node_modules/@ffmpeg/core/dist/umd", "ffmpeg-core.wasm"));
+  assert.equal(wasm.contentType, "application/wasm");
+  assert.equal(resolve("/encoder/ffmpeg-core.js").target, path.join(root, "node_modules/@ffmpeg/core/dist/umd", "ffmpeg-core.js"));
+  assert.equal(status("/encoder/other.js"), 404);
+  assert.equal(status("/encoder/ffmpeg-core.worker.js"), 404);
+});
+
+test("app routes reject traversal, nesting and unknown files", () => {
+  for (const p of [
+    "/../package.json",
+    "/ui/../../desktop/main.cjs",
+    "/%2e%2e/%2e%2e/package.json",
+    "/%2e%2e%2fpackage.json",
+    "/ui%2f..%2fx.js",
+    "/..%5cx.js",
+    "/ui/sub/x.js",
+    "/ui/x.css",
+    "/x.json",
+    "/x.wasm",
+    "/x.txt",
+    "/x",
+    "/.hidden.js",
+    "/a.b.js",
+  ])
+    assert.equal(status(p), 404, p);
+  // Dot segments resolve inside the URL parser, so this lands on public/x.js.
+  assert.equal(resolve("/ui/../x.js").target, path.join(root, "public", "x.js"));
+});
+
+test("statusForError maps errors to protocol statuses", () => {
+  assert.equal(statusForError(new URIError("bad")), 400);
+  assert.equal(statusForError(Object.assign(Error("x"), { code: "ENOENT" })), 404);
+  assert.equal(statusForError(Object.assign(Error("x"), { code: "ENOTDIR" })), 404);
+  assert.equal(statusForError(Object.assign(Error("x"), { code: "EACCES" })), 500);
+  assert.equal(statusForError(Error("x")), 500);
+  assert.equal(statusForError(undefined), 500);
+  assert.equal(status("not a url"), 500);
+});
+
+test("isAppUrl requires the origin followed by a path", () => {
+  assert.equal(isAppUrl("scmusic://player/"), true);
+  assert.equal(isAppUrl("scmusic://player/index.html"), true);
+  assert.equal(isAppUrl("scmusic://player"), false);
+  assert.equal(isAppUrl("scmusic://player.evil/"), false);
+  assert.equal(isAppUrl("scmusic://playerx/"), false);
+  assert.equal(isAppUrl("https://example.com/"), false);
+  assert.equal(isAppUrl(undefined), false);
+  assert.equal(isAppUrl("http://a/x", "http://a"), true);
+});
+
+test("isAppFrame accepts only the live main frame on the app origin", () => {
+  const mainFrame = { url: "scmusic://player/" };
+  const window = { destroyed: false, isDestroyed() { return this.destroyed; }, webContents: { mainFrame } };
+  assert.equal(isAppFrame(window, mainFrame), true);
+  assert.equal(isAppFrame(null, mainFrame), false);
+  assert.equal(isAppFrame(window, { url: "scmusic://player/" }), false);
+  assert.equal(isAppFrame(window, null), false);
+  mainFrame.url = "https://example.com/";
+  assert.equal(isAppFrame(window, mainFrame), false);
+  mainFrame.url = "scmusic://player/index.html";
+  window.destroyed = true;
+  assert.equal(isAppFrame(window, mainFrame), false);
+});

@@ -170,6 +170,12 @@ export class Record {
     if (e.rankedFor !== key) {
       e.rankedFor = key;
       e.shortlist = this.shortlist(e.index, e.segmentId, sync);
+      // Earlier logs record a playlist pick without a file-specific draw.
+      for (const c of e.shortlist) {
+        if (!c.file) continue;
+        const id = c.id.slice(0, c.id.lastIndexOf("/"));
+        e.choices.set(id, { ...c, id, file: undefined });
+      }
       for (const c of e.shortlist) e.choices.set(c.id, c);
       e.points = null;
     }
@@ -179,11 +185,13 @@ export class Record {
       ...(outro ? [{ id: FINISH, kind: "own", label: "Finish", detail: "" }] : []),
       ...(taken ? [taken, ...e.shortlist] : e.shortlist).map((c) => {
         const needs = c.changes.map(([g, x]) => ({ group: g, name: groupName(g, s.settings), value: x, valueName: valueName(x, g, s.settings) }));
+        for (const [id, value] of Object.entries(c.inputs?.parameters ?? {}))
+          needs.push({ group: id, name: groupName(id, s.settings), value, valueName: String(value) });
         return {
           id: c.id,
           kind: "input",
           label: c.groupName + ": " + c.label,
-          music: s.label(c.target) || "Music",
+          music: c.file ? s.trackName(c.target, c.file.segment) + " · " + c.file.segment : s.label(c.target) || "Music",
           needs,
           elsewhere: c.elsewhere,
           sync: SYNC_LABEL[c.leave.sync],
@@ -295,7 +303,7 @@ export class Record {
   chosen(e, option, at) {
     const c = e.choices.get(option);
     if (!c) return;
-    const music = this.s.label(c.target);
+    const music = c.file ? this.s.trackName(c.target, c.file.segment) : this.s.label(c.target);
     e.history.push({ at: this.secondsAt(e, at), text: "Chosen: " + (music ? music + " · " : "") + c.groupName + ": " + c.label });
   }
   planned(n) {
@@ -347,21 +355,28 @@ export class Record {
       for (const [id, c] of entry.choices ?? []) offered.add(id + "|" + c.target);
     }
     const ranked = this.alternatives(sync)
+      .flatMap(choice => {
+        const files = s.catalog.fileChoices(segmentId, choice.target);
+        if (!files.length) return [choice];
+        return files.filter(file => s.catalog.audible(file.segment)).map(file => ({
+          ...choice, id: choice.id + "/" + file.segment, file: { ...file, root: s.musicRoot },
+        }));
+      })
       .map((choice) => {
-        const pieces = playlistPieces(choice.target, s.nodes).filter((id) => s.catalog.audible(id));
+        const pieces = choice.file ? [choice.file.segment] : playlistPieces(choice.target, s.nodes).filter((id) => s.catalog.audible(id));
         const fresh = pieces.filter((id) => !heard.has(id)).length;
         let rank = 2;
         if (pieces.length) rank = fresh === pieces.length ? 0 : fresh ? 1 : 3;
         const previous = offered.has(choice.id + "|" + choice.target);
         const status = ["Unheard music", "Includes unheard music", "Music unknown", "Heard before"][rank];
-        const leave = leaveBy(s.catalog, segmentId, choice.target);
+        const leave = leaveBy(s.catalog, segmentId, choice.file?.probe ?? choice.target);
         return { ...choice, rank, previous, leave, historyLabel: status + (previous ? " · Offered before" : "") };
       })
       .sort((a, b) => a.elsewhere - b.elsewhere || a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
     // Configurations that share music stay: they can unlock different later choices.
     const seen = new Set();
     for (const choice of ranked) {
-      const key = [choice.elsewhere, choice.rank, choice.previous, choice.target].join("|");
+      const key = [choice.elsewhere, choice.rank, choice.previous, choice.file?.segment ?? choice.target].join("|");
       choice.sameMusic = seen.has(key);
       seen.add(key);
     }

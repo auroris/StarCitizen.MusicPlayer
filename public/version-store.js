@@ -14,8 +14,8 @@ function summary(data) {
   };
 }
 
-function openDatabase() {
-  const request = indexedDB.open("star-citizen-music", 2);
+function openDatabase(idb) {
+  const request = idb.open("star-citizen-music", 2);
   request.onupgradeneeded = () => {
     const db = request.result;
     const store = (name, options) => db.objectStoreNames.contains(name) ? request.transaction.objectStore(name) : db.createObjectStore(name, options);
@@ -64,7 +64,8 @@ function openDatabase() {
   });
 }
 
-export async function versionStore() {
+// `idb` is an IndexedDB factory; tests pass a fake.
+export async function versionStore(idb = globalThis.indexedDB) {
   function result(req) {
     return new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result);
@@ -73,7 +74,7 @@ export async function versionStore() {
   }
   let connection;
   function database() {
-    return connection ??= openDatabase().then(db => {
+    return connection ??= openDatabase(idb).then(db => {
       db.onversionchange = () => { db.close(); connection = null; };
       return db;
     }).catch(error => { connection = null; throw error; });

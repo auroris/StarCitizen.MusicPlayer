@@ -7,6 +7,7 @@
 // never changes the simulation, and only a stall before anything sounds
 // waits for it. Functions of the session `s`.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
+import { pickCommand } from "./music-session-schedule.js";
 import { FINISH } from "./music-session-record.js";
 import { hostSync } from "./music-session-sync.js";
 import { present } from "./music-session-voices.js";
@@ -20,10 +21,14 @@ export function clock(s, now = s.clock()) {
   return Math.round((now - s.base) * RATE);
 }
 
+// An epoch {n, from, offset} putting timeline time `from` on playback `lead` from now.
+export function epochAt(s, from, lead) {
+  return { n: ++s.epochs, from, offset: clock(s) + lead - from };
+}
+
 // A new mapping of timeline time onto playback, `lead` from now.
 export function newEpoch(s, lead = MARGIN, extra = {}) {
-  const t = s.timeline.time;
-  return { n: ++s.epochs, from: t, offset: clock(s) + lead - t, lead, ...extra };
+  return { ...epochAt(s, s.timeline.time, lead), lead, ...extra };
 }
 
 // Playback starts again from the timeline's time, once its first audio is ready.
@@ -202,7 +207,7 @@ function prewarm(s) {
   for (const id of likely) {
     const c = e.choices.get(id);
     if (!c) continue;
-    const p = tl.engine.preview([{ type: "setGameSync", groups: Object.fromEntries(c.changes) }], { until: tl.time + 1 });
+    const p = tl.engine.preview([pickCommand(e, id)], { until: tl.time + 1 });
     const plan = p.notes.find((n) => n.kind === "transitionPlanned" && n.root === s.musicRoot);
     for (const id of plan?.voices ?? []) {
       const v = p.voices.find((x) => x.id === id);

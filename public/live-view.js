@@ -1,7 +1,7 @@
 import { segmented } from "./ui/choices.js";
 import { seekBar } from "./ui/seek-bar.js";
 import { parameterSlider } from "./ui/parameter-slider.js";
-import { el, button, clock } from "./ui.js";
+import { el, button, clock, typingTarget, setText, toggle } from "./ui.js";
 import { createOptionsWindow } from "./live-options.js";
 
 // Music Logic: an audio log. A transport on top, the log below it (newest
@@ -25,9 +25,7 @@ export const optionIndex = (key, count) =>
   /^[1-9]$/.test(key) && Number(key) <= count ? Number(key) - 1 : -1;
 
 // True when a keypress belongs to a form control, not to the choice keys.
-export const typingTarget = (t) =>
-  !!t && (t.isContentEditable || /^(SELECT|TEXTAREA)$/.test(t.tagName) ||
-    (t.tagName === "INPUT" && !["radio", "checkbox", "range"].includes(t.type))) || false;
+export { typingTarget };
 
 // Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. "" for any other key.
 export const historyKey = (ev) => {
@@ -47,6 +45,55 @@ export const playAction = (phase) =>
     : phase === "playing"
       ? { text: "❚❚ Pause", handler: "onPlayPause", title: "Pause (Space)" }
       : { text: "▶ Play", handler: "onPlayPause", title: "Play (Space)" };
+
+// What the top bar's buttons and title show for a snapshot.
+export function liveTransportModel(s) {
+  const action = playAction(s.phase);
+  const c = s.current;
+  return {
+    playText: s.starting ? "Loading" : action.text,
+    playTitle: s.starting ? "Starting playback" : action.title,
+    playLoading: !!s.starting,
+    playDisabled: !!s.starting,
+    stopDisabled: !s.starting && (s.phase === "setup" || s.phase === "stopped"),
+    resetDisabled: !s.entries.length,
+    undoDisabled: !s.canUndo,
+    redoDisabled: !s.canRedo,
+    saveDisabled: !s.entries.length,
+    loadDisabled: !!s.busy,
+    downloadDisabled: !s.canDownload || !!s.busy,
+    downloadText: s.busy ?? "↓ Download",
+    title: c?.name ?? "Music Logic",
+    titleTip: c?.name ?? "",
+    kicker: c ? "#" + (c.index + 1) + " of " + s.entries.length : "",
+    seekDisabled: !c,
+  };
+}
+
+// What a keypress on the document does, or null to let it through. The
+// caller has already ruled out an open dialog and a hidden view. Returns
+// { type: "history", handler }, { type: "play", handler } (handler null
+// while playback is starting), { type: "ways", show } or
+// { type: "choose", index, id, when }; each one is preventDefault-ed.
+export function liveKeyAction(ev, snap, ways) {
+  if (!snap || typingTarget(ev.target)) return null;
+  const history = historyKey(ev);
+  if (history) return { type: "history", handler: history === "undo" ? "onUndo" : "onRedo" };
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return null;
+  if (ev.code === "Space") {
+    if (["BUTTON", "INPUT", "SUMMARY"].includes(ev.target?.tagName)) return null;
+    return { type: "play", handler: snap.starting ? null : playAction(snap.phase).handler };
+  }
+  const index = currentIndex(snap.entries);
+  const e = snap.entries[index];
+  if (!e) return null;
+  if (ev.key === "w" || ev.key === "W")
+    return { type: "ways", show: !(ways.open && ways.pinned == null) };
+  const i = optionIndex(ev.key, e.options.length);
+  if (i < 0) return null;
+  const o = e.options[i];
+  return { type: "choose", index, id: o.id, when: o.kind === "input" ? ways.when : "soon" };
+}
 
 export const layersLabel = (layers) =>
   layers?.total ? layers.audible + "/" + layers.total + " layers" : "";
@@ -92,12 +139,6 @@ const LANDINGS = ["planned", "held", "applied", "pointed"];
 
 // ── DOM helpers ────────────────────────────────────────────────────────
 
-const setText = (node, text) => {
-  if (node.textContent !== text) node.textContent = text;
-};
-const toggle = (node, cls, on) => {
-  if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
-};
 const setAttr = (node, name, value) => {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 };
@@ -320,6 +361,9 @@ export function createLiveView(handlers) {
   }
   function patchParameter(r, p) {
     toggle(r.node, "waiting", !!p.waiting);
+    const would = pointed.get(p.id) ?? "";
+    toggle(r.node, "would-set", !!would);
+    r.node.firstElementChild.dataset.would = would;
     r.slider.update(p, p.actual);
   }
 
@@ -472,61 +516,44 @@ export function createLiveView(handlers) {
 
   // ── Keyboard: Space plays/pauses; 1–9 picks an option of the current entry ──
   document.addEventListener("keydown", (ev) => {
-    if (!snap || typingTarget(ev.target)) return;
     if (document.querySelector("dialog[open]")) return;
     if (!root.isConnected || root.closest("[hidden]") || !root.offsetParent)
       return;
-    const history = historyKey(ev);
-    if (history) {
-      ev.preventDefault();
-      return void handlers[history === "undo" ? "onUndo" : "onRedo"]?.();
-    }
-    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
-    if (ev.code === "Space") {
-      if (["BUTTON", "INPUT", "SUMMARY"].includes(ev.target?.tagName)) return;
-      ev.preventDefault();
-      const action = playAction(snap.phase);
-      if (!snap.starting) handlers[action.handler]();
-      return;
-    }
-    const index = currentIndex(snap.entries);
-    const e = snap.entries[index];
-    if (!e) return;
-    if (ev.key === "w" || ev.key === "W") {
-      ev.preventDefault();
-      if (ways.open && ways.pinned == null) ways.hide();
-      else ways.show();
+    const action = liveKeyAction(ev, snap, ways);
+    if (!action) return;
+    ev.preventDefault();
+    if (action.type === "history") return void handlers[action.handler]?.();
+    if (action.type === "play") return void (action.handler && handlers[action.handler]());
+    if (action.type === "ways") {
+      if (action.show) ways.show();
+      else ways.hide();
       return update(snap);
     }
-    const i = optionIndex(ev.key, e.options.length);
-    if (i < 0) return;
-    ev.preventDefault();
-    const o = e.options[i];
-    handlers.onChoose(index, o.id, o.kind === "input" ? ways.when : "soon");
+    handlers.onChoose(action.index, action.id, action.when);
   });
 
   function update(s) {
     snap = s;
     for (const phase of ["setup", "playing", "paused", "stopped"])
       toggle(root, "is-" + phase, s.phase === phase);
-    const action = playAction(s.phase);
-    toggle(play, "is-loading", !!s.starting);
-    setText(play, s.starting ? "Loading" : action.text);
-    play.title = s.starting ? "Starting playback" : action.title;
-    play.disabled = !!s.starting;
-    stop.disabled = !s.starting && (s.phase === "setup" || s.phase === "stopped");
-    reset.disabled = !s.entries.length;
-    undo.disabled = !s.canUndo;
-    redo.disabled = !s.canRedo;
-    save.disabled = !s.entries.length;
-    load.disabled = !!s.busy;
-    download.disabled = !s.canDownload || !!s.busy;
-    setText(download, s.busy ?? "↓ Download");
+    const m = liveTransportModel(s);
+    toggle(play, "is-loading", m.playLoading);
+    setText(play, m.playText);
+    play.title = m.playTitle;
+    play.disabled = m.playDisabled;
+    stop.disabled = m.stopDisabled;
+    reset.disabled = m.resetDisabled;
+    undo.disabled = m.undoDisabled;
+    redo.disabled = m.redoDisabled;
+    save.disabled = m.saveDisabled;
+    load.disabled = m.loadDisabled;
+    download.disabled = m.downloadDisabled;
+    setText(download, m.downloadText);
     const c = s.current;
-    setText(title, c?.name ?? "Music Logic");
-    title.title = c?.name ?? "";
-    setText(kicker, c ? "#" + (c.index + 1) + " of " + s.entries.length : "");
-    topSeek.input.disabled = !c;
+    setText(title, m.title);
+    title.title = m.titleTip;
+    setText(kicker, m.kicker);
+    topSeek.input.disabled = m.seekDisabled;
     // The top bar spans the whole log; each entry has its own bar below.
     const whole = s.timeline ?? { position: 0, duration: 0 };
     topSeek.update(whole.position, whole.duration);

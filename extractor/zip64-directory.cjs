@@ -22,4 +22,15 @@ function directoryBounds(header, archiveSize) {
   return { start, length };
 }
 
-module.exports = { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds };
+const then = (value, next) => (typeof value?.then === "function" ? value.then(next) : next(value));
+
+// Tail -> ZIP64 locator -> header -> directory bounds. read(offset, length)
+// may return bytes or a promise of bytes; the result follows suit.
+function locateDirectory(archiveSize, read) {
+  const tailSize = Math.min(archiveSize, ZIP_TAIL_SIZE);
+  return then(read(archiveSize - tailSize, tailSize), (tail) =>
+    then(read(zip64HeaderOffset(tail, archiveSize), ZIP64_HEADER_SIZE), (header) =>
+      directoryBounds(header, archiveSize)));
+}
+
+module.exports = { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds, locateDirectory };

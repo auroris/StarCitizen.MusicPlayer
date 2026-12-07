@@ -1,7 +1,22 @@
 import { availableTakes } from "./mix-state.js";
 import { el, button } from "./ui.js";
 import { timing } from "./engine.js";
-import { openDownload } from "./downloads.js";
+
+// Where a click lands along a lane, 0..1; null for a lane with no width.
+export function laneFraction(clientX, rect) {
+  if (!rect.width) return null;
+  return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+}
+
+// Playhead offset, as a percentage of the segment.
+export const playheadLeft = (position, durationMs) =>
+  Math.min(100, (100000 * position) / durationMs);
+
+// A clip bar's offset and width (at least 0.5), as percentages of the segment.
+export const clipGeometry = (tm, durationMs) => ({
+  left: (100000 * tm.at) / durationMs,
+  width: Math.max(0.5, (100000 * tm.length) / durationMs),
+});
 
 export function renderTimeline({
   audioAvailable = true,
@@ -15,6 +30,7 @@ export function renderTimeline({
   onSeek,
   listen,
   loop,
+  openDownload,
 }) {
   const section = el("div", "", "timeline-section");
   const head = el("div", "", "timeline-head");
@@ -45,14 +61,13 @@ export function renderTimeline({
     const lane = el("div", "", "lane");
     lane.title = "Click to seek";
     lane.onclick = (e) => {
-      const rect = lane.getBoundingClientRect();
-      if (!rect.width) return;
-      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const frac = laneFraction(e.clientX, lane.getBoundingClientRect());
+      if (frac === null) return;
       onSeek((frac * durationMs) / 1000);
     };
 
     const playhead = el("span", "", "playhead");
-    playhead.style.left = Math.min(100, (100000 * position) / durationMs) + "%";
+    playhead.style.left = playheadLeft(position, durationMs) + "%";
     lane.append(playhead);
 
     const actions = el("div", "", "tl-actions");
@@ -61,8 +76,9 @@ export function renderTimeline({
     for (const c of activeClips) {
       const tm = timing(c);
       const bar = el("span", "", "clip");
-      bar.style.left = (100000 * tm.at) / durationMs + "%";
-      bar.style.width = Math.max(0.5, (100000 * tm.length) / durationMs) + "%";
+      const geometry = clipGeometry(tm, durationMs);
+      bar.style.left = geometry.left + "%";
+      bar.style.width = geometry.width + "%";
       bar.title = `Clip ${c.sourceID} · ${tm.at.toFixed(2)}s (${tm.length.toFixed(2)}s)`;
       lane.append(bar);
 

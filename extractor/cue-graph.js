@@ -1,5 +1,5 @@
 import path from "node:path";
-const suite = (name) => /^(MUS_|ENVP_Music|ENVA_Music|MXGS_)/i.test(name);
+import { isMusicSuite as suite } from "./music-suite.js";
 const list = (value) => (value == null ? [] : [].concat(value));
 function treeTargets(tree, visit) {
   for (const node of list(tree?.Node)) {

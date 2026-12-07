@@ -1,6 +1,5 @@
 const fs = require("node:fs");
-const path = require("node:path");
-const crypto = require("node:crypto");
+const { atomicWriteSync } = require("./atomic-write.cjs");
 
 const DEFAULTS = { width: 1240, height: 840 };
 const MIN_WIDTH = 560;
@@ -62,14 +61,7 @@ function saveWindowState(file, state) {
       ? { x: Math.round(state.x), y: Math.round(state.y) }
       : {}),
   };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + "." + crypto.randomUUID() + ".tmp";
-  try {
-    fs.writeFileSync(tmp, JSON.stringify(payload));
-    fs.renameSync(tmp, file);
-  } finally {
-    try { fs.rmSync(tmp, { force: true }); } catch {}
-  }
+  atomicWriteSync(file, JSON.stringify(payload));
 }
 
 module.exports = { loadWindowState, saveWindowState, DEFAULTS };

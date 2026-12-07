@@ -1,7 +1,11 @@
-import { archiveIdentity, encodeSnapshot, identityKey, readSnapshot, snapshot } from "./index-snapshot.js";
+import { encodeSnapshot, readSnapshot, snapshot } from "./index-snapshot.js";
 import { versionStore } from "./version-store.js";
-import { renderVersionManager, sortVersions } from "./version-manager-view.js";
-import { download } from "./downloads.js";
+import { renderVersionManager } from "./version-manager-view.js";
+import { storedActive, versionManagerState } from "./version-manager-state.js";
+import { resolveStartup } from "./desktop-startup.js";
+import { indexProgress } from "./index-progress.js";
+import { downloadBlob } from "./downloads.js";
+import { prefs } from "./prefs.js";
 import { $ } from "./ui.js";
 
 async function indexInstall(api, source) {
@@ -13,62 +17,21 @@ async function indexInstall(api, source) {
   };
   const card = $("#index-card");
   const stageLabel = $("#index-stage");
-  const bar = $("#index-progress");
-  // Approximate seconds give slower stages more space on the bar.
-  const weights = {
-    prepare: 1,
-    scan: 3,
-    dump: 1,
-    catalog: 0.5,
-    desktop_media: 2,
-    save: 0.5,
-  };
-  const stages = Object.keys(weights);
-  bar.max = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-  bar.value = 0;
-  let stage = "prepare",
-    base = 0,
-    measured = null,
-    started,
-    previous,
-    frame;
-  function advance(step, done, total) {
-    if (!Object.hasOwn(weights, step)) return;
-    if (step !== stage) {
-      base = stages
-        .slice(0, stages.indexOf(step))
-        .reduce((sum, key) => sum + weights[key], 0);
-      stage = step;
-      started = performance.now();
-      measured = null;
-    }
-    if (total > 0) measured = done / total;
-  }
-  function animate(now) {
-    const weight = weights[stage];
-    const fraction =
-      measured ?? 0.94 * (1 - Math.exp(-(now - started) / (weight * 1000)));
-    const target = base + weight * fraction;
-    const blend = 1 - Math.exp(-Math.max(0, now - previous) / 300);
-    bar.value += Math.max(0, target - bar.value) * blend;
-    previous = now;
-    frame = requestAnimationFrame(animate);
-  }
+  const progress = indexProgress($("#index-progress"));
   const offProgress = api.progress(({ step, done, total }) => {
     if (!Object.hasOwn(steps, step)) return;
-    advance(step, done, total);
+    progress.advance(step, done, total);
     stageLabel.textContent = steps[step];
   });
   try {
     $("#index-heading").textContent = "Indexing " + source.channel + " music library";
     stageLabel.textContent = "Preparing index…";
     card.hidden = false;
-    started = previous = performance.now();
-    frame = requestAnimationFrame(animate);
+    progress.start();
     return snapshot(source, await api.index(source.key));
   } finally {
     offProgress();
-    cancelAnimationFrame(frame);
+    progress.stop();
     card.hidden = true;
   }
 }
@@ -90,118 +53,61 @@ export async function desktopCatalog() {
     openBtn: $("#open-version"),
     status: $("#version-status"),
   };
-  const activeKey = "sc-music-active-version";
-  const comparisonKey = (id) => "sc-music-compare-" + id;
-  let active = {};
-  try {
-    const parsed = JSON.parse(localStorage.getItem(activeKey) || "{}");
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      active = parsed;
-  } catch {}
-  let versions = await db.versions(),
-    installs = await db.installs();
-  let current,
-    onCompare,
+  const store = prefs();
+  const vm = versionManagerState({
+    db,
+    prefs: store,
+    active: storedActive(store),
+    versions: await db.versions(),
+    installs: await db.installs(),
+  });
+  const state = vm.state;
+  let onCompare,
     source;
-  let selectedId = "",
-    compareId = "",
-    appliedCompareId = "",
-    statusMessage = "",
-    statusTone = "";
-
-  function preference(key) {
-    try { return localStorage.getItem(key); } catch { return null; }
-  }
-  const defaultBase = (id) => {
-    if (!id) return "";
-    const stored = preference(comparisonKey(id));
-    if (stored !== null) return stored;
-    return installs.find((item) => item.id === id && item.previous)?.previous ?? "";
-  };
-
-  function resolvedCompareFor(id) {
-    const base = defaultBase(id);
-    return versions.some((item) => item.id === base && item.id !== id) ? base : "";
-  }
-
-  function setDialogStatus(message, tone = "") {
-    statusMessage = message;
-    statusTone = tone;
-  }
 
   function renderDialog() {
     renderVersionManager(
       els,
       {
-        versions,
-        installs,
-        activeId: active.id || "",
-        activeFolder: active.folder || "",
+        versions: state.versions,
+        installs: state.installs,
+        activeId: state.active.id || "",
+        activeFolder: state.active.folder || "",
         audioAvailable: Boolean(source),
-        selectedId,
-        compareId,
-        appliedCompareId,
+        selectedId: state.selectedId,
+        compareId: state.compareId,
+        appliedCompareId: state.appliedCompareId,
         hasLibrary: Boolean(onCompare),
-        statusMessage,
-        statusTone,
+        statusMessage: state.statusMessage,
+        statusTone: state.statusTone,
       },
       {
         onSelect(id) {
-          if (selectedId === id) return;
-          selectedId = id;
-          compareId = resolvedCompareFor(id);
-          setDialogStatus("");
-          renderDialog();
+          if (vm.select(id)) renderDialog();
         },
         onActivate(id) {
-          if (selectedId !== id) {
-            selectedId = id;
-            compareId = resolvedCompareFor(id);
-          }
+          vm.activate(id);
           commitSelection();
         },
         onToggleCompare(id) {
-          if (id === selectedId) return;
-          compareId = compareId === id ? "" : id;
-          setDialogStatus("");
-          renderDialog();
+          if (vm.toggleCompare(id)) renderDialog();
         },
         onExport(id, label) {
           run(async () => {
             const data = await db.get(id);
             if (!data) throw Error("Saved music index is unavailable.");
-            const url = URL.createObjectURL(await encodeSnapshot(data));
-            download(url, "Music index " + label + ".json.gz");
-            setTimeout(() => URL.revokeObjectURL(url), 60000);
-            setDialogStatus("Exported " + label, "info");
+            downloadBlob(await encodeSnapshot(data), "Music index " + label + ".json.gz");
+            vm.setStatus("Exported " + label, "info");
             renderDialog();
           });
         },
         onRemove(id, label) {
-          if (id === active.id) return;
+          if (id === state.active.id) return;
           run(async () => {
-            await db.remove(id);
-            localStorage.removeItem(comparisonKey(id));
-            for (const item of versions) {
-              if (preference(comparisonKey(item.id)) === id) {
-                localStorage.removeItem(comparisonKey(item.id));
-              }
-            }
-            versions = await db.versions();
-            installs = await db.installs();
-            if (compareId === id) compareId = "";
-            if (selectedId === id) {
-              const sorted = sortVersions(versions);
-              selectedId =
-                versions.some((v) => v.id === active.id)
-                  ? active.id
-                  : (sorted[0]?.id ?? "");
-              compareId = resolvedCompareFor(selectedId);
-            }
-            if (appliedCompareId === id && onCompare) {
+            if ((await vm.remove(id)) && onCompare) {
               await applyComparison();
             }
-            setDialogStatus("Removed " + label);
+            vm.setStatus("Removed " + label);
             renderDialog();
           });
         },
@@ -210,12 +116,7 @@ export async function desktopCatalog() {
   }
 
   function openManager() {
-    const sorted = sortVersions(versions);
-    selectedId = versions.some((item) => item.id === active.id)
-      ? active.id
-      : (sorted[0]?.id ?? "");
-    compareId = resolvedCompareFor(selectedId);
-    setDialogStatus("");
+    vm.open();
     renderDialog();
     if (!dialog.open) dialog.showModal();
   }
@@ -228,7 +129,7 @@ export async function desktopCatalog() {
     try {
       await action();
     } catch (e) {
-      setDialogStatus(e?.message ?? String(e), "error");
+      vm.setStatus(e?.message ?? String(e), "error");
       renderDialog();
     } finally {
       busyDepth = Math.max(0, busyDepth - 1);
@@ -238,20 +139,12 @@ export async function desktopCatalog() {
 
   async function importFile(selectedFile) {
     if (!selectedFile) return;
-    const data = await readSnapshot(selectedFile);
-    const id = identityKey(data.archive);
-    // A snapshot built from an install here stays; startup would re-index over an imported one.
-    const local = installs.some((item) => item.id === id) && versions.find((item) => item.id === id);
-    const info = local || (await db.save(data));
-    versions = await db.versions();
-    selectedId = info.id;
-    compareId = resolvedCompareFor(info.id);
-    setDialogStatus((local ? "Already indexed " : "Imported ") + info.label, "info");
+    await vm.importSnapshot(await readSnapshot(selectedFile));
     renderDialog();
   }
 
   function reopen(selection) {
-    localStorage.setItem(activeKey, JSON.stringify(selection));
+    vm.rememberActive(selection);
     location.reload();
   }
 
@@ -263,10 +156,7 @@ export async function desktopCatalog() {
   }
 
   async function applyComparison() {
-    const id = resolvedCompareFor(active.id);
-    const info = versions.find((item) => item.id === id && id !== active.id);
-    const older = info ? await db.get(id) : null;
-    appliedCompareId = older ? id : "";
+    const { info, older } = await vm.loadComparison();
     $("#index-comparison").hidden = !older;
     $("#comparison-label").textContent = info
       ? "Compared with " + info.label
@@ -277,14 +167,10 @@ export async function desktopCatalog() {
 
   function commitSelection() {
     return run(async () => {
-      if (!selectedId) return;
-      localStorage.setItem(comparisonKey(selectedId), compareId);
-      if (selectedId !== active.id || !onCompare) {
-        return reopen({ id: selectedId });
-      }
-      if (compareId !== appliedCompareId) {
-        await applyComparison();
-      }
+      const next = vm.commit(Boolean(onCompare));
+      if (next === "none") return;
+      if (next === "reopen") return reopen({ id: state.selectedId });
+      if (next === "apply") await applyComparison();
       dialog.close();
     });
   }
@@ -314,8 +200,7 @@ export async function desktopCatalog() {
   $("#import-index").onclick = () => file.click();
   $("#empty-import-index").onclick = () => file.click();
   $("#clear-compare").onclick = () => {
-    compareId = "";
-    setDialogStatus("");
+    vm.clearCompare();
     renderDialog();
   };
   $("#open-version").onclick = commitSelection;
@@ -357,52 +242,27 @@ export async function desktopCatalog() {
 
   manage.disabled = true;
   try {
-    await api.mount(null);
-    if (active.folder || !active.id)
-      source = await api.install(active.folder || false).catch(() => null);
-    if (!source) {
-      const preferred = active.id ?? installs.find(item => item.folder === active.folder)?.id;
-      const candidates = sortVersions(versions);
-      const first = candidates.find(item => item.id === preferred);
-      const ordered = first ? [first, ...candidates.filter(item => item !== first)] : candidates;
-      for (const candidate of ordered) {
-        current = await db.get(candidate.id);
-        if (!current) continue;
-        active = { id: candidate.id };
-        for (const install of installs.filter(item => item.id === candidate.id)) {
-          const found = await api.install(install.folder).catch(() => null);
-          const identity = found && archiveIdentity(found.key);
-          // A newer index layout still belongs to the same archive. Re-index
-          // that install while retaining the old snapshot for comparisons.
-          if (identity && identityKey({ ...identity, layout: current.archive.layout }) === candidate.id) {
-            source = found;
-            break;
-          }
-        }
-        break;
-      }
-    }
-    if (source) {
-      const id = identityKey(archiveIdentity(source.key));
-      const known = installs.find(item => item.folder === source.folder);
-      current = await db.get(id);
-      const mounted = current?.origin === "local" && await api.mount(source.key, current.catalog.entries);
-      if (!mounted) {
-        current = await indexInstall(api, source);
-        if (!(await api.mount(source.key, current.catalog.entries)))
-          throw Error("Could not verify the local recording index.");
-      }
-      if (!mounted || known?.id !== id) {
-        await db.save(current, { id, folder: source.folder, previous: known?.id === id ? known.previous : known?.id });
-        versions = await db.versions();
-        installs = await db.installs();
-      }
-      active = { id, folder: source.folder };
-    } else if (!current) {
+    const result = await resolveStartup({
+      api,
+      db,
+      active: state.active,
+      versions: state.versions,
+      installs: state.installs,
+      index: (chosen) => indexInstall(api, chosen),
+      onChoose(choice) {
+        state.active = choice.active;
+        source = choice.source;
+      },
+    });
+    const { current } = result;
+    if (result.missing) {
       openManager();
       throw Error("Add an installation or import a music index to open the Library.");
     }
-    try { localStorage.setItem(activeKey, JSON.stringify(active)); } catch {}
+    state.active = result.active;
+    state.versions = result.versions;
+    state.installs = result.installs;
+    vm.rememberActive();
     return {
       ...current.catalog, channel: current.channel, audioAvailable: Boolean(source),
       async setupComparison(change) { onCompare = change; await applyComparison(); },

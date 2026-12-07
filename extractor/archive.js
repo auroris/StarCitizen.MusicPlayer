@@ -1,5 +1,8 @@
-import { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds } from "./zip64-directory.cjs";
+import { locateDirectory } from "./zip64-directory.cjs";
+import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
+import { parseCentralDirectory } from "./central-directory.js";
+import { ZSTD_MAGIC, zstdFramesEnd } from "./zstd-frames.js";
 export { entryMetadata };
 import fs from "node:fs";
 import path from "node:path";
@@ -49,33 +52,8 @@ export function unpack(bytes, entry) {
   }
   if (entry.method === 100) {
     // Encrypted frames can have alignment padding after the compressed data.
-    if (entry.encrypted && bytes.length >= 4 && bytes.readUInt32LE() === 0xfd2fb528) {
-      let end = 0;
-      do {
-        if (end + 5 > bytes.length) throw Error("Truncated Zstandard frame");
-        const descriptor = bytes[end + 4],
-          single = Boolean(descriptor & 32);
-        end +=
-          5 +
-          (single ? 0 : 1) +
-          [0, 1, 2, 4][descriptor & 3] +
-          [single ? 1 : 0, 2, 4, 8][descriptor >>> 6];
-        if (end > bytes.length) throw Error("Truncated Zstandard frame");
-        let block;
-        do {
-          if (end + 3 > bytes.length) throw Error("Truncated Zstandard frame");
-          block = bytes.readUIntLE(end, 3);
-          end += 3 + (((block >>> 1) & 3) === 1 ? 1 : block >>> 3);
-          if (end > bytes.length) throw Error("Truncated Zstandard frame");
-        } while (!(block & 1));
-        if (descriptor & 4) end += 4;
-        if (end > bytes.length) throw Error("Truncated Zstandard frame");
-      } while (
-        end + 4 <= bytes.length &&
-        bytes.readUInt32LE(end) === 0xfd2fb528
-      );
-      bytes = bytes.subarray(0, end);
-    }
+    if (entry.encrypted && bytes.length >= 4 && bytes.readUInt32LE() === ZSTD_MAGIC)
+      bytes = bytes.subarray(0, zstdFramesEnd(bytes));
     bytes = zlib.zstdDecompressSync(bytes, { maxOutputLength: Math.max(1, entry.size) });
   } else if (entry.method !== 0)
     throw Error("Unsupported archive compression " + entry.method);
@@ -98,38 +76,9 @@ export class Archive {
     this.fd = fs.openSync(path.join(folder, "Data.p4k"), "r");
     try {
       const size = this.size = fs.fstatSync(this.fd).size;
-      const tailSize = Math.min(size, ZIP_TAIL_SIZE);
-      const tail = readAt(this.fd, size - tailSize, tailSize);
-      const header = readAt(this.fd, zip64HeaderOffset(tail, size), ZIP64_HEADER_SIZE);
-      const { start, length } = directoryBounds(header, size);
+      const { start, length } = locateDirectory(size, (offset, n) => readAt(this.fd, offset, n));
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
-      const dir = readAt(this.fd, start, length);
-      this.files = new Map();
-      for (let p = 0; p < dir.length; ) {
-        if (p + 46 > dir.length) throw Error("Truncated archive directory");
-        if (dir.readUInt32LE(p) !== 0x02014b50)
-          throw Error("Invalid central directory entry");
-        const nameLength = dir.readUInt16LE(p + 28),
-          extraLength = dir.readUInt16LE(p + 30);
-        const x = p + 46 + nameLength,
-          next = x + extraLength + dir.readUInt16LE(p + 32);
-        if (next > dir.length) throw Error("Truncated archive directory");
-        const name = dir.toString("utf8", p + 46, x).replaceAll("\\", "/");
-        if (filter(name) && !name.endsWith("/")) {
-          if (
-            name.startsWith("/") ||
-            name.includes(":") ||
-            name.split("/").some((v) => v === ".." || v === ".")
-          )
-            throw Error("Invalid archive path");
-          this.files.set(name, {
-            ...entryMetadata(dir, p, dir.subarray(x, x + extraLength)),
-            method: dir.readUInt16LE(p + 10),
-            crc: dir.readUInt32LE(p + 16),
-          });
-        }
-        p = next;
-      }
+      this.files = parseCentralDirectory(readAt(this.fd, start, length), filter);
     } catch (e) {
       this.close();
       throw e;
@@ -138,7 +87,7 @@ export class Archive {
   get build() {
     const manifest = path.join(this.folder, "build_manifest.id");
     try {
-      return JSON.parse(fs.readFileSync(manifest))?.Data?.Version ?? null;
+      return parseBuildManifest(fs.readFileSync(manifest)).version;
     } catch (error) {
       if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
       throw error;

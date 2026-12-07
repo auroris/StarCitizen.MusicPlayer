@@ -3,16 +3,37 @@ import { availableTakes } from "./mix-state.js";
 
 const toList = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
 
+// Soundbank name without its music prefix, for display: "MUS_Pyro_Space" → "Pyro Space".
+export const shortBankName = (bank) =>
+  String(bank || "")
+    .replace(/^(?:MUS|ENVP_Music|ENVA_Music|MXGS)_/i, "")
+    .replaceAll("_", " ");
+
+// Saved mixes per key (the cue by default): Map key → count.
+export function savedCounts(records, keyOf = (r) => r.cue) {
+  const counts = new Map();
+  for (const r of records) counts.set(keyOf(r), (counts.get(keyOf(r)) || 0) + 1);
+  return counts;
+}
+
+// The Versions filter with nothing narrowed down.
+export const emptyVariationFilter = () => ({
+  query: "",
+  bank: "",
+  layers: "",
+  length: "",
+  sort: "index",
+  onlySaved: false,
+});
+
 export function describeVariations(
   choices,
   { resolve, nodes = {}, media = {}, cueId = "", records = [], drafts = new Map() },
 ) {
-  const savedByBase = new Map();
-  for (const r of records) {
-    if (r.cue === cueId) {
-      savedByBase.set(r.base, (savedByBase.get(r.base) || 0) + 1);
-    }
-  }
+  const savedByBase = savedCounts(
+    records.filter((r) => r.cue === cueId),
+    (r) => r.base,
+  );
   return choices.map((id, index) => {
     const seg = resolve(id);
     const node = nodes[id];
@@ -27,9 +48,7 @@ export function describeVariations(
       .map((m) => (m?.pMarkerName || "").trim())
       .filter((name) => name && !/^(entry|exit)\b/i.test(name));
     const bank = seg?.bank || node?.bank || "";
-    const shortBank = bank
-      .replace(/^(?:MUS|ENVP_Music|ENVA_Music|MXGS)_/i, "")
-      .replaceAll("_", " ");
+    const shortBank = shortBankName(bank);
     const draftKey = JSON.stringify([cueId, id]);
     const draft = drafts.get(draftKey);
     const hasDraft = Boolean(

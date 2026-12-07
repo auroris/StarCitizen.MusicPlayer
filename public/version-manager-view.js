@@ -102,6 +102,31 @@ export function primaryActionState({
   return { label: "Done", disabled: false, mode: "done" };
 }
 
+// The comparison strip: its text pieces ([text, className]) and whether the
+// Clear button shows.
+export function compareSummaryModel(selected, baseline, count) {
+  if (selected && baseline) {
+    return {
+      parts: [
+        ["Highlight additions in", ""],
+        [`${selected.channel} ${selected.build}`, "vm-compare-target"],
+        ["since", ""],
+        [`${baseline.channel} ${baseline.build}`, "vm-compare-base"],
+      ],
+      clearHidden: false,
+    };
+  }
+  return {
+    parts: [[
+      selected && count > 1
+        ? "No baseline selected — click Compare on another version to highlight new cues & recordings."
+        : "Add or import a second version to compare track additions between builds.",
+      "",
+    ]],
+    clearHidden: true,
+  };
+}
+
 export function renderVersionManager(els, state, handlers) {
   const sorted = sortVersions(state.versions);
   const entries = sorted.map((item) =>
@@ -233,40 +258,11 @@ export function renderVersionManager(els, state, handlers) {
   els.list.replaceChildren(frag);
 
   // Directional comparison strip
-  els.compareSummary.replaceChildren();
-  if (selectedEntry && baselineEntry) {
-    els.compareSummary.append(
-      el("span", "Highlight additions in"),
-      el(
-        "span",
-        `${selectedEntry.channel} ${selectedEntry.build}`,
-        "vm-compare-target",
-      ),
-      el("span", "since"),
-      el(
-        "span",
-        `${baselineEntry.channel} ${baselineEntry.build}`,
-        "vm-compare-base",
-      ),
-    );
-    els.clearCompare.hidden = false;
-  } else if (selectedEntry && entries.length > 1) {
-    els.compareSummary.append(
-      el(
-        "span",
-        "No baseline selected — click Compare on another version to highlight new cues & recordings.",
-      ),
-    );
-    els.clearCompare.hidden = true;
-  } else {
-    els.compareSummary.append(
-      el(
-        "span",
-        "Add or import a second version to compare track additions between builds.",
-      ),
-    );
-    els.clearCompare.hidden = true;
-  }
+  const summary = compareSummaryModel(selectedEntry, baselineEntry, entries.length);
+  els.compareSummary.replaceChildren(
+    ...summary.parts.map(([text, cls]) => el("span", text, cls)),
+  );
+  els.clearCompare.hidden = summary.clearHidden;
 
   // Primary footer button
   const primary = primaryActionState({

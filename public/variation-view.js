@@ -1,37 +1,39 @@
 import { tabList } from "./ui/choices.js";
-import { availableTakes, isMixDirty } from "./mix-state.js";
 import {
   describeVariations,
   filterVariations,
   adjacentVariation,
   randomVariation,
+  emptyVariationFilter,
 } from "./variation-state.js";
 import { filterSharedCues } from "./other-cues.js";
+import {
+  SHARED_FILTER_THRESHOLD,
+  countLabel,
+  variationBarModel,
+  hasActiveFilter,
+  cueTabFacets,
+  variationRowModel,
+  jumpTarget,
+  formatMatchText,
+  sharedItemModel,
+  sharedVersionTitle,
+  mixBarModel,
+  missingMixRefs,
+  validateMixName,
+} from "./variation-model.js";
 import { el, button, select, clock, $, status } from "./ui.js";
 
-const INLINE_PILL_LIMIT = 8;
-const FILTER_THRESHOLD = 8;
-const SHARED_FILTER_THRESHOLD = 5;
-
-function formatSummary(item) {
-  return (
-    `${clock(item.durationMs / 1000)} · ${item.layers}L` +
-    (item.altTakeLayers ? "+" : "") +
-    (item.bpm ? ` · ${item.bpm} BPM` : "")
-  );
-}
-
-function formatHistoryLabel(entry) {
-  if (!entry) return "";
-  return entry.total > 1
-    ? `${entry.cueName} (#${entry.number})`
-    : entry.cueName;
-}
-
-function formatMatchText(shared, currentTotal, exact) {
-  if (exact) return "Exact";
-  return `${shared}/${currentTotal}`;
-}
+export {
+  hasActiveFilter,
+  cueTabFacets,
+  variationRowModel,
+  jumpTarget,
+  variationBarModel,
+  mixBarModel,
+  missingMixRefs,
+  validateMixName,
+};
 
 export function renderVariationPanel({
   choices,
@@ -60,33 +62,38 @@ export function renderVariationPanel({
     drafts,
   });
   const current = items.find((item) => item.id === segment.id) || items[0];
+  const model = variationBarModel({
+    choices,
+    items,
+    segment,
+    current,
+    paneOpen,
+    paneTab,
+    sharedCount,
+    history,
+  });
   const wrap = el("div", "", "var-panel");
   const bar = el("div", "", "var-bar");
 
-  if (history && (history.canBack || history.canForward)) {
+  if (model.history) {
     const nav = el("div", "", "var-history");
     const backBtn = button("←", history.onBack, "icon-btn");
-    backBtn.disabled = !history.canBack;
-    backBtn.title = history.previous
-      ? `Back to ${formatHistoryLabel(history.previous)} (Alt+←)`
-      : "Back (Alt+←)";
+    backBtn.disabled = model.history.backDisabled;
+    backBtn.title = model.history.backTitle;
     backBtn.setAttribute("aria-label", "Previous cue in history");
 
     const fwdBtn = button("→", history.onForward, "icon-btn");
-    fwdBtn.disabled = !history.canForward;
-    fwdBtn.title = history.next
-      ? `Forward to ${formatHistoryLabel(history.next)} (Alt+→)`
-      : "Forward (Alt+→)";
+    fwdBtn.disabled = model.history.forwardDisabled;
+    fwdBtn.title = model.history.forwardTitle;
     fwdBtn.setAttribute("aria-label", "Next cue in history");
 
     nav.append(backBtn, fwdBtn);
     bar.append(nav, el("span", "", "bar-sep"));
   }
 
-  const cueTabOpen = paneOpen && paneTab === "cue";
-  const sharedTabOpen = paneOpen && paneTab === "shared";
+  const { cueTabOpen, sharedTabOpen } = model;
 
-  if (choices.length > 1) {
+  if (model.layout !== "single") {
     const prevBtn = button(
       "◀",
       () => onSelect(adjacentVariation(choices, segment.id, -1)),
@@ -105,35 +112,23 @@ export function renderVariationPanel({
 
     bar.append(prevBtn);
 
-    if (choices.length <= INLINE_PILL_LIMIT) {
+    if (model.layout === "pills") {
       const pills = el("div", "", "var-pills");
-      for (const item of items) {
-        const isCurrent = item.id === segment.id;
-        const pill = button(
-          String(item.number),
-          () => onSelect(item.id),
-          "var-pill" +
-            (isCurrent ? " active" : "") +
-            (item.savedCount || item.hasDraft ? " has-mix" : ""),
-        );
-        pill.title =
-          `Version #${item.number} · ${formatSummary(item)}` +
-          (item.shortBank ? ` · ${item.shortBank}` : "");
+      for (const p of model.pills) {
+        const pill = button(p.label, () => onSelect(p.id), p.className);
+        pill.title = p.title;
         pills.append(pill);
       }
       bar.append(pills, nextBtn);
     } else {
-      const trigger = button(
-        "",
-        () => onOpenPane("cue"),
-        "var-trigger" + (cueTabOpen ? " active-chip" : ""),
-      );
+      const t = model.trigger;
+      const trigger = button("", () => onOpenPane("cue"), t.className);
       trigger.setAttribute("aria-expanded", String(cueTabOpen));
-      trigger.title = `Browse all ${choices.length} versions in this cue`;
+      trigger.title = t.title;
       trigger.append(
-        el("span", `#${current.number} / ${choices.length}`, "var-trigger-num"),
-        el("span", "· " + formatSummary(current), "var-trigger-meta"),
-        el("span", cueTabOpen ? "◂" : "▸", "var-trigger-caret"),
+        el("span", t.num, "var-trigger-num"),
+        el("span", t.meta, "var-trigger-meta"),
+        el("span", t.caret, "var-trigger-caret"),
       );
       bar.append(trigger, nextBtn);
     }
@@ -145,46 +140,36 @@ export function renderVariationPanel({
     );
     shuffleBtn.title = "Jump to a random version";
     bar.append(shuffleBtn);
-
-    if (choices.length <= INLINE_PILL_LIMIT) {
-      bar.append(el("span", formatSummary(current), "var-inline-meta"));
-    }
-  } else {
-    bar.append(
-      el("span", "1 version · " + formatSummary(current), "var-inline-meta"),
-    );
+  }
+  if (model.inlineMeta != null) {
+    bar.append(el("span", model.inlineMeta, "var-inline-meta"));
   }
 
   const actions = el("div", "", "var-bar-actions");
 
-  if (choices.length > 1 && choices.length <= INLINE_PILL_LIMIT) {
+  if (model.listButton) {
     const listBtn = button(
       "",
       () => onOpenPane("cue"),
-      "ghost-btn var-pane-btn" + (cueTabOpen ? " active-chip" : ""),
+      model.listButton.className,
     );
     listBtn.setAttribute("aria-expanded", String(cueTabOpen));
-    listBtn.title = `Inspect all ${choices.length} versions in this cue`;
+    listBtn.title = model.listButton.title;
     listBtn.append(
       el("span", "Versions"),
-      el("span", String(choices.length), "var-btn-count"),
+      el("span", model.listButton.count, "var-btn-count"),
     );
     actions.append(listBtn);
   }
 
-  const sharedBtn = button(
-    "",
-    () => onOpenPane("shared"),
-    "ghost-btn var-pane-btn" + (sharedTabOpen ? " active-chip" : ""),
-  );
+  const sb = model.sharedButton;
+  const sharedBtn = button("", () => onOpenPane("shared"), sb.className);
   sharedBtn.setAttribute("aria-expanded", String(sharedTabOpen));
-  sharedBtn.disabled = sharedCount === 0 && !sharedTabOpen;
-  sharedBtn.title = sharedCount
-    ? `Show ${sharedCount} other cue${sharedCount === 1 ? "" : "s"} sharing audio with this version`
-    : "No other cues share audio with this version";
+  sharedBtn.disabled = sb.disabled;
+  sharedBtn.title = sb.title;
   sharedBtn.append(
     el("span", "Shared"),
-    el("span", String(sharedCount), "var-btn-count"),
+    el("span", sb.count, "var-btn-count"),
   );
   actions.append(sharedBtn);
 
@@ -284,29 +269,15 @@ export function renderVersionsPane(pane, {
   }
 }
 
-function hasActiveFilter(filter) {
-  return Boolean(
-    filter.query ||
-      filter.bank ||
-      filter.layers ||
-      filter.length ||
-      filter.onlySaved ||
-      (filter.sort && filter.sort !== "index"),
-  );
-}
-
 function buildCueTab({ items, currentId, filter, onSelect }) {
   const wrap = el("div", "", "vp-body");
   const listWrap = el("div", "", "vp-list var-list");
 
-  const banks = [...new Set(items.map((i) => i.bank).filter(Boolean))].sort();
-  const singleBank =
-    banks.length === 1 ? items.find((i) => i.shortBank)?.shortBank || "" : "";
-  const anySaved = items.some((i) => i.savedCount || i.hasDraft);
-  const anyTakes = items.some((i) => i.altTakeLayers > 0);
-  const anyBpm = items.some((i) => i.bpm > 0);
-  const showFilters =
-    items.length > FILTER_THRESHOLD || hasActiveFilter(filter);
+  const facets = cueTabFacets(items, filter);
+  const { banks, singleBank, anySaved, anyBpm, showFilters } = facets;
+  const options = (node, list) => {
+    for (const [label, value] of list) node.add(new Option(label, value));
+  };
 
   const countEl = el("span", "", "vp-count");
   const jumpActiveBtn = button(
@@ -341,12 +312,7 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
     clearBtn = button(
       "Reset",
       () => {
-        filter.query = "";
-        filter.bank = "";
-        filter.layers = "";
-        filter.length = "";
-        filter.sort = "index";
-        filter.onlySaved = false;
+        Object.assign(filter, emptyVariationFilter());
         search.value = "";
         if (bankSelect) bankSelect.value = "";
         layersSelect.value = "";
@@ -364,43 +330,27 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
 
     const filterRow = el("div", "", "vp-filter-row");
 
-    if (banks.length > 1) {
+    if (facets.bankOptions) {
       bankSelect = el("select", "", "var-filter");
       bankSelect.setAttribute("aria-label", "Filter by soundbank");
-      bankSelect.add(new Option("All banks (" + banks.length + ")", ""));
-      for (const b of banks) {
-        const short = b
-          .replace(/^(?:MUS|ENVP_Music|ENVA_Music|MXGS)_/i, "")
-          .replaceAll("_", " ");
-        bankSelect.add(new Option(short || b, b));
-      }
+      options(bankSelect, facets.bankOptions);
       bankSelect.value = filter.bank || "";
       filterRow.append(bankSelect);
     }
 
     layersSelect = el("select", "", "var-filter");
     layersSelect.setAttribute("aria-label", "Filter by layer count");
-    layersSelect.add(new Option("All layers", ""));
-    layersSelect.add(new Option("Multi (2+)", "multi"));
-    layersSelect.add(new Option("Single", "single"));
-    if (anyTakes) layersSelect.add(new Option("Alt takes", "takes"));
+    options(layersSelect, facets.layerOptions);
     layersSelect.value = filter.layers || "";
 
     lengthSelect = el("select", "", "var-filter");
     lengthSelect.setAttribute("aria-label", "Filter by duration");
-    lengthSelect.add(new Option("Any length", ""));
-    lengthSelect.add(new Option("< 0:30", "short"));
-    lengthSelect.add(new Option("0:30 – 2:00", "medium"));
-    lengthSelect.add(new Option("> 2:00", "long"));
+    options(lengthSelect, facets.lengthOptions);
     lengthSelect.value = filter.length || "";
 
     sortSelect = el("select", "", "var-filter");
     sortSelect.setAttribute("aria-label", "Sort versions");
-    sortSelect.add(new Option("Order #", "index"));
-    sortSelect.add(new Option("Longest", "duration-desc"));
-    sortSelect.add(new Option("Shortest", "duration-asc"));
-    sortSelect.add(new Option("Most layers", "layers-desc"));
-    if (anyBpm) sortSelect.add(new Option("Tempo", "bpm-desc"));
+    options(sortSelect, facets.sortOptions);
     sortSelect.value = filter.sort || "index";
 
     filterRow.append(layersSelect, lengthSelect, sortSelect);
@@ -426,7 +376,7 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
   const metaStrip = el("div", "", "vp-meta-strip");
   metaStrip.append(countEl);
   if (singleBank) metaStrip.append(el("span", singleBank, "vp-bank-tag"));
-  if (items.length > FILTER_THRESHOLD) metaStrip.append(jumpActiveBtn);
+  if (facets.showLocate) metaStrip.append(jumpActiveBtn);
   wrap.append(metaStrip, listWrap);
 
   let latestMatched = items;
@@ -455,10 +405,7 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
     updateLocate();
     if (clearBtn) clearBtn.hidden = !hasActiveFilter(filter);
 
-    countEl.textContent =
-      matched.length === items.length
-        ? `${items.length} version${items.length === 1 ? "" : "s"}`
-        : `${matched.length} of ${items.length}`;
+    countEl.textContent = countLabel(matched.length, items.length, "version");
 
     const frag = document.createDocumentFragment();
     for (const item of matched) {
@@ -470,43 +417,24 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
       radio.checked = item.id === currentId;
       radio.onchange = () => onSelect(item.id);
       row.append(radio);
-      row.title =
-        `Version #${item.number} · ${formatSummary(item)}` +
-        (item.shortBank ? ` · ${item.shortBank}` : "") +
-        (item.markers.length ? ` · ${item.markers.join(", ")}` : "");
+      const m = variationRowModel(item, { anyBpm, multiBank: banks.length > 1 });
+      row.title = m.title;
 
       const main = el("div", "", "vr-main");
       main.append(
-        el("span", "#" + item.number, "vr-num"),
-        el("span", clock(item.durationMs / 1000), "vr-dur"),
-        el(
-          "span",
-          item.layers + "L" + (item.altTakeLayers ? "+" : ""),
-          "vr-layers",
-        ),
+        el("span", m.num, "vr-num"),
+        el("span", m.duration, "vr-dur"),
+        el("span", m.layers, "vr-layers"),
       );
-      if (anyBpm) {
-        main.append(el("span", item.bpm ? item.bpm + " BPM" : "", "vr-bpm"));
-      }
-      if (item.savedCount || item.hasDraft) {
-        const badge = el(
-          "span",
-          item.savedCount ? "★" + item.savedCount : "•",
-          "vr-saved",
-        );
-        badge.title = item.savedCount
-          ? `${item.savedCount} saved mix(es)`
-          : "Unsaved mix draft";
+      if (m.bpm != null) main.append(el("span", m.bpm, "vr-bpm"));
+      if (m.badge) {
+        const badge = el("span", m.badge.text, "vr-saved");
+        badge.title = m.badge.title;
         main.append(badge);
       }
       row.append(main);
 
-      const note = item.markers.length
-        ? item.markers.join(", ")
-        : banks.length > 1
-          ? item.shortBank || item.id
-          : "";
-      if (note) row.append(el("div", note, "vr-meta"));
+      if (m.note) row.append(el("div", m.note, "vr-meta"));
 
       frag.append(row);
     }
@@ -525,20 +453,10 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
     };
     search.onkeydown = (e) => {
       if (e.key === "Enter") {
-        const trimmed = search.value.trim();
-        const numMatch = /^#?(\d+)$/.exec(trimmed);
-        if (numMatch) {
-          const n = parseInt(numMatch[1], 10);
-          const direct = items.find((item) => item.number === n);
-          if (direct) {
-            e.preventDefault();
-            onSelect(direct.id);
-            return;
-          }
-        }
-        if (latestMatched.length) {
+        const target = jumpTarget(search.value, items, latestMatched);
+        if (target != null) {
           e.preventDefault();
-          onSelect(latestMatched[0].id);
+          onSelect(target);
         }
       } else if (e.key === "Escape" && search.value) {
         e.stopPropagation();
@@ -630,10 +548,7 @@ function buildSharedTab({
   function renderGroups() {
     const matched = filterSharedCues(shared, query);
     if (clearBtn) clearBtn.hidden = !query.trim();
-    countEl.textContent =
-      matched.length === shared.length
-        ? `${shared.length} cue${shared.length === 1 ? "" : "s"}`
-        : `${matched.length} of ${shared.length}`;
+    countEl.textContent = countLabel(matched.length, shared.length, "cue");
 
     const frag = document.createDocumentFragment();
     for (const group of matched) {
@@ -645,27 +560,17 @@ function buildSharedTab({
           () => onOpenCue(cue, v.id),
           "shared-item",
         );
-        item.title = `${cue.name}` +
-          (cue.choices.length > 1 ? ` · Version #${v.number}` : "") +
-          ` · ${v.shared} of ${currentTotal} stems shared`;
+        const m = sharedItemModel(cue, v, currentTotal);
+        item.title = m.title;
 
         const top = el("div", "", "shared-item-head");
         top.append(
           el("span", cue.name, "shared-name"),
-          el(
-            "span",
-            formatMatchText(v.shared, currentTotal, v.exact),
-            "shared-match" + (v.exact ? " exact" : ""),
-          ),
+          el("span", m.match, "shared-match" + (v.exact ? " exact" : "")),
         );
 
-        const subParts = [];
-        if (cue.choices.length > 1) subParts.push(`#${v.number} / ${cue.choices.length}`);
-        if (v.durationMs) subParts.push(clock(v.durationMs / 1000));
-        if (v.layers) subParts.push(`${v.layers}L`);
-        if (v.bpm) subParts.push(`${v.bpm} BPM`);
         item.append(top);
-        if (subParts.length) item.append(el("div", subParts.join(" · "), "shared-sub"));
+        if (m.sub) item.append(el("div", m.sub, "shared-sub"));
         frag.append(item);
         continue;
       }
@@ -695,8 +600,7 @@ function buildSharedTab({
       const list = el("div", "", "shared-versions");
       for (const v of versions) {
         const row = button("", () => onOpenCue(cue, v.id), "shared-ver-row");
-        row.title =
-          `${cue.name} · Version #${v.number} · ${v.shared} of ${currentTotal} stems shared`;
+        row.title = sharedVersionTitle(cue, v, currentTotal);
         row.append(
           el("span", "#" + v.number, "vr-num"),
           el("span", clock(v.durationMs / 1000), "vr-dur"),
@@ -769,30 +673,21 @@ export function renderMixBar({
 }) {
   const bar = el("div", "", "mix-bar");
 
-  const cueSaved = records.filter((r) => r.cue === selected.id);
-  const unlinked = records.filter((r) => !cues.some((q) => q.id === r.cue));
-  const activeRecord =
-    cueSaved.find((r) => r.id === loadedId) ||
-    unlinked.find((r) => r.id === loadedId) ||
-    null;
-  const dirty = isMixDirty(draft, activeRecord);
+  const model = mixBarModel({ selected, segment, choices, draft, records, cues, loadedId });
+  const { unlinked, dirty } = model;
 
   // Mode segmented toggle: Original | Custom
   const modeGroup = el("div", "", "seg-group");
-  for (const [label, mode] of [
-    ["Original", false],
-    ["Custom" + (dirty ? " •" : ""), true],
-  ]) {
+  for (const { label, custom: mode, on } of model.modes) {
     const b = button(label, () => onMode(mode), "seg-btn");
     b.dataset.mode = mode ? "custom" : "original";
-    const on = mode === draft.custom;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on);
     modeGroup.append(b);
   }
   bar.append(modeGroup);
 
-  if (draft.custom) {
+  if (model.showReset) {
     const resetBtn = button("Reset", onReset, "ghost-btn");
     resetBtn.title = "Discard custom mix changes and restore Original";
     bar.append(resetBtn);
@@ -802,23 +697,14 @@ export function renderMixBar({
 
   // Saved preset chips for this cue
   const presets = el("div", "", "preset-strip");
-  for (const rec of cueSaved) {
-    const isActive = rec.id === loadedId;
+  for (const { rec, active: isActive, label, title, showUpdate } of model.chips) {
     const chip = el("div", "", "preset-chip" + (isActive ? " active" : ""));
-    const varIdx = choices.indexOf(rec.base);
-    const label =
-      rec.name +
-      (choices.length > 1 && varIdx >= 0 && rec.base !== segment?.id
-        ? ` (#${varIdx + 1})`
-        : "");
     const loadBtn = button(label, () => onLoadRecord(rec), "preset-load");
-    loadBtn.title =
-      rec.name +
-      (varIdx >= 0 ? ` · Version #${varIdx + 1}` : " · Missing version");
+    loadBtn.title = title;
     chip.append(loadBtn);
 
     if (isActive) {
-      if (dirty) {
+      if (showUpdate) {
         const upd = button(
           "Update",
           () => onUpdateLoaded(rec),
@@ -836,7 +722,7 @@ export function renderMixBar({
   }
 
   const saveBtn = button(
-    activeRecord ? "+ Save as…" : "+ Save mix",
+    model.saveLabel,
     onSaveNew,
     "ghost-btn",
   );
@@ -845,7 +731,7 @@ export function renderMixBar({
 
   if (unlinked.length) {
     const warn = button(
-      `⚠ ${unlinked.length} unlinked`,
+      model.unlinkedLabel,
       () => onToggleUnlinked(!unlinkedOpen),
       "ghost-btn warn-chip" + (unlinkedOpen ? " active-chip" : ""),
     );
@@ -920,26 +806,7 @@ export function renderRepairBanner({
   onReassign,
   onTake,
 }) {
-  const ids = new Set(segment.tracks.map((t) => t.id));
-  const missingLayers = [
-    ...new Set([
-      ...(draft.sourceTracks || []),
-      ...Object.keys(draft.levels),
-      ...Object.keys(draft.takes),
-      ...draft.mutes,
-    ]),
-  ].filter((id) => !ids.has(id));
-
-  const missingTakes = segment.tracks
-    .map((track, index) => ({
-      track,
-      index,
-      subs: availableTakes(track, media),
-    }))
-    .filter(
-      ({ track, subs }) =>
-        Object.hasOwn(draft.takes, track.id) && !subs.includes(draft.takes[track.id]),
-    );
+  const { missingLayers, missingTakes } = missingMixRefs(segment, draft, media);
 
   if (!repair && !missingLayers.length && !missingTakes.length) return null;
 
@@ -1003,26 +870,18 @@ export function openSaveVariation({
   dialog.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
-    const name = input.value.trim();
-    if (!name) {
-      input.setCustomValidity("Enter a mix name.");
+    const result = validateMixName(input.value, { isCurrent, lookup, initialId });
+    if (result.action === "invalid") {
+      input.setCustomValidity(result.message);
       input.reportValidity();
       input.oninput = () => input.setCustomValidity("");
       return;
     }
-    if (!isCurrent()) {
+    if (result.action === "close") {
       dialog.close();
       return;
     }
-    const existing = lookup(name);
-    if (existing && existing.id !== initialId) {
-      input.setCustomValidity(
-        "A mix with this name already exists on this cue.",
-      );
-      input.reportValidity();
-      input.oninput = () => input.setCustomValidity("");
-      return;
-    }
+    const { name, existing } = result;
     saving = true;
     if (submit) submit.disabled = true;
     try {

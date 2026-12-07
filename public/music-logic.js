@@ -161,7 +161,7 @@ export function playlistPieces(target, nodes) {
   return [...ids];
 }
 
-export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment) {
+export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment, chooseDraw) {
   const root = rootItem(nodes[playlistId]),
     states = new Map(),
     known = new Map();
@@ -205,7 +205,9 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
       weights = allowed.map(() => 1);
       total = allowed.length;
     }
-    let x = random() * total,
+    const natural = random();
+    const draw = chooseDraw ? chooseDraw(weights, total, natural) : natural;
+    let x = draw * total,
       pick = allowed.at(-1);
     for (let k = 0; k < allowed.length; k++)
       if ((x -= weights[k]) < 0) {
@@ -246,6 +248,12 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
   }
   const cursor = play(root);
   return { next: () => cursor.next().value ?? null };
+}
+
+// True when no clip of a segment's `tracks` has audio: event cues (source
+// "0"), media missing from `media` and media marked silent play nothing.
+export function silentTracks(tracks, media) {
+  return tracks.every((t) => t.clips.every((c) => c.sourceID === "0" || !media[c.sourceID] || media[c.sourceID].silent));
 }
 
 export function eventCues(segment) {

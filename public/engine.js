@@ -8,13 +8,14 @@ import {
   mixedSync,
   parameterDb,
   list,
-  meterOf,
   syncAt,
-  syncChange,
   syncDb,
-  syncTime,
 } from "./wwise.js";
 import { cues } from "./music-logic.js";
+import { ByteLRU } from "./engine-cache.js";
+import { authoredDb, clipWindow, glidePoints, layerGain, syncMoves } from "./engine-policy.js";
+
+export { ByteLRU, authoredDb, clipWindow, glidePoints, layerGain, syncMoves };
 
 export function timing(clip) {
   const offset = Number(clip.fBeginTrimOffset) / 1000;
@@ -32,20 +33,6 @@ export function timing(clip) {
     source: Number(clip.fSrcDuration) / 1000,
   };
 }
-// Wwise stores static voice volume in dB; runtime RTPCs may change it in game.
-export function authoredDb(id, nodes) {
-  let db = 0;
-  for (const prop of list(nodes[id]?.pProps).flatMap((p) =>
-    list(p.AkPropBundle),
-  )) {
-    if (
-      ["Volume", "MakeUpGain"].includes(prop.pID?.label) &&
-      Number.isFinite(Number(prop.pValue))
-    )
-      db += Number(prop.pValue);
-  }
-  return db;
-}
 function clipAutomation(node, index) {
   return list(node?.pItems?.AkClipAutomation).filter(
     (a) => Number(a.uClipIndex) === index &&
@@ -56,6 +43,20 @@ function analyser(ctx) {
   const node = ctx.createAnalyser();
   node.fftSize = 2048;
   return { node, data: new Float32Array(node.fftSize) };
+}
+// Points a voice's faders at the game sync in force at `now`: state faders
+// jump to their group's volume, the rest to their parameter volume or along
+// a running glide (`glidePath(id, sync, now)`). Custom mixes sit at unity.
+export function refreshFaders(voice, { nodes, sync, settings, now, glidePath, custom = false }) {
+  for (const [id, fader] of voice.faders ?? []) {
+    const state = voice.stateFaders?.get(id);
+    if (state) state.set(custom ? 1 : amplitude(groupDb(id, nodes, sync)), now);
+    const db = state ? parameterDb : syncDb;
+    const gain = custom ? 1 : amplitude(db(id, nodes, syncAt(sync, now), settings));
+    const path = !custom && glidePath?.(id, sync, now);
+    if (path) fader.follow(path, now);
+    else fader.set(gain, now);
+  }
 }
 export function peak(meter) {
   if (!meter) return 0;
@@ -70,9 +71,8 @@ export class Player {
     this.media = media;
     this.generation = 0;
     this.voices = new Set();
-    this.buffers = new Map();
+    this.buffers = new ByteLRU(); // decoded audio, at most 300 MB
     this.inFlight = new Map();
-    this.cachedBytes = 0;
     // The game-driven part of the mix: catalog defaults and transition times,
     // and the state and game parameter values currently in force.
     this.settings = {};
@@ -97,13 +97,12 @@ export class Player {
     v.master.disconnect();
     this.voices.delete(v);
   }
+  get cachedBytes() {
+    return this.buffers.bytes;
+  }
   async buffer(path) {
-    const hit = this.buffers.get(path);
-    if (hit) {
-      this.buffers.delete(path);
-      this.buffers.set(path, hit);
-      return hit;
-    }
+    const hit = this.buffers.touch(path);
+    if (hit) return hit;
     // Audio a caller decoded ahead of time and is keeping ready.
     const held = this.pinned?.get(path);
     if (held) return held;
@@ -113,18 +112,7 @@ export class Player {
       const response = await fetch("/data/" + path);
       if (!response.ok) throw Error("Missing audio: " + path);
       const b = await this.ctx.decodeAudioData(await response.arrayBuffer());
-      const bytes = b.length * b.numberOfChannels * 4;
-      const limit = 300 * 1024 * 1024;
-      if (bytes <= limit && !this.buffers.has(path)) {
-        while (this.cachedBytes + bytes > limit && this.buffers.size) {
-          const [key, oldest] = this.buffers.entries().next().value;
-          this.cachedBytes -= oldest.length * oldest.numberOfChannels * 4;
-          this.buffers.delete(key);
-        }
-        this.buffers.set(path, b);
-        this.cachedBytes += bytes;
-      }
-      return b;
+      return this.buffers.add(path, b);
     })().finally(() => this.inFlight.delete(path));
     this.inFlight.set(path, task);
     return task;
@@ -225,21 +213,8 @@ export class Player {
       end: start + segment.durationMs / 1000 - offset,
     };
     for (const c of clips) {
-      const buffer = buffers.get(c.path),
-        skip = Math.max(0, offset - c.at),
-        pos = c.offset + skip;
-      // A clip stretched past either end of its recording repeats it.
-      const span = Math.min(buffer.duration, c.source || buffer.duration),
-        repeats =
-          span > 0 &&
-          c.source > 0 &&
-          (c.offset < -0.001 || c.offset + c.length > c.source + 0.01);
-      const startPos = repeats ? ((pos % span) + span) % span : Math.max(0, pos);
-      const len = Math.min(
-        c.length - skip,
-        repeats ? Infinity : buffer.duration - startPos,
-        segment.durationMs / 1000 - Math.max(offset, c.at),
-      );
+      const buffer = buffers.get(c.path);
+      const { at, skip, startPos, len, repeats, span } = clipWindow(c, offset, buffer.duration, segment.durationMs / 1000);
       if (len <= 0) continue;
       if (!v.layers.has(c.track)) {
         const gain = ctx.createGain(),
@@ -256,7 +231,7 @@ export class Player {
       const s = ctx.createBufferSource();
       s.buffer = buffer;
       let tail = s;
-      const when = start + Math.max(0, c.at - offset);
+      const when = start + at;
       const gains = [];
       for (const automation of c.envelopes) {
         const steps = envelope(automation, skip + (c.envelopeSkip ?? 0));
@@ -344,15 +319,7 @@ export class Player {
   // (sync.glides, times in context seconds), as [time, gain] points; null
   // when no glide moves it.
   glidePath(id, sync, now, pieces = 16) {
-    const glides = Object.values(sync?.glides ?? {}),
-      until = Math.max(now, ...glides.map((g) => g.end));
-    if (until <= now) return null;
-    const points = [];
-    for (let k = 0; k <= pieces; k++) {
-      const t = now + ((until - now) * k) / pieces;
-      points.push([t, amplitude(parameterDb(id, this.nodes, syncAt(sync, t), this.settings))]);
-    }
-    return points.some(([, g]) => g !== points[0][1]) ? points : null;
+    return glidePoints(id, this.nodes, this.settings, sync, now, pieces);
   }
   // Applies new state and game parameter values to everything playing, the
   // way Wwise does: each object waits for its state group's sync point, then
@@ -369,26 +336,23 @@ export class Player {
       for (const [id, fader] of v.faders ?? []) {
         const state = v.stateFaders?.get(id);
         const origin = v.start + cues(v.segment).entry / 1000 - v.offset;
-        const move = (target, change) => {
-          if (change) target.set(amplitude(change.db), now,
-            syncTime(change.wait, origin, meterOf(v.id, this.nodes), now), change.seconds);
-        };
-        if (state) {
-          const change = syncChange(id, this.nodes, { groups: before?.groups }, { groups: next?.groups }, this.settings);
-          if (change) move(state, { ...change, db: groupDb(id, this.nodes, next) });
+        const moves = syncMoves({
+          id,
+          voiceId: v.id,
+          nodes: this.nodes,
+          settings: this.settings,
+          before,
+          next,
+          now,
+          origin,
+          state: Boolean(state),
+          glidePath: (key, sync, t) => this.glidePath(key, sync, t),
+        });
+        for (const m of moves) {
+          const target = m.fader === "state" ? state : fader;
+          if (m.path) target.follow(m.path, now);
+          else target.set(m.gain, now, m.start, m.seconds);
         }
-        const path = this.glidePath(id, next, now);
-        if (path) {
-          fader.follow(path, now);
-          continue;
-        }
-        const from = syncAt(before, now);
-        const wasGliding = this.glidePath(id, before, now);
-        if (state || wasGliding) {
-          const db = parameterDb(id, this.nodes, next, this.settings);
-          if (wasGliding || db !== parameterDb(id, this.nodes, from, this.settings))
-            fader.set(amplitude(db), now, now, 0.05);
-        } else move(fader, syncChange(id, this.nodes, from, next, this.settings));
       }
     }
   }
@@ -425,11 +389,8 @@ export class Player {
     );
     return game + 20 * Math.log10(loudest * this.layerGain({ inherited }, id, mix));
   }
-  layerGain(voice, id, { custom, levels = {}, mutes = [], solos = [] } = {}) {
-    if (mutes.includes(id) || (solos.length && !solos.includes(id))) return 0;
-    return amplitude(
-      (custom ? 0 : voice.inherited) + (levels[id] ?? authoredDb(id, this.nodes)),
-    );
+  layerGain(voice, id, mix) {
+    return layerGain(voice, id, mix, this.nodes);
   }
   mix(settings = {}, voice = this.current) {
     if (this.loopVoice)
@@ -438,15 +399,14 @@ export class Player {
     const custom = Boolean(settings.custom);
     if (custom !== voice.custom) {
       voice.custom = custom;
-      for (const [id, fader] of voice.faders) {
-        const state = voice.stateFaders?.get(id);
-        if (state) state.set(custom ? 1 : amplitude(groupDb(id, this.nodes, this.sync)), this.ctx.currentTime);
-        const db = state ? parameterDb : syncDb;
-        const gain = custom ? 1 : amplitude(db(id, this.nodes, syncAt(this.sync, this.ctx.currentTime), this.settings));
-        const path = !custom && this.glidePath(id, this.sync, this.ctx.currentTime);
-        if (path) fader.follow(path, this.ctx.currentTime);
-        else fader.set(gain, this.ctx.currentTime);
-      }
+      refreshFaders(voice, {
+        nodes: this.nodes,
+        sync: this.sync,
+        settings: this.settings,
+        now: this.ctx.currentTime,
+        glidePath: (id, sync, now) => this.glidePath(id, sync, now),
+        custom,
+      });
     }
     voice.volume.gain.value = amplitude(settings.master ?? 0);
     for (const [id, gain] of voice.layers)

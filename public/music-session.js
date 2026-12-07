@@ -1,7 +1,8 @@
 // Music Logic sessions: the game's interactive music played by the emulator
 // (music-engine.js) through an audio host, kept as a log the listener can
 // seek, branch, undo, save and download. MusicSession is the layer's one
-// public class; this file holds its state, the listener's edits and the log.
+// public class; this file holds its state and the listener's edits, and
+// hands the log to music-session-run.js.
 //
 // The log is the timeline's command list (music-engine-timeline.js) plus
 // the listener's picks (marks): position in the log is simulation time.
@@ -17,6 +18,8 @@
 // those itself when they fall due (music-session-schedule.js).
 //
 // The rest of the layer, by responsibility:
+//   music-session-run.js        the log engine: derive, run, seek, branch
+//   music-session-names.js      event, segment and track names
 //   music-session-start.js      start-up planning and Library handoffs
 //   music-session-transport.js  start, play/pause, stop, reset, seek
 //   music-session-playback.js   the clock and run loop (Finish, the
@@ -28,14 +31,14 @@
 //   music-session-log.js        saved logs
 //   music-session-points.js     decision points
 //   music-session-sync.js       game-sync value helpers
-import { MARGIN, RATE, fromSeconds, toSeconds as sec } from "./music-engine.js";
+import { MARGIN, fromSeconds, toSeconds as sec } from "./music-engine.js";
 import { Catalog } from "./music-engine-catalog.js";
-import { MusicTimeline } from "./music-engine-timeline.js";
 import { MUSIC, eventEffects } from "./music-logic.js";
 import { completeSync, impliedSync, initialSync, logicOnly, setupBundles, startEvents } from "./music-advisor.js";
 import { list } from "./wwise.js";
-import { spaced } from "./library.js";
 import { CONTINUE, FINISH, Record } from "./music-session-record.js";
+import * as run from "./music-session-run.js";
+import * as names from "./music-session-names.js";
 import { readLog, writeLog } from "./music-session-log.js";
 import { natural, shift } from "./music-session-voices.js";
 import { copySync, diffSync, hostSync, noChange, sameSync } from "./music-session-sync.js";
@@ -47,8 +50,7 @@ import * as view from "./music-session-view.js";
 import * as undo from "./music-session-undo.js";
 import { endAudition, startAudition, tickAudition } from "./music-session-audition.js";
 
-const INTERVAL = 10 * RATE, // timeline snapshot spacing
-  LOG_SIZE = 400; // history lines kept
+const LOG_SIZE = 400; // history lines kept
 const TIMINGS = ["now", "beat", "bar", "last"];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
@@ -252,17 +254,10 @@ export class MusicSession {
     });
   }
 
-  // In a piece's lead-in a change at the playhead comes before the piece has
-  // entered, so the log, cut off there, no longer holds it (`lead`, entry
-  // `index` before the change): the log is run on to its entry and the
-  // playhead put back, unless a scheduled change falls due on the way.
+  // A change in a piece's lead-in keeps the piece's entry (`lead`, entry
+  // `index` before the change); see music-session-run.js.
   keepEntry(lead, index) {
-    if (!lead || this.entries[index]) return;
-    const due = this.dueNext();
-    if (due && due.at <= lead.enteredAt) return;
-    const T = this.timeline.time;
-    this.advanceTo(lead.enteredAt + 1);
-    this.position(T);
+    run.keepEntry(this.runDeps, this, lead, index, this.schedule);
   }
 
   // ── Picks ──────────────────────────────────────────────────────────────
@@ -378,95 +373,42 @@ export class MusicSession {
     else this.apply(d.command);
   }
 
-  // ── The log ────────────────────────────────────────────────────────────
+  // ── The log (music-session-run.js) ─────────────────────────────────────
+  // What the log engine works with; the session is its state slice.
+  get runDeps() {
+    return { catalog: this.catalog, musicRoot: this.musicRoot, makeRecord: (o) => new Record(this, o) };
+  }
   newTimeline(seed, commands = []) {
-    return new MusicTimeline({ catalog: this.catalog, seed, commands, interval: INTERVAL });
+    return run.newTimeline(this.runDeps, seed, commands);
   }
   newRecord(options = {}) {
-    return new Record(this, { floor: this.handoff?.entered ?? 0, ...options });
+    return run.newRecord(this.runDeps, this, options);
   }
   // Re-simulates a log from its start.
-  derive(commands, marks, upTo, { seed = this.seed, floor = this.handoff?.entered ?? 0, layers, bounded = false } = {}) {
-    const tl = this.newTimeline(seed, commands);
-    const record = new Record(this, { floor, layers });
-    this.runTo(tl, record, upTo, bounded);
-    for (const m of marks) if (m.at <= upTo) record.mark(m);
-    return { tl, record };
+  derive(commands, marks, upTo, { seed = this.seed, floor = run.recordFloor(this), layers, bounded = false } = {}) {
+    return run.derive(this.runDeps, commands, marks, upTo, { seed, floor, layers, bounded });
   }
-  // Steps a timeline to `to`, feeding the record: logged commands at or
-  // before it, events before it.
   runTo(tl, record, to, bounded = false) {
-    let steps = 0;
-    const deadline = bounded ? performance.now() + 2000 : Infinity;
-    const music = this.musicRoot;
-    for (;;) {
-      const t = tl.next();
-      if (t == null) break;
-      const command = tl.log[tl.applied]?.at === t;
-      if (command ? t > to : t >= to) break;
-      if (bounded && (++steps > 100000 || performance.now() > deadline)) throw Error("Music log exceeds the replay limit.");
-      const r = tl.step();
-      record.feed(r, tl.engine);
-      if (r.notes.some((n) => n.kind === "pieceEntered" && n.root === music)) tl.mark();
-    }
-    if (to > tl.time) tl.advance(to);
+    run.runTo(this.runDeps, tl, record, to, bounded);
   }
-  // Playback: behind the end of the log the timeline replays; at the end it
-  // runs on and the record grows.
   advanceTo(target) {
-    const tl = this.timeline;
-    if (target <= tl.time) return;
-    if (tl.time < this.head || tl.applied < tl.length) {
-      tl.advance(Math.min(target, this.head));
-      tl.engine.take();
-      if (target <= this.head) return;
-    }
-    this.record.live = true;
-    this.runTo(tl, this.record, target);
-    this.head = Math.max(this.head, tl.time);
+    run.advanceTo(this.runDeps, this, target);
   }
-  // Seeking (no branch). Past the end of the log it simulates on.
   position(T) {
-    const tl = this.timeline;
-    T = Math.max(T, this.floor);
-    this.schedule.changes = this.schedule.changes.filter(c => c.at >= T);
-    if (T <= this.head) tl.seek(T);
-    else {
-      tl.seek(this.head);
-      this.advanceTo(T);
-    }
+    run.position(this.runDeps, this, T, this.schedule);
   }
-  // Makes T the end of the log: what was logged after it goes.
   branch(T) {
-    const tl = this.timeline;
-    this.marks = this.marks.filter((m) => m.at <= T);
-    if (T === this.head && tl.time === T && tl.applied === tl.length) return;
-    const layers = new Map(this.entries.filter((e) => e.layers && e.enteredAt < T).map((e) => [e.index, e.layers]));
-    const d = this.derive(
-      tl.commands.filter((c) => c.at <= T),
-      this.marks,
-      T,
-      { layers },
-    );
-    this.timeline = d.tl;
-    this.record = d.record;
-    this.record.live = true;
-    this.head = T;
+    run.branch(this.runDeps, this, T);
   }
   apply(command) {
-    const tl = this.timeline,
-      notes = tl.command(command);
-    this.record.feed({ at: tl.time, command: tl.log.at(-1), notes }, tl.engine);
+    run.apply(this, command);
   }
   mark(m) {
-    const full = { at: this.timeline.time, ...m };
-    this.marks.push(full);
-    this.record.mark(full);
+    run.mark(this, m);
   }
   // After a change at the playhead: what falls due now happens now.
   settle() {
-    const tl = this.timeline;
-    if (this.phase !== "stopped" && !this.finishing && tl.time === this.head && tl.next() === tl.time) this.advanceTo(tl.time + 1);
+    if (this.phase !== "stopped" && !this.finishing) run.catchUp(this.runDeps, this);
     if (this.phase === "playing") playback.feedHost(this);
   }
   entryTime(e, seconds) {
@@ -637,17 +579,13 @@ export class MusicSession {
     if (this.log.length > LOG_SIZE) this.log.splice(0, this.log.length - LOG_SIZE);
   }
   eventLabel(id) {
-    const name = this.eventNames.get(id);
-    return name ? spaced(name) : "Game event";
+    return names.eventLabel(this.eventNames, id);
   }
   segmentName(id) {
-    const parent = this.nodes[id]?.parent?.[0],
-      kids = (this.nodes[parent]?.children ?? []).filter((k) => this.segments.has(k));
-    const i = kids.indexOf(id);
-    return i >= 0 && kids.length > 1 ? "Part " + (i + 1) + " of " + kids.length : "Part 1";
+    return names.segmentName(this.nodes, this.segments, id);
   }
   trackName(target, segmentId) {
-    return (this.label(target) || "Music") + " · " + this.segmentName(segmentId);
+    return names.trackName(this.label(target), this.segmentName(segmentId));
   }
   // Keeps a fault in one step from reaching the page or stopping the clock.
   safely(fn) {

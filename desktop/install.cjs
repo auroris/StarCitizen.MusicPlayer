@@ -1,4 +1,6 @@
-const { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds } = require("../extractor/zip64-directory.cjs");
+const { locateDirectory } = require("../extractor/zip64-directory.cjs");
+const { parseBuildManifest } = require("../extractor/build-manifest.cjs");
+const { atomicWrite } = require("./atomic-write.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const crypto = require("node:crypto");
@@ -15,10 +17,7 @@ async function readFully(f, buf, offset) {
 async function directoryHash(file, size) {
   const f = await fs.open(file, "r");
   try {
-    const tailSize = Math.min(size, ZIP_TAIL_SIZE);
-    const tail = await readFully(f, Buffer.alloc(tailSize), size - tailSize);
-    const header = await readFully(f, Buffer.alloc(ZIP64_HEADER_SIZE), zip64HeaderOffset(tail, size));
-    const { start, length } = directoryBounds(header, size);
+    const { start, length } = await locateDirectory(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
     if (!length) throw Error("Invalid archive directory bounds");
     const hash = crypto.createHash("sha256");
     for await (const chunk of f.createReadStream({
@@ -42,24 +41,26 @@ async function identify(folder) {
       .catch((e) => (e.code === "ENOENT" ? null : Promise.reject(e))),
   ]);
   if (!stat.isFile()) throw Error("Data.p4k must be a file");
-  let data;
-  try { data = JSON.parse(manifest)?.Data; } catch { /* The archive still identifies the build. */ }
+  let build = { version: null, buildId: null };
+  try { build = parseBuildManifest(manifest); } catch { /* The archive still identifies the build. */ }
   return {
     folder,
     channel: path.basename(folder).toUpperCase(),
     archive,
     size: stat.size,
     mtime: stat.mtimeMs,
-    build: data?.Version ?? null,
-    // The leading number is the index layout; raise it when the catalog changes shape.
-    key: JSON.stringify([
-      7,
-      path.resolve(folder),
-      data?.BuildId ?? null,
-      stat.size,
-      await directoryHash(archive, stat.size),
-    ]),
+    build: build.version,
+    key: installKey({
+      folder,
+      buildId: build.buildId,
+      size: stat.size,
+      directoryHash: await directoryHash(archive, stat.size),
+    }),
   };
+}
+// The leading number is the index layout; raise it when the catalog changes shape.
+function installKey({ folder, buildId = null, size, directoryHash }) {
+  return JSON.stringify([7, path.resolve(folder), buildId ?? null, size, directoryHash]);
 }
 // The old settings format stored the most recent successful native picker result.
 // A corrupt or malformed file authorizes nothing; the next Add installation replaces it.
@@ -77,32 +78,26 @@ async function selectedFolders(settings) {
   return folders;
 }
 
-async function selectInstall(settings, choice, pickFolder) {
+// identify is injectable for tests; the default reads the real installation.
+async function selectInstall(settings, choice, pickFolder, { identify: identifyFolder = identify } = {}) {
   if (choice === true) {
     const folder = await pickFolder();
     if (!folder) return null;
-    const next = await identify(folder);
+    const next = await identifyFolder(folder);
     const folders = await selectedFolders(settings);
-    const tmp = settings + "." + crypto.randomUUID() + ".tmp";
-    await fs.mkdir(path.dirname(settings), { recursive: true });
-    try {
-      await fs.writeFile(tmp, JSON.stringify([...folders.filter(dir => path.relative(dir, folder) !== ""), folder]));
-      await fs.rename(tmp, settings);
-    } finally {
-      await fs.rm(tmp, { force: true }).catch(() => {});
-    }
+    await atomicWrite(settings, JSON.stringify([...folders.filter(dir => path.relative(dir, folder) !== ""), folder]));
     return next;
   }
   const folders = await selectedFolders(settings);
   if (choice === false || choice === undefined) {
     for (const folder of folders.reverse()) {
-      try { return await identify(folder); }
+      try { return await identifyFolder(folder); }
       catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
     }
     return null;
   }
   if (typeof choice !== "string" || !path.isAbsolute(choice) || !folders.some(dir => path.relative(dir, choice) === ""))
     throw Error("Select this folder using Add installation before opening it.");
-  return identify(choice);
+  return identifyFolder(choice);
 }
-module.exports = { identify, selectInstall };
+module.exports = { identify, selectInstall, installKey };

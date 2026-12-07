@@ -15,35 +15,22 @@
 // player.settings, the game sync in force from player.sync. A game sync's
 // glides (parameters moving over time, MusicEngine.gameSync()) reach the
 // player with their times on the audio clock, as Player.gameSync expects.
-import { Player } from "./engine.js";
-import { LEAD, MARGIN, RATE, toSeconds } from "./music-engine.js";
-import { groupDb, parameterDb, amplitude, ancestors, syncAt, syncDb } from "./wwise.js";
+import { Player, refreshFaders } from "./engine.js";
+import { LEAD, MARGIN, toSeconds } from "./music-engine.js";
+import { silenceFrom, valueAt } from "./music-engine-envelope.js";
+import { evictions, placement, recordings, renderSpan, renderSteps, trimSilence, voiceSync, warmPlan } from "./music-host-policy.js";
+import { segmentName } from "./music-session-names.js";
+import { copySync as clone, timedGlides } from "./music-session-sync.js";
+import { ancestors, syncAt, syncDb } from "./wwise.js";
 
 const AHEAD = toSeconds(LEAD), // audio nodes are created this long before they sound
   SOONEST = toSeconds(MARGIN), // how soon after now a late voice starts
   AFTER = 0.1, // a finished voice is ended this long after its stop
   SPARE = 16; // loads kept that no listed voice uses (want() look-ahead)
 const num = (x) => Number(x) || 0;
-const clone = (sync) => ({ groups: { ...sync?.groups }, parameters: { ...sync?.parameters } });
 const keyOf = (v) => v.segment + "|" + JSON.stringify(v.takes ?? {});
 const idOf = (segment) => (typeof segment === "object" ? segment?.id : segment);
 
-// Gain breakpoints [time, gain, jump]; a non-jump point ramps from the one before.
-function valueAt(points, t) {
-  let value = 1;
-  for (let i = 0; i < points.length; i++) {
-    const [at, v, jump] = points[i];
-    if (at > t) {
-      if (!jump && i > 0) {
-        const [a0] = points[i - 1];
-        return value + ((v - value) * (t - a0)) / (at - a0 || 1);
-      }
-      return value;
-    }
-    value = v;
-  }
-  return value;
-}
 function automate(param, points, now) {
   const t0 = Math.max(now, points[0]?.[0] ?? now);
   if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now);
@@ -54,21 +41,9 @@ function automate(param, points, now) {
       if (jump) param.setValueAtTime(v, t);
       else param.linearRampToValueAtTime(v, t);
 }
-// A game sync with its glide times (samples) mapped through `time`.
-function timedGlides(sync, time) {
-  if (!sync?.glides) return sync;
-  const glides = {};
-  for (const [id, g] of Object.entries(sync.glides)) glides[id] = { ...g, start: time(g.start), end: time(g.end) };
-  return { ...sync, glides };
-}
 // A voice's envelope in samples, silent from its stop when that cuts the piece.
 function envelope(v) {
-  if (!(v.stopAt < v.endAt)) return v.points;
-  return [
-    ...v.points.filter(([t]) => t < v.stopAt),
-    [v.stopAt, valueAt(v.points, v.stopAt), false],
-    [v.stopAt, 0, true],
-  ];
+  return v.stopAt < v.endAt ? silenceFrom(v.points, v.stopAt) : v.points;
 }
 
 export class MusicHost {
@@ -179,10 +154,7 @@ export class MusicHost {
     }
     for (const id of this.played) if (!listed.has(id) && !this.sounding.has(id)) this.played.delete(id);
     for (const id of this.broken) if (!listed.has(id)) this.broken.delete(id);
-    // Oldest first: loads no listed voice uses beyond the SPARE most recent.
-    const unused = [...this.loads.keys()].filter((k) => !keys.has(k));
-    for (const key of unused) if (this.loads.get(key)?.failed) this.loads.delete(key);
-    for (const key of unused.slice(0, Math.max(0, unused.length - SPARE))) this.loads.delete(key);
+    for (const key of evictions(this.loads, keys, SPARE)) this.loads.delete(key);
     this.pump();
   }
   place(v, keys) {
@@ -201,18 +173,18 @@ export class MusicHost {
     }
     if (!v.committed || v.held || v.planned || !load.done || load.failed) return;
     if (this.played.has(v.id) || this.broken.has(v.id)) return;
-    const now = this.now(),
-      stop = this.seconds(v.stopAt);
-    let start = this.seconds(v.start),
-      offset = toSeconds(v.offset);
-    if (start - now > AHEAD) return;
     // The engine already starts new material MARGIN after it decides, so
     // only a start the clock has passed is moved.
-    if (start < now) {
-      offset += now + SOONEST - start;
-      start = now + SOONEST;
-    }
-    if (start >= stop - 0.01) return;
+    const at = placement({
+      now: this.now(),
+      start: this.seconds(v.start),
+      stop: this.seconds(v.stopAt),
+      offset: toSeconds(v.offset),
+      ahead: AHEAD,
+      soonest: SOONEST,
+    });
+    if (!at) return;
+    const { start, offset } = at;
     this.played.add(v.id);
     const voice = this.player.schedule(load.prepared, start, offset, 0, {});
     this.sounding.set(v.id, {
@@ -251,18 +223,10 @@ export class MusicHost {
       if (!immediate) return void this.player.gameSync(sync);
       this.player.sync = sync;
       const now = this.now(),
-        settings = this.player.settings;
-      for (const { voice } of this.sounding.values()) {
-        if (voice.custom) continue;
-        for (const [id, fader] of voice.faders ?? []) {
-          const state = voice.stateFaders?.get(id);
-          if (state) state.set(amplitude(groupDb(id, this.nodes, sync)), now);
-          const db = state ? parameterDb : syncDb;
-          fader.set(amplitude(db(id, this.nodes, syncAt(sync, now), settings)), now);
-          const path = this.player.glidePath?.(id, sync, now);
-          if (path) fader.follow(path, now);
-        }
-      }
+        settings = this.player.settings,
+        glidePath = (id, s, t) => this.player.glidePath?.(id, s, t);
+      for (const { voice } of this.sounding.values())
+        if (!voice.custom) refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
     } catch (e) {
       this.report(e, null, "Something went wrong: " + (e?.message ?? e));
     }
@@ -286,18 +250,7 @@ export class MusicHost {
   // ── Decoding ahead ─────────────────────────────────────────────────────
   // The recordings a piece needs for the given takes, with their decoded size.
   recordings(segment, takes) {
-    const found = new Map(),
-      rate = this.player?.ctx?.sampleRate ?? 48000;
-    for (const track of segment?.tracks ?? []) {
-      const sub = takes?.[track.id] ?? track.clips[0]?.trackID;
-      for (const clip of track.clips) {
-        const info = this.media[clip.sourceID],
-          path = clip.audio || info?.audio;
-        if (clip.trackID !== sub || !path || info?.silent) continue;
-        found.set(path, num(info?.durationSeconds) * rate * (num(info?.channels) || 2) * 4);
-      }
-    }
-    return found;
+    return recordings(segment, takes, this.media, this.player?.ctx?.sampleRate ?? 48000);
   }
   // Decodes the given pieces' recordings so they are heard at their moment
   // instead of after a loading pause: one recording at a time, in the order
@@ -307,21 +260,14 @@ export class MusicHost {
     if (!this.warmBytes || typeof this.player?.buffer !== "function") return;
     const key = JSON.stringify(items.map((i) => [idOf(i.segment), i.takes ?? null]));
     if (warm.key !== key) {
-      const wanted = new Map();
-      let total = 0;
-      for (const item of items) {
-        const segment = typeof item.segment === "object" ? item.segment : this.segments.get(item.segment);
-        const needs = this.recordings(segment, item.takes);
-        let extra = 0;
-        for (const [path, bytes] of needs) if (!wanted.has(path)) extra += bytes;
-        if (total + extra > this.warmBytes) continue;
-        total += extra;
-        for (const [path, bytes] of needs) wanted.set(path, bytes);
-      }
+      const needs = items.map((item) =>
+        this.recordings(typeof item.segment === "object" ? item.segment : this.segments.get(item.segment), item.takes),
+      );
+      const plan = warmPlan(needs, this.warmBytes, warm);
       warm.key = key;
-      warm.wanted = new Set(wanted.keys());
-      warm.queue = [...wanted.keys()].filter((p) => !warm.pinned.has(p) && p !== warm.current);
-      for (const path of [...warm.pinned.keys()]) if (!wanted.has(path)) warm.pinned.delete(path);
+      warm.wanted = new Set(plan.wanted.keys());
+      warm.queue = plan.queue;
+      for (const path of plan.drop) warm.pinned.delete(path);
     }
     this.pump();
   }
@@ -369,11 +315,7 @@ export class MusicHost {
     const token = ++this.renderToken;
     this.busy = "Rendering the log…";
     try {
-      const items = voices
-        .filter((v) => v && !v.silent && v.stopAt > v.start)
-        .sort((a, b) => a.start - b.start);
-      const first = Math.min(0, ...items.map((v) => v.start)),
-        end = Math.max(RATE, ...items.map((v) => v.stopAt)) - first,
+      const { items, first, end } = renderSpan(voices),
         at = (t) => toSeconds(t - first);
       const ctx = new Context(2, Math.ceil(toSeconds(end) * rate) + 1, rate);
       const r = new Renderer(this.media, this.nodes);
@@ -386,9 +328,7 @@ export class MusicHost {
         return b && (!b.sampleRate || b.sampleRate === rate) ? b : null;
       };
       r.buffer = async (path) => cached(path) ?? own(path);
-      const changes = [...syncChanges].sort((a, b) => a.at - b.at);
-      let running = timedGlides(initialSync ?? clone(), at),
-        k = 0;
+      let running = timedGlides(initialSync ?? clone(), at);
       r.sync = running;
       const change = ({ at: t, sync }) => {
         running = sync = timedGlides(sync, at);
@@ -396,8 +336,12 @@ export class MusicHost {
         else r.sync = sync;
       };
       const prepared = new Map();
-      for (const v of items) {
-        while (k < changes.length && changes[k].at <= v.start) change(changes[k++]);
+      for (const step of renderSteps(items, syncChanges)) {
+        if (step.change) {
+          change(step.change);
+          continue;
+        }
+        const v = step.voice;
         const segment = this.segments.get(v.segment);
         if (!segment) throw Error("Missing recorded segment " + v.segment);
         const key = keyOf(v);
@@ -411,9 +355,7 @@ export class MusicHost {
             );
           }
         }
-        r.sync = v.sync && v.start >= v.entryAt
-          ? { ...v.sync, glides: running.glides }
-          : running;
+        r.sync = voiceSync(v, running);
         const voice = r.schedule(prepared.get(key), at(v.start), toSeconds(v.offset), 0, {});
         r.sync = running;
         automate(
@@ -422,15 +364,11 @@ export class MusicHost {
           0,
         );
       }
-      while (k < changes.length) change(changes[k++]);
       const buffer = await ctx.startRendering();
       const left = buffer.getChannelData(0);
       const right = buffer.getChannelData(1);
-      let start = 0;
-      let stop = left.length;
-      // Keep one frame for the encoder when the whole mix is silent.
-      while (start < stop - 1 && left[start] === 0 && right[start] === 0) start++;
-      while (stop > start + 1 && left[stop - 1] === 0 && right[stop - 1] === 0) stop--;
+      // Keeps one frame for the encoder when the whole mix is silent.
+      const { start, stop } = trimSilence(left, right);
       return [left.slice(start, stop).buffer, right.slice(start, stop).buffer];
     } finally {
       if (token === this.renderToken) this.busy = null;
@@ -452,9 +390,6 @@ export class MusicHost {
     } catch {}
   }
   segmentName(id) {
-    const parent = this.nodes[id]?.parent?.[0],
-      kids = (this.nodes[parent]?.children ?? []).filter((k) => this.segments.has(k));
-    const i = kids.indexOf(id);
-    return i >= 0 && kids.length > 1 ? "Part " + (i + 1) + " of " + kids.length : "Part 1";
+    return segmentName(this.nodes, this.segments, id);
   }
 }

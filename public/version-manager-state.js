@@ -1,0 +1,132 @@
+import { identityKey } from "./index-snapshot.js";
+import { sortVersions } from "./version-manager-view.js";
+
+export const activeKey = "sc-music-active-version";
+export const comparisonKey = (id) => "sc-music-compare-" + id;
+
+// The remembered version as { id?, folder? }; anything else reads as {}.
+export function storedActive(prefs) {
+  const parsed = prefs.getJSON(activeKey, {});
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+}
+
+// The version manager's state. `db` is the version store, `prefs` a prefs()
+// store. Methods change `state` only; the caller renders and touches the DOM.
+export function versionManagerState({ db, prefs, active = {}, versions = [], installs = [] }) {
+  const state = {
+    active,
+    versions,
+    installs,
+    selectedId: "",
+    compareId: "",
+    appliedCompareId: "",
+    statusMessage: "",
+    statusTone: "",
+  };
+
+  const defaultBase = (id) => {
+    if (!id) return "";
+    const stored = prefs.get(comparisonKey(id));
+    if (stored !== null) return stored;
+    return state.installs.find((item) => item.id === id && item.previous)?.previous ?? "";
+  };
+
+  // The stored (or install's previous) baseline for `id`, if still saved.
+  function resolvedCompareFor(id) {
+    const base = defaultBase(id);
+    return state.versions.some((item) => item.id === base && item.id !== id) ? base : "";
+  }
+
+  function setStatus(message, tone = "") {
+    state.statusMessage = message;
+    state.statusTone = tone;
+  }
+
+  function choose(id) {
+    state.selectedId = id;
+    state.compareId = resolvedCompareFor(id);
+  }
+
+  // The open version if saved, else the newest.
+  function selectDefault() {
+    const sorted = sortVersions(state.versions);
+    choose(state.versions.some((item) => item.id === state.active.id)
+      ? state.active.id
+      : (sorted[0]?.id ?? ""));
+  }
+
+  return {
+    state,
+    resolvedCompareFor,
+    setStatus,
+    open() {
+      selectDefault();
+      setStatus("");
+    },
+    // False when nothing changed.
+    select(id) {
+      if (state.selectedId === id) return false;
+      choose(id);
+      setStatus("");
+      return true;
+    },
+    activate(id) {
+      if (state.selectedId !== id) choose(id);
+    },
+    toggleCompare(id) {
+      if (id === state.selectedId) return false;
+      state.compareId = state.compareId === id ? "" : id;
+      setStatus("");
+      return true;
+    },
+    clearCompare() {
+      state.compareId = "";
+      setStatus("");
+    },
+    // Deletes a version and any baseline choice naming it. True when the
+    // applied comparison was that version and must be applied again.
+    async remove(id) {
+      await db.remove(id);
+      prefs.remove(comparisonKey(id));
+      for (const item of state.versions) {
+        if (prefs.get(comparisonKey(item.id)) === id) {
+          prefs.remove(comparisonKey(item.id));
+        }
+      }
+      state.versions = await db.versions();
+      state.installs = await db.installs();
+      if (state.compareId === id) state.compareId = "";
+      if (state.selectedId === id) selectDefault();
+      return state.appliedCompareId === id;
+    },
+    // A snapshot built from an install here stays; startup would re-index over an imported one.
+    async importSnapshot(data) {
+      const id = identityKey(data.archive);
+      const local = state.installs.some((item) => item.id === id) && state.versions.find((item) => item.id === id);
+      const info = local || (await db.save(data));
+      state.versions = await db.versions();
+      choose(info.id);
+      setStatus((local ? "Already indexed " : "Imported ") + info.label, "info");
+      return info;
+    },
+    // Saves the baseline choice and says what the primary button does next:
+    // "none", "reopen" (another version or no library yet), "apply" or "close".
+    commit(hasLibrary) {
+      if (!state.selectedId) return "none";
+      prefs.set(comparisonKey(state.selectedId), state.compareId);
+      if (state.selectedId !== state.active.id || !hasLibrary) return "reopen";
+      return state.compareId !== state.appliedCompareId ? "apply" : "close";
+    },
+    // The open version's baseline: its summary and saved snapshot, if any.
+    async loadComparison() {
+      const id = resolvedCompareFor(state.active.id);
+      const info = state.versions.find((item) => item.id === id && id !== state.active.id);
+      const older = info ? await db.get(id) : null;
+      state.appliedCompareId = older ? id : "";
+      return { info, older };
+    },
+    rememberActive(selection = state.active) {
+      prefs.setJSON(activeKey, selection);
+    },
+  };
+}

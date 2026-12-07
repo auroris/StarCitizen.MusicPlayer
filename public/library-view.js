@@ -1,4 +1,22 @@
 import { $, clean, el, status } from "./ui.js";
+import { savedCounts } from "./variation-state.js";
+
+export { savedCounts };
+
+// The cues the track list shows: only added/changed ones when asked, in the
+// region picked, whose name or locations contain the search text.
+export function filterLibrary(cues, { query = "", region = "", addedOnly = false, changes = new Map() } = {}) {
+  const input = String(query).trim().toLowerCase();
+  return cues.filter(
+    (q) =>
+      (!addedOnly || changes.has(q.id)) &&
+      (!region || q.locations.has(region)) &&
+      (!input ||
+        (q.name + " " + [...q.locations].join(" "))
+          .toLowerCase()
+          .includes(input)),
+  );
+}
 
 export function selectLibraryCue(q) {
   const radio = $(`#results input[value="${CSS.escape(String(q.id))}"]`);
@@ -10,21 +28,13 @@ export function selectLibraryCue(q) {
 }
 
 export function renderLibrary(cues, selected, choose, records = [], changes = new Map(), addedOnly = false) {
-  const input = $("#search").value.trim().toLowerCase(),
-    r = $("#region").value;
-  const savedByCue = new Map();
-  for (const rec of records) {
-    savedByCue.set(rec.cue, (savedByCue.get(rec.cue) || 0) + 1);
-  }
-  const found = cues.filter(
-    (q) =>
-      (!addedOnly || changes.has(q.id)) &&
-      (!r || q.locations.has(r)) &&
-      (!input ||
-        (q.name + " " + [...q.locations].join(" "))
-          .toLowerCase()
-          .includes(input)),
-  );
+  const savedByCue = savedCounts(records);
+  const found = filterLibrary(cues, {
+    query: $("#search").value,
+    region: $("#region").value,
+    addedOnly,
+    changes,
+  });
   $("#count").textContent = found.length.toLocaleString();
   const frag = document.createDocumentFragment();
   for (const q of found) {

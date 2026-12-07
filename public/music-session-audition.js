@@ -4,11 +4,11 @@
 // played through the host in place of the session, which steps aside and
 // afterwards goes on (or stays paused) exactly where it was.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
-import { valueAt } from "./music-engine-catalog.js";
+import { rampOut } from "./music-engine-envelope.js";
 import { present } from "./music-session-voices.js";
 import { hostSync } from "./music-session-sync.js";
 import { latest, pickCommand } from "./music-session-schedule.js";
-import { clock, newEpoch } from "./music-session-playback.js";
+import { clock, epochAt, newEpoch } from "./music-session-playback.js";
 
 const BEFORE = 2 * RATE, // of the piece being left
   AFTER = 8 * RATE, // of the piece arrived at
@@ -63,7 +63,7 @@ function records(t) {
     if (r.start >= end) return [];
     if (r.stopAt <= end) return [r];
     const fade = Math.max(r.start, end - FADE);
-    return [{ ...r, stopAt: end, points: [...r.points.filter(([at]) => at < fade), [fade, valueAt(r.points, fade), false], [end, 0, false]] }];
+    return [{ ...r, stopAt: end, points: rampOut(r.points, fade, end) }];
   });
 }
 
@@ -81,7 +81,7 @@ export async function startAudition(s, index, id, when) {
   // up a new stretch of playback when it comes back.
   if (playing) s.phase = "paused";
   s.host.halt();
-  Object.assign(s, { ringing: [], loop: null, moved: true, told: null });
+  Object.assign(s, { ringing: [], moved: true, told: null });
   const trial = s.trial = {
     activating: true,
     ...plan,
@@ -90,7 +90,7 @@ export async function startAudition(s, index, id, when) {
     resume: playing,
     stalled: true,
     told: false,
-    epoch: { n: ++s.epochs, from: plan.from, offset: clock(s) + MARGIN - plan.from },
+    epoch: epochAt(s, plan.from, MARGIN),
   };
   try {
     await (s.active ? s.host.resume() : s.host.activate());

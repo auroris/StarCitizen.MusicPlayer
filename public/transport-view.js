@@ -1,6 +1,23 @@
 import { seekBar, timeLabel } from "./ui/seek-bar.js";
 import { el, button } from "./ui.js";
 
+// What the Library's play button says and whether it can be pressed.
+export function transportPlayState({ audioAvailable = true, running, looping, auditioning = false } = {}) {
+  return {
+    text: looping
+      ? "■ Stop loop"
+      : auditioning
+        ? "■ Stop part"
+        : running
+          ? "❚❚ Pause"
+          : "▶ Play",
+    title: audioAvailable
+      ? "Play / Pause (Space)"
+      : "Playback requires the matching game installation.",
+    disabled: !audioAvailable,
+  };
+}
+
 export function transportView(
   selected,
   segment,
@@ -40,24 +57,14 @@ export function transportView(
   top.append(titleWrap, actions);
 
   const deck = el("div", "", "transport-deck");
-  const playBtn = button(
-    looping
-      ? "■ Stop loop"
-      : auditioning
-        ? "■ Stop part"
-        : running
-          ? "❚❚ Pause"
-          : "▶ Play",
-    onToggle,
-    "primary play-btn",
-  );
-  playBtn.title = "Play / Pause (Space)";
+  const play = transportPlayState({ audioAvailable, running, looping, auditioning });
+  const playBtn = button(play.text, onToggle, "primary play-btn");
+  playBtn.title = play.title;
   const stopBtn = button("■", onStop, "icon-btn");
   stopBtn.title = "Stop";
   stopBtn.setAttribute("aria-label", "Stop");
 
-  playBtn.disabled = stopBtn.disabled = !audioAvailable;
-  if (!audioAvailable) playBtn.title = "Playback requires the matching game installation.";
+  playBtn.disabled = stopBtn.disabled = play.disabled;
   deck.append(playBtn, stopBtn);
 
   const durationSec =

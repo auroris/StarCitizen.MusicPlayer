@@ -5,6 +5,27 @@ import { EXIT, action, meter, rule } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
 import { game, ids, logged, loopWorld, finishWorld, main, near, setup, voicesOf } from "./helpers/music-session-setup.js";
 
+test("Where next uses the manual slider route, including a held pick", async () => {
+  const driven = w => { w.settings.switchGroups = { G: { parameter: "p", points: [[0, "A"], [10, "B"]] } }; };
+  const manual = await setup(driven);
+  manual.run(1);
+  manual.c.setParameter("p", 10);
+  manual.run(6);
+  for (const timing of ["soon", "last"]) {
+    const { c, run } = await setup(driven);
+    run(1);
+    c.pick(0, "G=B", timing);
+    if (timing === "last") {
+      assert.equal(c.schedule.held?.option, "G=B");
+      assert.equal(c.sync.parameters.p, undefined);
+    }
+    run(timing === "last" ? 11 : 6);
+    assert.equal(c.sync.parameters.p, 10);
+    assert.equal(c.sync.groups.G, undefined);
+    assert.equal(c.entries[1].segmentId, manual.c.entries[1].segmentId);
+  }
+});
+
 test("brick choices rank unheard segments, then prior offers, using only preceding entries", async () => {
   const { c, run } = await setup();
   run(1);
@@ -17,8 +38,8 @@ test("brick choices rank unheard segments, then prior offers, using only precedi
   const choices = c.shortlist(1, first.segmentId);
   const order = choices.map((x) => x.id);
   assert.ok(order.indexOf("G=D") < order.indexOf("G=B"));
-  assert.ok(order.indexOf("G=B") < order.indexOf("G=R"));
-  assert.ok(order.indexOf("G=R") < order.indexOf("G=C"));
+  assert.ok(order.indexOf("G=B") < order.indexOf("G=R/r2"));
+  assert.ok(order.indexOf("G=R/r2") < order.indexOf("G=C"));
   assert.equal(choices.find((x) => x.id === "G=D").historyLabel, "Unheard music");
   assert.match(choices.find((x) => x.id === "G=B").historyLabel, /Offered before/);
 });

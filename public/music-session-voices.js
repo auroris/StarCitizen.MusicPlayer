@@ -2,7 +2,7 @@
 // clock in samples; each seek or resume starts an "epoch" that maps
 // timeline time onto it (playback = time + offset). Ids carry the epoch so
 // a re-simulated voice never collides with an earlier instance of itself.
-import { valueAt } from "./music-engine-catalog.js";
+import { before, startFrom } from "./music-engine-envelope.js";
 
 // Voices that started before the epoch resume part-way unless already ringing out.
 // A Finish cuts playback at the chosen voice's exit cue:
@@ -27,7 +27,7 @@ export function present(voices, epoch, { cut = null, floor = 0 } = {}) {
 // The piece as it sounds when nothing follows: no cut or fade at its exit.
 export function natural(v) {
   if (v.stopAt >= v.endAt && v.fadeOutAt == null) return v;
-  const points = v.points.filter(([t]) => t < (v.fadeOutAt ?? v.exitAt));
+  const points = before(v.points, v.fadeOutAt ?? v.exitAt);
   return { ...v, points: points.length ? points : [[v.start, 1, true]], stopAt: v.endAt };
 }
 
@@ -37,7 +37,7 @@ export function clip(v, from) {
     ...v,
     start: from,
     offset: v.offset + d,
-    points: [[from, valueAt(v.points, from), true], ...v.points.filter(([t]) => t > from)],
+    points: startFrom(v.points, from),
   };
 }
 

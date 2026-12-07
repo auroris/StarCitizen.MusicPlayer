@@ -1,8 +1,9 @@
 // Static helpers for the music engine (public/music-engine.js): the time
 // base, catalog lookups converted to integer samples once, playlist cursors,
-// keyed random sources and gain envelopes. Nothing here holds runtime state.
-import { createPlaylist, cues, eventCues, transition } from "./music-logic.js";
-import { ancestors, glideValue, meterOf } from "./wwise.js";
+// keyed random sources (gain envelopes: music-engine-envelope.js, re-exported
+// here). Nothing here holds runtime state.
+import { PLAYLIST, SEGMENT, createPlaylist, cues, eventCues, silentTracks, transition } from "./music-logic.js";
+import { ancestors, glideValue, list, meterOf } from "./wwise.js";
 
 export const RATE = 48000; // samples per second of engine time
 export const fromMs = (ms) => Math.round((Number(ms) || 0) * (RATE / 1000));
@@ -10,10 +11,9 @@ export const fromSeconds = (s) => Math.round((Number(s) || 0) * RATE);
 export const toSeconds = (t) => t / RATE;
 export const toMs = (t) => (t * 1000) / RATE;
 
-export const PLAYLIST = "CAkMusicRanSeqCntr",
-  SEGMENT = "CAkMusicSegment",
-  MUSIC = new Set(["CAkMusicSwitchCntr", PLAYLIST, SEGMENT]);
-export const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+// Container types (music-logic.js) and list (wwise.js), re-exported for the engine.
+export { MUSIC, PLAYLIST, SEGMENT } from "./music-logic.js";
+export { list };
 
 // Wwise names cues by the FNV-1 hash of their lower-case name.
 export function cueHash(name) {
@@ -47,32 +47,8 @@ export function nextGrid(unit, first, lo) {
   return at(k);
 }
 
-// Gain breakpoints [time, gain, jump]; a non-jump point ramps from the one before.
-export function valueAt(points, t) {
-  let value = 1;
-  for (let i = 0; i < points.length; i++) {
-    const [at, v, jump] = points[i];
-    if (at > t) {
-      if (!jump && i > 0) {
-        const [a0] = points[i - 1];
-        return value + ((v - value) * (t - a0)) / (at - a0 || 1);
-      }
-      return value;
-    }
-    value = v;
-  }
-  return value;
-}
-export function fadePoints(points, start, duration, from, to, curve, shape) {
-  points.push([start, from, true]);
-  if (!(duration > 0)) return void points.push([start, to, true]);
-  const rising = to > from;
-  for (let k = 1; k <= 16; k++) {
-    const t = k / 16,
-      f = rising ? shape(curve, t) : 1 - shape(curve, 1 - t);
-    points.push([start + Math.round((duration * k) / 16), from + (to - from) * f, false]);
-  }
-}
+// Gain envelopes moved to music-engine-envelope.js; re-exported for old imports.
+export { fadePoints, valueAt } from "./music-engine-envelope.js";
 
 export { glideValue };
 // The first sample in (start, end] at which a glide reaches `level`, or null
@@ -149,11 +125,7 @@ export class Catalog {
         exit: fromMs(c.exit),
         marks: c.custom.map((m) => ({ name: m.name, at: fromMs(m.atMs) })),
         events: eventCues(s).map((q) => ({ at: fromMs(q.atMs), event: q.eventId })),
-        silent: (s?.tracks ?? []).every((t) =>
-          t.clips.every(
-            (c) => c.sourceID === "0" || !this.media[c.sourceID] || this.media[c.sourceID].silent,
-          ),
-        ),
+        silent: silentTracks(s?.tracks ?? [], this.media),
       });
     }
     return memo.get(id);
@@ -210,21 +182,71 @@ export class Catalog {
       .find((s) => s.TriggerID === trigger);
   }
   // A playlist iterator for a cursor spec {target, jump, key, first}.
-  playlist(spec, rng) {
+  playlist(spec, rng, exploreDraw) {
     const { target, jump, key, first } = spec;
     if (this.nodes[target]?.type === SEGMENT) {
       let done = false;
       return { next: () => (done ? null : ((done = true), target)) };
     }
-    const main = createPlaylist(target, this.nodes, rng(key), first ?? undefined);
+    // Only child-selection draws are substituted. Loop counts and later draws
+    // still consume the same seeded stream when a cursor is reconstructed.
+    function drawFrom(draws) {
+      if (exploreDraw) return exploreDraw;
+      if (!draws?.length) return undefined;
+      let i = 0;
+      return (_weights, _total, natural) => draws[i++] ?? natural;
+    }
+    const main = createPlaylist(target, this.nodes, rng(key), first ?? undefined, drawFrom(spec.draws));
     const item = jump && this.jumpItem(target, jump);
     if (!item) return main;
     const sub = createPlaylist(
       "jump",
       { jump: { type: PLAYLIST, pPlayList: [{ AkMusicRanSeqPlaylistItem: item }] } },
-      rng(key + "|jump"),
+      rng(key + "|jump"), undefined, drawFrom(spec.jumpDraws),
     );
     return { next: () => sub.next() ?? main.next() };
+  }
+  // Replay just the first yield, branching at the actual weighted chooser.
+  // The midpoint of each positive interval is a reproducible legal draw.
+  openings(target, jump = null) {
+    const memo = (this.memo.openings ??= new Map());
+    const key = JSON.stringify([target, jump]);
+    if (memo.has(key)) return memo.get(key);
+    const pending = [[]], openings = new Map();
+    while (pending.length) {
+      const path = pending.pop();
+      let i = 0;
+      const draws = [];
+      const choose = (weights, total) => {
+        const k = i++;
+        if (k < path.length) return path[k];
+        let start = 0;
+        const candidates = [];
+        for (const weight of weights) {
+          if (weight > 0) candidates.push((start + weight / 2) / total);
+          start += weight;
+        }
+        for (const value of candidates.slice(1).reverse()) pending.push([...path, ...draws, value]);
+        draws.push(candidates[0]);
+        return candidates[0];
+      };
+      const segment = this.playlist({ target, jump }, () => () => 0, choose).next();
+      if (this.has(segment) && !openings.has(segment)) openings.set(segment, [...path, ...draws]);
+    }
+    memo.set(key, openings);
+    return openings;
+  }
+  fileChoices(from, target) {
+    const files = new Map();
+    for (const [probe, draws] of this.openings(target)) {
+      const rule = this.rule(from, probe);
+      const jump = rule && destinationRule(rule.b).jump;
+      const openings = jump && this.jumpItem(target, jump) ? this.openings(target, jump) : [[probe, []]];
+      for (const [segment, jumpDraws] of openings)
+        if (!files.has(segment)) files.set(segment, { segment, probe, target, draws, jumpDraws });
+    }
+    const choices = [...files.values()];
+    return choices.some(file => file.draws.length || file.jumpDraws.length) ? choices : [];
   }
   jumpItem(target, jump) {
     const root = list([].concat(this.nodes[target]?.pPlayList ?? [])[0]?.AkMusicRanSeqPlaylistItem)[0];

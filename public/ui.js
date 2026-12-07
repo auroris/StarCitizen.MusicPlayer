@@ -28,9 +28,18 @@ export function select(label, options, initial, change) {
 // Whether keys pressed on the focused element are meant for it rather than
 // for the player's shortcuts. Radios, checkboxes and sliders take no text.
 export const typingTarget = (e) =>
+  !!e?.isContentEditable ||
   e?.tagName === "TEXTAREA" ||
   e?.tagName === "SELECT" ||
   (e?.tagName === "INPUT" && !["radio", "checkbox", "range"].includes(e.type));
+// Patch helpers for views that update nodes in place: the DOM is touched
+// only when the value actually changes.
+export const setText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+export const toggle = (node, cls, on) => {
+  if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
+};
 export const status = (text) => {
   const s = $("#status");
   if (s) s.textContent = text;

@@ -1,19 +1,12 @@
 import { Player } from "./engine.js";
 import { encodeFloat32Wav } from "./wav.js";
+import { ffmpegArgs } from "./encode-args.js";
 
-const dialog = document.querySelector("#export-dialog");
-const format = dialog.querySelector("select");
-const save = dialog.querySelector("#export-save");
-const status = dialog.querySelector("#export-status");
-let target,
-  worker,
-  generation = 0;
-
-export function openDownload(selection) {
-  target = selection;
-  document.querySelector("#export-name").textContent = selection.name;
+// Format choices for a selection, as [preset, label]: the original file when
+// there is one (else a WAV mix), then the encoded presets.
+export function exportOptions(selection) {
   const suffix = selection.channels > 2 || !selection.path ? " · stereo" : "";
-  const options = [
+  return [
     selection.path
       ? [
           "original",
@@ -30,20 +23,24 @@ export function openDownload(selection) {
       "Ogg Opus · " + rate + " kbps" + suffix,
     ]),
   ];
-  format.replaceChildren(
-    ...options.map(([id, label]) => new Option(label, id)),
-  );
-  save.disabled = format.disabled = false;
-  status.textContent = "";
-  dialog.showModal();
 }
 
-dialog.onclose = () => {
-  generation++;
-  worker?.terminate();
-  worker = null;
-  target = null;
-};
+// The source recording, saved as it is.
+export const originalFile = (selection) => ({
+  url: "/data/" + selection.path,
+  name: selection.name + "." + selection.path.split(".").pop(),
+});
+
+// The encode worker's message: the ffmpeg job plus its input (a recording
+// path, or two 48 kHz channel buffers).
+export function encodeJob(selection, preset, channels) {
+  return {
+    ...ffmpegArgs({ preset, path: selection.path, channelCount: selection.channels }),
+    path: selection.path,
+    channels,
+  };
+}
+
 export function download(url, name) {
   const a = document.createElement("a");
   a.href = url;
@@ -52,6 +49,14 @@ export function download(url, name) {
   a.click();
   a.remove();
 }
+
+// Saves a Blob through a short-lived object URL.
+export function downloadBlob(blob, name, save = download) {
+  const url = URL.createObjectURL(blob);
+  save(url, name);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 async function mix(t) {
   const renderer = new Player(t.media, t.nodes);
   // Render with the game state the listener is hearing.
@@ -76,63 +81,108 @@ async function mix(t) {
     buffer.getChannelData(1).slice().buffer,
   ];
 }
-save.onclick = async () => {
-  const t = target,
-    job = ++generation,
-    preset = format.value;
-  if (preset === "original") {
-    download("/data/" + t.path, t.name + "." + t.path.split(".").pop());
-    dialog.close();
-    return;
+
+// The download dialog's elements in index.html.
+export function exportDialogElements(root = document) {
+  const dialog = root.querySelector("#export-dialog");
+  return {
+    dialog,
+    format: dialog.querySelector("select"),
+    save: dialog.querySelector("#export-save"),
+    status: dialog.querySelector("#export-status"),
+    nameLabel: root.querySelector("#export-name"),
+  };
+}
+
+export function createDownloads({
+  dialog,
+  format,
+  save,
+  status,
+  nameLabel,
+  makeWorker = () => new Worker("/encode-worker.js"),
+  makeOption = (label, id) => new Option(label, id),
+  renderMix = mix,
+  download: saveUrl = download,
+}) {
+  let target,
+    worker,
+    generation = 0;
+
+  function openDownload(selection) {
+    target = selection;
+    nameLabel.textContent = selection.name;
+    format.replaceChildren(
+      ...exportOptions(selection).map(([id, label]) => makeOption(label, id)),
+    );
+    save.disabled = format.disabled = false;
+    status.textContent = "";
+    dialog.showModal();
   }
-  save.disabled = format.disabled = true;
-  const fail = (message) => {
-    if (job !== generation) return;
+
+  dialog.onclose = () => {
+    generation++;
     worker?.terminate();
     worker = null;
-    status.textContent = message;
-    save.disabled = format.disabled = false;
+    target = null;
   };
-  try {
-    status.textContent = t.path
-      ? "Preparing recording…"
-      : t.render
-        ? "Rendering the log…"
-        : "Rendering selected layers…";
-    // A selection can bring its own renderer: two 48 kHz channels.
-    const channels = t.path ? null : t.render ? await t.render() : await mix(t);
-    if (job !== generation) return;
-    if (preset === "wav" && channels) {
-      const [left, right] = channels.map((b) => new Float32Array(b));
-      const bytes = encodeFloat32Wav(left, right, 48000);
-      const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
-      download(url, t.name + ".wav");
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+  save.onclick = async () => {
+    const t = target,
+      job = ++generation,
+      preset = format.value;
+    if (preset === "original") {
+      const file = originalFile(t);
+      saveUrl(file.url, file.name);
       dialog.close();
       return;
     }
-    status.textContent = "Encoding…";
-    worker = new Worker("/encode-worker.js");
-    worker.onerror = (e) => fail(e.message || "Encoder failed to load.");
-    worker.onmessageerror = () => fail("Could not read the encoder response.");
-    worker.onmessage = ({ data }) => {
+    save.disabled = format.disabled = true;
+    const fail = (message) => {
       if (job !== generation) return;
-      if (!data || "error" in data || !data.bytes?.byteLength || !data.extension || !data.mime) {
-        fail(data?.error || "Encoder returned no usable recording.");
+      worker?.terminate();
+      worker = null;
+      status.textContent = message;
+      save.disabled = format.disabled = false;
+    };
+    try {
+      status.textContent = t.path
+        ? "Preparing recording…"
+        : t.render
+          ? "Rendering the log…"
+          : "Rendering selected layers…";
+      // A selection can bring its own renderer: two 48 kHz channels.
+      const channels = t.path ? null : t.render ? await t.render() : await renderMix(t);
+      if (job !== generation) return;
+      if (preset === "wav" && channels) {
+        const [left, right] = channels.map((b) => new Float32Array(b));
+        const bytes = encodeFloat32Wav(left, right, 48000);
+        downloadBlob(new Blob([bytes], { type: "audio/wav" }), t.name + ".wav", saveUrl);
+        dialog.close();
         return;
       }
-      const url = URL.createObjectURL(
-        new Blob([data.bytes], { type: data.mime }),
-      );
-      download(url, t.name + "." + data.extension);
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      dialog.close();
-    };
-    worker.postMessage(
-      { preset, path: t.path, channelCount: t.channels, channels },
-      channels || [],
-    );
-  } catch (error) {
-    fail(error.message);
-  }
-};
+      status.textContent = "Encoding…";
+      const message = encodeJob(t, preset, channels);
+      worker = makeWorker();
+      worker.onerror = (e) => fail(e.message || "Encoder failed to load.");
+      worker.onmessageerror = () => fail("Could not read the encoder response.");
+      worker.onmessage = ({ data }) => {
+        if (job !== generation) return;
+        if (!data || "error" in data || !data.bytes?.byteLength || !data.extension || !data.mime) {
+          fail(data?.error || "Encoder returned no usable recording.");
+          return;
+        }
+        downloadBlob(
+          new Blob([data.bytes], { type: data.mime }),
+          t.name + "." + data.extension,
+          saveUrl,
+        );
+        dialog.close();
+      };
+      worker.postMessage(message, channels || []);
+    } catch (error) {
+      fail(error.message);
+    }
+  };
+
+  return { openDownload };
+}

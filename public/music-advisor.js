@@ -3,7 +3,7 @@
 // offers, sync values that reach a chosen piece, CIG's silent logic
 // controllers, setup events, scope selectors and the global start event.
 // None of this is something Wwise itself does; that lives in music-logic.js.
-import { NONE, ancestors, groupValue, list, syncDb } from "./wwise.js";
+import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "./wwise.js";
 import { valueLabel } from "./library.js";
 import {
   MUSIC,
@@ -16,6 +16,7 @@ import {
   eventEffects,
   groupsOf,
   resolve,
+  silentTracks,
 } from "./music-logic.js";
 
 // How much of a piece the game's values silence: everything (a volume on its
@@ -216,6 +217,30 @@ const scopeSelectors = new Set([
   "MUS_SC_Ingame_Mission", "SC_Music_PU_Missions", "MUS_PU_Nyx_Missions",
 ]);
 
+// Translate a destination's switch requirements into the controls that drive them.
+function sliderInputs(changes, path, sync, settings) {
+  const groups = Object.fromEntries(changes), parameters = {};
+  const drivers = settings?.switchGroups ?? {};
+  const required = new Map([...path.flatMap(step => step.values).filter(([, v]) => v !== "0"), ...changes]);
+  const ids = new Set([...required].filter(([g]) => drivers[g]?.points?.length).map(([g]) => drivers[g].parameter));
+  if (!ids.size) return {};
+  for (const id of ids) {
+    const driven = Object.entries(drivers).filter(([, d]) => d.parameter === id && d.points?.length);
+    const current = parameterValue(id, sync, settings);
+    const candidates = [current, ...driven.flatMap(([, d]) => d.points.map(([x]) => x))
+      .sort((a, b) => Math.abs(a - current) - Math.abs(b - current))];
+    const value = candidates.find(x => driven.every(([g]) => !required.has(g) ||
+      groupValue(g, { parameters: { [id]: x } }, settings) === required.get(g)));
+    if (value === undefined) return null;
+    parameters[id] = value;
+    for (const [g] of driven) {
+      delete groups[g];
+      if (sync?.groups?.[g] != null) groups[g] = null;
+    }
+  }
+  return { inputs: { groups, parameters } };
+}
+
 export function choices(rootId, nodes, sync, settings, { audible, bundles, local = false, classify = false } = {}) {
   const current = resolve(rootId, nodes, sync, settings),
     found = [],
@@ -253,11 +278,19 @@ export function choices(rootId, nodes, sync, settings, { audible, bundles, local
         if (bundle && Object.entries(bundle).some(([g, v]) => next.groups[g] !== v)) continue;
         const overlap = new Set(dest.steps.flatMap(step =>
           step.values.map(([g]) => g).filter(g => activeGroups.has(g)))).size;
-        seen.add(id);
         const changes = Object.keys(next.groups)
           .filter((g) => g !== group && (Object.hasOwn(bundle ?? {}, g) || next.groups[g] !== sync?.groups?.[g]))
           .map((g) => [g, next.groups[g]]);
+        changes.unshift([group, value]);
+        const mapped = sliderInputs(changes, dest.steps, sync, settings);
+        if (!mapped) continue;
+        if (mapped.inputs) {
+          const actual = { groups: { ...sync?.groups, ...mapped.inputs.groups }, parameters: { ...sync?.parameters, ...mapped.inputs.parameters } };
+          if (resolve(rootId, nodes, actual, settings).target !== target) continue;
+        }
+        seen.add(id);
         found.push({
+          ...mapped,
           ...(classify && { elsewhere }),
           id,
           group,
@@ -267,7 +300,7 @@ export function choices(rootId, nodes, sync, settings, { audible, bundles, local
           overlap,
           target,
           depth,
-          changes: [[group, value], ...changes],
+          changes,
           level,
         });
       }
@@ -359,9 +392,7 @@ export function logicOnly(containerId, nodes, segmentsById, media) {
     const segment = segmentsById.get(id);
     if (segment) {
       segments++;
-      return segment.tracks.every((t) =>
-        t.clips.every((c) => c.sourceID === "0" || !media[c.sourceID] || media[c.sourceID].silent),
-      );
+      return silentTracks(segment.tracks, media);
     }
     const node = nodes[id];
     return MUSIC.has(node?.type) && (node.children ?? []).every(silent);
