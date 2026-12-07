@@ -348,8 +348,9 @@ function playlist(r, n, count) {
 }
 function switchTree(r, n) {
   r.skip(1);
-  const depth = r.u32(),
-    args = r.list(depth, () => r.fields("ulGroup:id"));
+  const depth = r.u32();
+  if (depth > 128) throw Error("Unsupported switch tree depth");
+  const args = r.list(depth, () => r.fields("ulGroup:id"));
   for (const arg of args)
     Object.assign(arg, r.fields("eGroupType:u8:AkGroupType"));
   group(n, "pArguments", "AkGameSync", args);
@@ -359,7 +360,13 @@ function switchTree(r, n) {
     end = start + length;
   if (end > r.bytes.length) throw Error("Truncated switch tree");
   const maxNodes = Math.floor(length / 12);
-  function level(count, d) {
+  let expanded = 0;
+  const active = new Set();
+  function level(index, count, d) {
+    if (active.has(index) || (expanded += count) > Math.max(maxNodes * 4, 1024))
+      throw Error("Invalid switch tree");
+    active.add(index);
+    r.pos = start + index * 12;
     if (r.pos + count * 12 > end) throw Error("Truncated switch tree");
     const nodes = r.list(count, () => {
       const o = r.fields("key:id"),
@@ -379,10 +386,11 @@ function switchTree(r, n) {
       return o;
     });
     for (const o of nodes)
-      if (+o["children.uCount"]) o.pNodes = level(+o["children.uCount"], d + 1);
+      if (+o["children.uCount"]) o.pNodes = level(+o["children.uIdx"], +o["children.uCount"], d + 1);
+    active.delete(index);
     return { Node: singleton(nodes) };
   }
-  n.AkDecisionTree = { pNodes: level(1, 0) };
+  n.AkDecisionTree = { pNodes: level(0, 1, 0) };
   r.pos = end;
 }
 const names = {

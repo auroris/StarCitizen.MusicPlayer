@@ -198,12 +198,12 @@ function nextTrackName(s, e) {
   const next = s.entries[e.index + 1];
   if (next) return next.name;
   const tl = s.timeline,
-    key = JSON.stringify([e.id, tl.time, tl.length, s.marks.length, s.schedule.preview()]);
+    key = JSON.stringify([e.id, e.voice, s.musicLane()?.pending, tl.applied, tl.length, s.marks.length, s.schedule.preview()]);
   if (s.memo.next?.key !== key) {
     const v = s.record.voice(e.voice),
       until = Math.max(tl.time, v?.endAt ?? tl.time) + 30 * RATE,
       entering = (n) => n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
-    const n = tl.preview(s.schedule.preview(until), { until, stop: entering }).notes.find(entering);
+    const n = tl.preview(s.schedule.preview(until, tl.time), { until, stop: entering }).notes.find(entering);
     s.memo.next = { key, name: n ? s.trackName(n.target, n.segment) : null };
   }
   return s.memo.next.name;

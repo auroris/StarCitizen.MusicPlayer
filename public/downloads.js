@@ -114,10 +114,11 @@ save.onclick = async () => {
     status.textContent = "Encoding…";
     worker = new Worker("/encode-worker.js");
     worker.onerror = (e) => fail(e.message || "Encoder failed to load.");
+    worker.onmessageerror = () => fail("Could not read the encoder response.");
     worker.onmessage = ({ data }) => {
       if (job !== generation) return;
-      if (data.error) {
-        fail(data.error);
+      if (!data || "error" in data || !data.bytes?.byteLength || !data.extension || !data.mime) {
+        fail(data?.error || "Encoder returned no usable recording.");
         return;
       }
       const url = URL.createObjectURL(

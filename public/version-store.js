@@ -41,7 +41,7 @@ export async function versionStore() {
         }
         if (data?.archive?.layout === 5) {
           const info = summary(data);
-          snapshots.put(data, info.id);
+          snapshots.put({ ...data, origin: install ? "local" : "import" }, info.id);
           versions.put(info);
           if (install)
             installs.put({ folder: row.key, id: info.id, previous: row.value.previousBuild?.id });
@@ -68,7 +68,7 @@ export async function versionStore() {
     async save(data, install) {
       const info = summary(data);
       const tx = db.transaction(["snapshots", "versions", "installs"], "readwrite");
-      tx.objectStore("snapshots").put(data, info.id);
+      tx.objectStore("snapshots").put({ ...data, origin: install ? "local" : "import" }, info.id);
       tx.objectStore("versions").put(info);
       if (install) tx.objectStore("installs").put(install);
       await new Promise((resolve, reject) => {

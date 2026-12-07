@@ -69,6 +69,7 @@ function records(t) {
 
 // Starts an audition, or stops the one playing when asked for it again.
 export async function startAudition(s, index, id, when) {
+  if (s.transitioning) return;
   const again = s.trial?.index === index && s.trial.id === id;
   endAudition(s);
   if (again) return;
@@ -81,10 +82,8 @@ export async function startAudition(s, index, id, when) {
   if (playing) s.phase = "paused";
   s.host.halt();
   Object.assign(s, { ringing: [], loop: null, moved: true, told: null });
-  await (s.active ? s.host.resume() : s.host.activate());
-  s.active = true;
-  if (gen !== s.transportGen) return;
-  s.trial = {
+  const trial = s.trial = {
+    activating: true,
     ...plan,
     index,
     id,
@@ -93,6 +92,15 @@ export async function startAudition(s, index, id, when) {
     told: false,
     epoch: { n: ++s.epochs, from: plan.from, offset: clock(s) + MARGIN - plan.from },
   };
+  try {
+    await (s.active ? s.host.resume() : s.host.activate());
+  } catch (error) {
+    if (s.trial === trial) endAudition(s);
+    throw error;
+  }
+  if (gen !== s.transportGen || s.trial !== trial) return;
+  s.active = true;
+  trial.activating = false;
   s.host.gameSync(hostSync(plan.before, s.trial.epoch.offset), { immediate: true });
   tickAudition(s);
 }
@@ -101,6 +109,7 @@ export async function startAudition(s, index, id, when) {
 export function tickAudition(s, now = s.clock()) {
   const t = s.trial;
   if (!t) return false;
+  if (t.activating) return true;
   const p = (s.p = clock(s, now));
   if (t.stalled) {
     // Nothing sounds until the first audio is loaded.

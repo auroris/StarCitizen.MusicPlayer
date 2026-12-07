@@ -17,7 +17,7 @@
 // player with their times on the audio clock, as Player.gameSync expects.
 import { Player } from "./engine.js";
 import { LEAD, MARGIN, RATE, toSeconds } from "./music-engine.js";
-import { amplitude, ancestors, syncAt, syncDb } from "./wwise.js";
+import { groupDb, parameterDb, amplitude, ancestors, syncAt, syncDb } from "./wwise.js";
 
 const AHEAD = toSeconds(LEAD), // audio nodes are created this long before they sound
   SOONEST = toSeconds(MARGIN), // how soon after now a late voice starts
@@ -253,7 +253,10 @@ export class MusicHost {
       for (const { voice } of this.sounding.values()) {
         if (voice.custom) continue;
         for (const [id, fader] of voice.faders ?? []) {
-          fader.set(amplitude(syncDb(id, this.nodes, syncAt(sync, now), settings)), now);
+          const state = voice.stateFaders?.get(id);
+          if (state) state.set(amplitude(groupDb(id, this.nodes, sync)), now);
+          const db = state ? parameterDb : syncDb;
+          fader.set(amplitude(db(id, this.nodes, syncAt(sync, now), settings)), now);
           const path = this.player.glidePath?.(id, sync, now);
           if (path) fader.follow(path, now);
         }

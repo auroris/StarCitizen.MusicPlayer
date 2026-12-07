@@ -41,10 +41,22 @@ export function parseSnapshot(text) {
           !(natural(entry.start) && natural(entry.length) && entry.start + entry.length <= entry.size)))
       throw Error("Invalid recording offsets in music index.");
   }
+  const safeAudio = path => typeof path === "string" &&
+    (/^audio\/[\w.-]+\.(wav|flac)$/i.test(path) ||
+      (path.startsWith("sources/mods/JukeboxMusic/") && path.endsWith(".ogg") &&
+       path.split("/").every(part => part && part !== "." && part !== ".." && !/[\\%?#:\x00-\x1f]/.test(part))));
   for (const rec of [...Object.values(catalog.media), ...catalog.events.filter(e => e.audio)]) {
-    if (!rec || typeof rec.audio !== "string" || !Object.hasOwn(catalog.entries, rec.audio))
+    if (!rec || !safeAudio(rec.audio) || !Object.hasOwn(catalog.entries, rec.audio))
       throw Error("Music index is missing a recording entry.");
   }
+  for (const rec of Object.values(catalog.media))
+    if (rec.channels !== undefined && (!Number.isInteger(rec.channels) || rec.channels < 1 || rec.channels > 64))
+      throw Error("Invalid recording channel count.");
+  for (const segment of catalog.segments)
+    for (const track of segment.tracks ?? [])
+      for (const clip of track.clips ?? [])
+        if (clip.audio && (!safeAudio(clip.audio) || !Object.hasOwn(catalog.entries, clip.audio)))
+          throw Error("Invalid clip recording in music index.");
   snapshotCues(data);
   return data;
 }

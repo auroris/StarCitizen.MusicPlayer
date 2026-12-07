@@ -162,7 +162,9 @@ test("after a finish, Continue goes on from the exit cue and another option appl
   c.choose(0, "finish");
   run(12);
   assert.equal(c.snapshot().phase, "stopped");
-  c.choose(0, "continue");
+  const resumes = host.calls.resume;
+  await c.choose(0, "continue");
+  assert.equal(host.calls.resume, resumes + 1);
   assert.equal(c.snapshot().phase, "playing");
   run(12.2);
   assert.deepEqual(ids(c), ["g1", "g1"]);
@@ -178,7 +180,7 @@ test("after a finish, Continue goes on from the exit cue and another option appl
   two.run(1);
   two.c.choose(0, "finish");
   two.run(12);
-  two.c.choose(0, "G=B");
+  await two.c.choose(0, "G=B");
   two.run(14.5);
   assert.deepEqual(ids(two.c), ["g1", "g1", "b1"], "the option moves the music by its rule");
 });
@@ -448,4 +450,43 @@ test("a Library handoff whose piece never comes up starts from the top and says 
   run(1);
   assert.deepEqual(ids(c), ["a1"]);
   assert.ok(logged(c, /did not come up/));
+});
+
+test("steady playback reuses the track prediction and limits audio lookahead", async () => {
+  const { c, host } = await setup();
+  const tl = c.timeline, preview = tl.preview.bind(tl);
+  let predictions = 0, lookaheads = 0;
+  tl.preview = (commands, options) => {
+    if (options.stop) predictions++;
+    else lookaheads++;
+    return preview(commands, options);
+  };
+  for (let i = 1; i <= 25; i++) {
+    host.t = i * 0.08;
+    c.tick();
+    c.snapshot();
+  }
+  assert.ok(predictions <= 2);
+  assert.ok(lookaheads >= 3 && lookaheads <= 5);
+});
+
+test("seeking beyond a kept command leaves previews and playback usable", async () => {
+  const { c } = await setup();
+  c.schedule.changes.push({ kind: "keep", at: S(1), command: { type: "setGameSync", groups: { G: "B" } } });
+  c.seek(0, 2);
+  assert.deepEqual(c.schedule.preview(), []);
+  assert.doesNotThrow(() => c.snapshot());
+});
+
+test("a second audition click during activation returns to playing", async () => {
+  const { c, host } = await setup();
+  let ready;
+  host.resume = () => new Promise(resolve => { ready = resolve; });
+  const first = c.audition(0, "G=B");
+  await c.audition(0, "G=B");
+  ready();
+  await first;
+  assert.equal(c.trial, null);
+  assert.equal(c.phase, "playing");
+  assert.equal(c.transitioning, false);
 });

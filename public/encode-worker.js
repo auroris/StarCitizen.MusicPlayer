@@ -7,9 +7,10 @@ self.onmessage = async ({ data: { preset, path, channelCount, channels } }) => {
     const core = await createFFmpegCore({
       wasmBinary: await wasm.arrayBuffer(),
     });
-    let log = "";
+    const log = [];
     core.setLogger(({ message }) => {
-      log = message;
+      log.push(String(message).slice(-500));
+      if (log.length > 8) log.shift();
     });
     let input = [];
     if (path) {
@@ -36,6 +37,8 @@ self.onmessage = async ({ data: { preset, path, channelCount, channels } }) => {
     const [codec, extension, mime] = options[kind];
     const output = "export." + extension;
     const args = [...input, "-i", "input", "-map", "0:a:0", "-c:a", codec];
+    if (channelCount != null && (!Number.isInteger(channelCount) || channelCount < 1 || channelCount > 64))
+      throw Error("Invalid recording channel count.");
     if (path && channelCount > 8) {
       const side = (start) =>
         Array.from(
@@ -52,10 +55,10 @@ self.onmessage = async ({ data: { preset, path, channelCount, channels } }) => {
         kind === "vorbis" ? quality : quality + "k",
       );
     core.exec(...args, output);
-    if (core.ret !== 0) throw Error("Encoding failed. " + log);
+    if (core.ret !== 0) throw Error("Encoding failed. " + log.join("\n"));
     const bytes = core.FS.readFile(output);
     self.postMessage({ bytes, extension, mime }, [bytes.buffer]);
   } catch (e) {
-    self.postMessage({ error: e.message });
+    self.postMessage({ error: e?.message || String(e ?? "") || "Encoding failed." });
   }
 };

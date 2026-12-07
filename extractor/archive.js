@@ -3,6 +3,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 
+const MAX_BYTES = 512 * 1024 * 1024;
+
 export const musicPath = (name) =>
   /wwise|music|gameaudio|\.ogg|soundbank|jukebox|soundtrack|\.(?:bnk|wem)$/i.test(name);
 
@@ -18,6 +20,8 @@ function readAt(fd, offset, length) {
 }
 
 export function unpack(bytes, entry) {
+  if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_BYTES || bytes.length > MAX_BYTES)
+    throw Error("Unsupported archive entry size");
   if (entry.encrypted) {
     const aes = crypto.createDecipheriv(
       "aes-128-cbc",
@@ -56,7 +60,7 @@ export function unpack(bytes, entry) {
       );
       bytes = bytes.subarray(0, end);
     }
-    bytes = zlib.zstdDecompressSync(bytes);
+    bytes = zlib.zstdDecompressSync(bytes, { maxOutputLength: Math.max(1, entry.size) });
   } else if (entry.method !== 0)
     throw Error("Unsupported archive compression " + entry.method);
   if (bytes.length < entry.size) throw Error("Incomplete archive entry");
@@ -116,7 +120,7 @@ export class Archive {
     this.folder = folder;
     this.fd = fs.openSync(path.join(folder, "Data.p4k"), "r");
     try {
-      const size = fs.fstatSync(this.fd).size;
+      const size = this.size = fs.fstatSync(this.fd).size;
       const tail = readAt(
         this.fd,
         Math.max(0, size - 65664),
@@ -136,7 +140,7 @@ export class Archive {
       if (
         !Number.isSafeInteger(dirStart) ||
         !Number.isSafeInteger(dirLength) ||
-        dirStart + dirLength > size
+        dirLength > MAX_BYTES || dirStart > size - dirLength
       )
         throw Error("Invalid archive directory bounds");
       const dir = readAt(this.fd, dirStart, dirLength);
@@ -179,9 +183,14 @@ export class Archive {
   }
   descriptor(name) {
     const { header, packed, size, method, encrypted } = this.files.get(name);
+    if (header > this.size - 30 || packed > MAX_BYTES || size > MAX_BYTES) throw Error("Invalid archive entry bounds");
     const local = readAt(this.fd, header, 30);
+    const signature = local.readUInt32LE();
+    if (signature !== 0x04034b50 && signature !== 0x14034b50) throw Error("Invalid local archive header");
+    const offset = header + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
+    if (offset > this.size - packed) throw Error("Invalid archive data bounds");
     return {
-      offset: header + 30 + local.readUInt16LE(26) + local.readUInt16LE(28),
+      offset,
       packed,
       size,
       method,

@@ -76,8 +76,8 @@ export class Schedule {
     return h?.kind === "input" ? applySync(sync, h.diff) : sync;
   }
   // The changes due before `until`, as commands a preview can run.
-  preview(until = Infinity) {
-    return this.changes.filter((c) => c.at < until).map((c) => ({ ...c.command, at: c.at }));
+  preview(until = Infinity, now = 0) {
+    return this.changes.filter((c) => c.at >= now && c.at < until).map((c) => ({ ...c.command, at: c.at }));
   }
   saved() {
     return structuredClone(this.changes);
@@ -116,6 +116,15 @@ export function lastPlan(tl, root, command, limit) {
   if (!plan) return null;
   const top = hi > lo ? ok(hi) : null;
   if (top) return { at: hi, plan: top };
+  // syncPoint searches from the command time plus MARGIN. When the
+  // limit is itself a valid point, check its exact cutoff directly.
+  const cutoff = limit - MARGIN;
+  if (cutoff > lo && cutoff < hi) {
+    const candidate = ok(cutoff);
+    if (candidate && !ok(cutoff + 1)) return { at: cutoff, plan: candidate };
+    if (candidate) [lo, plan] = [cutoff, candidate];
+    else hi = cutoff;
+  }
   while (hi - lo > FINE) {
     const mid = Math.floor((lo + hi) / 2),
       p = ok(mid);
@@ -134,6 +143,11 @@ export function latest(tl, root, command, limit) {
     now = tl.time;
   if (!last) return null;
   const B = last.plan.boundary;
+  // Usually the commit itself lands on the desired boundary. In that case
+  // it is already the answer and no second timing search is needed.
+  const commit = Math.max(now, Math.min(last.at, last.plan.commitAt));
+  if (commit > now && planOf(tl, root, command, commit)?.boundary === B)
+    return { at: commit, heard: B };
   let a = now,
     b = last.at;
   if (planOf(tl, root, command, a)?.boundary === B) b = a;

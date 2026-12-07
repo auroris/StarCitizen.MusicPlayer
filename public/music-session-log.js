@@ -92,7 +92,8 @@ export function readLog(text, s) {
       data.seed <= 0xffffffff &&
       s.starts.some((e) => e.id === data.startEvent) &&
       sync(data.chosen) &&
-      (data.handoff === null || (object(data.handoff) && time(data.handoff.at) && time(data.handoff.entered))) &&
+      (data.handoff === null || (object(data.handoff) && time(data.handoff.at) && time(data.handoff.entered) &&
+        data.handoff.at <= data.handoff.entered && data.handoff.entered <= data.head)) &&
       time(data.head) &&
       Array.isArray(data.commands) &&
       data.commands.length > 0 &&
@@ -101,6 +102,7 @@ export function readLog(text, s) {
       Array.isArray(data.marks) &&
       data.marks.length <= MAX_MARKS &&
       data.marks.every((m) => object(m) && time(m.at) && count(m.entry) && string(m.id) && opt(m.resume, bool)) &&
+      Array.isArray(data.layers) && data.layers.length <= MAX_MARKS &&
       every(data.layers, (l) => Array.isArray(l) && l.length === 3 && l.every(count)),
   );
   const ordered = (list) => list.every((x, i) => i === 0 || list[i - 1].at <= x.at);

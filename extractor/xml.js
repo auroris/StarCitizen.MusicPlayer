@@ -34,19 +34,33 @@ export function xml(bytes) {
     attrs = bytes.readUInt32LE(20),
     children = bytes.readUInt32LE(28),
     strings = bytes.readUInt32LE(36);
+  const nodeCount = bytes.readUInt32LE(16), attrCount = bytes.readUInt32LE(24),
+    childCount = bytes.readUInt32LE(32), stringSize = bytes.readUInt32LE(40);
+  if (nodes + 28 * nodeCount > bytes.length || attrs + 8 * attrCount > bytes.length ||
+      children + 4 * childCount > bytes.length || strings + stringSize > bytes.length)
+    throw Error("Invalid CryXML table bounds");
+  const visited = new Set();
+  let remainingAttrs = attrCount;
   function string(i) {
     const end = bytes.indexOf(0, strings + i);
-    if (end < 0) throw Error("Invalid CryXML string");
+    if (end < 0 || end >= strings + stringSize) throw Error("Invalid CryXML string");
     return bytes.toString("utf8", strings + i, end);
   }
-  function read(i) {
+  function read(i, depth = 0) {
+    if (i >= nodeCount || visited.has(i) || depth > 256 || visited.size >= 1000000)
+      throw Error("Invalid CryXML tree");
+    visited.add(i);
     const p = nodes + 28 * i,
       node = {
         tag: string(bytes.readUInt32LE(p)),
         text: string(bytes.readUInt32LE(p + 4)),
-        attrs: {},
+        attrs: Object.create(null),
         children: [],
       };
+    remainingAttrs -= bytes.readUInt16LE(p + 8);
+    if (remainingAttrs < 0 || bytes.readUInt16LE(p + 8) && bytes.readUInt32LE(p + 16) + bytes.readUInt16LE(p + 8) > attrCount ||
+        bytes.readUInt16LE(p + 10) && bytes.readUInt32LE(p + 20) + bytes.readUInt16LE(p + 10) > childCount)
+      throw Error("Invalid CryXML node bounds");
     for (let j = 0; j < bytes.readUInt16LE(p + 8); j++) {
       const a = attrs + (bytes.readUInt32LE(p + 16) + j) * 8;
       node.attrs[string(bytes.readUInt32LE(a))] = string(
@@ -56,7 +70,7 @@ export function xml(bytes) {
     for (let j = 0; j < bytes.readUInt16LE(p + 10); j++)
       node.children.push(
         read(
-          bytes.readUInt32LE(children + 4 * (bytes.readUInt32LE(p + 20) + j)),
+          bytes.readUInt32LE(children + 4 * (bytes.readUInt32LE(p + 20) + j)), depth + 1,
         ),
       );
     return node;

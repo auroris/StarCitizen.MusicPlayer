@@ -47,7 +47,7 @@ export function revert(s, from, to) {
 }
 
 // Takes on a saved log, re-simulated, paused; the caller places the playhead.
-export function adopt(s, data) {
+export function adopt(s, data, bounded = false) {
   endAudition(s);
   const before = s.startEvent;
   s.startEvent = data.startEvent;
@@ -55,7 +55,7 @@ export function adopt(s, data) {
   let d;
   try {
     const layers = new Map(data.layers.map(([i, total, audible]) => [i, { total, audible }]));
-    d = s.derive(data.commands, data.marks, data.head, { seed: data.seed, floor: data.handoff?.entered ?? 0, layers });
+    d = s.derive(data.commands, data.marks, data.head, { seed: data.seed, floor: data.handoff?.entered ?? 0, layers, bounded });
   } catch (cause) {
     s.startEvent = before;
     s.setupRoots();

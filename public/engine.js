@@ -4,6 +4,9 @@ import {
   ancestors,
   envelope,
   hasGameSync,
+  groupDb,
+  mixedSync,
+  parameterDb,
   list,
   meterOf,
   syncAt,
@@ -169,15 +172,22 @@ export class Player {
       ctx = this.ctx,
       master = ctx.createGain();
     const volume = ctx.createGain(),
-      faders = new Map();
+      faders = new Map(), stateFaders = new Map();
     // Objects with states or game parameter curves get a gain of their own
     // that gameSync() moves during playback.
     const follow = (id, node) => {
       if (!hasGameSync(id, this.nodes)) return node;
+      const mixed = mixedSync(id, this.nodes);
+      if (mixed) {
+        const state = ctx.createGain();
+        stateFaders.set(id, new Fader(state.gain, mix.custom ? 1 : amplitude(groupDb(id, this.nodes, this.sync))));
+        node = node.connect(state);
+      }
+      const db = mixed ? parameterDb : syncDb;
       const gain = ctx.createGain();
       const fader = new Fader(
         gain.gain,
-        mix.custom ? 1 : amplitude(syncDb(id, this.nodes, syncAt(this.sync, start), this.settings)),
+        mix.custom ? 1 : amplitude(db(id, this.nodes, syncAt(this.sync, start), this.settings)),
       );
       // A voice starting while a game parameter glides joins the glide.
       const path = !mix.custom && this.glidePath(id, this.sync, start);
@@ -204,7 +214,7 @@ export class Player {
       master,
       prepared,
       volume,
-      faders,
+      faders, stateFaders,
       custom: Boolean(mix.custom),
       inherited,
       meters: new Map(),
@@ -339,7 +349,7 @@ export class Player {
     const points = [];
     for (let k = 0; k <= pieces; k++) {
       const t = now + ((until - now) * k) / pieces;
-      points.push([t, amplitude(syncDb(id, this.nodes, syncAt(sync, t), this.settings))]);
+      points.push([t, amplitude(parameterDb(id, this.nodes, syncAt(sync, t), this.settings))]);
     }
     return points.some(([, g]) => g !== points[0][1]) ? points : null;
   }
@@ -356,20 +366,27 @@ export class Player {
     for (const v of this.voices) {
       if (v.custom) continue;
       for (const [id, fader] of v.faders ?? []) {
+        const state = v.stateFaders?.get(id);
+        const origin = v.start + cues(v.segment).entry / 1000 - v.offset;
+        const move = (target, change) => {
+          if (change) target.set(amplitude(change.db), now,
+            syncTime(change.wait, origin, meterOf(v.id, this.nodes), now), change.seconds);
+        };
+        if (state) {
+          const change = syncChange(id, this.nodes, { groups: before?.groups }, { groups: next?.groups }, this.settings);
+          if (change) move(state, { ...change, db: groupDb(id, this.nodes, next) });
+        }
         const path = this.glidePath(id, next, now);
         if (path) {
           fader.follow(path, now);
           continue;
         }
-        const change = syncChange(id, this.nodes, before, next, this.settings);
-        if (!change) continue;
-        const origin = v.start + cues(v.segment).entry / 1000 - v.offset;
-        fader.set(
-          amplitude(change.db),
-          now,
-          syncTime(change.wait, origin, meterOf(v.id, this.nodes), now),
-          change.seconds,
-        );
+        const from = syncAt(before, now);
+        if (state) {
+          const db = parameterDb(id, this.nodes, next, this.settings);
+          if (db !== parameterDb(id, this.nodes, from, this.settings))
+            fader.set(amplitude(db), now, now, 0.05);
+        } else move(fader, syncChange(id, this.nodes, from, next, this.settings));
       }
     }
   }
@@ -386,7 +403,7 @@ export class Player {
           loudest = Math.max(loudest, clip.gains.reduce((g, p) => g * p.value, 1));
       }
       let gain = (voice.layers.get(id)?.gain.value ?? 0) * voice.master.gain.value;
-      for (const key of [id, ...chain]) gain *= voice.faders.get(key)?.at(now) ?? 1;
+      for (const key of [id, ...chain]) gain *= (voice.faders.get(key)?.at(now) ?? 1) * (voice.stateFaders?.get(key)?.at(now) ?? 1);
       return 20 * Math.log10(gain * loudest);
     }
     // With no audio graph, preview the same mix at the transport cursor.
@@ -420,7 +437,10 @@ export class Player {
     if (custom !== voice.custom) {
       voice.custom = custom;
       for (const [id, fader] of voice.faders) {
-        const gain = custom ? 1 : amplitude(syncDb(id, this.nodes, syncAt(this.sync, this.ctx.currentTime), this.settings));
+        const state = voice.stateFaders?.get(id);
+        if (state) state.set(custom ? 1 : amplitude(groupDb(id, this.nodes, this.sync)), this.ctx.currentTime);
+        const db = state ? parameterDb : syncDb;
+        const gain = custom ? 1 : amplitude(db(id, this.nodes, syncAt(this.sync, this.ctx.currentTime), this.settings));
         fader.set(gain, this.ctx.currentTime);
       }
     }

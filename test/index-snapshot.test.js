@@ -40,3 +40,19 @@ test("comparison uses cue and recording IDs across renames and shared clips", ()
     ["part:14", { newCue: true, recordings: ["14"] }],
   ]);
 });
+
+test("import validates recording paths and channel counts", () => {
+  const data = fixture(), rec = data.catalog.media[12];
+  rec.channels = 65;
+  assert.throws(() => parseSnapshot(JSON.stringify(data)), /channel/);
+  rec.channels = 2;
+  for (const path of ["audio/../12.wav", "sources/mods/JukeboxMusic/%2e%2e/12.ogg"]) {
+    rec.audio = path;
+    data.catalog.entries[path] = data.catalog.entries["audio/12.wav"];
+    assert.throws(() => parseSnapshot(JSON.stringify(data)), /recording/);
+    delete data.catalog.entries[path];
+  }
+  rec.audio = "sources/mods/JukeboxMusic/Track 1.ogg";
+  data.catalog.entries[rec.audio] = data.catalog.entries["audio/12.wav"];
+  assert.doesNotThrow(() => parseSnapshot(JSON.stringify(data)));
+});

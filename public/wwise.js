@@ -145,17 +145,27 @@ export const hasGameSync = (id, nodes) =>
 // Gain the game adds to one object right now: the offsets of the states it is
 // in plus its game-parameter volume curves. This is what moves during play.
 export function syncDb(id, nodes, sync, settings) {
-  const node = nodes[id];
+  return groupDb(id, nodes, sync) + parameterDb(id, nodes, sync, settings);
+}
+
+export function groupDb(id, nodes, sync) {
   let db = 0;
-  for (const chunk of stateChunks(node)) {
+  for (const chunk of stateChunks(nodes[id])) {
     const current = sync?.groups?.[chunk.ulStateGroupID] ?? NONE;
     for (const state of list(chunk.pStates?.AkState))
       if (state.ulStateID === current) db += stateDb(state);
   }
-  for (const curve of curves(node))
+  return db;
+}
+
+export function parameterDb(id, nodes, sync, settings) {
+  let db = 0;
+  for (const curve of curves(nodes[id]))
     db += curveDb(curve, parameterValue(curve.RTPCID, sync, settings));
   return db;
 }
+
+export const mixedSync = (id, nodes) => stateChunks(nodes[id]).length > 0 && curves(nodes[id]).length > 0;
 
 export function transitionSeconds(group, from, to, settings) {
   const info = settings?.stateGroups?.[group];
@@ -163,7 +173,8 @@ export function transitionSeconds(group, from, to, settings) {
   const custom = list(info.transitions).find(
     ([a, b]) => a === (from ?? NONE) && b === (to ?? NONE),
   );
-  return (custom ? custom[2] : info.transitionMs) / 1000;
+  const ms = Number(custom ? custom[2] : info.transitionMs);
+  return Number.isFinite(ms) ? Math.max(0, ms) / 1000 : 0;
 }
 
 // How one object responds when the game sync values change: the new gain, the
@@ -179,6 +190,9 @@ export function syncChange(id, nodes, before, after, settings) {
       from = before?.groups?.[group],
       to = after?.groups?.[group];
     if ((from ?? NONE) === (to ?? NONE)) continue;
+    const states = list(chunk.pStates?.AkState);
+    const contribution = value => states.filter(state => state.ulStateID === (value ?? NONE)).reduce((sum, state) => sum + stateDb(state), 0);
+    if (contribution(from) === contribution(to)) continue;
     if (!stateful) wait = chunk.eStateSyncType?.label ?? "Immediate";
     stateful = true;
     seconds = Math.max(seconds, transitionSeconds(group, from, to, settings));

@@ -525,3 +525,30 @@ test("Library strip follows the scheduled state fade and the loudest active clip
   player.mix({});
   near(level(13), -108 + 20 * Math.log10(0.5));
 });
+
+test("a parameter glide runs through a pending bar change and can be cancelled independently", () => {
+  const player = new Player({}, nodes);
+  player.settings = settings;
+  player.ctx = { currentTime: 0.5 };
+  player.sync = { groups: {}, parameters: { danger: 0 } };
+  const param = { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
+  const state = new Fader(param, 1), parameter = new Fader(param, 0);
+  player.voices.add({ id: "segment", segment: { id: "segment" }, start: 0, offset: 0,
+    faders: new Map([["layer", parameter]]), stateFaders: new Map([["layer", state]]) });
+  const sync = { groups: { intensity: "fight" }, parameters: { danger: 100 } };
+  player.gameSync({ ...sync, glides: { danger: { from: 0, to: 100, start: 0.5, end: 4.5, curve: "Linear" } } });
+  near(state.at(1.5), 1);
+  near(parameter.at(1.5), 0.25);
+  player.ctx.currentTime = 1.5;
+  player.gameSync(sync);
+  near(parameter.at(1.6), 1);
+  near(state.at(1.9), 1);
+  near(state.at(7), 10 ** (-6 / 20));
+});
+
+test("missing state transition times and unrelated state changes leave valid parameter timing", () => {
+  const before = { groups: { intensity: "unused" } };
+  assert.equal(syncChange("layer", nodes, before, { groups: { intensity: "fight" } },
+    { ...settings, stateGroups: { intensity: {} } }).seconds, 0);
+  assert.equal(syncChange("layer", nodes, before, { parameters: { danger: 50 } }, settings).wait, "Immediate");
+});

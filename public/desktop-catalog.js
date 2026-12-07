@@ -348,22 +348,32 @@ export async function desktopCatalog(status) {
   manage.disabled = true;
   try {
     await api.mount(null);
-    if (active.id && !active.folder) {
-      for (const install of installs.filter(item => item.id === active.id)) {
-        const candidate = await api.install(install.folder).catch(() => null);
-        if (candidate && identityKey(archiveIdentity(candidate.key)) === active.id) {
-          source = candidate;
-          break;
-        }
-      }
-    } else {
+    if (active.folder || !active.id)
       source = await api.install(active.folder || false).catch(() => null);
+    if (!source) {
+      const preferred = active.id ?? installs.find(item => item.folder === active.folder)?.id;
+      const candidates = sortVersions(versions);
+      const first = candidates.find(item => item.id === preferred);
+      const ordered = first ? [first, ...candidates.filter(item => item !== first)] : candidates;
+      for (const candidate of ordered) {
+        current = await db.get(candidate.id);
+        if (!current) continue;
+        active = { id: candidate.id };
+        for (const install of installs.filter(item => item.id === candidate.id)) {
+          const found = await api.install(install.folder).catch(() => null);
+          if (found && identityKey(archiveIdentity(found.key)) === candidate.id) {
+            source = found;
+            break;
+          }
+        }
+        break;
+      }
     }
     if (source) {
       const id = identityKey(archiveIdentity(source.key));
       const known = installs.find(item => item.folder === source.folder);
       current = await db.get(id);
-      const mounted = current && await api.mount(source.key, current.catalog.entries);
+      const mounted = current?.origin === "local" && await api.mount(source.key, current.catalog.entries);
       if (!mounted) {
         current = await indexInstall(api, source, status);
         if (!(await api.mount(source.key, current.catalog.entries)))
@@ -375,24 +385,9 @@ export async function desktopCatalog(status) {
         installs = await db.installs();
       }
       active = { id, folder: source.folder };
-    } else {
-      let id = active.id ?? installs.find(item => item.folder === active.folder)?.id ?? versions[0]?.id;
-      if (id) current = await db.get(id);
-      if (!current && versions.length) {
-        for (const candidate of sortVersions(versions)) {
-          const found = await db.get(candidate.id);
-          if (found) {
-            id = candidate.id;
-            current = found;
-            break;
-          }
-        }
-      }
-      if (!current) {
-        openManager();
-        throw Error("Add an installation or import a music index to open the Library.");
-      }
-      active = { ...active, id };
+    } else if (!current) {
+      openManager();
+      throw Error("Add an installation or import a music index to open the Library.");
     }
     localStorage.setItem(activeKey, JSON.stringify(active));
     return {

@@ -240,7 +240,6 @@ function choose(
   stop();
   selected = q;
   metadata = null;
-  repair = null;
   unlinkedOpen = false;
   sharedQuery = "";
   expandedShared.clear();
@@ -316,7 +315,6 @@ function setSegment(id, { renderNow = true, from = player.sync } = {}) {
   cursor.position = 0;
   solos.clear();
   loadedId = "";
-  repair = null;
   const key = JSON.stringify([selected.id, id]);
   draft = drafts.get(key) ?? {
     levels: {},
@@ -1274,8 +1272,7 @@ function setupLive(catalog) {
         if (!cue) return;
         setMode(false);
         choose(cue, piece.segmentId, { autoPlay: false });
-        player.gameSync(piece.sync);
-        render();
+        applyGameSync(piece.sync, true);
       }),
       onCondition: act((group, value) => c.setCondition(group, value)),
       onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),

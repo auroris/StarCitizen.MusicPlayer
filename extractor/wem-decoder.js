@@ -1,12 +1,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
+
+function verified(folder, name, digest) {
+  const bytes = fs.readFileSync(path.join(folder, name));
+  if (createHash("sha256").update(bytes).digest("hex") !== digest)
+    throw Error("Audio decoder checksum mismatch: " + name);
+  return bytes;
+}
+
 export async function loadWemDecoder(folder) {
   const decoderScript = new vm.Script(
-    fs.readFileSync(path.join(folder, "vgmstream-cli.js"), "utf8"),
+    verified(folder, "vgmstream-cli.js", "df8602805deb323d0d36e884a3c3994cd0f1626cfb6cdec3fbf0f131bcecd961").toString("utf8"),
   );
   const decoderModule = await WebAssembly.compile(
-    fs.readFileSync(path.join(folder, "vgmstream-cli.wasm")),
+    verified(folder, "vgmstream-cli.wasm", "c74403fb741adf4a14f0cdf6f321100f9245d4455d78ebd80302ff904ae3d67b"),
   );
   // Reuse the compiled code. The CLI runtimes need a fresh WASM heap and
   // virtual filesystem for each recording during a full export.

@@ -268,7 +268,7 @@ export class MusicSession {
   // when "last": the change is held back so the piece plays up to the last
   // point from which it can still be heard before the piece ends.
   choose(index, id, when = "soon") {
-    this.safely(() => this.pick(index, id, when));
+    return this.safely(() => this.pick(index, id, when));
   }
   pick(index, id, when = "soon", again = false) {
     endAudition(this);
@@ -303,13 +303,23 @@ export class MusicSession {
   }
   // After a finish: Continue goes on from the piece's exit cue, another
   // option applies its inputs there, Finish plays the piece again.
-  resume(e, id) {
+  async resume(e, id) {
     if (id === FINISH) {
       this.finished = null;
       this.parked = { index: e.index, seconds: 0 };
       return this.playPause();
     }
+    if (this.transitioning) return;
     const f = this.finished;
+    const gen = ++this.transportGen;
+    this.transitioning = true;
+    try {
+      await (this.active ? this.host.resume() : this.host.activate());
+      if (gen !== this.transportGen || this.finished !== f) return;
+      this.active = true;
+    } finally {
+      if (gen === this.transportGen) this.transitioning = false;
+    }
     this.finished = null;
     if (this.timeline.time < f.exitAt) this.position(f.exitAt);
     this.branch(this.timeline.time);
@@ -373,22 +383,25 @@ export class MusicSession {
     return new Record(this, { floor: this.handoff?.entered ?? 0, ...options });
   }
   // Re-simulates a log from its start.
-  derive(commands, marks, upTo, { seed = this.seed, floor = this.handoff?.entered ?? 0, layers } = {}) {
+  derive(commands, marks, upTo, { seed = this.seed, floor = this.handoff?.entered ?? 0, layers, bounded = false } = {}) {
     const tl = this.newTimeline(seed, commands);
     const record = new Record(this, { floor, layers });
-    this.runTo(tl, record, upTo);
+    this.runTo(tl, record, upTo, bounded);
     for (const m of marks) if (m.at <= upTo) record.mark(m);
     return { tl, record };
   }
   // Steps a timeline to `to`, feeding the record: logged commands at or
   // before it, events before it.
-  runTo(tl, record, to) {
+  runTo(tl, record, to, bounded = false) {
+    let steps = 0;
+    const deadline = bounded ? performance.now() + 2000 : Infinity;
     const music = this.musicRoot;
     for (;;) {
       const t = tl.next();
       if (t == null) break;
       const command = tl.log[tl.applied]?.at === t;
       if (command ? t > to : t >= to) break;
+      if (bounded && (++steps > 100000 || tl.snaps.length >= 2048 || performance.now() > deadline)) throw Error("Music log exceeds the replay limit.");
       const r = tl.step();
       record.feed(r, tl.engine);
       if (r.notes.some((n) => n.kind === "pieceEntered" && n.root === music)) tl.mark();
@@ -413,6 +426,7 @@ export class MusicSession {
   position(T) {
     const tl = this.timeline;
     T = Math.max(T, this.floor);
+    this.schedule.changes = this.schedule.changes.filter(c => c.at >= T);
     if (T <= this.head) tl.seek(T);
     else {
       tl.seek(this.head);
@@ -504,7 +518,7 @@ export class MusicSession {
   loadLog(text) {
     const data = readLog(text, this);
     this.checkpoint();
-    undo.adopt(this, data);
+    undo.adopt(this, data, true);
     const first = this.entries[0];
     this.position(first ? this.entryTime(first, 0) : this.floor);
   }

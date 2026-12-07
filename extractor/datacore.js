@@ -37,7 +37,7 @@ export function musicRecords(b) {
     values = off + h[27] * 4;
     names = values + h[28];
     data = names + h[29];
-    if (names < b.length && structBase + 4 <= b.length) {
+    if (data <= b.length && names < b.length && structBase + 4 <= b.length) {
       try {
         if (/^[A-Za-z_]\w*$/.test(string(names, u32(structBase)))) {
           matched = true;
@@ -66,25 +66,34 @@ export function musicRecords(b) {
     refs.set(record.guidBytes, record.name);
     widths.set(t, u16(q + 22));
   }
+  const ancestors = new Set(), inline = new Set(), counts = new Map();
   function props(t) {
     if (fields.has(t)) return fields.get(t);
+    if (t >= ns || ancestors.has(t) || ancestors.size >= 128) throw Error("Invalid DataCore structure");
+    ancestors.add(t);
     const p = structBase + t * 16,
       parent = s32(p + 4),
       a = parent < 0 ? [] : [...props(parent)];
+    if (u16(p + 10) + u16(p + 8) > np) throw Error("Invalid DataCore property range");
     for (let i = 0; i < u16(p + 8); i++) {
       const q = propBase + 12 * (u16(p + 10) + i);
+      const type = u16(q + 6);
+      if (type !== 16 && !Object.hasOwn(size, type)) throw Error("Unknown DataCore property type");
       a.push({
         name: string(names, u32(q)),
         index: u16(q + 4),
-        type: u16(q + 6),
+        type,
         array: u16(q + 8),
       });
     }
+    ancestors.delete(t);
     fields.set(t, a);
     return a;
   }
   function width(t) {
-    if (!widths.has(t))
+    if (!widths.has(t)) {
+      if (inline.has(t) || inline.size >= 128) throw Error("Invalid inline DataCore structure");
+      inline.add(t);
       widths.set(
         t,
         props(t).reduce(
@@ -93,12 +102,15 @@ export function musicRecords(b) {
           0,
         ),
       );
+      inline.delete(t);
+    }
     return widths.get(t);
   }
   for (let i = 0; i < nm; i++) {
     const p = mapBase + i * 8,
       count = u32(p),
       t = u32(p + 4);
+    counts.set(t, count);
     starts.set(t, data);
     if (count) data += width(t) * count;
   }
@@ -143,6 +155,7 @@ export function musicRecords(b) {
         const k = u32(p),
           j = u32(p + 4);
         if (k >= ns || j === 0xffffffff) return null;
+        if (j >= (counts.get(k) ?? 0)) throw Error("Invalid DataCore reference");
         return (
           records.get(k + "/" + j)?.name ??
           (depth > 7
@@ -154,14 +167,21 @@ export function musicRecords(b) {
         throw Error("Unsupported DataCore value " + t);
     }
   }
+  let remaining = 4000000;
   function object(t, p, depth) {
-    const o = { $type: string(names, u32(structBase + t * 16)) };
+    if (depth > 128 || !Number.isSafeInteger(p) || p + width(t) > b.length || --remaining < 0)
+      throw Error("Invalid DataCore object bounds");
+    const o = Object.create(null);
+    o.$type = string(names, u32(structBase + t * 16));
     for (const f of props(t)) {
       const stride = f.type === 16 ? width(f.index) : size[f.type];
       if (f.array) {
         const count = u32(p),
           start = u32(p + 4),
           base = f.type === 16 ? starts.get(f.index) : pool[f.type];
+        const available = f.type === 16 ? counts.get(f.index) : h[9 + types.indexOf(f.type)];
+        if (count && (start + count > (available ?? 0) || (remaining -= count) < 0))
+          throw Error("Invalid DataCore array bounds");
         o[f.name] = Array.from({ length: count }, (_, i) =>
           scalar(f.type, f.index, base + (start + i) * stride, depth),
         );

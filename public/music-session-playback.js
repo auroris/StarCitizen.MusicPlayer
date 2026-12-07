@@ -176,8 +176,12 @@ export function feedHost(s, p = (s.p = clock(s))) {
 function lookahead(s) {
   const tl = s.timeline,
     cut = s.finishing,
-    until = cut ? cut.exitAt : tl.time + AHEAD,
-    ahead = until > tl.time ? tl.preview(s.schedule.preview(until), { until }).voices : [];
+    key = JSON.stringify([s.epoch.n, tl.applied, tl.length, cut?.exitAt, s.schedule.preview()]),
+    previous = s.memo.lookahead;
+  if (previous?.key === key && tl.time >= previous.time && tl.time < previous.time + RATE / 2) return;
+  s.memo.lookahead = { key, time: tl.time };
+  const until = Math.min(cut?.exitAt ?? Infinity, tl.time + AHEAD),
+    ahead = until > tl.time ? tl.preview(s.schedule.preview(until, tl.time), { until }).voices : [];
   const want = present(ahead, s.epoch, { cut, floor: s.floor });
   s.host.want(want);
 }

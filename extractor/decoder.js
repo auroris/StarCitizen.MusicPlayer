@@ -7,7 +7,7 @@ import { unzipSync } from "fflate";
 
 const FILES = ["vgmstream-cli.js", "vgmstream-cli.wasm"];
 const localCache = fileURLToPath(new URL("../.extract-tools/", import.meta.url));
-const fallbackCache = path.join(os.tmpdir(), "star-citizen-music-player-tools");
+const fallbackCache = path.join(process.env.LOCALAPPDATA || process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "star-citizen-music-player-tools");
 let pending;
 
 async function hasDecoder(dir) {
@@ -19,14 +19,14 @@ async function hasDecoder(dir) {
   }
 }
 
-async function resolveCacheDir() {
+async function stagingDir() {
   try {
     await fs.mkdir(localCache, { recursive: true });
-    return localCache;
+    return await fs.mkdtemp(path.join(localCache, "vgm-"));
   } catch (e) {
     if (!["EROFS", "EACCES", "EPERM"].includes(e?.code)) throw e;
-    await fs.mkdir(fallbackCache, { recursive: true });
-    return fallbackCache;
+    await fs.mkdir(fallbackCache, { mode: 0o700, recursive: true });
+    return fs.mkdtemp(path.join(fallbackCache, "vgm-"));
   }
 }
 
@@ -47,9 +47,8 @@ async function prepare() {
     "93dad8bcedcd5bbad040128b84812ddb5afa1493751252823fb9aa7e1e268ef9"
   )
     throw Error("Audio decoder checksum mismatch");
-  const cache = await resolveCacheDir();
-  const folder = path.join(cache, "vgm-wasm-r2168");
-  const tmp = await fs.mkdtemp(path.join(cache, "vgm-"));
+  const tmp = await stagingDir();
+  const folder = path.join(path.dirname(tmp), "vgm-wasm-r2168");
   try {
     for (const [name, data] of Object.entries(unzipSync(bytes))) {
       if (!FILES.includes(name)) continue;
