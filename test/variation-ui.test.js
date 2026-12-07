@@ -4,14 +4,10 @@ import {
   describeVariations,
   filterVariations,
   adjacentVariation,
-  randomVariation,
   createNavHistory,
 } from "../public/variation-state.js";
 import { matchingCues, filterSharedCues } from "../public/other-cues.js";
-import { isMixDirty, resetDraft } from "../public/mix-state.js";
 import { Player } from "../public/engine.js";
-import { renderMixBar } from "../public/variation-view.js";
-import { withFakeDom } from "./helpers/fake-dom.js";
 
 test("describeVariations and filterVariations handle large variation sets cleanly", () => {
   const choices = Array.from({ length: 840 }, (_, i) => "seg-" + (i + 1));
@@ -41,18 +37,14 @@ test("describeVariations and filterVariations handle large variation sets cleanl
     music: { AkMeterInfo: { fTempo: "128", bMeterInfoFlag: "1" } },
   };
   const media = { m1: { audio: "a.wav" }, m2: { audio: "b.wav" } };
-  const records = [{ id: "r1", cue: "global7", base: "seg-42", name: "Night Mix" }];
   const items = describeVariations(choices, {
     resolve: (id) => segs.get(id),
     nodes,
     media,
-    cueId: "global7",
-    records,
   });
 
   assert.equal(items.length, 840);
   assert.equal(items[41].bpm, 128);
-  assert.equal(items[41].savedCount, 1);
   assert.deepEqual(items[41].markers, ["Boss Intro"]);
 
   assert.deepEqual(
@@ -61,10 +53,6 @@ test("describeVariations and filterVariations handle large variation sets cleanl
   );
   assert.deepEqual(
     filterVariations(items, { query: "boss intro" }).map((x) => x.id),
-    ["seg-42"],
-  );
-  assert.deepEqual(
-    filterVariations(items, { onlySaved: true }).map((x) => x.id),
     ["seg-42"],
   );
   assert.ok(
@@ -76,67 +64,10 @@ test("describeVariations and filterVariations handle large variation sets cleanl
   assert.ok(longest[0].durationMs >= longest[1].durationMs);
 });
 
-test("deleting an unlinked mix takes two clicks, like a linked one", () =>
-  withFakeDom(async () => {
-    const deleted = [];
-    const mix = { levels: {}, takes: {}, mutes: [], master: 0 };
-    const bar = renderMixBar({
-      selected: { id: "cue-open" },
-      segment: { id: "s1" },
-      choices: ["s1"],
-      draft: { ...mix, custom: false },
-      records: [
-        { id: "r1", cue: "cue-other-build", cueName: "Other", base: "s9", name: "Night", mix },
-      ],
-      cues: [{ id: "cue-open" }],
-      loadedId: null,
-      unlinkedOpen: true,
-      onToggleUnlinked() {},
-      onMode() {},
-      onReset() {},
-      onSaveNew() {},
-      onUpdateLoaded() {},
-      onLoadRecord() {},
-      onRenameRecord() {},
-      onDeleteRecord: (rec) => deleted.push(rec.id),
-    });
-    const [tray] = bar.findAll((n) => n.classList.contains("unlinked-tray"));
-    const [del] = tray.findAll((n) => n.tagName === "BUTTON" && n.textContent === "✕");
-    await del.onclick();
-    assert.deepEqual(deleted, [], "one click only arms the delete");
-    assert.equal(del.textContent, "Sure?");
-    await del.onclick();
-    assert.deepEqual(deleted, ["r1"]);
-  }));
-
-test("adjacentVariation wraps around and randomVariation avoids repeating current", () => {
+test("adjacentVariation wraps around", () => {
   const choices = ["a", "b", "c"];
   assert.equal(adjacentVariation(choices, "a", -1), "c");
   assert.equal(adjacentVariation(choices, "c", 1), "a");
-  assert.notEqual(randomVariation(choices, "b", () => 0), "b");
-  assert.notEqual(randomVariation(choices, "b", () => 0.99), "b");
-});
-
-test("isMixDirty detects changes against a saved preset and resetDraft clears custom edits", () => {
-  const draft = {
-    levels: { l1: -3 },
-    takes: {},
-    mutes: ["l2"],
-    master: 0,
-    custom: true,
-    sourceTracks: ["l1"],
-  };
-  const saved = {
-    mix: { levels: { l1: -3 }, takes: {}, mutes: ["l2"], master: 0 },
-  };
-  assert.equal(isMixDirty(draft, saved), false);
-  draft.master = -2;
-  assert.equal(isMixDirty(draft, saved), true);
-  resetDraft(draft);
-  assert.equal(draft.custom, false);
-  assert.deepEqual(draft.levels, {});
-  assert.deepEqual(draft.mutes, []);
-  assert.equal(isMixDirty(draft, null), false);
 });
 
 test("Library playback finishes at the end of the selected variation", () => {

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { withFakeDom } from "./helpers/fake-dom.js";
 import { typingTarget } from "../public/ui.js";
 import { gameSyncView } from "../public/game-sync-view.js";
 
@@ -17,10 +18,10 @@ test("player shortcuts yield to text entry but not to rows, checkboxes or slider
   assert.equal(typingTarget(null), false);
 });
 
-test("gameSyncView checks Music Logic eligibility with initial sync when a segment has no controls", () => {
+test("gameSyncView checks Music Logic eligibility with initial sync when a segment has no controls", () => withFakeDom(() => {
   const sync = { groups: { g1: "s1" }, parameters: {} };
   let seen = null;
-  const result = gameSyncView(
+  const { root, setCustom } = gameSyncView(
     { id: "seg", tracks: [] },
     {
       nodes: { seg: {} },
@@ -34,6 +35,11 @@ test("gameSyncView checks Music Logic eligibility with initial sync when a segme
       },
     },
   );
-  assert.equal(result, null);
+  assert.equal(root.querySelector(".game-sync-head").lastChild.textContent, "Reset");
+  assert.equal(root.querySelector(".game-sync-fields"), null);
   assert.equal(seen, sync);
-});
+  const note = root.querySelector(".game-sync-note");
+  assert.equal(note.hidden, false);
+  setCustom(true);
+  assert.equal(note.hidden, true);
+}));

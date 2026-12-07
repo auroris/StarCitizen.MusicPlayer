@@ -14,17 +14,6 @@ export function button(text, fn, cls = "") {
       .catch((err) => status(err.message));
   return b;
 }
-export function select(label, options, initial, change) {
-  const wrap = el("label", label, "choice"),
-    s = el("select");
-  s.setAttribute("aria-label", label);
-  for (const [id, name] of options) s.add(new Option(name, id));
-  s.value = initial;
-  s.onchange = () =>
-    Promise.resolve(change(s.value)).catch((e) => status(e.message));
-  wrap.append(s);
-  return wrap;
-}
 // Whether keys pressed on the focused element are meant for it rather than
 // for the player's shortcuts. Radios, checkboxes and sliders take no text.
 export const typingTarget = (e) =>

@@ -62,14 +62,14 @@ function analyser(ctx) {
 }
 // Points a voice's faders at the game sync in force at `now`: state faders
 // jump to their group's volume, the rest to their parameter volume or along
-// a running glide (`glidePath(id, sync, now)`). Custom mixes sit at unity.
-export function refreshFaders(voice, { nodes, sync, settings, now, glidePath, custom = false }) {
+// a running glide (`glidePath(id, sync, now)`).
+export function refreshFaders(voice, { nodes, sync, settings, now, glidePath }) {
   for (const [id, fader] of voice.faders ?? []) {
     const state = voice.stateFaders?.get(id);
-    if (state) state.set(custom ? 1 : amplitude(groupDb(id, nodes, sync)), now);
+    if (state) state.set(amplitude(groupDb(id, nodes, sync)), now);
     const db = state ? parameterDb : syncDb;
-    const gain = custom ? 1 : amplitude(db(id, nodes, syncAt(sync, now), settings));
-    const path = !custom && glidePath?.(id, sync, now);
+    const gain = amplitude(db(id, nodes, syncAt(sync, now), settings));
+    const path = glidePath?.(id, sync, now);
     if (path) fader.follow(path, now);
     else fader.set(gain, now);
   }
@@ -233,23 +233,25 @@ export class Player {
       const mixed = mixedSync(id, this.nodes);
       if (mixed) {
         const state = ctx.createGain();
-        stateFaders.set(id, new Fader(state.gain, mix.custom ? 1 : amplitude(groupDb(id, this.nodes, this.sync))));
+        stateFaders.set(id, new Fader(state.gain, amplitude(groupDb(id, this.nodes, this.sync))));
         node = node.connect(state);
       }
       const db = mixed ? parameterDb : syncDb;
       const gain = ctx.createGain();
       const fader = new Fader(
         gain.gain,
-        mix.custom ? 1 : amplitude(db(id, this.nodes, syncAt(this.sync, start), this.settings)),
+        amplitude(db(id, this.nodes, syncAt(this.sync, start), this.settings)),
       );
       // A voice starting while a game parameter glides joins the glide.
-      const path = !mix.custom && this.glidePath(id, this.sync, start);
+      const path = this.glidePath(id, this.sync, start);
       if (path) fader.follow(path, start);
       faders.set(id, fader);
       return node.connect(gain);
     };
+    const systemBus = ctx.createGain();
     ancestors(segment.id, this.nodes)
-      .reduce((node, id) => follow(id, node), volume)
+      .reduce((node, id) => follow(id, node), systemBus)
+      .connect(volume)
       .connect(master)
       .connect(this.outputBus());
     volume.gain.value = amplitude(mix.master ?? 0);
@@ -268,7 +270,6 @@ export class Player {
       prepared,
       volume,
       faders, stateFaders,
-      custom: Boolean(mix.custom),
       inherited,
       meters: new Map(),
       clipGains: new Map(),
@@ -283,16 +284,17 @@ export class Player {
       const { at, skip, len } = w;
       if (!(len > 0)) continue;
       if (!v.layers.has(c.track)) {
-        const gain = ctx.createGain(),
-          heard = follow(c.track, gain);
-        heard.connect(volume);
-        gain.gain.value = this.layerGain(v, c.track, mix);
+        const input = ctx.createGain(), automatic = ctx.createGain();
+        const heard = follow(c.track, automatic);
+        heard.connect(systemBus);
         if (this.stereo) {
-          const m = analyser(ctx);
-          heard.connect(m.node);
-          v.meters.set(c.track, m);
+          const meter = analyser(ctx);
+          heard.connect(meter.node);
+          v.meters.set(c.track, meter);
         }
-        v.layers.set(c.track, gain);
+        const layer = { input, automatic, overridden: undefined };
+        v.layers.set(c.track, layer);
+        this.mixLayer(v, c.track, layer, mix);
       }
       // The clip's envelopes shape one chain; each piece of it plays through.
       const when = start + at;
@@ -313,8 +315,8 @@ export class Player {
       }
       if (!v.clipGains.has(c.track)) v.clipGains.set(c.track, []);
       v.clipGains.get(c.track).push({ start: when, end: when + len, gains });
-      tail?.connect(v.layers.get(c.track));
-      v.feeds.push({ stream: c.stream, w, when, cursor: 0, into: head ?? v.layers.get(c.track) });
+      tail?.connect(v.layers.get(c.track).input);
+      v.feeds.push({ stream: c.stream, w, when, cursor: 0, into: head ?? v.layers.get(c.track).input });
     }
     this.voices.add(v);
     this.feed(v);
@@ -470,7 +472,6 @@ export class Player {
     if (!this.ctx) return;
     const now = at ?? this.ctx.currentTime;
     for (const v of this.voices) {
-      if (v.custom) continue;
       for (const [id, fader] of v.faders ?? []) {
         const state = v.stateFaders?.get(id);
         const origin = v.start + cues(v.segment).entry / 1000 - v.offset;
@@ -494,27 +495,6 @@ export class Player {
       }
     }
   }
-  // Capture the mixer before clip envelopes and transport fades. A layer can
-  // be between clips and still have a nonzero mixer setting.
-  originalLevels(segment) {
-    const now = this.ctx?.currentTime ?? 0;
-    const sync = syncAt(this.sync, now);
-    const voice = this.current?.segment === segment ? this.current : null;
-    const level = id => {
-      const fader = voice?.faders.get(id);
-      const gameDb = fader
-        ? 20 * Math.log10(fader.at(now) * (voice.stateFaders?.get(id)?.at(now) ?? 1))
-        : syncDb(id, this.nodes, sync, this.settings);
-      return authoredDb(id, this.nodes) + gameDb;
-    };
-    const inherited = ancestors(segment.id, this.nodes).reduce((sum, id) => sum + level(id), 0);
-    const levels = {};
-    for (const { id } of segment.tracks) {
-      const db = inherited + level(id);
-      if (db !== authoredDb(id, this.nodes)) levels[id] = db;
-    }
-    return levels;
-  }
   // Layer gain before the user-controlled master. Overlapping clips share
   // a strip, so display the highest active clip gain.
   layerDb(segment, track, take, position, mix) {
@@ -527,8 +507,12 @@ export class Player {
         if (now >= clip.start && now < clip.end)
           loudest = Math.max(loudest, clip.gains.reduce((g, p) => g * p.value, 1));
       }
-      let gain = (voice.layers.get(id)?.gain.value ?? 0) * voice.master.gain.value;
-      for (const key of [id, ...chain]) gain *= (voice.faders.get(key)?.at(now) ?? 1) * (voice.stateFaders?.get(key)?.at(now) ?? 1);
+      const layer = voice.layers.get(id);
+      if (!layer) return -Infinity;
+      let gain = layer.input.gain.value * voice.master.gain.value;
+      if (!layer.overridden) {
+        for (const key of [id, ...chain]) gain *= (voice.faders.get(key)?.at(now) ?? 1) * (voice.stateFaders?.get(key)?.at(now) ?? 1);
+      }
       return 20 * Math.log10(gain * loudest);
     }
     // With no audio graph, preview the same mix at the transport cursor.
@@ -543,7 +527,7 @@ export class Player {
       loudest = Math.max(loudest, gain);
     }
     const inherited = chain.reduce((db, key) => db + authoredDb(key, this.nodes), 0);
-    const game = mix?.custom ? 0 : [id, ...chain].reduce(
+    const game = mix?.levels?.[id] != null ? 0 : [id, ...chain].reduce(
       (db, key) => db + syncDb(key, this.nodes, syncAt(this.sync, this.ctx?.currentTime ?? 0), this.settings), 0,
     );
     return game + 20 * Math.log10(loudest * this.layerGain({ inherited }, id, mix));
@@ -551,24 +535,24 @@ export class Player {
   layerGain(voice, id, mix) {
     return layerGain(voice, id, mix, this.nodes);
   }
+  // Keep the system chain running while bypassed so releasing a fader
+  // rejoins its current state transition or parameter glide.
+  mixLayer(voice, id, layer, settings) {
+    const overridden = settings.levels?.[id] != null;
+    if (layer.overridden !== overridden) {
+      layer.input.disconnect();
+      layer.input.connect(overridden ? voice.volume : layer.automatic);
+      const meter = voice.meters.get(id);
+      if (overridden && meter) layer.input.connect(meter.node);
+      layer.overridden = overridden;
+    }
+    layer.input.gain.value = this.layerGain(voice, id, settings);
+  }
   mix(settings = {}, voice = this.current) {
     if (this.loopVoice)
       this.loopVoice.master.gain.value = amplitude(settings.master ?? 0);
     if (!voice) return;
-    const custom = Boolean(settings.custom);
-    if (custom !== voice.custom) {
-      voice.custom = custom;
-      refreshFaders(voice, {
-        nodes: this.nodes,
-        sync: this.sync,
-        settings: this.settings,
-        now: this.ctx.currentTime,
-        glidePath: (id, sync, now) => this.glidePath(id, sync, now),
-        custom,
-      });
-    }
     voice.volume.gain.value = amplitude(settings.master ?? 0);
-    for (const [id, gain] of voice.layers)
-      gain.gain.value = this.layerGain(voice, id, settings);
+    for (const [id, layer] of voice.layers) this.mixLayer(voice, id, layer, settings);
   }
 }

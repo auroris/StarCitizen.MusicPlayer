@@ -56,9 +56,11 @@ test("gain fader distinguishes pointer snapping, keyboard steps, unity and autho
     input.value = "0.5";
     input.oninput();
     assert.equal(value.textContent, "+0.5 dB");
+    assert.ok(value.classList.contains("gain-edited"));
     input.oncontextmenu({ preventDefault() {} });
     value.onkeydown({ key: "Enter", preventDefault() {} });
     assert.equal(value.textContent, "-6.0 dB");
+    assert.equal(value.classList.contains("gain-edited"), false);
     assert.deepEqual(events, [0, "commit", 0.5, 0, "commit", "reset", "commit"]);
     update(-Infinity, false, -6);
     assert.equal(input.getAttribute("aria-valuetext"), "−∞ dB");
@@ -151,10 +153,28 @@ test("the master strip displays both channels and lights CLIP when either peaks"
     const left = strip.find(node => node.getAttribute("aria-label") === "Master level left");
     const right = strip.find(node => node.getAttribute("aria-label") === "Master level right");
     const light = strip.find(node => node.id === "clip-light");
+    assert.equal(strip.querySelector(".release-gain"), null);
     for (const [l, r] of [[1, 0.4], [0.2, 1], [0, 0]]) {
       update(key => ({ left: l, right: r })[key]);
       assert.equal(left.style.height, l * 100 + "%");
       assert.equal(right.style.height, r * 100 + "%");
       assert.equal(light.classList.contains("over"), l >= 1 || r >= 1);
     }
+  }));
+
+test("each layer shows R for an explicit gain override, including at unity", () =>
+  withFakeDom(async () => {
+    let update, releases = 0;
+    const strip = mixerStrip("L1", "track", {
+      base: 0, level: 0, registerMeters() {}, registerLevel(fn) { update = fn; },
+      onRelease() { releases++; },
+    });
+    const release = strip.querySelector(".release-gain");
+    assert.equal(release.hidden, true);
+    update(0, true, 0);
+    assert.equal(release.hidden, false);
+    await release.click();
+    assert.equal(releases, 1);
+    update(-12, false, 0);
+    assert.equal(release.hidden, true);
   }));

@@ -290,7 +290,7 @@ export class MusicHost {
         settings = this.player.settings,
         glidePath = (id, s, t) => this.player.glidePath?.(id, s, t);
       for (const { voice } of this.sounding.values())
-        if (!voice.custom) refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
+        refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
     } catch (e) {
       this.report(e, null, "Something went wrong: " + (e?.message ?? e));
     }

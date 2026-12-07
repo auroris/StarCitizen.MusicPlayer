@@ -6,7 +6,7 @@ import { silenceAt, silenceNote } from "./music-advisor.js";
 const trim = (value) => String(Number(value.toPrecision(4)));
 
 // The controls for what the game changes while this segment plays: its state
-// groups and game parameters. Returns null when nothing reaches the segment.
+// groups and game parameters.
 export function gameSyncView(
   segment,
   {
@@ -16,19 +16,21 @@ export function gameSyncView(
     baseline,
     custom,
     onChange,
+    onReset,
     registerParameter,
     onPlayInMusicLogic,
     canPlayInMusicLogic = () => Boolean(onPlayInMusicLogic),
   },
 ) {
   const { groups, parameters } = syncControls(segment, nodes, settings);
-  const hasControls = groups.length || parameters.length;
   let current = sync;
   const canPlay = () => Boolean(onPlayInMusicLogic && canPlayInMusicLogic(current));
-  if (!hasControls && !canPlay()) return null;
   const panel = el("div", "", "game-sync"),
     note = el("span", "", "game-sync-note");
-  note.hidden = Boolean(custom);
+  function setCustom(active) {
+    note.hidden = Boolean(active);
+  }
+  setCustom(custom);
   const playLiveBtn = onPlayInMusicLogic
     ? button("Play in Music Logic", onPlayInMusicLogic)
     : null;
@@ -53,12 +55,12 @@ export function gameSyncView(
     "States and game parameters the game sets while this music plays";
   const reset = button("Reset", () => {
     current = structuredClone(baseline ?? { groups: {}, parameters: {} });
-    onChange(current, true);
+    onReset(current);
   });
-  reset.title = "Return every state and parameter to where the game starts";
+  reset.title = "Restore the starting game state and original mix";
   head.append(title, note);
-  if (hasControls) head.append(reset);
   if (playLiveBtn) head.append(playLiveBtn);
+  head.append(reset);
   panel.append(head);
   const fields = el("div", "", "game-sync-fields");
   for (const group of groups) {
@@ -89,7 +91,7 @@ export function gameSyncView(
     wrap.append(slider.input, slider.value);
     fields.append(wrap);
   }
-  panel.append(fields);
+  if (fields.childNodes.length) panel.append(fields);
   describe();
-  return panel;
+  return { root: panel, setCustom };
 }

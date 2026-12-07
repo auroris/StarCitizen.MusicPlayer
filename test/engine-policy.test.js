@@ -63,12 +63,12 @@ test("authoredDb adds the Volume and MakeUpGain an object stores", () => {
   assert.equal(authoredDb("missing", nodes), 0);
 });
 
-test("layerGain mutes, solos and adds the inherited volume unless custom", () => {
+test("layerGain mutes, solos and adds inherited volume only on automatic layers", () => {
   const nodes = { t1: volume(-6), t2: volume(0) };
   const voice = { inherited: -6 };
   near(layerGain(voice, "t1", {}, nodes), amplitude(-12), "inherited plus authored");
-  near(layerGain(voice, "t1", { custom: true }, nodes), amplitude(-6), "custom ignores inherited");
-  near(layerGain(voice, "t1", { levels: { t1: 0 } }, nodes), amplitude(-6), "a level replaces the authored volume");
+  near(layerGain(voice, "t1", { levels: { t2: -3 } }, nodes), amplitude(-12), "another override leaves inherited gain intact");
+  near(layerGain(voice, "t1", { levels: { t1: 0 } }, nodes), 1, "a 0 dB override replaces both authored and inherited gain");
   assert.equal(layerGain(voice, "t1", { mutes: ["t1"] }, nodes), 0);
   assert.equal(layerGain(voice, "t1", { solos: ["t2"] }, nodes), 0);
   near(layerGain(voice, "t2", { solos: ["t2"] }, nodes), amplitude(-6), "the soloed layer plays");
@@ -147,7 +147,7 @@ test("syncMoves: a glide is followed; leaving one sets the volume", () => {
 });
 
 // ── Faders ────────────────────────────────────────────────────────────────
-test("refreshFaders jumps faders to the sync in force, follows glides, and sits at unity when custom", () => {
+test("refreshFaders jumps faders to the sync in force, follows glides, including during manual overrides", () => {
   const nodes = world();
   const param = () => ({ value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} });
   const voice = () => ({
@@ -161,9 +161,6 @@ test("refreshFaders jumps faders to the sync in force, follows glides, and sits 
   near(v.faders.get("p").at(1), silent, "parameter volume");
   near(v.stateFaders.get("m").at(1), amplitude(-6), "state fader on its state");
   near(v.faders.get("m").at(1), silent, "the parameter fader of a state object leaves the state out");
-  const c = voice();
-  refreshFaders(c, { nodes, sync, settings: {}, now: 1, custom: true, glidePath: () => assert.fail("not asked") });
-  for (const f of [...c.faders.values(), ...c.stateFaders.values()]) near(f.at(1), 1, "custom");
   const g = voice(),
     path = [[1, 0.25], [2, 1]];
   refreshFaders(g, { nodes, sync, settings: {}, now: 1, glidePath: (id) => (id === "p" ? path : null) });
@@ -199,18 +196,21 @@ test("clipNeed says what of its recording a clip takes, and what of it sounds fi
   assert.deepEqual(clipNeed(c, Infinity, 30), { from: 1, to: 9, first: 1 }, "before the recording's length is known");
 });
 
-test("Custom inherits Original mixer gain even between clips and during game fades", () => {
-  const player = new Player({}, {
-    segment: { ...volume(-2), parent: ["bus"] }, bus: volume(-4),
-    lead: volume(-3), backing: volume(-9),
-  });
-  const segment = { id: "segment", tracks: [{ id: "lead" }, { id: "backing" }] };
-  assert.deepEqual(player.originalLevels(segment), { lead: -9, backing: -15 });
-  player.ctx = { currentTime: 4 };
-  const fader = db => ({ at(time) { assert.equal(time, 4); return amplitude(db); } });
-  player.current = { segment, faders: new Map([["bus", fader(-5)], ["lead", fader(-8)]]),
-    stateFaders: new Map([["lead", fader(-4)]]), clipGains: new Map() };
-  const levels = player.originalLevels(segment);
-  near(levels.lead, -26, "shared gain and both track faders");
-  near(levels.backing, -20, "quiet layer retains the shared gain");
+test("releasing one layer restores its inherited game gain while another remains overridden", () => {
+  const player = new Player({}, { segment: { ...rtpc, ...volume(-4) }, lead: volume(-2), backing: volume(-3) });
+  const clip = { audio: "note.wav", trackID: "take", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: 1000 };
+  const segment = { id: "segment", tracks: ["lead", "backing"].map(id => ({ id, clips: [clip] })) };
+  const mix = { levels: { lead: 0, backing: -8 } };
+  const db = track => player.layerDb(segment, track, "take", 0, mix);
+  player.gameSync({ groups: {}, parameters: { P: 100 } });
+  near(db(segment.tracks[0]), 0);
+  near(db(segment.tracks[1]), -8);
+  delete mix.levels.lead;
+  near(db(segment.tracks[0]), -6);
+  player.gameSync({ groups: {}, parameters: { P: 0 } });
+  assert.ok(db(segment.tracks[0]) < -90);
+  near(db(segment.tracks[1]), -8);
+  player.gameSync({ groups: {}, parameters: { P: 100 } });
+  delete mix.levels.backing;
+  near(db(segment.tracks[1]), -7);
 });

@@ -476,10 +476,6 @@ main.sidebar-collapsed .sidebar-restore-btn {
   padding: 1px 4px;
 }
 
-.badge.saved {
-  color: var(--amber);
-  background: var(--amber-dim);
-}
 
 .empty-msg {
   padding: 12px 10px;
@@ -580,10 +576,6 @@ button:disabled {
   color: var(--cyan);
 }
 
-.warn-chip {
-  border-color: rgba(245, 185, 81, 0.5);
-  color: var(--amber);
-}
 
 /* ── Right Authoring Desk ────────────────────────────────────────── */
 #desk {
@@ -753,16 +745,6 @@ button:disabled {
   font-weight: 700;
 }
 
-.var-pill.has-mix::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--amber);
-}
 
 .var-trigger {
   height: 26px;
@@ -1012,10 +994,6 @@ button:disabled {
   white-space: nowrap;
 }
 
-.vr-saved {
-  color: var(--amber);
-  justify-self: end;
-}
 
 .var-empty {
   padding: 16px 12px;
@@ -1174,24 +1152,6 @@ button:disabled {
   justify-self: end;
 }
 
-/* ── Mix Preset Bar ──────────────────────────────────────────────── */
-.mix-section {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 5px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.mix-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 .seg-group {
   display: inline-flex;
   border: 1px solid var(--line);
@@ -1226,111 +1186,6 @@ button:disabled {
   flex: none;
 }
 
-.preset-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  flex: 1;
-  min-width: 0;
-}
-
-.preset-chip {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-
-.preset-chip.active {
-  border-color: var(--cyan);
-  background: var(--surface-3);
-}
-
-.preset-chip.warn {
-  border-color: rgba(245, 185, 81, 0.55);
-}
-
-.preset-load {
-  height: 24px;
-  border: 0;
-  border-radius: 0;
-  padding: 0 8px;
-  font-size: 12px;
-  background: transparent;
-}
-
-.preset-chip.active .preset-load {
-  color: var(--cyan);
-  font-weight: 600;
-}
-
-.preset-act {
-  height: 24px;
-  border: 0;
-  border-left: 1px solid var(--line);
-  border-radius: 0;
-  padding: 0 6px;
-  font-size: 11px;
-  background: transparent;
-  color: var(--muted);
-}
-
-.preset-act:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text);
-}
-
-.preset-act.primary {
-  background: var(--cyan);
-  color: #051621;
-}
-
-.preset-act.danger {
-  background: var(--red);
-  color: #200;
-  font-weight: 600;
-}
-
-.unlinked-tray {
-  border-top: 1px solid var(--line);
-  padding-top: 5px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.tray-label {
-  font: var(--mono);
-  color: var(--amber);
-}
-
-/* ── Repair Banner ───────────────────────────────────────────────── */
-.repair-banner {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px 9px;
-  border-radius: 5px;
-  background: var(--amber-dim);
-  border: 1px solid rgba(245, 185, 81, 0.5);
-  color: var(--amber);
-  font-size: 12px;
-}
-
-.repair-banner .choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0;
-  font-size: 11px;
-  color: var(--amber);
-}
-
 /* ── Compact DAW Mixing Console ──────────────────────────────────── */
 .mix-desk {
   display: flex;
@@ -1341,6 +1196,7 @@ button:disabled {
 }
 
 .strip {
+  position: relative;
   flex: 1 0 76px;
   max-width: 112px;
   display: flex;
@@ -1394,7 +1250,17 @@ button:disabled {
   color: var(--cyan);
 }
 
+.release-gain {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 17px;
+  padding: 0 3px;
+  font: 11px Consolas, monospace;
+}
+
 .fader-bay {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1451,6 +1317,11 @@ button:disabled {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+.strip output.gain-edited {
+  color: var(--cyan);
+  background: var(--cyan-dim);
 }
 
 .strip output:hover {
@@ -2070,6 +1941,14 @@ dialog::backdrop {
   align-items: center;
   gap: 10px;
   font-size: 12px;
+}
+
+.game-sync-head > button {
+  margin-inline-start: auto;
+}
+
+.game-sync-head > button:not([hidden]) + button {
+  margin-inline-start: 0;
 }
 
 .game-sync-note {

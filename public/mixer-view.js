@@ -17,8 +17,7 @@ export function mixerStrip(
     registerLevel,
     registerMeters,
     onLevel,
-    onReset,
-    onLevelCommit,
+    onRelease,
     onMute,
     onSolo,
     refresh,
@@ -51,8 +50,9 @@ export function mixerStrip(
 
   const bay = el("div", "", "fader-bay");
   const fader = gainFader(label, {
-    level, base, resettable: custom || master, onLevel, onReset,
-    onCommit: onLevelCommit || refresh,
+    level, base, resettable: custom || master, onLevel,
+    onReset: master ? onRelease : () => onLevel(base),
+    onCommit: custom ? undefined : refresh,
   });
   const meters = el("div", "", "meters" + (master ? " stereo" : ""));
   const channels = (master ? ["left", "right"] : [String(id)]).map(key => {
@@ -64,11 +64,17 @@ export function mixerStrip(
   card.append(head, bay, fader.value);
 
   if (!master) {
+    const release = button("R", onRelease, "release-gain");
+    release.title = "Return " + label + " gain to game control";
+    release.setAttribute("aria-label", release.title);
+    release.hidden = true;
+    card.append(release);
     const effective = el("small", "", "effective-level");
     effective.title = "Effective layer gain before master volume";
     card.append(effective);
     registerLevel((db, manual, setting) => {
       const text = fader.update(db, manual, setting);
+      release.hidden = !manual;
       effective.hidden = !manual;
       if (manual) effective.textContent = "Effective " + text;
     });

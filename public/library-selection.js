@@ -2,7 +2,7 @@ import { localRecordingReader, recordingBlob } from "./recording-source.js";
 // The Library's selection: the cue, its choices and the segment open, the
 // per-[cue, segment] mix drafts, the takes playing, the cue/version history,
 // and the view state that resets with them (Versions filter and search,
-// shared-cue groups, the mix bar's unlinked list). `catalog` is a live view
+// shared-cue groups). `catalog` is a live view
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
 import { createNavHistory, emptyVariationFilter } from "./variation-state.js";
@@ -29,7 +29,6 @@ export function createLibrarySelection({
     draft,
     choices = [],
     sharedQuery = "",
-    unlinkedOpen = false,
     sharedCache = { key: "", groups: [] };
   const navHistory = createNavHistory(50);
   const expandedShared = new Set();
@@ -74,7 +73,6 @@ export function createLibrarySelection({
     playback.stop();
     selected = q;
     metadata = null;
-    unlinkedOpen = false;
     sharedQuery = "";
     expandedShared.clear();
     sharedCache = { key: "", groups: [] };
@@ -200,12 +198,6 @@ export function createLibrarySelection({
     },
     get varFilter() {
       return varFilter;
-    },
-    get unlinkedOpen() {
-      return unlinkedOpen;
-    },
-    setUnlinkedOpen(open) {
-      unlinkedOpen = open;
     },
     getSharedCues,
     navigateHistory,

@@ -35,7 +35,7 @@ The repo bundles the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz)
 The hosted player at [scmusic.auroris.net](https://scmusic.auroris.net) (built via `npm run build` and deployed with `wrangler.jsonc`) runs the full player and WebAssembly codecs locally in the browser:
 
 - **Per-visit archive access:** Browser file pickers grant single-session access only to the chosen `Data.p4k`, so pick the file on each visit for audio playback. Matching archives reuse the cached IndexedDB index immediately.
-- **Index-only browsing:** Choose **Browse saved index** to open the last cached catalog without picking `Data.p4k`.
+- **Index-only browsing:** Open **Manage versions** and select a saved index to browse its catalog without picking `Data.p4k`.
 - **Archive identity:** Because `build_manifest.id` sits outside the selected file, builds are keyed by the `Data.p4k` central-directory hash.
 - **Published snapshots:** **Manage versions** lists snapshots bundled from `snapshots/` via `/snapshot-list.json`. Selecting one to open or compare downloads it on demand and caches it in IndexedDB.
 
@@ -115,4 +115,3 @@ npm start
 | **Versions & diffs** | **Manage versions**, IndexedDB cache, snapshot import/export, auto re-index | **Manage versions**, IndexedDB cache, published snapshots, snapshot import/export | One exported catalog directory per server run |
 | **Build identity** | Path, `build_manifest.id`, file size, central-directory hash | Central-directory hash | Exported catalog metadata |
 | **Original recording export** | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) |
-| **Saved mixes** | Electron IndexedDB profile | Browser origin IndexedDB | Browser origin IndexedDB |

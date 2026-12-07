@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  describeVariations,
   shortBankName,
-  savedCounts,
   emptyVariationFilter,
   filterVariations,
 } from "../public/variation-state.js";
@@ -16,11 +16,8 @@ import {
   jumpTarget,
   sharedItemModel,
   sharedVersionTitle,
-  mixBarModel,
-  missingMixRefs,
-  validateMixName,
 } from "../public/variation-model.js";
-import { renderRepairBanner, renderVariationPanel, renderVersionsPane } from "../public/variation-view.js";
+import { renderVariationPanel, renderVersionsPane } from "../public/variation-view.js";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
 const item = (n, extra = {}) => ({
@@ -34,8 +31,6 @@ const item = (n, extra = {}) => ({
   bank: "",
   shortBank: "",
   markers: [],
-  savedCount: 0,
-  hasDraft: false,
   searchText: String(n),
   ...extra,
 });
@@ -53,17 +48,6 @@ test("shortBankName drops the music prefix and underscores", () => {
     assert.equal(shortBankName(bank), short, String(bank));
 });
 
-test("savedCounts counts per cue by default, or per any key", () => {
-  const records = [
-    { cue: "a", base: "s1" },
-    { cue: "a", base: "s2" },
-    { cue: "b", base: "s1" },
-  ];
-  assert.deepEqual([...savedCounts(records)], [["a", 2], ["b", 1]]);
-  assert.deepEqual([...savedCounts(records, (r) => r.base)], [["s1", 2], ["s2", 1]]);
-  assert.equal(savedCounts([]).size, 0);
-});
-
 test("emptyVariationFilter is a fresh filter that hides nothing", () => {
   const f = emptyVariationFilter();
   assert.equal(hasActiveFilter(f), false);
@@ -79,7 +63,6 @@ test("hasActiveFilter notices every narrowing and a non-default sort", () => {
     { bank: "b" },
     { layers: "multi" },
     { length: "short" },
-    { onlySaved: true },
     { sort: "duration-desc" },
   ])
     assert.equal(hasActiveFilter({ ...base, ...patch }), true, JSON.stringify(patch));
@@ -141,8 +124,8 @@ test("variationBarModel picks pills, a trigger or a single line by version count
   assert.equal(make(9).trigger.caret, "▸");
 });
 
-test("variationBarModel marks mixed pills and titles the history and Shared buttons", () => {
-  const items = [item(1, { shortBank: "Nyx" }), item(2, { savedCount: 1 }), item(3, { hasDraft: true })];
+test("variationBarModel marks the active pill and titles the history and Shared buttons", () => {
+  const items = [item(1, { shortBank: "Nyx" }), item(2), item(3)];
   const m = variationBarModel({
     choices: items.map((x) => x.id),
     items,
@@ -159,8 +142,8 @@ test("variationBarModel marks mixed pills and titles the history and Shared butt
     },
   });
   assert.equal(m.pills[0].title, "Version #1 · 1:05 · 2L · Nyx");
-  assert.equal(m.pills[1].className, "var-pill active has-mix");
-  assert.equal(m.pills[2].className, "var-pill has-mix");
+  assert.equal(m.pills[1].className, "var-pill active");
+  assert.equal(m.pills[2].className, "var-pill");
   assert.deepEqual(m.history, {
     backDisabled: false,
     backTitle: "Back to Calm (#2) (Alt+←)",
@@ -191,7 +174,6 @@ test("variationBarModel marks mixed pills and titles the history and Shared butt
 test("cueTabFacets derives banks and offers only the options that apply", () => {
   const plain = cueTabFacets([item(1), item(2)], emptyVariationFilter());
   assert.equal(plain.showFilters, false);
-  assert.equal(plain.showLocate, false);
   assert.equal(plain.bankOptions, null);
   assert.equal(plain.singleBank, "");
   assert.deepEqual(plain.layerOptions.map(([, v]) => v), ["", "multi", "single"]);
@@ -207,19 +189,17 @@ test("cueTabFacets derives banks and offers only the options that apply", () => 
       shortBank: i % 2 ? "Pyro Space" : "Nyx",
       altTakeLayers: i === 3 ? 1 : 0,
       bpm: i === 4 ? 90 : 0,
-      savedCount: i === 5 ? 1 : 0,
     }),
   );
   const f = cueTabFacets(many, emptyVariationFilter());
   assert.equal(f.showFilters, true);
-  assert.equal(f.showLocate, true);
   assert.deepEqual(f.banks, ["MUS_Nyx", "MUS_Pyro_Space"]);
   assert.deepEqual(f.bankOptions, [
     ["All banks (2)", ""],
     ["Nyx", "MUS_Nyx"],
     ["Pyro Space", "MUS_Pyro_Space"],
   ]);
-  assert.equal(f.anySaved && f.anyTakes && f.anyBpm, true);
+  assert.equal(f.anyTakes && f.anyBpm, true);
   assert.deepEqual(f.layerOptions.at(-1), ["Alt takes", "takes"]);
   assert.deepEqual(f.sortOptions.at(-1), ["Tempo", "bpm-desc"]);
 
@@ -227,7 +207,7 @@ test("cueTabFacets derives banks and offers only the options that apply", () => 
   assert.equal(one.singleBank, "Nyx");
 });
 
-test("variationRowModel builds a row's text, tempo column, badge and note", () => {
+test("variationRowModel builds a row's text, tempo column and note", () => {
   const plain = variationRowModel(item(3));
   assert.deepEqual(plain, {
     title: "Version #3 · 1:05 · 2L",
@@ -235,20 +215,17 @@ test("variationRowModel builds a row's text, tempo column, badge and note", () =
     duration: "1:05",
     layers: "2L",
     bpm: null,
-    badge: null,
     note: "",
   });
   const rich = variationRowModel(
-    item(4, { altTakeLayers: 1, bpm: 128, shortBank: "Nyx", markers: ["Boss", "Intro"], savedCount: 2 }),
+    item(4, { altTakeLayers: 1, bpm: 128, shortBank: "Nyx", markers: ["Boss", "Intro"] }),
     { anyBpm: true, multiBank: true },
   );
   assert.equal(rich.title, "Version #4 · 1:05 · 2L+ · 128 BPM · Nyx · Boss, Intro");
   assert.equal(rich.layers, "2L+");
   assert.equal(rich.bpm, "128 BPM");
-  assert.deepEqual(rich.badge, { text: "★2", title: "2 saved mix(es)" });
   assert.equal(rich.note, "Boss, Intro", "markers win over the bank");
   assert.equal(variationRowModel(item(5), { anyBpm: true }).bpm, "", "an empty tempo cell");
-  assert.deepEqual(variationRowModel(item(5, { hasDraft: true })).badge, { text: "•", title: "Unsaved mix draft" });
   assert.equal(variationRowModel(item(6, { shortBank: "Nyx" }), { multiBank: true }).note, "Nyx");
   assert.equal(variationRowModel(item(6), { multiBank: true }).note, "s6", "falls back to the id");
 });
@@ -280,128 +257,6 @@ test("sharedItemModel and sharedVersionTitle describe a cue sharing audio", () =
   assert.equal(sharedVersionTitle(cue, v, 4), "Nyx · Version #2 · 3 of 4 stems shared");
 });
 
-test("mixBarModel finds the loaded mix, dirtiness, chip labels and unlinked mixes", () => {
-  const mix = { levels: {}, takes: {}, mutes: [], master: 0 };
-  const records = [
-    { id: "r1", cue: "c", base: "s1", name: "Calm", mix },
-    { id: "r2", cue: "c", base: "s2", name: "Loud", mix },
-    { id: "r3", cue: "c", base: "gone", name: "Old", mix },
-    { id: "r4", cue: "missing", base: "x", name: "Lost", mix },
-  ];
-  const base = {
-    selected: { id: "c" },
-    segment: { id: "s1" },
-    choices: ["s1", "s2"],
-    records,
-    cues: [{ id: "c" }],
-  };
-  const clean = mixBarModel({ ...base, draft: { ...mix, custom: false }, loadedId: null });
-  assert.deepEqual(clean.cueSaved.map((r) => r.id), ["r1", "r2", "r3"]);
-  assert.deepEqual(clean.unlinked.map((r) => r.id), ["r4"]);
-  assert.equal(clean.activeRecord, null);
-  assert.equal(clean.dirty, false);
-  assert.deepEqual(clean.modes.map((m) => [m.label, m.on]), [["Original", true], ["Custom", false]]);
-  assert.equal(clean.showReset, false);
-  assert.equal(clean.saveLabel, "+ Save mix");
-  assert.equal(clean.unlinkedLabel, "⚠ 1 unlinked");
-  assert.deepEqual(
-    clean.chips.map((c) => [c.label, c.title]),
-    [
-      ["Calm", "Calm · Version #1"],
-      ["Loud (#2)", "Loud · Version #2"],
-      ["Old", "Old · Missing version"],
-    ],
-  );
-
-  const edited = mixBarModel({ ...base, draft: { ...mix, master: -3, custom: true }, loadedId: "r1" });
-  assert.equal(edited.activeRecord.id, "r1");
-  assert.equal(edited.dirty, true);
-  assert.deepEqual(edited.modes.map((m) => [m.label, m.on]), [["Original", false], ["Custom •", true]]);
-  assert.equal(edited.showReset, true);
-  assert.equal(edited.saveLabel, "+ Save as…");
-  assert.deepEqual(edited.chips.map((c) => [c.active, c.showUpdate]), [[true, true], [false, false], [false, false]]);
-
-  const lost = mixBarModel({ ...base, records: records.slice(3), draft: { ...mix, custom: true }, loadedId: "r4" });
-  assert.equal(lost.activeRecord.id, "r4", "an unlinked mix can be the loaded one");
-  assert.equal(lost.dirty, false);
-  assert.equal(mixBarModel({ ...base, records: [], draft: mix, loadedId: null }).unlinkedLabel, "");
-});
-
-const segment = {
-  tracks: [
-    { id: "t1", clips: [{ sourceID: "m1", trackID: "0" }, { sourceID: "m2", trackID: "1" }] },
-    { id: "t2", clips: [{ sourceID: "m3", trackID: "0" }] },
-  ],
-};
-const media = { m1: {}, m2: {}, m3: {} };
-
-test("missingMixRefs lists layers the segment lacks and takes no longer there", () => {
-  const draft = {
-    sourceTracks: ["t1", "old1"],
-    levels: { t1: -3, old2: -1 },
-    takes: { t1: "1", t2: "5", old3: "0" },
-    mutes: ["old1", "old4"],
-  };
-  const { missingLayers, missingTakes } = missingMixRefs(segment, draft, media);
-  assert.deepEqual(missingLayers, ["old1", "old2", "old3", "old4"]);
-  assert.deepEqual(missingTakes.map((x) => [x.track.id, x.index, x.subs]), [["t2", 1, ["0"]]]);
-
-  const fine = missingMixRefs(segment, { levels: {}, takes: { t1: "1" }, mutes: [] }, media);
-  assert.deepEqual(fine, { missingLayers: [], missingTakes: [] });
-});
-
-test("validateMixName rejects blanks and duplicates, and closes for a stale cue", () => {
-  const lookup = (name) => (name === "Calm" ? { id: "r1" } : null);
-  const opts = { isCurrent: () => true, lookup, initialId: undefined };
-  assert.deepEqual(validateMixName("   ", opts), { action: "invalid", message: "Enter a mix name." });
-  assert.deepEqual(validateMixName("Calm", opts), {
-    action: "invalid",
-    message: "A mix with this name already exists on this cue.",
-  });
-  assert.deepEqual(validateMixName(" Calm ", { ...opts, initialId: "r1" }), {
-    action: "save",
-    name: "Calm",
-    existing: { id: "r1" },
-  }, "renaming a mix to its own name is fine");
-  assert.deepEqual(validateMixName(" Night ", opts), { action: "save", name: "Night", existing: null });
-  assert.deepEqual(validateMixName("Night", { ...opts, isCurrent: () => false }), { action: "close" });
-  assert.deepEqual(validateMixName("", { ...opts, isCurrent: () => false }).action, "invalid",
-    "a blank name is reported before the cue is checked");
-});
-
-test("renderRepairBanner offers a fix per missing layer and take, or nothing", () =>
-  withFakeDom(() => {
-    const calls = [];
-    const handlers = {
-      onRebase: (r) => calls.push(["rebase", r.name]),
-      onReassign: (from, to) => calls.push(["reassign", from, to]),
-      onTake: (id) => calls.push(["take", id]),
-    };
-    assert.equal(
-      renderRepairBanner({ segment, media, draft: { levels: {}, takes: {}, mutes: [] }, repair: null, ...handlers }),
-      null,
-    );
-    const banner = renderRepairBanner({
-      segment,
-      media,
-      draft: { levels: { gone: -2 }, takes: { t2: "9" }, mutes: [] },
-      repair: { name: "Calm", base: "s9" },
-      ...handlers,
-    });
-    assert.equal(banner.className, "repair-banner");
-    assert.equal(banner.children[0].textContent, 'Saved mix "Calm" references unavailable segment s9.');
-    const select = banner.querySelector('select[aria-label="Missing layer gone"]');
-    assert.deepEqual(select.children.map((o) => o.textContent), ["Assign to layer…", "Layer 1", "Layer 2"]);
-    select.value = "t2";
-    select.onchange();
-    const take = banner.findAll((n) => n.tagName === "BUTTON").find((b) => b.textContent === "Reset missing take on L2");
-    take.click();
-    banner.querySelector("button.primary").click();
-    return new Promise((resolve) => setTimeout(resolve)).then(() => {
-      assert.deepEqual(calls, [["reassign", "gone", "t2"], ["take", "t2"], ["rebase", "Calm"]]);
-    });
-  }));
-
 test("renderVariationPanel builds pills for short cues and a trigger for long ones", () =>
   withFakeDom(() => {
     const segs = (n) => Array.from({ length: n }, (_, i) => "s" + (i + 1));
@@ -409,12 +264,7 @@ test("renderVariationPanel builds pills for short cues and a trigger for long on
       renderVariationPanel({
         choices,
         segment: { id: "s1" },
-        cueId: "c",
-        resolve: (id) => ({ id, durationMs: 5000, tracks: [] }),
-        nodes: {},
-        media: {},
-        records: [],
-        drafts: new Map(),
+        items: describeVariations(choices, { resolve: id => ({ id, durationMs: 5000, tracks: [] }) }),
         paneOpen: false,
         paneTab: "cue",
         onOpenPane() {},
@@ -437,25 +287,23 @@ test("renderVariationPanel builds pills for short cues and a trigger for long on
 test("the Versions pane filters rows, resets the filter and jumps on Enter", () =>
   withFakeDom(() => {
     const choices = Array.from({ length: 10 }, (_, i) => "s" + (i + 1));
+    const items = describeVariations(choices, {
+      resolve: (id) => ({
+        id,
+        durationMs: (id === "s4" ? 150 : 10) * 1000,
+        bank: id === "s2" ? "MUS_Nyx" : "MUS_Pyro",
+        tracks: [],
+      }),
+    });
     const selected = [];
     const filter = emptyVariationFilter();
     const pane = document.createElement("aside");
     document.body.append(pane);
     const render = () =>
       renderVersionsPane(pane, {
-        choices,
+        items,
         segment: { id: "s1" },
         cueId: "c",
-        resolve: (id) => ({
-          id,
-          durationMs: (id === "s4" ? 150 : 10) * 1000,
-          bank: id === "s2" ? "MUS_Nyx" : "MUS_Pyro",
-          tracks: [],
-        }),
-        nodes: {},
-        media: {},
-        records: [],
-        drafts: new Map(),
         tab: "cue",
         shared: [],
         filter,

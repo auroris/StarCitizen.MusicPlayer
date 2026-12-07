@@ -5,9 +5,6 @@ import { indexProgress } from "./index-progress.js";
 import { setLocalRecordingReader, setPieceReader } from "./recording-source.js";
 
 const manage = document.querySelector("#manage-versions");
-const back = document.createElement("button");
-back.hidden = true;
-manage.after(back);
 const button = document.createElement("button");
 button.className = "archive-picker";
 const detail = document.querySelector("#detail");
@@ -25,16 +22,10 @@ repo.textContent = "View on GitHub";
 detail.append(input, button, repo);
 button.textContent = "Open a Star Citizen Data.p4k";
 button.onclick = () => input.click();
-const browse = document.createElement("button");
-browse.hidden = true;
-browse.textContent = "Browse saved index";
-back.after(browse);
-
 let db, cachedId;
 try {
   db = await versionStore();
   cachedId = (await db.installs()).find(row => row.folder === "browser")?.id;
-  browse.hidden = !cachedId;
 } catch {
   status.textContent = "Browser storage unavailable. You can still open an archive.";
 }
@@ -61,22 +52,12 @@ async function openSaved(id) {
 }
 
 async function launch(catalog, identity, available, channel = "Data.p4k") {
-  browse.hidden = true;
-  back.hidden = false;
-  back.textContent = "Back to file picker";
-  back.onclick = () => location.reload();
   detail.replaceChildren();
   await versions?.activate(identityKey(identity), available);
   window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + identity.hash.slice(0, 8),
     audioAvailable: available, setupComparison: versions?.setupComparison };
   return import("./app.js");
 }
-
-browse.onclick = async () => {
-  try {
-    await openSaved(cachedId);
-  } catch (error) { status.textContent = error.message; }
-};
 
 function connect(report) {
   const worker = new Worker("/archive-worker.js");
@@ -112,7 +93,7 @@ input.onchange = async () => {
   const file = input.files[0];
   if (!file) return;
   input.value = "";
-  manage.disabled = button.disabled = browse.disabled = true;
+  manage.disabled = button.disabled = true;
   status.textContent = "";
   const card = document.querySelector("#index-card");
   const stage = document.querySelector("#index-stage");
@@ -159,7 +140,7 @@ input.onchange = async () => {
   } finally {
     progress.stop();
     card.hidden = true;
-    manage.disabled = button.disabled = browse.disabled = false;
+    manage.disabled = button.disabled = false;
   }
 };
 

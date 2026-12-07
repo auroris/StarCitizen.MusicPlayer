@@ -2,14 +2,10 @@ import { libraryLinks } from "./library-links.js";
 import {
   renderVariationPanel,
   renderVersionsPane,
-  renderMixBar,
-  renderRepairBanner,
-  openSaveVariation,
 } from "./variation-view.js";
-import { adjacentVariation } from "./variation-state.js";
+import { adjacentVariation, describeVariations } from "./variation-state.js";
 import { createLibraryPlayback } from "./library-playback.js";
 import { createLibrarySelection } from "./library-selection.js";
-import { createMixPresets } from "./mix-presets.js";
 import { libraryKeyAction } from "./library-shortcuts.js";
 import { createMediaSession, mediaSessionModel } from "./media-session.js";
 import { prefs } from "./prefs.js";
@@ -28,15 +24,12 @@ import { renderTimeline } from "./parts-view.js";
 import {
   availableTakes,
   mixSettings,
-  setMixMode,
   setLevel,
   toggleMute,
   toggleSolo,
   setTake,
-  reassignLayer,
   resetDraft,
 } from "./mix-state.js";
-import { savedMixes, storeMix, deleteMix } from "./variations.js";
 import { createDownloads, downloadBlob, exportDialogElements } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
@@ -184,11 +177,9 @@ const selection = createLibrarySelection({
   takes,
   playback,
   makeAudio: () => new Audio(),
-  // A new segment drops the solos and the loaded mix.
   onSegment: (cue, variation) => {
     links?.record(cue, variation);
     solos.clear();
-    presets.clearLoaded();
   },
   onSelectCue: selectLibraryCue,
   onChange: render,
@@ -196,26 +187,8 @@ const selection = createLibrarySelection({
 });
 const { choose, setSegment } = selection;
 
-const presets = createMixPresets({
-  store: { savedMixes, storeMix, deleteMix },
-  getCues: () => cues,
-  isSwitchCue: id => nodes[id]?.type === "CAkMusicSwitchCntr",
-  getSelection: () => selection,
-  choose,
-  setSegment,
-  retake: () => {
-    solos.clear();
-    selection.setVariants(takes());
-  },
-  playback,
-  openSave: openSaveVariation,
-  onBrowse: browse,
-  onChange: render,
-  onStatus: status,
-});
-
 function browse() {
-  renderLibrary(cues, selection.selected, choose, presets.records, changes, $("#added-only").checked);
+  renderLibrary(cues, selection.selected, choose, changes, $("#added-only").checked);
 }
 
 // The listener moved a state or game parameter. Playing layers follow it on
@@ -226,7 +199,8 @@ function applyGameSync(next, redraw = false) {
     next = withParameterGlides(player.sync, next, player.settings, player.ctx.currentTime);
   player.gameSync(next);
   refreshParameterRails();
-  const takesChanged = applyMix(selection.draft.custom);
+  const takesChanged = updateTakes();
+  playback.applyMix(takesChanged);
   if (redraw) render();
   else {
     if (takesChanged && !playback.playing()) refreshTakesViews();
@@ -238,13 +212,11 @@ function currentMix() {
   return mixSettings(selection.draft, selection.draft.custom, solos);
 }
 
-function applyMix(mode = true, edit) {
-  setMixMode(selection.draft, mode, () => player.originalLevels(selection.segment));
-  edit?.();
+function updateTakes() {
   const next = takes(),
     changed = JSON.stringify(next) !== JSON.stringify(selection.variants);
   selection.setVariants(next);
-  return playback.applyMix(changed);
+  return changed;
 }
 
 const parameterDisplays = new Map();
@@ -262,13 +234,22 @@ function refreshLayerLevels() {
     const id = track.id;
     display(
       player.layerDb(selection.segment, track, selection.variants[id], position, mix),
-      selection.draft.custom,
+      Object.hasOwn(selection.draft.levels, id),
       selection.draft.levels[id] ?? authoredDb(id, nodes),
     );
   }
 }
 
 function strip(label, track, id) {
+  const editMix = (edit, changesTake = false) => {
+    const enteringManualMix = !selection.draft.custom;
+    if (enteringManualMix) {
+      selection.draft.custom = true;
+      gameStateView.setCustom(true);
+    }
+    edit();
+    playback.applyMix((enteringManualMix || changesTake) && updateTakes());
+  };
   const master = id === null;
   const base = master ? 0 : authoredDb(id, nodes);
   const level = selection.draft.custom
@@ -290,44 +271,26 @@ function strip(label, track, id) {
     onTake: master
       ? null
       : (takeId) => {
-          setTake(selection.draft, id, takeId);
-          applyMix();
+          editMix(() => setTake(selection.draft, id, takeId), true);
           render();
         },
     onLevel: (v) => {
-      applyMix(true, () => setLevel(selection.draft, id, v));
-      syncMode();
+      editMix(() => setLevel(selection.draft, id, v));
       refreshLayerLevels();
     },
-    onReset: () => {
-      if (!selection.draft.custom) return;
-      setLevel(selection.draft, id, undefined);
-      applyMix();
-      syncMode();
+    onRelease: () => {
+      const draft = selection.draft;
+      setLevel(draft, id, undefined);
+      draft.custom = Boolean(Object.keys(draft.levels).length || Object.keys(draft.takes).length ||
+        draft.master || draft.mutes.length || solos.size);
+      gameStateView.setCustom(draft.custom);
+      playback.applyMix(false);
       refreshLayerLevels();
     },
-    onLevelCommit: selection.draft.custom ? refreshMixBar : render,
-    onMute: () => {
-      toggleMute(selection.draft, id);
-      applyMix();
-    },
-    onSolo: () => {
-      toggleSolo(solos, id);
-      applyMix();
-    },
+    onMute: () => editMix(() => toggleMute(selection.draft, id)),
+    onSolo: () => editMix(() => toggleSolo(solos, id)),
     refresh: render,
   });
-}
-
-function syncMode() {
-  const gameNote = $("#detail .game-sync-note");
-  if (gameNote) gameNote.hidden = selection.draft.custom;
-  // The Version Manager's open button also carries data-mode.
-  for (const b of document.querySelectorAll(".seg-btn[data-mode]")) {
-    const on = (b.dataset.mode === "custom") === selection.draft.custom;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", String(on));
-  }
 }
 
 function downloadSelection() {
@@ -339,7 +302,6 @@ function downloadSelection() {
   const exportTime = player.ctx?.currentTime ?? 0;
   openDownload({
     name:
-      presets.records.find((r) => r.id === presets.loadedId)?.name ||
       selection.selected.name +
         (selection.choices.length > 1
           ? " - Variation " + (selection.choices.indexOf(selection.segment?.id) + 1)
@@ -372,41 +334,6 @@ function updatePlayheads(seconds) {
   for (const ph of document.querySelectorAll(".playhead")) {
     ph.style.left = pct + "%";
   }
-}
-
-function buildMixBar() {
-  return renderMixBar({
-    selected: selection.selected,
-    segment: selection.segment,
-    choices: selection.choices,
-    draft: selection.draft,
-    records: presets.records,
-    cues,
-    loadedId: presets.loadedId,
-    unlinkedOpen: selection.unlinkedOpen,
-    onToggleUnlinked: (open) => {
-      selection.setUnlinkedOpen(open);
-      render();
-    },
-    onMode: (mode) => {
-      applyMix(mode);
-      render();
-    },
-    onReset: () => {
-      resetDraft(selection.draft);
-      presets.clearLoaded();
-      presets.clearRepair();
-      solos.clear();
-      applyMix(false);
-      render();
-      status("Restored Original mix");
-    },
-    onSaveNew: presets.saveMixAsNew,
-    onUpdateLoaded: presets.updateLoadedMix,
-    onLoadRecord: presets.loadRecord,
-    onRenameRecord: presets.renameLoadedMix,
-    onDeleteRecord: presets.deleteSavedMix,
-  });
 }
 
 function buildDesk() {
@@ -451,16 +378,10 @@ function refreshTakesViews() {
   if (currentTimeline) currentTimeline.replaceWith(buildTimeline());
 }
 
-function refreshMixBar() {
-  if (!selection.selected || !selection.segment) return;
-  const current = $("#detail .mix-section");
-  if (current) current.replaceWith(buildMixBar());
-  else render();
-}
-
-let libraryTransport;
+let libraryTransport, gameStateView;
 
 function render() {
+  gameStateView = null;
   parameterDisplays.clear();
   meterDisplays.length = 0;
   layerDisplays.clear();
@@ -508,15 +429,11 @@ function render() {
   });
   frag.append(libraryTransport.root);
 
+  const items = selection.segment ? describeVariations(selection.choices, { resolve, nodes, media }) : [];
   const varPanel = renderVariationPanel({
     choices: selection.choices,
     segment: selection.segment,
-    cueId: selection.selected.id,
-    resolve,
-    nodes,
-    media,
-    records: presets.records,
-    drafts: selection.drafts,
+    items,
     paneOpen,
     paneTab,
     sharedCount: shared.length,
@@ -525,43 +442,26 @@ function render() {
     onSelect: selectVariation,
   });
   if (selection.segment) {
-    frag.append(buildMixBar());
     if (varPanel) frag.append(varPanel);
 
-    const repairBanner = renderRepairBanner({
-      segment: selection.segment,
-      draft: selection.draft,
-      media,
-      repair: presets.repair,
-      onRebase: presets.rebase,
-      onReassign(id, dest) {
-        reassignLayer(selection.draft, id, dest);
-        applyMix();
-        render();
-        status("Reassigned layer — update or save mix to keep.");
-      },
-      onTake(track, id) {
-        setTake(selection.draft, track, id);
-        applyMix();
-        render();
-        status("Cleared missing take — update or save mix to keep.");
-      },
-    });
-    if (repairBanner) frag.append(repairBanner);
-
-    const gameState = gameSyncView(selection.segment, {
+    gameStateView = gameSyncView(selection.segment, {
       custom: selection.draft.custom,
       nodes,
       settings: player.settings,
       sync: player.sync,
       baseline: impliedFor(selection.segment.id, baseline) ?? baseline,
       onChange: applyGameSync,
+      onReset: (startingState) => {
+        resetDraft(selection.draft);
+        solos.clear();
+        applyGameSync(startingState, true);
+      },
       registerParameter: (id, display) => parameterDisplays.set(id, display),
       onPlayInMusicLogic: live?.playFromLibrary ?? null,
       canPlayInMusicLogic: (sync) =>
         Boolean(live?.session?.libraryStart(selection.segment.id, sync)),
     });
-    if (gameState) frag.append(gameState);
+    frag.append(gameStateView.root);
     refreshParameterRails();
 
     frag.append(buildDesk(), buildTimeline());
@@ -572,14 +472,9 @@ function render() {
   if (versionsPane) {
     if (paneOpen && selection.segment) {
       renderVersionsPane(versionsPane, {
-        choices: selection.choices,
+        items,
         segment: selection.segment,
         cueId: selection.selected.id,
-        resolve,
-        nodes,
-        media,
-        records: presets.records,
-        drafts: selection.drafts,
         tab: paneTab,
         shared,
         sharedQuery: selection.sharedQuery,
@@ -905,7 +800,6 @@ function setupShortcuts(toggleSidebar) {
 }
 
 async function init() {
-  $("#cancel-save").onclick = () => $("#save-mix").close();
   loadPanePrefs();
   const toggleSidebar = setupSidebar();
   setupShortcuts(toggleSidebar);
@@ -959,7 +853,6 @@ async function init() {
     baseline = initialSync(start.id, nodes, segments, media, player.settings);
   player.sync = structuredClone(baseline);
   cues = buildLibrary(cues, segments, nodes, media, gameSync?.names);
-  await presets.loadRecords();
   if (setupComparison) {
     $("#added-only").onchange = browse;
     await setupComparison(older => {
@@ -1011,9 +904,9 @@ async function init() {
       const gliding = Boolean(player.sync?.glides);
       if (gliding) {
         refreshParameterRails();
-        if (selection.segment && !playback.busy() && JSON.stringify(takes()) !== JSON.stringify(selection.variants)) {
-          const changed = applyMix(selection.draft.custom);
-          if (changed && !playback.playing()) refreshTakesViews();
+        if (selection.segment && !playback.busy() && updateTakes()) {
+          playback.applyMix(true);
+          if (!playback.playing()) refreshTakesViews();
         }
         playback.settleGlides();
       }

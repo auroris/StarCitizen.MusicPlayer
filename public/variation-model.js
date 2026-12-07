@@ -1,9 +1,7 @@
-import { availableTakes, isMixDirty } from "./mix-state.js";
 import { shortBankName } from "./variation-state.js";
 import { clock } from "./ui.js";
 
-// What the Versions bar, the Versions pane, the mix bar and the repair
-// banner show, as plain data. variation-view.js builds the DOM from these.
+// Models for the Versions bar and pane.
 
 export const INLINE_PILL_LIMIT = 8;
 export const FILTER_THRESHOLD = 8;
@@ -79,8 +77,7 @@ export function variationBarModel({
             label: String(item.number),
             className:
               "var-pill" +
-              (item.id === segment.id ? " active" : "") +
-              (item.savedCount || item.hasDraft ? " has-mix" : ""),
+              (item.id === segment.id ? " active" : ""),
             title:
               `Version #${item.number} · ${formatSummary(item)}` +
               (item.shortBank ? ` · ${item.shortBank}` : ""),
@@ -129,7 +126,6 @@ export function hasActiveFilter(filter) {
       filter.bank ||
       filter.layers ||
       filter.length ||
-      filter.onlySaved ||
       (filter.sort && filter.sort !== "index"),
   );
 }
@@ -143,11 +139,9 @@ export function cueTabFacets(items, filter) {
     banks,
     singleBank:
       banks.length === 1 ? items.find((i) => i.shortBank)?.shortBank || "" : "",
-    anySaved: items.some((i) => i.savedCount || i.hasDraft),
     anyTakes,
     anyBpm,
     showFilters: items.length > FILTER_THRESHOLD || hasActiveFilter(filter),
-    showLocate: items.length > FILTER_THRESHOLD,
     bankOptions:
       banks.length > 1
         ? [
@@ -178,7 +172,7 @@ export function cueTabFacets(items, filter) {
 }
 
 // One row of the cue tab. bpm is null when no version has a tempo (the
-// column is left out), badge null when the version has no mix.
+// column is left out).
 export function variationRowModel(item, { anyBpm = false, multiBank = false } = {}) {
   return {
     title:
@@ -189,15 +183,6 @@ export function variationRowModel(item, { anyBpm = false, multiBank = false } = 
     duration: clock(item.durationMs / 1000),
     layers: item.layers + "L" + (item.altTakeLayers ? "+" : ""),
     bpm: anyBpm ? (item.bpm ? item.bpm + " BPM" : "") : null,
-    badge:
-      item.savedCount || item.hasDraft
-        ? {
-            text: item.savedCount ? "★" + item.savedCount : "•",
-            title: item.savedCount
-              ? `${item.savedCount} saved mix(es)`
-              : "Unsaved mix draft",
-          }
-        : null,
     note: item.markers.length
       ? item.markers.join(", ")
       : multiBank
@@ -239,92 +224,3 @@ export function sharedItemModel(cue, v, currentTotal) {
 
 export const sharedVersionTitle = (cue, v, currentTotal) =>
   `${cue.name} · Version #${v.number} · ${v.shared} of ${currentTotal} stems shared`;
-
-// ── Mix bar ──
-
-export function mixBarModel({ selected, segment, choices, draft, records, cues, loadedId }) {
-  const cueSaved = records.filter((r) => r.cue === selected.id);
-  const unlinked = records.filter((r) => !cues.some((q) => q.id === r.cue));
-  const activeRecord =
-    cueSaved.find((r) => r.id === loadedId) ||
-    unlinked.find((r) => r.id === loadedId) ||
-    null;
-  const dirty = isMixDirty(draft, activeRecord);
-  return {
-    cueSaved,
-    unlinked,
-    activeRecord,
-    dirty,
-    modes: [
-      { label: "Original", custom: false, on: draft.custom === false },
-      { label: "Custom" + (dirty ? " •" : ""), custom: true, on: draft.custom === true },
-    ],
-    showReset: Boolean(draft.custom),
-    chips: cueSaved.map((rec) => {
-      const varIdx = choices.indexOf(rec.base);
-      const active = rec.id === loadedId;
-      return {
-        rec,
-        active,
-        label:
-          rec.name +
-          (choices.length > 1 && varIdx >= 0 && rec.base !== segment?.id
-            ? ` (#${varIdx + 1})`
-            : ""),
-        title:
-          rec.name +
-          (varIdx >= 0 ? ` · Version #${varIdx + 1}` : " · Missing version"),
-        showUpdate: active && dirty,
-      };
-    }),
-    saveLabel: activeRecord ? "+ Save as…" : "+ Save mix",
-    unlinkedLabel: unlinked.length ? `⚠ ${unlinked.length} unlinked` : "",
-  };
-}
-
-// ── Repair banner ──
-
-// Layers the draft refers to that the segment no longer has, and the
-// segment's tracks whose chosen take is no longer available.
-export function missingMixRefs(segment, draft, media) {
-  const ids = new Set(segment.tracks.map((t) => t.id));
-  const missingLayers = [
-    ...new Set([
-      ...(draft.sourceTracks || []),
-      ...Object.keys(draft.levels),
-      ...Object.keys(draft.takes),
-      ...draft.mutes,
-    ]),
-  ].filter((id) => !ids.has(id));
-
-  const missingTakes = segment.tracks
-    .map((track, index) => ({
-      track,
-      index,
-      subs: availableTakes(track, media),
-    }))
-    .filter(
-      ({ track, subs }) =>
-        Object.hasOwn(draft.takes, track.id) && !subs.includes(draft.takes[track.id]),
-    );
-  return { missingLayers, missingTakes };
-}
-
-// ── Save dialog ──
-
-// What submitting the name does: { action: "invalid", message },
-// { action: "close" } when the cue changed meanwhile, or
-// { action: "save", name, existing }.
-export function validateMixName(value, { isCurrent, lookup, initialId }) {
-  const name = String(value).trim();
-  if (!name) return { action: "invalid", message: "Enter a mix name." };
-  if (!isCurrent()) return { action: "close" };
-  const existing = lookup(name);
-  if (existing && existing.id !== initialId) {
-    return {
-      action: "invalid",
-      message: "A mix with this name already exists on this cue.",
-    };
-  }
-  return { action: "save", name, existing };
-}

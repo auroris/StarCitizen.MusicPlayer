@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   filterLibrary,
-  savedCounts,
   renderLibrary,
   selectLibraryCue,
 } from "../public/library-view.js";
@@ -32,13 +31,6 @@ test("filterLibrary narrows by added cues, region and name or location text", ()
   assert.deepEqual(ids({ addedOnly: false, changes }), ["nyx", "pyro", "global"]);
 });
 
-test("savedCounts counts saved mixes per cue", () => {
-  const counts = savedCounts([{ cue: "nyx" }, { cue: "nyx" }, { cue: "pyro" }]);
-  assert.equal(counts.get("nyx"), 2);
-  assert.equal(counts.get("pyro"), 1);
-  assert.equal(counts.get("global"), undefined);
-});
-
 function libraryDom(search = "", region = "") {
   const make = (tag, id, value) => {
     const node = document.createElement(tag);
@@ -64,7 +56,7 @@ test("renderLibrary lists the matching cues with their badges", () =>
     dom.results.scrollTop = 40;
     const changes = new Map([["nyx", { newCue: true, recordings: ["r1", "r2"] }]]);
     const chosen = [];
-    renderLibrary(cues, cues[1], (q) => chosen.push(q.id), [{ cue: "pyro" }, { cue: "pyro" }], changes);
+    renderLibrary(cues, cues[1], (q) => chosen.push(q.id), changes);
     assert.equal(dom.count.textContent, "3");
     const rows = dom.results.querySelectorAll("label.result");
     assert.deepEqual(rows.map((r) => r.querySelector(".result-name").textContent), ["Nyx Calm", "Pyro Combat", "Global Music"]);
@@ -73,7 +65,6 @@ test("renderLibrary lists the matching cues with their badges", () =>
     assert.equal(rows[0].querySelectorAll(".badge")[1].title, "New recordings: r1, r2");
     const pyroBadges = rows[1].querySelectorAll(".badge");
     assert.deepEqual(pyroBadges.map((b) => [b.textContent, b.title]), [
-      ["★2", "2 saved mix(es)"],
       ["3v", "3 versions in this cue"],
     ]);
     assert.equal(rows[2].querySelector(".result-badges"), null, "no empty badge strip");
@@ -95,7 +86,7 @@ test("renderLibrary reads the search box and region, and says when nothing match
     assert.equal(dom.results.querySelector(".empty-msg").textContent, "No matching tracks.");
     dom.search.value = "";
     dom.region.value = "";
-    renderLibrary(cues, null, () => {}, [], new Map([["global", { recordings: [] }]]), true);
+    renderLibrary(cues, null, () => {}, new Map([["global", { recordings: [] }]]), true);
     assert.deepEqual(dom.results.querySelectorAll("input").map((i) => i.value), ["global"]);
   }));
 

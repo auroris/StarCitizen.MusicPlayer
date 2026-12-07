@@ -1,7 +1,5 @@
 import { $, clean, clock, el, status } from "./ui.js";
-import { savedCounts } from "./variation-state.js";
 
-export { savedCounts };
 
 // The cues the track list shows: only added/changed ones when asked, in the
 // region picked, whose name or locations contain the search text.
@@ -27,8 +25,7 @@ export function selectLibraryCue(q) {
   }
 }
 
-export function renderLibrary(cues, selected, choose, records = [], changes = new Map(), addedOnly = false) {
-  const savedByCue = savedCounts(records);
+export function renderLibrary(cues, selected, choose, changes = new Map(), addedOnly = false) {
   const found = filterLibrary(cues, {
     query: $("#search").value,
     region: $("#region").value,
@@ -64,12 +61,6 @@ export function renderLibrary(cues, selected, choose, records = [], changes = ne
       const badge = el("span", "+" + change.recordings.length + " rec", "badge");
       badge.title = "New recordings: " + change.recordings.join(", ");
       badges.append(badge);
-    }
-    const saved = savedByCue.get(q.id) || 0;
-    if (saved) {
-      const s = el("span", "★" + saved, "badge saved");
-      s.title = saved + " saved mix(es)";
-      badges.append(s);
     }
     if (q.choices.length > 1) {
       const v = el("span", q.choices.length + "v", "badge");

@@ -511,7 +511,8 @@ test("Library strip follows the scheduled state fade and the loudest active clip
   const voice = {
     id: segment.id, segment, start: 10, offset: 0, inherited: 0,
     volume: { gain: { value: 1 } },
-    layers: new Map([["layer", { gain: { value: 1 } }]]),
+    layers: new Map([["layer", { input: { gain: { value: 1 }, connect() {}, disconnect() {} }, automatic: {}, overridden: false }]]),
+    meters: new Map(),
     master: { gain: { value: 1 } },
     faders: new Map([["layer", fader]]),
     clipGains: new Map([["layer", [
@@ -539,7 +540,7 @@ test("Library strip follows the scheduled state fade and the loudest active clip
   player.gameSync({ groups: { intensity: "calm" } });
   near(level(13), -3 + 20 * Math.log10(0.5));
   player.mix({});
-  near(level(13), -108 + 20 * Math.log10(0.5));
+  near(level(13), 20 * Math.log10(fader.at(13) * 0.5));
 });
 
 test("a parameter glide runs through a pending bar change and can be cancelled independently", () => {
@@ -570,7 +571,8 @@ test("returning to Original resumes a glide and a new flat target cancels it", (
   player.sync = { ...sync, glides: { danger: { from: 0, to: 100, start: 0.5, end: 4.5, curve: "Linear" } } };
   const param = { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
   const parameter = new Fader(param, 1);
-  const voice = { custom: true, layers: new Map(), volume: { gain: {} }, segment: {},
+  parameter.follow(player.glidePath("layer", player.sync, 1.5), 1.5);
+  const voice = { layers: new Map(), volume: { gain: {} }, segment: {},
     start: 0, offset: 0, faders: new Map([["layer", parameter]]) };
   player.voices.add(voice);
   player.mix({}, voice);

@@ -141,10 +141,8 @@ export function syncMoves({
 }
 
 // Layer gain before the user-controlled master: muted, soloed out, or the
-// voice's inherited volume (none when custom) plus the layer's level.
-export function layerGain(voice, id, { custom, levels = {}, mutes = [], solos = [] } = {}, nodes = {}) {
+// manual level or the inherited and authored levels.
+export function layerGain(voice, id, { levels = {}, mutes = [], solos = [] } = {}, nodes = {}) {
   if (mutes.includes(id) || (solos.length && !solos.includes(id))) return 0;
-  return amplitude(
-    (custom ? 0 : voice.inherited) + (levels[id] ?? authoredDb(id, nodes)),
-  );
+  return amplitude(levels[id] ?? (voice.inherited + authoredDb(id, nodes)));
 }

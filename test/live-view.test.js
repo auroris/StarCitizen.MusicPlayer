@@ -192,7 +192,7 @@ test("a condition set to a value its container does not test still shows that va
 test("Library parameter knob follows the game target while the rail shows playback", () =>
   withFakeDom(() => {
     let display;
-    const panel = gameSyncView({ id: "s", tracks: [{ id: "t", clips: [] }] }, {
+    const { root: panel } = gameSyncView({ id: "s", tracks: [{ id: "t", clips: [] }] }, {
       nodes: { t: { SwitchParams: { uGroupID: "g" } } },
       settings: { switchGroups: { g: { parameter: "p", points: [[0, "a"], [100, "b"]] } } },
       sync: { groups: {}, parameters: {} },
@@ -205,4 +205,18 @@ test("Library parameter knob follows the game target while the rail shows playba
     display(20, 25);
     assert.equal(Number(knob.value), 20);
     assert.equal(knob.style.backgroundSize, "25% 3px, 100% 3px");
+  }));
+
+test("Game state Reset is available for mixer edits on a cue without game controls", () =>
+  withFakeDom(async () => {
+    const baseline = { groups: {}, parameters: { p: 10 } };
+    let restored;
+    const { root: panel } = gameSyncView({ id: "s", tracks: [] }, {
+      nodes: {}, settings: {}, custom: true, baseline,
+      sync: { groups: {}, parameters: { p: 20 } },
+      onReset: state => { restored = state; },
+    });
+    await panel.find(node => node.textContent === "Reset" && node.tagName === "BUTTON").click();
+    assert.deepEqual(restored, baseline);
+    assert.notEqual(restored, baseline);
   }));

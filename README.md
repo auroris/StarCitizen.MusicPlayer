@@ -10,9 +10,9 @@ Play and mix the music from your Star Citizen installation at [scmusic.auroris.n
 
 ## Play in a web browser
 
-Open [scmusic.auroris.net](https://scmusic.auroris.net), click **Open a Star Citizen Data.p4k**, and pick `Data.p4k` from your `LIVE` or `PTU` folder. Indexing, caching, and on-demand audio decoding run locally in the browser. Library playback, mixing, Music Logic, audio exports, saved mixes, and build comparisons work the same way as in the desktop app.
+Open [scmusic.auroris.net](https://scmusic.auroris.net), click **Open a Star Citizen Data.p4k**, and pick `Data.p4k` from your `LIVE` or `PTU` folder. Indexing, caching, and on-demand audio decoding run locally in the browser. Library playback, mixing, Music Logic, audio exports, and build comparisons work the same way as in the desktop app.
 
-Browser file access lasts for one visit, so pick `Data.p4k` on each visit for playback; matching archives reuse the cached index immediately. Choose **Browse saved index** to inspect the last catalog in index-only mode. Because only the selected file is readable, the web player identifies builds by archive hash.
+Browser file access lasts for one visit, so pick `Data.p4k` on each visit for playback; matching archives reuse the cached index immediately. Open **Manage versions** and select a saved index to browse its catalog without audio. Because only the selected file is readable, the web player identifies builds by archive hash.
 
 Open **Manage versions** to load a published snapshot or use it as a comparison baseline. Snapshots download on demand and stay cached in browser storage.
 
@@ -25,7 +25,7 @@ Open **Manage versions** to load a published snapshot or use it as a comparison 
 ## Explore the music
 
 - **Inspect layers:** In a build with Nyx, search `TSG Solo` and open **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**. Adjust **SC Music FPS Intensity** during playback or solo individual layers.
-- **Build mixes:** On multi-version cues (such as **Nyx System · TSG**), switch versions or click **Shuffle**, adjust faders, and toggle **Original** / **Custom**. **Save mix** stores presets locally; **Download** exports WAV, MP3, Ogg Vorbis, or Ogg Opus.
+- **Build mixes:** On multi-version cues (such as **Nyx System · TSG**), switch versions and adjust faders. **Game state → Reset** restores the original mix. **Download** exports WAV, MP3, Ogg Vorbis, or Ogg Opus.
 - **Emulate game rules:** In **Music Logic** (or via **Play in Music Logic** from a Library cue), set location and combat conditions to follow Wwise playlists, timers, and transitions. Seek through the log to replay or branch from any point.
 - **Compare builds:** In **Manage versions**, select a Library build and a **Compare** baseline, then enable **Added only** to filter for new cues and newly indexed recordings. The repo includes the [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json.gz).
 
@@ -33,7 +33,7 @@ Open **Manage versions** to load a published snapshot or use it as a comparison 
 
 | Guide | Covers |
 | --- | --- |
-| [Library mode](docs/library.md) | Browsing, Game state controls, mixer, saved mixes, versions, shared stems, timeline, exports, shortcuts |
+| [Library mode](docs/library.md) | Browsing, Game state controls, mixer, versions, shared stems, timeline, exports, shortcuts |
 | [Music Logic mode](docs/music-logic.md) | Game Inputs, interactive audio log, branching, seeking, lookahead, log save/load/render |
 | [Versions, build comparisons, and browser mode](docs/versions-and-extraction.md) | Version management, build diffs, `.json.gz` snapshots, web player, CLI extraction, local catalog server |
 | [Serve an exported catalog with nginx](docs/nginx.md) | Static hosting for the player, the game's recordings read by range request, the audio decoder and encoder |

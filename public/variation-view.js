@@ -1,9 +1,7 @@
 import { tabList } from "./ui/choices.js";
 import {
-  describeVariations,
   filterVariations,
   adjacentVariation,
-  randomVariation,
   emptyVariationFilter,
 } from "./variation-state.js";
 import { filterSharedCues } from "./other-cues.js";
@@ -18,11 +16,8 @@ import {
   formatMatchText,
   sharedItemModel,
   sharedVersionTitle,
-  mixBarModel,
-  missingMixRefs,
-  validateMixName,
 } from "./variation-model.js";
-import { el, button, select, clock, $, status } from "./ui.js";
+import { el, button, clock } from "./ui.js";
 
 export {
   hasActiveFilter,
@@ -30,20 +25,12 @@ export {
   variationRowModel,
   jumpTarget,
   variationBarModel,
-  mixBarModel,
-  missingMixRefs,
-  validateMixName,
 };
 
 export function renderVariationPanel({
   choices,
   segment,
-  cueId,
-  resolve,
-  nodes,
-  media,
-  records,
-  drafts,
+  items,
   paneOpen,
   paneTab,
   sharedCount = 0,
@@ -53,14 +40,6 @@ export function renderVariationPanel({
 }) {
   if (!segment) return null;
 
-  const items = describeVariations(choices, {
-    resolve,
-    nodes,
-    media,
-    cueId,
-    records,
-    drafts,
-  });
   const current = items.find((item) => item.id === segment.id) || items[0];
   const model = variationBarModel({
     choices,
@@ -132,14 +111,6 @@ export function renderVariationPanel({
       );
       bar.append(trigger, nextBtn);
     }
-
-    const shuffleBtn = button(
-      "Shuffle",
-      () => onSelect(randomVariation(choices, segment.id)),
-      "ghost-btn",
-    );
-    shuffleBtn.title = "Jump to a random version";
-    bar.append(shuffleBtn);
   }
   if (model.inlineMeta != null) {
     bar.append(el("span", model.inlineMeta, "var-inline-meta"));
@@ -179,14 +150,9 @@ export function renderVariationPanel({
 }
 
 export function renderVersionsPane(pane, {
-  choices,
   segment,
   cueId,
-  resolve,
-  nodes,
-  media,
-  records,
-  drafts,
+  items,
   tab,
   shared,
   sharedQuery,
@@ -206,14 +172,6 @@ export function renderVersionsPane(pane, {
     pane.scrollKey === scrollKey ? (pane.querySelector(".vp-list")?.scrollTop ?? 0) : 0;
   pane.scrollKey = scrollKey;
 
-  const items = describeVariations(choices, {
-    resolve,
-    nodes,
-    media,
-    cueId,
-    records,
-    drafts,
-  });
   const current = items.find((item) => item.id === segment.id) || items[0];
 
   // ── Pane header with tab switcher & close button ──
@@ -274,30 +232,18 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
   const listWrap = el("div", "", "vp-list var-list");
 
   const facets = cueTabFacets(items, filter);
-  const { banks, singleBank, anySaved, anyBpm, showFilters } = facets;
+  const { banks, singleBank, anyBpm, showFilters } = facets;
   const options = (node, list) => {
     for (const [label, value] of list) node.add(new Option(label, value));
   };
 
   const countEl = el("span", "", "vp-count");
-  const jumpActiveBtn = button(
-    "",
-    () => {
-      listWrap
-        .querySelector(".var-row:has(:checked)")
-        ?.scrollIntoView({ block: "center" });
-    },
-    "tiny-btn",
-  );
-  jumpActiveBtn.title = "Scroll to active version";
-
   let clearBtn = null;
   let search = null;
   let bankSelect = null;
   let layersSelect = null;
   let lengthSelect = null;
   let sortSelect = null;
-  let savedToggle = null;
 
   if (showFilters) {
     const controls = el("div", "", "vp-controls");
@@ -318,7 +264,6 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
         layersSelect.value = "";
         lengthSelect.value = "";
         sortSelect.value = "index";
-        savedToggle?.classList.remove("active-chip");
         renderRows();
         search.focus();
       },
@@ -355,20 +300,6 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
 
     filterRow.append(layersSelect, lengthSelect, sortSelect);
 
-    if (anySaved) {
-      savedToggle = button(
-        "★ Mixed",
-        () => {
-          filter.onlySaved = !filter.onlySaved;
-          savedToggle.classList.toggle("active-chip", filter.onlySaved);
-          renderRows();
-        },
-        "tiny-btn" + (filter.onlySaved ? " active-chip" : ""),
-      );
-      savedToggle.title = "Show only versions with saved mixes or draft edits";
-      filterRow.append(savedToggle);
-    }
-
     controls.append(searchRow, filterRow);
     wrap.append(controls);
   }
@@ -376,16 +307,9 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
   const metaStrip = el("div", "", "vp-meta-strip");
   metaStrip.append(countEl);
   if (singleBank) metaStrip.append(el("span", singleBank, "vp-bank-tag"));
-  if (facets.showLocate) metaStrip.append(jumpActiveBtn);
   wrap.append(metaStrip, listWrap);
 
   let latestMatched = items;
-
-  function updateLocate() {
-    const activeItem = latestMatched.find((x) => x.id === currentId);
-    jumpActiveBtn.hidden = !activeItem;
-    if (activeItem) jumpActiveBtn.textContent = "Locate #" + activeItem.number;
-  }
 
   wrap.selectVersion = (id) => {
     currentId = id;
@@ -395,14 +319,12 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
       const previous = listWrap.querySelector(":checked");
       if (previous) previous.checked = false;
     }
-    updateLocate();
   };
 
   function renderRows() {
     const matched = filterVariations(items, filter);
     latestMatched = matched;
     wrap.filterKey = JSON.stringify(filter);
-    updateLocate();
     if (clearBtn) clearBtn.hidden = !hasActiveFilter(filter);
 
     countEl.textContent = countLabel(matched.length, items.length, "version");
@@ -427,11 +349,6 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
         el("span", m.layers, "vr-layers"),
       );
       if (m.bpm != null) main.append(el("span", m.bpm, "vr-bpm"));
-      if (m.badge) {
-        const badge = el("span", m.badge.text, "vr-saved");
-        badge.title = m.badge.title;
-        main.append(badge);
-      }
       row.append(main);
 
       if (m.note) row.append(el("div", m.note, "vr-meta"));
@@ -651,248 +568,4 @@ function buildSharedTab({
 
   renderGroups();
   return wrap;
-}
-
-export function renderMixBar({
-  selected,
-  segment,
-  choices,
-  draft,
-  records,
-  cues,
-  loadedId,
-  unlinkedOpen,
-  onToggleUnlinked,
-  onMode,
-  onReset,
-  onSaveNew,
-  onUpdateLoaded,
-  onLoadRecord,
-  onRenameRecord,
-  onDeleteRecord,
-}) {
-  const bar = el("div", "", "mix-bar");
-
-  const model = mixBarModel({ selected, segment, choices, draft, records, cues, loadedId });
-  const { unlinked, dirty } = model;
-
-  // Mode segmented toggle: Original | Custom
-  const modeGroup = el("div", "", "seg-group");
-  for (const { label, custom: mode, on } of model.modes) {
-    const b = button(label, () => onMode(mode), "seg-btn");
-    b.dataset.mode = mode ? "custom" : "original";
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on);
-    modeGroup.append(b);
-  }
-  bar.append(modeGroup);
-
-  if (model.showReset) {
-    const resetBtn = button("Reset", onReset, "ghost-btn");
-    resetBtn.title = "Discard custom mix changes and restore Original";
-    bar.append(resetBtn);
-  }
-
-  bar.append(el("span", "", "bar-sep"));
-
-  // Saved preset chips for this cue
-  const presets = el("div", "", "preset-strip");
-  for (const { rec, active: isActive, label, title, showUpdate } of model.chips) {
-    const chip = el("div", "", "preset-chip" + (isActive ? " active" : ""));
-    const loadBtn = button(label, () => onLoadRecord(rec), "preset-load");
-    loadBtn.title = title;
-    chip.append(loadBtn);
-
-    if (isActive) {
-      if (showUpdate) {
-        const upd = button(
-          "Update",
-          () => onUpdateLoaded(rec),
-          "preset-act primary",
-        );
-        upd.title = "Overwrite saved mix with current settings";
-        chip.append(upd);
-      }
-      const ren = button("✎", () => onRenameRecord(rec), "preset-act");
-      ren.title = "Rename mix";
-      ren.setAttribute("aria-label", "Rename " + rec.name);
-      chip.append(ren, deleteMixButton(rec, onDeleteRecord));
-    }
-    presets.append(chip);
-  }
-
-  const saveBtn = button(
-    model.saveLabel,
-    onSaveNew,
-    "ghost-btn",
-  );
-  saveBtn.title = "Save current mix as a named preset";
-  presets.append(saveBtn);
-
-  if (unlinked.length) {
-    const warn = button(
-      model.unlinkedLabel,
-      () => onToggleUnlinked(!unlinkedOpen),
-      "ghost-btn warn-chip" + (unlinkedOpen ? " active-chip" : ""),
-    );
-    warn.title = "Saved mixes whose original cue is missing from this build";
-    presets.append(warn);
-  }
-
-  bar.append(presets);
-
-  const container = el("div", "", "mix-section");
-  container.append(bar);
-
-  if (unlinked.length && unlinkedOpen) {
-    const tray = el("div", "", "unlinked-tray");
-    tray.append(el("span", "Unlinked mixes:", "tray-label"));
-    for (const rec of unlinked) {
-      const chip = el(
-        "div",
-        "",
-        "preset-chip warn" + (rec.id === loadedId ? " active" : ""),
-      );
-      chip.append(
-        button(
-          `${rec.name} (${rec.cueName || rec.cue})`,
-          () => onLoadRecord(rec),
-          "preset-load",
-        ),
-        deleteMixButton(rec, onDeleteRecord),
-      );
-      tray.append(chip);
-    }
-    container.append(tray);
-  }
-
-  return container;
-}
-
-// Saved mixes are deleted for good, so the ✕ asks for a second click.
-function deleteMixButton(rec, onDeleteRecord) {
-  let armed = false;
-  let timer = null;
-  const del = button(
-    "✕",
-    async () => {
-      if (!armed) {
-        armed = true;
-        del.textContent = "Sure?";
-        del.classList.add("danger");
-        timer = setTimeout(() => {
-          armed = false;
-          del.textContent = "✕";
-          del.classList.remove("danger");
-        }, 3000);
-        return;
-      }
-      clearTimeout(timer);
-      await onDeleteRecord(rec);
-    },
-    "preset-act",
-  );
-  del.title = "Delete mix (click twice)";
-  del.setAttribute("aria-label", "Delete " + rec.name);
-  return del;
-}
-
-export function renderRepairBanner({
-  segment,
-  draft,
-  media,
-  repair,
-  onRebase,
-  onReassign,
-  onTake,
-}) {
-  const { missingLayers, missingTakes } = missingMixRefs(segment, draft, media);
-
-  if (!repair && !missingLayers.length && !missingTakes.length) return null;
-
-  const banner = el("div", "", "repair-banner");
-  if (repair) {
-    banner.append(
-      el(
-        "span",
-        `Saved mix "${repair.name}" references unavailable segment ${repair.base}.`,
-      ),
-      button("Rebase onto current segment", () => onRebase(repair), "tiny-btn primary"),
-    );
-  }
-  for (const id of missingLayers) {
-    banner.append(
-      select(
-        "Missing layer " + id,
-        [
-          ["", "Assign to layer…"],
-          ...segment.tracks.map((t, i) => [t.id, "Layer " + (i + 1)]),
-        ],
-        "",
-        (dest) => {
-          if (dest) onReassign(id, dest);
-        },
-      ),
-    );
-  }
-  for (const { track, index } of missingTakes) {
-    banner.append(
-      button(
-        `Reset missing take on L${index + 1}`,
-        () => onTake(track.id),
-        "tiny-btn",
-      ),
-    );
-  }
-  return banner;
-}
-
-export function openSaveVariation({
-  title = "Save mix",
-  initialName,
-  initialId,
-  isCurrent,
-  lookup,
-  save,
-}) {
-  const dialog = $("#save-mix"),
-    heading = $("#save-heading"),
-    input = dialog.querySelector("input"),
-    submit = dialog.querySelector('button[type="submit"]');
-  if (heading) heading.textContent = title;
-  input.value = initialName;
-  input.setCustomValidity("");
-  if (submit) submit.disabled = false;
-  let saving = false;
-  dialog.showModal();
-  input.focus();
-  input.select();
-  dialog.querySelector("form").onsubmit = async (e) => {
-    e.preventDefault();
-    if (saving) return;
-    const result = validateMixName(input.value, { isCurrent, lookup, initialId });
-    if (result.action === "invalid") {
-      input.setCustomValidity(result.message);
-      input.reportValidity();
-      input.oninput = () => input.setCustomValidity("");
-      return;
-    }
-    if (result.action === "close") {
-      dialog.close();
-      return;
-    }
-    const { name, existing } = result;
-    saving = true;
-    if (submit) submit.disabled = true;
-    try {
-      await save(name, existing);
-      dialog.close();
-    } catch (err) {
-      status(err.message);
-      dialog.close();
-    } finally {
-      saving = false;
-      if (submit) submit.disabled = false;
-    }
-  };
 }

@@ -9,13 +9,6 @@ export const shortBankName = (bank) =>
     .replace(/^(?:MUS|ENVP_Music|ENVA_Music|MXGS)_/i, "")
     .replaceAll("_", " ");
 
-// Saved mixes per key (the cue by default): Map key → count.
-export function savedCounts(records, keyOf = (r) => r.cue) {
-  const counts = new Map();
-  for (const r of records) counts.set(keyOf(r), (counts.get(keyOf(r)) || 0) + 1);
-  return counts;
-}
-
 // The Versions filter with nothing narrowed down.
 export const emptyVariationFilter = () => ({
   query: "",
@@ -23,17 +16,12 @@ export const emptyVariationFilter = () => ({
   layers: "",
   length: "",
   sort: "index",
-  onlySaved: false,
 });
 
 export function describeVariations(
   choices,
-  { resolve, nodes = {}, media = {}, cueId = "", records = [], drafts = new Map() },
+  { resolve, nodes = {}, media = {} },
 ) {
-  const savedByBase = savedCounts(
-    records.filter((r) => r.cue === cueId),
-    (r) => r.base,
-  );
   return choices.map((id, index) => {
     const seg = resolve(id);
     const node = nodes[id];
@@ -49,15 +37,6 @@ export function describeVariations(
       .filter((name) => name && !/^(entry|exit)\b/i.test(name));
     const bank = seg?.bank || node?.bank || "";
     const shortBank = shortBankName(bank);
-    const draftKey = JSON.stringify([cueId, id]);
-    const draft = drafts.get(draftKey);
-    const hasDraft = Boolean(
-      draft?.custom &&
-        (Object.keys(draft.levels || {}).length ||
-          Object.keys(draft.takes || {}).length ||
-          (draft.mutes || []).length ||
-          draft.master),
-    );
     return {
       index,
       number: index + 1,
@@ -69,8 +48,6 @@ export function describeVariations(
       bank,
       shortBank,
       markers,
-      savedCount: savedByBase.get(id) || 0,
-      hasDraft,
       searchText: [
         String(index + 1),
         "#" + (index + 1),
@@ -91,12 +68,10 @@ export function filterVariations(items, filter = {}) {
   const bank = filter.bank || "";
   const length = filter.length || "";
   const layers = filter.layers || "";
-  const onlySaved = Boolean(filter.onlySaved);
   const sort = filter.sort || "index";
 
   let result = items.filter((item) => {
     if (bank && item.bank !== bank) return false;
-    if (onlySaved && !item.savedCount && !item.hasDraft) return false;
     if (layers === "multi" && item.layers < 2) return false;
     if (layers === "single" && item.layers !== 1) return false;
     if (layers === "takes" && item.altTakeLayers < 1) return false;
@@ -131,13 +106,6 @@ export function adjacentVariation(choices, currentId, delta) {
   const idx = choices.indexOf(currentId);
   const start = idx >= 0 ? idx : 0;
   return choices[(start + delta + choices.length) % choices.length];
-}
-
-export function randomVariation(choices, currentId, rand = Math.random) {
-  if (choices.length < 2) return null;
-  const idx = choices.indexOf(currentId);
-  const offset = 1 + Math.floor(rand() * (choices.length - 1));
-  return choices[((idx >= 0 ? idx : 0) + offset) % choices.length];
 }
 
 export function createNavHistory(limit = 50) {
