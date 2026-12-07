@@ -28,16 +28,13 @@ export function valueBefore(points, t) {
   return valueAt(i < 0 ? points : points.slice(0, i), t);
 }
 // Appends a fade from gain `from` at `start` to `to` over `duration` along
-// `curve` (shape(curve, u) rising, 1 - shape(curve, 1 - u) falling).
+// `curve`: shape(curve, u) of the way there, rising or falling alike, as
+// Wwise interpolates (a "SineRecip" fade-out is its constant-power one).
 export function fadePoints(points, start, duration, from, to, curve, shape) {
   points.push([start, from, true]);
   if (!(duration > 0)) return void points.push([start, to, true]);
-  const rising = to > from;
-  for (let k = 1; k <= 16; k++) {
-    const t = k / 16,
-      f = rising ? shape(curve, t) : 1 - shape(curve, 1 - t);
-    points.push([start + Math.round((duration * k) / 16), from + (to - from) * f, false]);
-  }
+  for (let k = 1; k <= 16; k++)
+    points.push([start + Math.round((duration * k) / 16), from + (to - from) * shape(curve, k / 16), false]);
 }
 
 // The points before `t`.

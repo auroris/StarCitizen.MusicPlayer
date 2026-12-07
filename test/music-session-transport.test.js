@@ -587,6 +587,27 @@ test("a Library handoff starts where the chosen piece comes up and continues in 
   assert.deepEqual(ids(c).slice(0, 2), ["a2", "a1"]);
 });
 
+test("a handoff log whose piece comes up later than it was saved with starts where it does now", async () => {
+  const { c, host, run } = await setup();
+  const sync = { groups: { G: "A", I: "Low" }, parameters: {} };
+  await c.begin({ ...c.libraryStart("a2", sync), sync, takes: {} });
+  run(4);
+  const handoff = { ...c.handoff },
+    data = JSON.parse(c.saveLog());
+  // As saved where a2 came up half a second sooner.
+  data.handoff = { at: handoff.at - S(0.5), entered: handoff.entered - S(0.5) };
+  c.loadLog(JSON.stringify(data));
+  assert.deepEqual(ids(c), ["a2"]);
+  assert.deepEqual(c.handoff, handoff);
+  assert.equal(c.floor, handoff.at);
+  assert.equal(c.snapshot().timeline.position, 0);
+  await c.render();
+  const download = host.renders.at(-1);
+  assert.equal(Math.min(...download.voices.map((v) => v.start)), 0, "the download starts with the piece");
+  assert.deepEqual(download.voices.map((v) => v.segment), ["a2"]);
+  assert.deepEqual(JSON.parse(c.saveLog()).handoff, handoff, "and it is saved so");
+});
+
 test("a Library handoff to a random playlist tries seeds and allows an authored transition", async () => {
   const { c, run } = await setup();
   const sync = { groups: { G: "R", I: "Low" }, parameters: {} };

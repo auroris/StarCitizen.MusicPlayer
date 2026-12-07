@@ -117,15 +117,46 @@ test("level meters cap their fill and clear hot and clip states as peaks fall", 
     }
   }));
 
-test("segmented choices update their pressed state in place", () =>
+test("segmented choices require two or more options", () =>
   withFakeDom(() => {
-    const choices = segmented("Timing", [["now", "Now"], ["beat", "Beat"]], () => {});
-    const [now, beat] = choices.children;
+    for (const options of [[], [["now", "Now"]]]) {
+      assert.throws(() => segmented("Timing", options, () => {}), RangeError);
+    }
+  }));
+
+test("segmented radios select one option within their group", () =>
+  withFakeDom(() => {
+    const options = [["now", "Now"], ["beat", "Beat"]];
+    let picked;
+    const choices = segmented("Timing", options, value => { picked = value; });
+    const other = segmented("Other", options, () => {});
+    const [now, beat] = choices.querySelectorAll("input");
+    assert.notEqual(now.name, other.querySelector("input").name);
     choices.set("now");
-    assert.equal(now.getAttribute("aria-pressed"), "true");
-    choices.set("beat");
-    assert.equal(now.getAttribute("aria-pressed"), "false");
-    assert.equal(beat.getAttribute("aria-pressed"), "true");
+    assert.equal(now.checked, true);
+    assert.equal(beat.type, "radio");
+    beat.checked = true;
+    beat.onchange();
+    assert.equal(now.checked, false);
+    assert.equal(picked, "beat");
+  }));
+
+test("segmented checkboxes report all selected IDs, including an empty selection", () =>
+  withFakeDom(() => {
+    let picked;
+    const choices = segmented("Tracks", [[1, "A"], [2, "B"], [3, "C"]],
+      value => { picked = value; }, { multiple: true });
+    const [first, second, third] = choices.querySelectorAll("input");
+    assert.equal(second.type, "checkbox");
+    choices.set([1, 3]);
+    second.checked = true;
+    second.onchange();
+    assert.deepEqual(picked, [1, 2, 3]);
+    choices.set([3]);
+    assert.equal(first.checked, false);
+    third.checked = false;
+    third.onchange();
+    assert.deepEqual(picked, []);
   }));
 
 test("tab navigation wraps and focuses the selected tab after the pane redraws", () =>

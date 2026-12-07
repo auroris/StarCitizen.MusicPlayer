@@ -48,7 +48,10 @@ export function revert(s, from, to) {
 
 // Takes on a saved log, re-simulated, paused; the caller places the playhead.
 // The log ends where its re-simulation does: at a Finish's exit cue, where
-// this music data puts that before the saved end.
+// this music data puts that before the saved end. A Library handoff's piece
+// likewise comes up where the re-simulation has it: the first piece entered
+// from the saved time on, when that is no longer the saved time itself (a
+// log saved under other music data, or by an earlier version).
 export function adopt(s, data, bounded = false) {
   endAudition(s);
   const before = s.startEvent;
@@ -63,15 +66,18 @@ export function adopt(s, data, bounded = false) {
     s.setupRoots();
     throw Error(INVALID, { cause });
   }
+  const first = d.record.entries[0],
+    moved = data.handoff && first && first.enteredAt !== data.handoff.entered,
+    handoff = moved ? { at: d.record.voice(first.voice)?.start ?? first.enteredAt, entered: first.enteredAt } : data.handoff;
   s.transportGen++;
   s.transitioning = false;
   s.host.halt();
   s.clear();
   Object.assign(s, {
     seed: data.seed,
-    handoff: data.handoff,
+    handoff,
     recorded: data.gameVersion ?? null,
-    floor: data.handoff?.at ?? 0,
+    floor: handoff?.at ?? 0,
     chosen: copySync(data.chosen),
     marks: structuredClone(data.marks),
     head: d.tl.time,

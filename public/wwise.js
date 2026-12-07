@@ -145,7 +145,8 @@ export function withParameterGlides(before, next, settings, now) {
 }
 
 // A game parameter moving over time ({ from, to, start, end, curve } or
-// { ..., filter: true }; see MusicEngine.gameSync()): along a curve, or by
+// { ..., filter: true }; see MusicEngine.gameSync()): along a curve
+// (shape(curve, u) of the way there, rising or falling alike), or by
 // filtering over time, which closes 99.5% of the gap by `end` and then holds
 // the target. Times in any unit, as long as `t` uses the same one.
 export function glideValue(g, t) {
@@ -153,8 +154,7 @@ export function glideValue(g, t) {
   if (t <= g.start) return g.from;
   const u = (t - g.start) / (g.end - g.start);
   if (g.filter) return g.to + (g.from - g.to) * 200 ** -u;
-  const f = g.to > g.from ? shape(g.curve, u) : 1 - shape(g.curve, 1 - u);
-  return g.from + (g.to - g.from) * f;
+  return g.from + (g.to - g.from) * shape(g.curve, u);
 }
 // The game sync in force at `t`: gliding parameters at the value reached.
 export function syncAt(sync, t) {

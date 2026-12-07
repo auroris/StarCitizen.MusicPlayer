@@ -460,7 +460,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
 
   // ── Game Inputs ────────────────────────────────────────────────────────
   await report.step("Game Inputs", async () => {
-    const timing = (label) => page.click((l) => __smoke.button(l), label);
+    const timing = (label) => page.click(l => [...document.querySelectorAll('#live [aria-label="Changes apply"] label')].find(segment => segment.textContent === l), label);
     // A condition whose change moves the music: one an option of this piece sets.
     const pickChange = async (prefer) => {
       const e = await cur();

@@ -56,20 +56,23 @@ export function syncPoint(catalog, way, earliest, candidates, { cur = null, next
 // voice and the boundary; "match source cue name" narrows a random cue to
 // the source cue's name; "last exit time" reads lastExits (segment →
 // position). A random cue draws from rng("m|root|key|dest"); count(what)
-// reports what the engine counts. Returns {at, pre, fallback}.
+// reports what the engine counts. Returns {at, pre, mid, fallback}; mid: the
+// piece is entered part-way (a last exit, the source's position, a drawn
+// cue), so what comes before `at` is the piece itself, not a pre-entry.
 export function entryPoint(catalog, dest, b, { rng, root, key, lastExits = {}, source = null, boundary, cue = null, count = () => {} }) {
   const s = catalog.segment(dest),
     type = b.entry,
     custom = s.marks.filter((m) => m.at < s.exit);
   let at = s.entry,
     pre = b.preEntry,
+    mid = false,
     fallback = false;
   if (type === "LastExitTime") {
     const position = lastExits[dest];
-    if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
+    if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false), (mid = true));
   } else if (type === "SameTime") {
     const position = source ? boundary - source.origin : null;
-    if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
+    if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false), (mid = true));
     else if (position != null) count("same time past exit");
   } else if (type === "RandomMarker" || type === "RandomUserMarker") {
     const named = b.matchCue && cue ? custom.filter((m) => m.name === cue.name) : [];
@@ -83,10 +86,11 @@ export function entryPoint(catalog, dest, b, { rng, root, key, lastExits = {}, s
       const random = rng("m|" + root + "|" + key + "|" + dest);
       at = options[Math.floor(random() * options.length)].at;
       pre = false;
+      mid = true;
     } else count("random marker missing");
   } else if (type !== "EntryMarker") {
     fallback = true;
     count(type + " entry");
   }
-  return { at, pre, fallback };
+  return { at, pre, mid, fallback };
 }

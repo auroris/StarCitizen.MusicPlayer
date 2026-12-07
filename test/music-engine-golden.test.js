@@ -2,7 +2,10 @@
 // (small steps), every notification, voice list and snapshot along the way
 // hashed. The hashes were recorded from the engine before its pure helpers
 // moved out (music-engine-sync/-envelope/-gamesync.js); any drift in RNG
-// draws, uid order, counts, rounding or state shape changes them.
+// draws, uid order, counts, rounding or state shape changes them. "bridges"
+// and "randomMarkers" were recorded again when a change began to wait for
+// what it plays before its sync point: their immediate changes to c1 now
+// play its pre-entry first.
 // GOLDEN_PRINT=1 prints the current hashes.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -292,13 +295,13 @@ const GOLDEN = {
   noPostExit: "e1663c4d0503d2890d7544fb05d3ab56",
   stops: "acc354e08b28118c4841a308feee293b",
   nothing: "0506d7c31ae260c537b49039ca187828",
-  bridges: "3b5c8c501319944ca612d774f51163dd",
+  bridges: "0052d19660d1b153d0de45ce54ff748c",
   bridgeFromNothing: "78e2435146028a52a734d6f6d3bc34a8",
   syncTypes: "4f1c215acdca33f66b6268c9bd37438e",
   userMarkerFallback: "d289e18d3af4a69b0930ac67378ff7b6",
   sameTime: "d80bdd037772c80652abc0bda63d1081",
   lastExit: "e6b5569d39e92a6299703c9fc1f44006",
-  randomMarkers: "14785a6b898ee9248c8a22c3aa0efa67",
+  randomMarkers: "01e307c3daffe17cff9152973912872e",
   stingers: "b4e56238cd30bcf2bc89c66ded7ae655",
   glideLinear: "f9b0a17ef6af97b95f2ed2fda4b67d42",
   glideSlew: "b398c00b4078eed1393c9840efea3dfd",

@@ -1,19 +1,32 @@
 import { el, button } from "../ui.js";
 
-export function segmented(label, options, pick) {
-  const group = el("div", "", "seg-group");
-  group.setAttribute("role", "group");
+let nextGroup = 0;
+
+// Single selection uses one option ID. Multiple selection uses an array of IDs.
+export function segmented(label, options, pick, { multiple = false } = {}) {
+  if (options.length < 2) throw new RangeError("Segmented controls require at least two options");
+  const group = el("div", "", "seg-group segmented");
+  group.setAttribute("role", multiple ? "group" : "radiogroup");
   group.setAttribute("aria-label", label);
-  const buttons = options.map(([id, text, hint]) => {
-    const b = button(text, () => pick(id), "seg-btn");
-    if (hint) b.title = hint;
-    group.append(b);
-    return [id, b];
+  const name = `segmented-${++nextGroup}`;
+  const inputs = options.map(([id, text, hint]) => {
+    const segment = el("label", "", "seg-btn");
+    if (hint) segment.title = hint;
+    const input = el("input");
+    input.type = multiple ? "checkbox" : "radio";
+    input.name = name;
+    input.value = id;
+    input.onchange = () => pick(multiple
+      ? inputs.filter(entry => entry.input.checked).map(entry => entry.id)
+      : id);
+    segment.append(input, el("span", text));
+    group.append(segment);
+    return { id, input };
   });
-  group.set = (value) => {
-    for (const [id, b] of buttons) {
-      const pressed = String(id === value);
-      if (b.getAttribute("aria-pressed") !== pressed) b.setAttribute("aria-pressed", pressed);
+  group.set = value => {
+    for (const { id, input } of inputs) {
+      const checked = multiple ? value.includes(id) : value === id;
+      if (input.checked !== checked) input.checked = checked;
     }
   };
   return group;

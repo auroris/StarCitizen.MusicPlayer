@@ -141,7 +141,9 @@ export function flattenPlaylist(n) {
   collect(n.pPlayList);
 }
 export function switchTree(r, n) {
-  r.skip(1);
+  // "Continue to play on Switch change": off, a change of one of the
+  // container's groups starts its music again, even where it picks the same.
+  n.bIsContinuePlayback = String(r.u8());
   const depth = r.u32();
   if (depth > 128) throw Error("Unsupported switch tree depth");
   const args = r.list(depth, () => r.fields("ulGroup:id"));

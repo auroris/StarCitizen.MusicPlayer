@@ -289,7 +289,8 @@ test("an immediate change as the first piece starts makes the new piece the next
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate");
   });
   game(c, "G", "C");
-  run(0.3);
+  // c1 enters once the half second before its entry cue has played.
+  run(0.7);
   assert.deepEqual(ids(c), ["a1", "c1"]);
   assert.equal(lane(c).target, "PC");
 });

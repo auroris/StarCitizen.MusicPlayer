@@ -402,6 +402,7 @@ test("switchTree keeps early-terminating leaves with zero or out-of-range node I
     "test",
   );
   const children = parsed.AkDecisionTree.pNodes.Node.pNodes.Node;
+  assert.equal(parsed.bIsContinuePlayback, "0");
   assert.equal(children.length, 2);
   assert.equal(children[0].audioNodeId, "0");
   assert.equal(children[1].audioNodeId, String((2 << 16) | 2));
@@ -410,6 +411,7 @@ test("switchTree keeps early-terminating leaves with zero or out-of-range node I
 test("switchTree follows child indices when the leaf blocks are stored in reverse branch order", () => {
   const prefix = Buffer.alloc(4 + 1 + 31 + 4 + 23 + 4 + 4);
   const args = Buffer.alloc(1 + 4 + 8 + 2);
+  args.writeUInt8(1, 0); // continue to play on switch change
   args.writeUInt32LE(2, 1);
   args.writeUInt32LE(10, 5);
   args.writeUInt32LE(20, 9);
@@ -432,6 +434,7 @@ test("switchTree follows child indices when the leaf blocks are stored in revers
   const paths = parsed.AkDecisionTree.pNodes.Node.pNodes.Node.map(({ key, pNodes }) =>
     [key, pNodes.Node.key, pNodes.Node.audioNodeId]);
   assert.deepEqual(paths, [["11", "22", "102"], ["12", "21", "101"]]);
+  assert.equal(parsed.bIsContinuePlayback, "1");
 });
 
 test("musicRecords falls through from 32-byte to 36-byte records when the first probe is out of bounds", () => {

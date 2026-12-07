@@ -59,6 +59,19 @@ test("fadePoints: 16 sorted linear pieces between the two gains, along every cur
       // Continuous: every point's own time reads its gain.
       for (const [t, g] of points.slice(1)) assert.ok(Math.abs(valueAt(points, t) - g) < 1e-12, curve);
     }
+  // A curve is the fraction of the way from the first gain to the second,
+  // whichever is higher: Wwise's constant-power pair is Sine in, SineRecip out.
+  const mid = (from, to, curve) => {
+    const points = [];
+    fadePoints(points, 0, 1600, from, to, curve, shape);
+    return points[8][1];
+  };
+  const power = Math.SQRT1_2;
+  assert.ok(Math.abs(mid(0, 1, "Sine") - power) < 1e-12);
+  assert.ok(Math.abs(mid(1, 0, "SineRecip") - power) < 1e-12, "a SineRecip fade-out holds its level, then falls");
+  assert.ok(Math.abs(mid(1, 0, "Sine") - (1 - power)) < 1e-12);
+  assert.ok(Math.abs(mid(1, 0, "Exp3") - 0.875) < 1e-12, "an Exp3 fade-out starts slowly");
+  assert.ok(Math.abs(mid(0.8, 0.2, "Log3") - (0.8 - 0.6 * 0.875)) < 1e-12);
   const odd = [];
   fadePoints(odd, 0, 1000 / 3, 0, 1, "Linear", shape);
   assert.ok(odd.every(([t]) => Number.isInteger(t)), "times stay integer samples");

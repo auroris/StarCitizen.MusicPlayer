@@ -458,12 +458,17 @@ test("a current piece whose fade ends before its exit cue stays current until th
 test("an immediate change as the first piece starts cuts it at the boundary", () => {
   const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate")));
   game(s, "G", "C", 0.01);
-  s.run(0.2);
-  const [a1] = voicesOf(s.seen, "a1");
-  assert.equal(a1.stopAt, S(0.06));
+  s.run(0.7);
+  const [a1] = voicesOf(s.seen, "a1"),
+    [c1] = voicesOf(s.seen, "c1");
+  // c1's half second before its entry cue plays first, from a margin on.
+  assert.equal(c1.start, S(0.06));
+  assert.equal(c1.entryAt, S(0.56));
+  assert.equal(a1.stopAt, S(0.56));
   const cur = s.e.voices().find((v) => v.id === s.e.lanes()[0].cur);
   assert.equal(cur.segment, "c1");
-  assert.equal(s.e.snapshot().lanes[0].lastExits.a1, S(0.01));
+  assert.equal(s.e.snapshot().lanes[0].lastExits.a1, S(0.51));
+  assert.equal(s.e.stats()["started late"], undefined, "nothing of it is skipped");
 });
 
 test("switch tracks follow the game sync until their piece is committed", () => {
@@ -573,6 +578,149 @@ test("an immediate change to a same-time destination shares the playing piece's 
   const [b1] = voicesOf(s.seen, "b1");
   assert.equal(b1.start, S(3.25));
   assert.equal(b1.offset, S(3.2), "a1's position at the boundary");
+});
+
+// A rule with fades placed around its sync point: the source's fade-out
+// ends `after` ms past it, the destination's fade-in starts `before` ms ahead.
+const crossfade = (dst, sync, { out = 1000, after = 500, fadeIn = 300, before = 300, ...o } = {}) => {
+  const r = rule(dst, sync, { fadeOut: out, fadeIn, ...o });
+  r.AkMusicTransSrcRule.iFadeOffset = String(after);
+  r.AkMusicTransDstRule.iFadeOffset = String(-before);
+  return r;
+};
+
+test("an immediate change comes later by the part of its fades before the sync point, which start at once", () => {
+  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = crossfade("PB", "Immediate", { entry: "SameTime" })));
+  s.run(3.2);
+  game(s, "G", "B");
+  const [p] = planned(s.log);
+  assert.equal(p.boundary, S(3.75), "a margin, and the half second the fade-out has before the sync point");
+  assert.equal(p.startAt, S(3.25), "the first of it a margin from now");
+  s.run(5);
+  const [a1] = voicesOf(s.seen, "a1"),
+    [b1] = voicesOf(s.seen, "b1");
+  assert.equal(a1.points.find(([, g]) => g < 1)[0] > S(3.25), true, "still at full gain when the change is decided");
+  assert.deepEqual(a1.points.filter(([t]) => t === S(3.25)), [[S(3.25), 1, true]], "the fade-out starts there");
+  assert.equal(a1.stopAt, S(4.25));
+  // The destination is at the source's position all along: it starts where
+  // its fade-in does and is at full gain on the sync point.
+  assert.equal(b1.start, S(3.45));
+  assert.equal(b1.offset, S(3.4), "a1's position then");
+  assert.equal(b1.entryAt, S(3.75));
+  assert.deepEqual(b1.points[0], [S(3.45), 0, true]);
+  assert.deepEqual(b1.points.at(-1), [S(3.75), 1, false]);
+  assert.equal(s.log.find((n) => n.kind === "pieceEntered" && n.segment === "b1").at, S(3.75));
+});
+
+test("a change is made at the first sync point that leaves what it plays before it the time", () => {
+  const at = (r, when = 3.2) => {
+    const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r));
+    s.run(when);
+    game(s, "G", "B");
+    return planned(s.log)[0];
+  };
+  assert.equal(at(crossfade("PB", "Immediate", { after: 1000, fadeIn: 500, before: 0 })).boundary, S(3.25), "nothing before the sync point");
+  assert.equal(at(crossfade("PB", "Immediate", { out: 0, after: 0, fadeIn: 0, before: 500 })).boundary, S(3.25), "an offset without a fade");
+  // Beats at 3.55 and 4.05, bars at 5.05 and 7.05: the fade-out starts half a second ahead.
+  assert.equal(at(rule("PB", "NextBeat")).boundary, S(3.55));
+  const beat = at(crossfade("PB", "NextBeat"));
+  assert.equal(beat.boundary, S(4.05), "the beat after: the next one comes too soon");
+  assert.equal(beat.startAt, S(3.55));
+  assert.equal(at(crossfade("PB", "NextBar")).boundary, S(5.05), "a bar with the time to spare");
+  assert.equal(at(crossfade("PB", "NextBar"), 4.8).boundary, S(7.05), "and one without");
+  // At the exit cue (9.05) or not in this piece: the queued one's is next.
+  assert.equal(at(crossfade("PB", "ExitMarker"), 8.4).boundary, S(9.05));
+  const late = at(crossfade("PB", "ExitMarker"), 8.8);
+  assert.equal(late.boundary, S(28.05), "a2's exit cue");
+  assert.equal(late.fallback, false);
+});
+
+test("a piece entered part-way starts where its fade-in does", () => {
+  const s = setup((w) => {
+    w.segments.get("b1").markers.AkMusicMarkerWwise.push({ id: "b1x", pMarkerName: "X", fPosition: "3000" });
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = crossfade("PB", "Immediate", { out: 0, after: 0, fadeIn: 1000, before: 1000, entry: "RandomUserMarker" });
+  });
+  s.run(3.2);
+  game(s, "G", "B");
+  assert.equal(planned(s.log)[0].boundary, S(4.25), "a margin and the second its fade-in takes");
+  s.run(5);
+  const [b1] = voicesOf(s.seen, "b1");
+  assert.equal(b1.start, S(3.25));
+  assert.equal(b1.offset, S(2), "a second before its cue at 3 s");
+  assert.equal(b1.entryAt, S(4.25));
+  assert.deepEqual(b1.points[0], [S(3.25), 0, true]);
+  assert.deepEqual(b1.points.at(-1), [S(4.25), 1, false]);
+});
+
+test("a same-time destination near the piece's start waits for its whole fade-in", () => {
+  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = crossfade("PB", "Immediate", { out: 0, after: 0, fadeIn: 1000, before: 1000, entry: "SameTime" })));
+  s.run(0.2);
+  game(s, "G", "B");
+  // a1 is 0.15 s in: the destination has less behind it than the fade-in takes.
+  assert.equal(planned(s.log)[0].boundary, S(1.25));
+  s.run(2);
+  const [b1] = voicesOf(s.seen, "b1");
+  assert.equal(b1.start, S(0.25));
+  assert.equal(b1.offset, S(0.2));
+  assert.deepEqual(b1.points[0], [S(0.25), 0, true]);
+  assert.equal(s.e.stats()["started late"], undefined);
+});
+
+test("a destination entered at its entry cue fades in over what pre-entry it has", () => {
+  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = crossfade("PC", "Immediate", { out: 0, after: 0, fadeIn: 2000, before: 2000 })));
+  s.run(3.2);
+  game(s, "G", "C");
+  assert.equal(planned(s.log)[0].boundary, S(3.75), "c1 has half a second before its entry cue, not two");
+  s.run(5);
+  const [c1] = voicesOf(s.seen, "c1");
+  assert.equal(c1.start, S(3.25));
+  assert.equal(c1.entryAt, S(3.75));
+  assert.equal(c1.points[0][0], S(3.25));
+  assert.ok(c1.points[0][1] > 0.7 && c1.points[0][1] < 1, "three quarters into its fade-in");
+  assert.deepEqual(c1.points.at(-1), [S(3.75), 1, false]);
+  assert.equal(s.e.stats()["started late"], undefined);
+});
+
+test("a same-time destination the source has outrun is entered at its entry cue, counted once", () => {
+  const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = crossfade("PB", "Immediate", { entry: "SameTime" })));
+  s.run(8.4);
+  game(s, "G", "B");
+  // a1 is 8.85 s in at the sync point; b1's exit cue is at 8 s.
+  assert.equal(planned(s.log)[0].boundary, S(8.95));
+  s.run(9.5);
+  const [b1] = voicesOf(s.seen, "b1");
+  assert.equal(b1.start, S(8.95));
+  assert.equal(b1.offset, 0);
+  assert.equal(s.e.stats()["same time past exit"], 1);
+});
+
+test("a container that does not continue on a switch change starts its music again", () => {
+  // G = A2 picks the playlist G = A does.
+  const twin = (flag) => (w) => {
+    w.nodes.MUSIC.AkDecisionTree.pNodes.Node.pNodes.Node.push({ key: "A2", audioNodeId: "PA" });
+    if (flag != null) w.nodes.MUSIC.bIsContinuePlayback = flag;
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(rule("PA", "NextBar"));
+  };
+  for (const flag of [undefined, "1"]) {
+    const s = setup(twin(flag));
+    s.run(3.2);
+    game(s, "G", "A2");
+    s.run(10);
+    assert.equal(planned(s.log).length, 0, "it continues: flag " + flag);
+    assert.deepEqual(entered(s.log), ["a1", "a2"]);
+  }
+  const s = setup(twin("0"));
+  s.run(3.2);
+  game(s, "H", "Y");
+  assert.equal(planned(s.log).length, 0, "another group's change is none of its business");
+  game(s, "G", "A2");
+  const [p] = planned(s.log);
+  assert.equal(p.target, "PA");
+  assert.equal(p.boundary, S(5.05));
+  s.run(6);
+  assert.deepEqual(entered(s.log), ["a1", "a1"], "the playlist from its top");
+  game(s, "G", "A2");
+  assert.equal(planned(s.log).length, 1, "the same value again changes nothing");
 });
 
 // N switches MUSIC to nothing; the rules to and from nothing fade.

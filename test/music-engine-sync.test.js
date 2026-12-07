@@ -101,8 +101,9 @@ test("entryPoint per destination entry type", () => {
     ["no cue named like the source's", rule("RandomUserMarker", { matchCue: true }), { cue: { name: "Nope" } }, { at: 2000, pre: false, fallback: false }],
   ];
   for (const [why, b, o, expected] of cases) {
-    const { at, pre, fallback, counts } = enter(b, o);
+    const { at, pre, mid, fallback, counts } = enter(b, o);
     assert.deepEqual({ at, pre, fallback }, expected, why);
+    assert.equal(mid, !expected.pre, why + ": entered part-way, or with its pre-entry");
     assert.deepEqual(counts, [], why);
   }
 });

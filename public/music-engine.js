@@ -24,7 +24,11 @@
 //   Integer samples at RATE = 48000 per second; every comparison is exact.
 //   Authored milliseconds are converted once (fromMs); use fromSeconds,
 //   toSeconds and toMs at the edge. MARGIN = 2400 (50 ms): the soonest
-//   anything decided now can start ("Immediate" sync, a lane's first piece).
+//   anything decided now can start: a lane's first piece, and the first
+//   thing a change plays. What a change plays before its sync point (the
+//   source's fade-out, the new piece's pre-entry and fade-in) needs that
+//   much time ahead of it: the change is made at the first sync point of
+//   its rule that leaves it ("Immediate": that much later than now).
 //   LEAD = 48000 (1 s): a voice with audio is committed LEAD before its start
 //   (takes frozen; from then it is not dropped by a change); a pending
 //   transition with audio commits LEAD before its first new sound
@@ -71,6 +75,10 @@
 //   On every game-sync change each lane re-resolves its switch hierarchy: an
 //   unchanged target does nothing, returning to the current target cancels a
 //   pending transition, anything else plans one (replacing a pending one).
+//   A switch container that does not "continue to play on Switch change"
+//   (bIsContinuePlayback "0"; catalogs without the field continue) starts
+//   its music again when a group of its own changes value, though it picks
+//   the same target: a transition to it is planned like any other.
 //   Switching to nothing (a switch branch "0") uses the rules whose
 //   destination is nothing (or Any); a lane starting, or leaving nothing,
 //   uses the destination side of the rules whose source is nothing (or Any):
@@ -102,8 +110,8 @@
 //     set (targets). glides, present while any parameter is still moving:
 //     { id: { from, to, start, end, curve } | { from, to, start, end,
 //     filter: true } }. A curve glide goes from→to between start and end
-//     along the curve (shape(curve, u) rising, 1 - shape(curve, 1 - u)
-//     falling); a filter glide closes 99.5% of the gap by end, exponentially
+//     along the curve (shape(curve, u) of the way there, rising or falling
+//     alike); a filter glide closes 99.5% of the gap by end, exponentially
 //     (to + (from - to) * 200^-u), then holds `to`. The value in force at t
 //     is glideValue(glide, t), the whole sync syncAt(gameSync(), t) (wwise.js).
 //   voices(): every voice of every lane, planned and sounding, then the
@@ -149,8 +157,8 @@
 //     | {type: "delayed", event}; a cue source names its lane, root, voice.
 //   stingerScheduled {lane, root, voice, trigger, segment, host}
 //   count {what, total}   the session's `stats` counters, also in stats()
-import { SWITCH, applyEffects, eventEffects, resolve } from "./music-logic.js";
-import { followSwitches, syncAt } from "./wwise.js";
+import { SWITCH, applyEffects, eventEffects, groupsOf, resolve } from "./music-logic.js";
+import { NONE, followSwitches, groupValue, syncAt } from "./wwise.js";
 import { Catalog, MUSIC, PLAIN, PLAYLIST, RATE, destinationRule, fade, fromMs, keyed, sourceRule } from "./music-engine-catalog.js";
 import { entryPoint, syncPoint } from "./music-engine-sync.js";
 import { cut, fadeIn, tailFade } from "./music-engine-envelope.js";
@@ -171,6 +179,14 @@ const PASSES = 1000;
 const PREVIEW = 60 * RATE;
 
 const copy = (x) => (x === undefined ? undefined : structuredClone(x));
+const PLACINGS = 4; // tries at a sync point that leaves a change its lead
+// When `item` is first heard, with a fade-in {time, offset} placed on
+// `anchor`: where it starts, or where the fade does when that is later (it
+// is silent until then).
+function heardFrom(item, anchor, f) {
+  const from = anchor + f.offset;
+  return f.time > 0 && from + f.time > item.start ? Math.max(from, item.start) : item.start;
+}
 
 export class MusicEngine {
   constructor({ nodes, segments, media = {}, settings = {}, seed = 0, time = 0, catalog }) {
@@ -452,10 +468,12 @@ export class MusicEngine {
   }
   // One scheduled instance of a segment: position `at` of the segment lands
   // on `anchor`; with `pre` the part before it plays too.
-  item(lane, id, { anchor, at, pre, kind = "segment", role, takes = null, voiceId }) {
+  // `early`: how long before `anchor` a piece entered part-way (not `pre`)
+  // starts, as far as it has that much before the point it is entered at.
+  item(lane, id, { anchor, at, pre, early = 0, kind = "segment", role, takes = null, voiceId }) {
     const s = this.catalog.segment(id),
       origin = anchor - at,
-      start = pre ? origin : anchor;
+      start = pre ? origin : Math.max(origin, anchor - early);
     const v = {
       id: voiceId ?? "v" + ++this.state.uid,
       lane: lane.id,
@@ -567,6 +585,23 @@ export class MusicEngine {
     this.refreshTakes();
     this.reresolve();
   }
+  // Whether a switch container on the lane's path that does not continue to
+  // play on a switch change saw one of its groups change value since the
+  // lane last resolved. lane.args (kept only for such containers) holds the
+  // values each had then.
+  restarts(lane, r, sync) {
+    const args = {};
+    for (const id of r.path) {
+      const node = this.nodes[id];
+      if (node?.type === SWITCH && node.bIsContinuePlayback === "0")
+        args[id] = groupsOf(node).map((g) => groupValue(g, sync, this.settings, NONE)).join("|");
+    }
+    const had = lane.args ?? {},
+      again = r.target != null && !lane.unresolved && Object.keys(args).some((id) => id in had && had[id] !== args[id]);
+    if (Object.keys(args).length) lane.args = args;
+    else delete lane.args;
+    return again;
+  }
   // Switch tracks follow the game sync until their piece is committed.
   refreshTakes() {
     const sync = this.syncNow(),
@@ -599,9 +634,10 @@ export class MusicEngine {
     for (const lane of [...this.state.lanes]) {
       const r = resolve(lane.root, this.nodes, sync, this.settings);
       lane.steps = r.steps;
+      const again = this.restarts(lane, r, sync);
       const aim = lane.pending ? lane.pending.target : lane.target;
-      if (!lane.unresolved && r.target === aim) continue;
-      if (lane.pending && r.target === lane.target) {
+      if (!lane.unresolved && r.target === aim && !again) continue;
+      if (lane.pending && r.target === lane.target && !again) {
         this.cancelPlan(lane, "returned");
         continue;
       }
@@ -803,8 +839,21 @@ export class MusicEngine {
         this.count("transition segment missing");
       }
     }
-    p.boundary = this.syncPoint(lane, p, now + MARGIN);
-    this.layout(lane, p);
+    // What the change plays before its sync point (the source's fade-out,
+    // the new piece's pre-entry and fade-in) cannot be played in the past:
+    // the sync point is the first one that leaves it the time, which a later
+    // point may need more of (a "same time" destination has more behind it).
+    const soonest = now + MARGIN,
+      counted = [],
+      count = (what) => counted.push(what);
+    for (let k = 1, earliest = soonest; ; k++) {
+      counted.length = 0;
+      p.boundary = this.syncPoint(lane, p, earliest);
+      const heard = this.layout(lane, p, count);
+      if (heard >= soonest || k === PLACINGS) break;
+      earliest = soonest + p.boundary.at - heard;
+    }
+    for (const what of counted) this.count(what);
     lane.pending = p;
     this.notify("transitionPlanned", this.planInfo(lane, p));
   }
@@ -858,8 +907,10 @@ export class MusicEngine {
   syncPoint(lane, p, earliest, candidates = [this.voice(lane.cur), this.voice(lane.next)]) {
     return syncPoint(this.catalog, p, earliest, candidates, { cur: this.voice(lane.cur), next: this.voice(lane.next) });
   }
-  // Places the new pieces of a planned change around its boundary.
-  layout(lane, p) {
+  // Places the new pieces of a planned change around its boundary. Returns
+  // when the first of it is heard: the start of the source's fade-out, or of
+  // a new piece (of its fade-in, where it is silent until then).
+  layout(lane, p, count = (what) => this.count(what)) {
     const B = p.boundary.at,
       ids = [...p.items];
     for (const id of ids) {
@@ -868,7 +919,9 @@ export class MusicEngine {
     }
     p.items = [];
     const sourceStart = p.a.time > 0 ? B + p.a.offset - p.a.time : B;
-    if (!p.target) return void (p.startAt = Math.min(B, sourceStart));
+    let heard = Math.min(B, sourceStart);
+    p.startAt = heard;
+    if (!p.target) return heard;
     let anchor = B;
     if (p.bridge) {
       const { segment, preEntry, fadeIn, fadeOut, takes } = p.bridge;
@@ -881,6 +934,7 @@ export class MusicEngine {
         voiceId: ids.shift(),
       });
       this.fadeIn(bridge, B, fadeIn);
+      heard = Math.min(heard, heardFrom(bridge, B, fadeIn));
       this.cut(bridge, bridge.exitAt, fadeOut, true);
       anchor = bridge.exitAt;
       p.items.push(bridge.id);
@@ -889,17 +943,22 @@ export class MusicEngine {
     // a "same time" destination shares its position with.
     const cur = this.voice(lane.cur),
       source = this.voice(p.boundary.item) ?? (p.sync === "Immediate" && cur?.kind === "segment" ? cur : null);
-    const { at, pre, fallback } = this.entryPoint(lane, p.dest, p.b, {
+    const { at, pre, mid, fallback } = this.entryPoint(lane, p.dest, p.b, {
       key: p.at,
       source: p.bridge ? null : source,
       boundary: B,
       cue: p.boundary.cue,
+      count,
     });
-    if (fallback) p.notes.push("entryFallback");
+    if (fallback && !p.notes.includes("entryFallback")) p.notes.push("entryFallback");
+    // A piece entered part-way has music before that point: it starts
+    // where its fade-in does.
+    const early = mid && p.b.time > 0 ? Math.max(0, -p.b.offset) : 0;
     const dest = this.item(lane, p.dest, {
       anchor,
       at,
       pre,
+      early,
       role: "transition",
       takes: p.destTakes,
       voiceId: ids.shift(),
@@ -907,13 +966,18 @@ export class MusicEngine {
     dest.fresh = true;
     dest.fromCursor = true;
     this.fadeIn(dest, anchor, p.b);
+    // A "same time" destination's beginning is the source's and does not
+    // move with the boundary: its fade-in says when it would be heard.
+    const first = mid && p.b.entry === "SameTime" ? { start: anchor - early } : dest;
+    heard = Math.min(heard, heardFrom(first, anchor, p.b));
     p.items.push(dest.id);
     for (const id of p.items) this.voice(id).planned = true;
     p.startAt = Math.min(sourceStart, ...p.items.map((id) => this.voice(id).start));
+    return heard;
   }
   // Where a destination is entered, per the rule's destination side
   // (music-engine-sync.js); a random cue draws from "m|root|key|dest".
-  entryPoint(lane, dest, b, { key, source = null, boundary, cue = null }) {
+  entryPoint(lane, dest, b, { key, source = null, boundary, cue = null, count = (what) => this.count(what) }) {
     return entryPoint(this.catalog, dest, b, {
       rng: (k) => this.rng(k),
       root: lane.root,
@@ -922,7 +986,7 @@ export class MusicEngine {
       source,
       boundary,
       cue,
-      count: (what) => this.count(what),
+      count,
     });
   }
   // Fades and cuts: music-engine-envelope.js.
