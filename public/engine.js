@@ -355,6 +355,27 @@ export class Player {
       }
     }
   }
+  // Capture the mixer before clip envelopes and transport fades. A layer can
+  // be between clips and still have a nonzero mixer setting.
+  originalLevels(segment) {
+    const now = this.ctx?.currentTime ?? 0;
+    const sync = syncAt(this.sync, now);
+    const voice = this.current?.segment === segment ? this.current : null;
+    const level = id => {
+      const fader = voice?.faders.get(id);
+      const gameDb = fader
+        ? 20 * Math.log10(fader.at(now) * (voice.stateFaders?.get(id)?.at(now) ?? 1))
+        : syncDb(id, this.nodes, sync, this.settings);
+      return authoredDb(id, this.nodes) + gameDb;
+    };
+    const inherited = ancestors(segment.id, this.nodes).reduce((sum, id) => sum + level(id), 0);
+    const levels = {};
+    for (const { id } of segment.tracks) {
+      const db = inherited + level(id);
+      if (db !== authoredDb(id, this.nodes)) levels[id] = db;
+    }
+    return levels;
+  }
   // Layer gain before the user-controlled master. Overlapping clips share
   // a strip, so display the highest active clip gain.
   layerDb(segment, track, take, position, mix) {

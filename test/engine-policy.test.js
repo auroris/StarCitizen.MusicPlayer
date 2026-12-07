@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ByteLRU,
+  Player,
   authoredDb,
   clipWindow,
   glidePoints,
@@ -198,4 +199,20 @@ test("ByteLRU defaults to 300 MB of 32-bit float PCM", () => {
   cache.add("x", { length: 1000, numberOfChannels: 2 });
   assert.equal(cache.bytes, 8000);
   assert.ok(cache instanceof Map);
+});
+
+test("Custom inherits Original mixer gain even between clips and during game fades", () => {
+  const player = new Player({}, {
+    segment: { ...volume(-2), parent: ["bus"] }, bus: volume(-4),
+    lead: volume(-3), backing: volume(-9),
+  });
+  const segment = { id: "segment", tracks: [{ id: "lead" }, { id: "backing" }] };
+  assert.deepEqual(player.originalLevels(segment), { lead: -9, backing: -15 });
+  player.ctx = { currentTime: 4 };
+  const fader = db => ({ at(time) { assert.equal(time, 4); return amplitude(db); } });
+  player.current = { segment, faders: new Map([["bus", fader(-5)], ["lead", fader(-8)]]),
+    stateFaders: new Map([["lead", fader(-4)]]), clipGains: new Map() };
+  const levels = player.originalLevels(segment);
+  near(levels.lead, -26, "shared gain and both track faders");
+  near(levels.backing, -20, "quiet layer retains the shared gain");
 });

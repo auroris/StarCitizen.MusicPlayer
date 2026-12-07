@@ -28,6 +28,12 @@ export function mixSettings(draft, custom, solos) {
     : {};
 }
 
+export function setMixMode(draft, custom, originalLevels) {
+  if (custom && !draft.custom && !draft.hasCustomMix) draft.levels = originalLevels();
+  if (custom || draft.custom) draft.hasCustomMix = true;
+  draft.custom = custom;
+}
+
 export function setLevel(draft, id, value) {
   if (id === null) draft.master = value ?? 0;
   else if (value === undefined) delete draft.levels[id];
@@ -62,6 +68,7 @@ export function resetDraft(draft) {
   draft.mutes = [];
   draft.master = 0;
   draft.custom = false;
+  delete draft.hasCustomMix;
   delete draft.sourceTracks;
 }
 

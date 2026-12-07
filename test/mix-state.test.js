@@ -4,6 +4,8 @@ import {
   isMixDirty,
   reassignLayer,
   setLevel,
+  setMixMode,
+  resetDraft,
   setTake,
   toggleMute,
   toggleSolo,
@@ -77,4 +79,20 @@ test("clearing a level override removes it from the draft so the mix is no longe
   setLevel(draft, null, undefined);
   assert.equal(draft.master, 0);
   assert.equal(isMixDirty(draft, null), false);
+});
+
+test("first Custom edit inherits other levels and returning to Custom restores the draft", () => {
+  const draft = {};
+  resetDraft(draft);
+  const original = () => ({ lead: -3, backing: -18 });
+  setMixMode(draft, true, original);
+  assert.deepEqual(draft.levels, original());
+  setLevel(draft, "lead", -7);
+  setMixMode(draft, false, original);
+  setMixMode(draft, true, () => assert.fail("existing mix must survive a mode switch"));
+  assert.deepEqual(draft.levels, { lead: -7, backing: -18 });
+  resetDraft(draft);
+  setMixMode(draft, true, () => ({ lead: -4, backing: -12 }));
+  setLevel(draft, "lead", 0);
+  assert.deepEqual(draft.levels, { lead: 0, backing: -12 });
 });

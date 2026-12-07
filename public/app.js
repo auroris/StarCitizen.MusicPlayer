@@ -27,6 +27,7 @@ import { renderTimeline } from "./parts-view.js";
 import {
   availableTakes,
   mixSettings,
+  setMixMode,
   setLevel,
   toggleMute,
   toggleSolo,
@@ -234,8 +235,9 @@ function currentMix() {
   return mixSettings(selection.draft, selection.draft.custom, solos);
 }
 
-function applyMix(mode = true) {
-  selection.draft.custom = mode;
+function applyMix(mode = true, edit) {
+  setMixMode(selection.draft, mode, () => player.originalLevels(selection.segment));
+  edit?.();
   const next = takes(),
     changed = JSON.stringify(next) !== JSON.stringify(selection.variants);
   selection.setVariants(next);
@@ -290,8 +292,7 @@ function strip(label, track, id) {
           render();
         },
     onLevel: (v) => {
-      setLevel(selection.draft, id, v);
-      applyMix();
+      applyMix(true, () => setLevel(selection.draft, id, v));
       syncMode();
       refreshLayerLevels();
     },
