@@ -1173,8 +1173,11 @@ export class MusicSession {
     const es = this.entries,
       t = this.displayTime();
     if (!es.length) return { index: -1, seconds: 0 };
+    // An entry takes over when it is first heard: with its lead-in, but not
+    // from an origin a "same time" entry puts back where its source began.
+    const heard = (e) => Math.min(Math.max(e.origin, this.record.voice(e.voice)?.start ?? e.origin), e.enteredAt);
     let i = 0;
-    while (i + 1 < es.length && Math.min(es[i + 1].origin, es[i + 1].enteredAt) <= t) i++;
+    while (i + 1 < es.length && heard(es[i + 1]) <= t) i++;
     return { index: i, seconds: this.record.secondsAt(es[i], t) };
   }
   shortlist(index, segmentId) {
