@@ -276,12 +276,14 @@ export class MusicSession {
     const e = this.entries[index];
     if (!e || !e.options.some((o) => o.id === id)) return;
     const current = this.phase === "setup" ? -1 : this.at().index;
+    const resume = this.phase === "stopped" && this.finished?.index === index && index === current;
+    const hold = when === "last" && e.choices.has(id) && index === current && this.phase !== "stopped" && !this.finishing;
+    if (!resume && !hold && e.picked && e.pick === id && this.schedule.held?.kind !== "pick") return;
     if (!again) this.checkpoint();
-    if (when === "last" && e.choices.has(id) && index === current && this.phase !== "stopped" && !this.finishing)
+    if (hold)
       return this.holdPick(index, id) ? undefined : this.pick(index, id, "soon", true);
-    if (e.picked && e.pick === id && this.schedule.held?.kind !== "pick") return;
     this.schedule.release();
-    if (this.phase === "stopped" && this.finished?.index === index && index === current) return this.resume(e, id);
+    if (resume) return this.resume(e, id);
     if (this.finishing?.index === index && id !== FINISH) playback.unfinish(this);
     // The entry must exist where the pick is logged.
     const T = Math.max(index === current ? this.timeline.time : this.entryTime(e, 0), e.enteredAt + 1),
@@ -313,7 +315,7 @@ export class MusicSession {
     if (this.transitioning) return;
     const f = this.finished;
     const gen = ++this.transportGen;
-    this.transitioning = true;
+    this.transitioning = "starting";
     try {
       await (this.active ? this.host.resume() : this.host.activate());
       if (gen !== this.transportGen || this.finished !== f) return;

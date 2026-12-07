@@ -6,7 +6,7 @@ export function segmented(label, options, pick) {
   group.setAttribute("aria-label", label);
   const buttons = options.map(([id, text, hint]) => {
     const b = button(text, () => pick(id), "seg-btn");
-    b.title = hint;
+    if (hint) b.title = hint;
     group.append(b);
     return [id, b];
   });

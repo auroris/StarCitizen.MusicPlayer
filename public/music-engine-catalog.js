@@ -85,6 +85,7 @@ export function glideCrossing(g, level) {
     hi = g.end;
   while (hi - lo > 1) {
     const mid = lo + Math.floor((hi - lo) / 2);
+    if (mid === lo || mid === hi) break;
     if (above(mid) === side) lo = mid;
     else hi = mid;
   }

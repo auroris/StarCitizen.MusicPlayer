@@ -30,11 +30,16 @@ async function stagingDir() {
   }
 }
 
-async function prepare() {
+export async function installedDecoder() {
   for (const base of [localCache, fallbackCache]) {
     const candidate = path.join(base, "vgm-wasm-r2168");
     if (await hasDecoder(candidate)) return candidate;
   }
+}
+
+async function prepare() {
+  const installed = await installedDecoder();
+  if (installed) return installed;
   const response = await fetch(
     "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-wasm.zip",
     { signal: AbortSignal.timeout(60000) },

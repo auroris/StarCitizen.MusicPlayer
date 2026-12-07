@@ -64,6 +64,7 @@ export function snapshot(s) {
   const activeConditions = conditions(roots, s.nodes, sync, s.settings);
   return {
     phase: s.phase,
+    starting: s.transitioning === "starting" || (s.phase === "playing" && s.stalled),
     startEvents: s.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
     startEvent: s.startEvent,
     inputTiming: s.inputWhen,

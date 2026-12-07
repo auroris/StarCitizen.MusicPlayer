@@ -22,7 +22,7 @@ export function parameterSlider(parameter, change) {
     const surface = input.ownerDocument?.defaultView ?? input;
     surface.addEventListener("pointerup", release, options);
     surface.addEventListener("pointercancel", release, options);
-    surface.addEventListener("blur", release, options);
+    surface.addEventListener("blur", release, { signal: drag.signal });
   });
   input.addEventListener("change", () => { if (!drag) release(); });
   function show(number) {

@@ -27,6 +27,7 @@ import { savedMixes, storeMix, deleteMix } from "./variations.js";
 import { download, openDownload } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
+import { hostSync } from "./music-session-sync.js";
 import { followSwitches, parameterValue, syncAt, withParameterGlides } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
 import { matchingCues } from "./other-cues.js";
@@ -505,7 +506,7 @@ function strip(label, track, id) {
       syncMode();
       refreshLayerLevels();
     },
-    onLevelCommit: refreshMixBar,
+    onLevelCommit: draft.custom ? refreshMixBar : render,
     onMute: () => {
       toggleMute(draft, id);
       applyMix();
@@ -674,6 +675,7 @@ function downloadSelection() {
     : null;
   const rawPath = draft.custom ? null : selected.audio || part?.audio;
   if (!rawPath && !segment) return status("Select a variation with audio to download.");
+  const exportTime = player.ctx?.currentTime ?? 0;
   openDownload({
     name:
       records.find((r) => r.id === loadedId)?.name ||
@@ -689,7 +691,7 @@ function downloadSelection() {
     variants: { ...variants },
     mix: structuredClone(currentMix()),
     settings: player.settings,
-    sync: structuredClone(player.sync),
+    sync: structuredClone(hostSync(player.sync, -exportTime)),
     prepared:
       player.last?.key === JSON.stringify([segment?.id, variants])
         ? player.last.prepared
@@ -706,6 +708,7 @@ function seekTo(seconds) {
   cursor
     .seek(seconds, player.current || busy, play)
     ?.catch((e) => status(e.message));
+  libraryTransport?.update(seconds, (segment?.durationMs || 0) / 1000);
   updatePlayheads(seconds);
   refreshLayerLevels();
 }

@@ -383,9 +383,10 @@ export class Player {
           continue;
         }
         const from = syncAt(before, now);
-        if (state) {
+        const wasGliding = this.glidePath(id, before, now);
+        if (state || wasGliding) {
           const db = parameterDb(id, this.nodes, next, this.settings);
-          if (db !== parameterDb(id, this.nodes, from, this.settings))
+          if (wasGliding || db !== parameterDb(id, this.nodes, from, this.settings))
             fader.set(amplitude(db), now, now, 0.05);
         } else move(fader, syncChange(id, this.nodes, from, next, this.settings));
       }
@@ -442,7 +443,9 @@ export class Player {
         if (state) state.set(custom ? 1 : amplitude(groupDb(id, this.nodes, this.sync)), this.ctx.currentTime);
         const db = state ? parameterDb : syncDb;
         const gain = custom ? 1 : amplitude(db(id, this.nodes, syncAt(this.sync, this.ctx.currentTime), this.settings));
-        fader.set(gain, this.ctx.currentTime);
+        const path = !custom && this.glidePath(id, this.sync, this.ctx.currentTime);
+        if (path) fader.follow(path, this.ctx.currentTime);
+        else fader.set(gain, this.ctx.currentTime);
       }
     }
     voice.volume.gain.value = amplitude(settings.master ?? 0);

@@ -620,6 +620,23 @@ button:disabled {
   font-size: 12px;
 }
 
+.play-btn.is-loading::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.4em;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: playback-spin 0.8s linear infinite;
+}
+
+@keyframes playback-spin {
+  to { transform: rotate(1turn); }
+}
+
 .seek-slider {
   flex: 1;
   min-width: 80px;

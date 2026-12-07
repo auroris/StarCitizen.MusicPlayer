@@ -483,10 +483,10 @@ export function createLiveView(handlers) {
     }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
     if (ev.code === "Space") {
-      if (ev.target?.tagName === "BUTTON") return;
+      if (["BUTTON", "INPUT", "SUMMARY"].includes(ev.target?.tagName)) return;
       ev.preventDefault();
       const action = playAction(snap.phase);
-      handlers[action.handler]();
+      if (!snap.starting) handlers[action.handler]();
       return;
     }
     const index = currentIndex(snap.entries);
@@ -510,9 +510,11 @@ export function createLiveView(handlers) {
     for (const phase of ["setup", "playing", "paused", "stopped"])
       toggle(root, "is-" + phase, s.phase === phase);
     const action = playAction(s.phase);
-    setText(play, action.text);
-    play.title = action.title;
-    stop.disabled = s.phase === "setup" || s.phase === "stopped";
+    toggle(play, "is-loading", !!s.starting);
+    setText(play, s.starting ? "Loading" : action.text);
+    play.title = s.starting ? "Starting playback" : action.title;
+    play.disabled = !!s.starting;
+    stop.disabled = !s.starting && (s.phase === "setup" || s.phase === "stopped");
     reset.disabled = !s.entries.length;
     undo.disabled = !s.canUndo;
     redo.disabled = !s.canRedo;

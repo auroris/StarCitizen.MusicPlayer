@@ -37,6 +37,7 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
     commitLevel(0);
   };
   const resetToBase = () => {
+    if (!resettable) return;
     if (onReset) {
       slider.value = base;
       value.textContent = formatDb(base) + " dB";

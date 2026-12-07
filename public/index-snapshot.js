@@ -30,10 +30,18 @@ export async function encodeSnapshot(data) {
 }
 
 export async function readSnapshot(file) {
-  const text = file.name.toLowerCase().endsWith(".gz")
-    ? await new Response(file.stream().pipeThrough(new DecompressionStream("gzip"))).text()
-    : await file.text();
-  return parseSnapshot(text);
+  const [first, second] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  let stream = file.stream();
+  if (first === 0x1f && second === 0x8b) stream = stream.pipeThrough(new DecompressionStream("gzip"));
+  let bytes = 0;
+  const limited = stream.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > 128 * 1024 * 1024) throw Error("Music index exceeds 128 MiB.");
+      controller.enqueue(chunk);
+    },
+  }));
+  return parseSnapshot(await new Response(limited).text());
 }
 
 export function parseSnapshot(text) {

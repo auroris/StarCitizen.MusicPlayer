@@ -577,7 +577,7 @@ export class MusicEngine {
       glides = this.state.glides,
       changes = [];
     for (const [type, key] of [["group", "groups"], ["parameter", "parameters"]])
-      for (const id of new Set([...Object.keys(before[key]), ...Object.keys(next[key])]))
+      for (const id of new Set([...Object.keys(before[key]), ...Object.keys(next[key]), ...(type === "parameter" ? Object.keys(how) : [])]))
         if (before[key][id] !== next[key][id] || (type === "parameter" && glides[id] && Object.hasOwn(how, id))) {
           const change = { type, id, before: before[key][id] ?? null, after: next[key][id] ?? null };
           if (type === "parameter") {

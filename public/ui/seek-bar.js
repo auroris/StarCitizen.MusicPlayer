@@ -14,6 +14,7 @@ export function seekBar(label, onSeek) {
   let dragging = false;
   const release = () => { dragging = false; };
   input.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
     input.setPointerCapture?.(event.pointerId);
     dragging = true;
   });

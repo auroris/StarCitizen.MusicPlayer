@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { snapshot, parseSnapshot, snapshotCues, libraryDiff, identityKey } from "../public/index-snapshot.js";
+import { snapshot, encodeSnapshot, readSnapshot, parseSnapshot, snapshotCues, libraryDiff, identityKey } from "../public/index-snapshot.js";
 
 function fixture(folder = "LIVE") {
   const source = { channel: "LIVE", key: JSON.stringify([5, folder, "build-id", 4096, "a".repeat(64)]) };
@@ -22,6 +22,12 @@ test("music index round trip retains the catalog and portable archive identity",
   assert.throws(() => parseSnapshot(JSON.stringify(older)), /offsets/);
   older.version++;
   assert.throws(() => parseSnapshot(JSON.stringify(older)), /unsupported/);
+});
+
+test("index imports recognize gzip by content and accept nameless blobs", async () => {
+  const data = fixture();
+  assert.deepEqual(await readSnapshot(await encodeSnapshot(data)), data);
+  assert.deepEqual(await readSnapshot(new Blob([JSON.stringify(data)])), data);
 });
 
 test("comparison uses cue and recording IDs across renames and shared clips", () => {

@@ -201,6 +201,11 @@ test("a failed load plays silently, notes once, and later ticks keep working", a
   sync([bad, good], 1.1);
   assert.deepEqual(player.voices.map((v) => v.id), ["a1"]);
   assert.equal(notes.length, 1);
+  host.halt();
+  assert.equal(host.ready(bad), false);
+  host.segments.get("a2").broken = false;
+  sync([bad], 0);
+  assert.equal(player.voices.at(-1).id, "a2");
 });
 
 test("a voice that cannot be scheduled is noted once and the others still play", async () => {
@@ -386,7 +391,7 @@ test("a gliding parameter moves a volume curve along the glide; a voice starting
   player.buffers = buffers();
   const { made, Recorder } = renderer();
   const b = rec({ id: "b", segment: "b1", takes: {}, origin: S(1), start: S(1), stopAt: S(9), endAt: S(9), sync: { groups: {}, parameters: {} } }),
-    late = rec({ id: "late", segment: "b1", takes: {}, origin: S(2.5), start: S(2.5), stopAt: S(9), endAt: S(9) });
+    late = rec({ id: "late", segment: "b1", takes: {}, origin: S(2.5), start: S(2.5), entryAt: S(2.5), sync: { groups: {}, parameters: { P: 100 } }, stopAt: S(9), endAt: S(9) });
   const glide = { from: 0, to: 100, start: S(2), end: S(3), curve: "Linear" };
   const changes = [{ at: S(2), sync: { groups: {}, parameters: { P: 100 }, glides: { P: glide } } }];
   await host.render({ voices: [b, late], syncChanges: changes, initialSync: {}, Context: FakeOfflineContext, Renderer: Recorder });

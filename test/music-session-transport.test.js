@@ -156,6 +156,19 @@ test("Finish plays a looping piece's outro out and stops", async () => {
   assert.equal(c.entries.length, 1);
 });
 
+test("repeating Finish during playback preserves undo, then replays the finished piece", async () => {
+  const { c, host, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  const undoCount = c.undos.length;
+  c.choose(0, "finish");
+  assert.equal(c.undos.length, undoCount);
+  run(10.3);
+  await c.choose(0, "finish");
+  assert.equal(c.phase, "playing");
+  near(voicesOf(host, "g1").at(-1).offset, 0, "from the start");
+});
+
 test("after a finish, Continue goes on from the exit cue and another option applies there", async () => {
   const { c, host, run } = await setup(null, loopWorld());
   run(1);
@@ -364,6 +377,7 @@ test("saved logs restore picks and records, replay from a selected entry, and ba
     [JSON.stringify({ ...file, head: 1 }), /Invalid or incompatible/],
     [JSON.stringify({ ...file, marks: [{ at: 0, entry: 7, id: "continue" }] }), /Invalid or incompatible/],
     [JSON.stringify({ ...file, commands: [...file.commands, { type: "defer", root: "MUSIC", until: 1, at: file.head }] }), /Invalid or incompatible/],
+    [JSON.stringify({ ...file, commands: [...file.commands, { type: "resetParameter", parameter: "P", transitionMs: 1e16, at: file.head }] }), /Invalid or incompatible/],
     ["x".repeat(32 * 1024 * 1024 + 1), /too large/],
   ]) {
     const entries = restored.c.entries;
@@ -500,4 +514,38 @@ test("a saved startup can enter a piece before its audio starts", async () => {
   assert.deepEqual(c.handoff, log.handoff);
   log.handoff.at = log.head + 1;
   assert.throws(() => c.loadLog(JSON.stringify(log)), /Invalid/);
+});
+
+test("the transport shows loading through activation and the first audio wait", async () => {
+  const { c, host } = await setup();
+  c.reset();
+  let activate;
+  host.activate = () => new Promise(resolve => { activate = resolve; });
+  const cancelled = c.begin();
+  assert.equal(c.snapshot().starting, true);
+  c.stop();
+  activate();
+  await cancelled;
+  assert.equal(c.phase, "setup");
+  assert.equal(c.snapshot().starting, false);
+
+  const started = c.begin();
+  host.ready = () => false;
+  activate();
+  await started;
+  assert.equal(c.snapshot().starting, true);
+  host.ready = () => true;
+  c.tick();
+  assert.equal(c.snapshot().starting, false);
+  await c.pause();
+  const resumed = c.playPause();
+  assert.equal(c.snapshot().starting, true);
+  await resumed;
+  assert.equal(c.snapshot().starting, false);
+  assert.equal(c.phase, "playing");
+
+  c.reset();
+  host.activate = async () => { throw Error("activation failed"); };
+  await assert.rejects(c.begin(), /activation failed/);
+  assert.equal(c.snapshot().starting, false);
 });

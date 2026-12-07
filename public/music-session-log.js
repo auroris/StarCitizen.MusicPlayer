@@ -84,7 +84,7 @@ export function readLog(text, s) {
     Object.keys(c).every((k) => meta.includes(k) || keys[c.type].includes(k)) &&
     time(c.at) &&
     commands[c.type](c) &&
-    opt(c.transitionMs, v => finite(v) && v >= 0) && opt(c.curve, string) && opt(c.bypass, bool) &&
+    opt(c.transitionMs, v => finite(v) && v >= 0 && v <= MAX_TIME / RATE * 1000) && opt(c.curve, string) && opt(c.bypass, bool) &&
     opt(c.by, (b) => ["start", "keep", "input", "pick", "game"].includes(b)) &&
     opt(c.input, (v) => every(v, string)) &&
     opt(c.gesture, count) &&

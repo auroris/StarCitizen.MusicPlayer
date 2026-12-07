@@ -240,6 +240,7 @@ export class MusicHost {
     for (const id of [...this.sounding.keys()]) this.release(id);
     this.played.clear();
     this.broken.clear();
+    for (const [key, load] of this.loads) if (load.failed) this.loads.delete(key);
   }
 
   // ── The mix ────────────────────────────────────────────────────────────
@@ -410,7 +411,9 @@ export class MusicHost {
             );
           }
         }
-        r.sync = v.start < v.entryAt ? running : v.sync ? timedGlides(v.sync, at) : running;
+        r.sync = v.sync && v.start >= v.entryAt
+          ? { ...v.sync, glides: running.glides }
+          : running;
         const voice = r.schedule(prepared.get(key), at(v.start), toSeconds(v.offset), 0, {});
         r.sync = running;
         automate(

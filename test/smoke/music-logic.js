@@ -372,8 +372,15 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     e = await cur();
     await page.click(() => __smoke.row().querySelector(".live-more"));
     await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-when input")].find((i) => i.value === "last"));
-    if (!(await look(() => __smoke.ways().querySelector(".where-next-keep input").checked)))
-      await page.click(() => __smoke.ways().querySelector(".where-next-keep input"));
+    const checked = await look(() => {
+      const keep = __smoke.ways().querySelector(".where-next-keep input");
+      keep.focus();
+      return keep.checked;
+    });
+    await page.key(" ");
+    ok("Space toggles Keep open while it has focus",
+      await look(() => __smoke.ways().querySelector(".where-next-keep input").checked) !== checked);
+    if (checked) await page.key(" ");
     const rows = await look(() => __smoke.rows());
     const pool = rows.filter((r) => r.option && !r.option.elsewhere && !picked.has(r.id));
     const row = pool.find((r) => r.option.sync && r.option.sync !== "at the exit cue") ?? pool[0] ?? rows.find((r) => !picked.has(r.id));
@@ -579,6 +586,14 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       }
     }
     if (!chosen) return ok("A combat piece in the Library offers Play in Music Logic", false, candidates.length + " candidates");
+    if (!await look(() => !!document.querySelector("#detail .lane")))
+      await page.click(() => document.querySelector("#detail .timeline-toggle"));
+    await page.click(() => document.querySelector("#detail .lane"));
+    ok("Seeking the paused Library timeline updates the transport", await look(() => {
+      const seek = document.querySelector("#seek");
+      return Math.abs(seek.valueAsNumber / Number(seek.max) - 0.5) < 0.02 &&
+        seek.parentElement.querySelector(".time").textContent.split(" / ")[0] !== "0:00";
+    }));
     const name = await look(() => document.querySelector("#detail h2")?.textContent ?? "");
     await measure("begin() from the Library (Play in Music Logic)", async () => {
       await page.click(() => __smoke.button("Play in Music Logic"));

@@ -703,6 +703,15 @@ test("a game parameter moved over a transition time changes its switches as it c
   assert.equal(planAt(a), S(1.7));
 });
 
+test("bypassing an active reset reaches the default immediately", () => {
+  const s = setup(driven());
+  s.cmd({ type: "setParameter", parameter: "P", value: 100, bypass: true });
+  s.cmd({ type: "resetParameter", parameter: "P", transitionMs: 1000 });
+  assert.ok(s.e.gameSync().glides.P);
+  s.cmd({ type: "resetParameter", parameter: "P", bypass: true });
+  assert.equal(s.e.gameSync().glides, undefined);
+});
+
 test("a game parameter moves by its authored slew rate or filtering unless bypassed", () => {
   const slew = setup(driven({ type: "SlewRate", up: 100, down: 100 }));
   slew.run(1.2);

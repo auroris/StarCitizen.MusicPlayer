@@ -21,6 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { installedDecoder } from "../../extractor/decoder.js";
 import { musicLogic } from "./music-logic.js";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -102,9 +103,8 @@ function electronBinary() {
 
 // Without it the app would go and download the decoder itself (see
 // extractor/decoder.js); a smoke test should not.
-function checkDecoder() {
-  const wasm = path.join("vgm-wasm-r2168", "vgmstream-cli.wasm");
-  if (![path.join(ROOT, ".extract-tools"), path.join(os.tmpdir(), "star-citizen-music-player-tools")].some((d) => existsSync(path.join(d, wasm))))
+async function checkDecoder() {
+  if (!await installedDecoder())
     throw new Skip("The audio decoder is not installed (run npm ci).");
 }
 
@@ -406,7 +406,7 @@ async function main() {
   if (!flag("--keep")) process.once("SIGINT", interrupt);
   try {
     electronBinary();
-    checkDecoder();
+    await checkDecoder();
     const from = profileSource();
     profile = { from, dir: await fs.mkdtemp(path.join(os.tmpdir(), "scmusic-smoke-")) };
     await fillProfile(profile);

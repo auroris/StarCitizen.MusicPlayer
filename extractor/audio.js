@@ -8,14 +8,15 @@ export async function audioWorker(onExit, { lazyDecoder = false } = {}) {
   let next = 0,
     failure;
   function fail(error) {
-    failure ??= error;
+    if (failure) return;
+    failure = error;
+    onExit?.();
     for (const { reject } of requests.values()) reject(failure);
     requests.clear();
   }
   worker.on("error", fail);
   worker.on("exit", (code) => {
     fail(Error("Audio worker exited (" + code + ")"));
-    onExit?.();
   });
   worker.on("message", ({ id, wav, error }) => {
     const request = requests.get(id);

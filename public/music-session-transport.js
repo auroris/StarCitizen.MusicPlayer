@@ -28,7 +28,7 @@ export async function begin(s, start) {
     s.library = { segmentId: start.segmentId, sync: copySync(start.sync) };
   }
   if (s.phase !== "setup" || !s.startEvent || s.transitioning) return;
-  s.transitioning = true;
+  s.transitioning = "starting";
   const gen = ++s.transportGen;
   try {
     await s.host.activate();
@@ -95,7 +95,7 @@ export async function playPause(s) {
   if (s.phase === "playing") return pause(s);
   if (s.transitioning) return;
   const from = s.phase;
-  s.transitioning = true;
+  s.transitioning = "starting";
   const gen = ++s.transportGen;
   try {
     if (from === "paused" && s.active) await s.host.resume();
@@ -142,7 +142,13 @@ export async function pause(s) {
 // Stops at the start of the entry playing; play starts it again.
 export function stop(s) {
   endAudition(s);
-  if (s.phase === "setup") return;
+  if (s.phase === "setup") {
+    if (s.transitioning) {
+      s.transportGen++;
+      s.transitioning = false;
+    }
+    return;
+  }
   s.transportGen++;
   s.transitioning = false;
   const at = s.parked ?? s.at(),

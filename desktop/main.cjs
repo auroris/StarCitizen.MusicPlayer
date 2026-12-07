@@ -114,11 +114,14 @@ app.whenReady().then(async () => {
       await fs.access(target);
       const resource = await net.fetch(pathToFileURL(target).href);
       const headers = new Headers(resource.headers);
+      const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm" };
+      headers.set("Content-Type", mime[path.extname(file)]);
       headers.set("Content-Security-Policy", file === "encode-worker.js"
         ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
         : "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
       return new Response(resource.body, { status: resource.status, headers });
     } catch (e) {
+      if (e instanceof URIError) return new Response(null, { status: 400 });
       if (e.code === "ENOENT" || e.code === "ENOTDIR")
         return new Response(null, { status: 404 });
       console.error(e);

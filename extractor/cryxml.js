@@ -3,6 +3,7 @@ export function isCryXml(bytes) {
 }
 
 export function readCryXml(bytes) {
+  if (bytes.length < 44) throw Error("Invalid CryXML header");
   const nodes = bytes.readUInt32LE(12),
     attrs = bytes.readUInt32LE(20),
     children = bytes.readUInt32LE(28),

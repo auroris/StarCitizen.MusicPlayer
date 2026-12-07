@@ -14,9 +14,10 @@ test("seek bars preview independently and commit only on native change", () =>
     const second = seekBar("Second", () => assert.fail("unexpected seek"));
     const root = document.createElement("div");
     root.append(first.input, first.time, second.input, second.time);
-    first.update(2, 60);
+    first.input.dispatch("pointerdown", { button: 2 });
+    assert.equal(first.update(2, 60), true);
     second.update(3, 90);
-    first.input.dispatch("pointerdown");
+    first.input.dispatch("pointerdown", { button: 0 });
     first.input.value = "17";
     first.input.oninput();
     first.update(4, 62);
@@ -27,7 +28,7 @@ test("seek bars preview independently and commit only on native change", () =>
     first.input.dispatch("pointerup");
     first.input.onchange();
     for (const event of ["pointercancel", "blur", "lostpointercapture"]) {
-      first.input.dispatch("pointerdown");
+      first.input.dispatch("pointerdown", { button: 0 });
       first.input.dispatch(event);
       assert.equal(first.update(4, 62), true);
       assert.equal(first.time.textContent, "0:04 / 1:02");

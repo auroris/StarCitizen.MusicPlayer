@@ -235,7 +235,7 @@ export function createOptionsWindow(handlers) {
       main.append(el("strong", o.music || o.label), el("span", needsLabel(o) || o.label, "where-next-needs"), meta);
       b.append(main);
     }
-    b.title = o.label + (o.detail ? " — " + o.detail : "");
+    if (quick) b.title = o.label + (o.detail ? " — " + o.detail : "");
     b.onclick = () => {
       point(null);
       // Continue and Finish act on the piece as it is; only a change waits.

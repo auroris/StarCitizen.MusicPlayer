@@ -52,8 +52,8 @@ class FakeNode {
   addEventListener(type, fn) {
     (this.listeners[type] ??= []).push(fn);
   }
-  dispatch(type) {
-    for (const fn of this.listeners[type] ?? []) fn();
+  dispatch(type, event = {}) {
+    for (const fn of this.listeners[type] ?? []) fn(event);
   }
   insertBefore(node, ref) {
     node.remove();

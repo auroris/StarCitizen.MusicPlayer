@@ -562,6 +562,23 @@ test("a parameter glide runs through a pending bar change and can be cancelled i
   near(state.at(7), 10 ** (-6 / 20));
 });
 
+test("returning to Original resumes a glide and a new flat target cancels it", () => {
+  const player = new Player({}, nodes);
+  player.settings = settings;
+  player.ctx = { currentTime: 1.5 };
+  const sync = { groups: {}, parameters: { danger: 100 } };
+  player.sync = { ...sync, glides: { danger: { from: 0, to: 100, start: 0.5, end: 4.5, curve: "Linear" } } };
+  const param = { cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} };
+  const parameter = new Fader(param, 1);
+  const voice = { custom: true, layers: new Map(), volume: { gain: {} }, segment: {},
+    start: 0, offset: 0, faders: new Map([["layer", parameter]]) };
+  player.voices.add(voice);
+  player.mix({}, voice);
+  near(parameter.at(2.5), 0.5);
+  player.gameSync({ ...sync, parameters: { danger: 25 } });
+  near(parameter.at(4.5), 0.25);
+});
+
 test("missing state transition times and unrelated state changes leave valid parameter timing", () => {
   const before = { groups: { intensity: "unused" } };
   assert.equal(syncChange("layer", nodes, before, { groups: { intensity: "fight" } },

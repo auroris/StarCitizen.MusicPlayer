@@ -34,6 +34,10 @@ test("XML dispatch preserves attributes, text and child order in both formats", 
     assert.equal(serialize(xml(bytes)), document);
 });
 
+test("CryXML reports an incomplete header", () => {
+  assert.throws(() => readCryXml(fixture().subarray(0, 43)), /Invalid CryXML header/);
+});
+
 test("CryXML rejects tables extending beyond the document", () => {
   assert.throws(() => readCryXml(fixture().subarray(0, -1)), /Invalid CryXML table bounds/);
 });
