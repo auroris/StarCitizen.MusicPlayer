@@ -148,6 +148,7 @@ test("Finish plays a looping piece's outro out and stops", async () => {
   const s = c.snapshot();
   assert.equal(s.phase, "stopped");
   near(s.entries[0].position, 10, "at its end");
+  assert.ok(!s.entries[0].history.some(line => /^(Fade out over|Stop playback)/.test(line.text)));
   assert.equal(c.finishedAt, 0);
   assert.ok(host.voices.every((v) => host.ended.includes(v)));
   // Play replays the finished entry, as after any stop.

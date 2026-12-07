@@ -235,6 +235,38 @@ export function buildLibrary(events, segments, nodes, media, names) {
   for (const id of Object.keys(media))
     if (!coveredMedia.has(id) && audible(id))
       add("part:" + id, "Recording " + id, ["part:" + id], []);
+  // A switch can reach whole named cues. Leave their playable choices with
+  // those cues, and use deeper switch labels for any remaining choices.
+  const roots = new Set(entries.keys());
+  for (const entry of [...entries.values()]) {
+    if (nodes[entry.id]?.type !== "CAkMusicSwitchCntr") continue;
+    const claimed = new Set(), visited = new Set();
+    function collect(child) {
+      if (visited.has(child) || child === entry.id) return;
+      visited.add(child);
+      if (roots.has(child)) {
+        for (const id of parts(child)) claimed.add(id);
+      } else {
+        for (const id of nodes[child]?.children ?? []) collect(id);
+      }
+    }
+    for (const child of nodes[entry.id].children ?? []) collect(child);
+    const rootPath = pathLabels(entry.id).join(" · ");
+    const groups = new Map();
+    entry.choices = entry.choices.filter(id => {
+      if (claimed.has(id) || (id !== entry.id && roots.has(id))) return false;
+      const path = pathLabels(id).join(" · ");
+      if (!path || path === rootPath || path === entry.name) return true;
+      if (!groups.has(path)) groups.set(path, []);
+      groups.get(path).push(id);
+      return false;
+    });
+    if (!entry.choices.length) entries.delete(entry.id);
+    for (const [path, choices] of groups) {
+      add("path:" + entry.id + ":" + path, path, choices,
+        new Set([...entry.locations, ...locationsIn(path)]), null, "path");
+    }
+  }
   // Entries that share a short switch path add the routine values that tell
   // them apart, and whatever still collides is numbered.
   const sameName = new Map();

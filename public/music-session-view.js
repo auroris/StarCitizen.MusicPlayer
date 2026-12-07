@@ -15,6 +15,21 @@ import { lastPlan, pickCommand, planOf } from "./music-session-schedule.js";
 const SHOWN = 3 * RATE; // how long the mark of a change just made stays
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
+function playbackHistory(e, rec, t, fade) {
+  const actions = [];
+  const add = (time, text) => {
+    if (time != null && time <= t) actions.push({ at: clamp(sec(time - e.origin), 0, e.duration), text });
+  };
+  const last = rec?.points.at(-1);
+  if (fade != null && fade < rec.stopAt) {
+    const seconds = Number(sec(last[0] - fade).toFixed(3));
+    add(Math.max(fade, rec.start), "Fade out over " + seconds + " s");
+  }
+  const cut = last?.[2] && last[1] === 0 && last[0] === rec.stopAt && rec.stopAt < rec.endAt;
+  add(e.stoppedAt ?? (cut ? rec.stopAt : null), "Stop playback");
+  return actions.length ? [...e.history, ...actions].sort((a, b) => a.at - b.at) : e.history;
+}
+
 export function snapshot(s) {
   const at = s.at(),
     t = s.timeline ? s.displayTime() : 0,
@@ -28,7 +43,9 @@ export function snapshot(s) {
     if (state === "current") position = at.seconds;
     else if (state === "past")
       position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
-    const fade = state === "past" && rec ? fadeStart(rec.points) : null;
+    const natural = e.playedOut || s.finishing?.index === i || s.finished?.index === i;
+    let fade = !natural && rec ? fadeStart(rec.points) : null;
+    if (fade != null && fade === rec.start && rec.fadeOutAt != null) fade = Math.min(fade, rec.fadeOutAt);
     return {
       id: e.id,
       name: e.name,
@@ -39,7 +56,7 @@ export function snapshot(s) {
       position: clamp(position, 0, e.duration),
       state,
       fading: fade != null && t >= fade && t < rec.stopAt,
-      history: e.history,
+      history: natural ? e.history : playbackHistory(e, rec, t, fade),
       layers: state === "current" && playing ? (s.layersOf(e.voice) ?? { total: 0, audible: 0 }) : (e.layers ?? { total: 0, audible: 0 }),
       options: e.options.map((o) => ({ ...o })),
       selected,

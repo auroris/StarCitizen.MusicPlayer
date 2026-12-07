@@ -355,6 +355,15 @@ test("pause freezes playback; stop keeps the log and play restarts the entry", a
   near(voicesOf(host, "a1").at(-1).offset, 3, "plays from the seek");
 });
 
+test("a stop command is recorded on the sounding card", async () => {
+  const { c, run } = await setup();
+  run(2);
+  assert.ok(!c.snapshot().entries[0].history.some(line => line.text === "Stop playback"));
+  c.inject({ type: "stopLane", root: "MUSIC" });
+  run(3);
+  assert.equal(c.snapshot().entries[0].history.filter(line => line.text === "Stop playback").length, 1);
+});
+
 test("the outgoing row follows a grid transition's fade through its scheduled end", async () => {
   const { c, run } = await setup((w) => {
     const r = rule("PB", "NextGrid", { fadeOut: 2000 });
@@ -370,9 +379,13 @@ test("the outgoing row follows a grid transition's fade through its scheduled en
   near(record.stop, source.endPos + 2, "fade ends at offset");
   const row = () => c.snapshot().entries[0];
   assert.equal(row().fading, true);
+  const fadeLines = (entry) => entry.history.filter(line => line.text.startsWith("Fade out over"));
+  assert.deepEqual(fadeLines(row()).map(line => line.text), ["Fade out over 2 s"]);
+  assert.deepEqual(fadeLines(c.snapshot().entries[1]), []);
   near(row().position, 4.45, "outgoing row advances");
   run(7);
   assert.equal(row().fading, false);
+  assert.equal(fadeLines(row()).length, 1);
   near(row().position, record.stop, "outgoing row stops at silence");
 });
 

@@ -166,9 +166,7 @@ test("music reached by setting a switch is named for the switch values that lead
   const library = buildLibrary(events, segments, nodes, media, names);
   assert.deepEqual(Object.fromEntries(library.map((q) => [q.id, q.name])), {
     // What an event plays keeps the event's name, as does a stinger.
-    top: "Global Music",
     sting: "Trigger Victory",
-    nyx: "Nyx System",
     pyro: "Pyro System",
     nyxCalm: "Nyx System · Ambient",
     // Several values of one switch shorten to what they share, and a routine
@@ -182,7 +180,7 @@ test("music reached by setting a switch is named for the switch values that lead
   );
   // Without readable names the event names remain.
   assert.equal(
-    buildLibrary(events, segments, nodes, media).find((q) => q.id === "nyx")
+    buildLibrary(events, segments, nodes, media).find((q) => q.id === "nyxCalm")
       .name,
     "Internal Set State Combat 1",
   );

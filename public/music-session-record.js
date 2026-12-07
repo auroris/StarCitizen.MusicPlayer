@@ -54,7 +54,7 @@ export class Record {
     for (const n of notes) this.note(n, engine);
     const e = this.current();
     if (e && (command || notes.some((n) => n.kind === "gameSyncChanged"))) this.label(e, engine);
-    this.track(engine, at);
+    this.track(engine, at, notes.some(n => n.kind === "laneStopped" && n.root === this.s.musicRoot));
     this.command = null;
   }
   mark(m) {
@@ -216,7 +216,7 @@ export class Record {
   }
   // Voice records follow the engine; a voice that leaves the schedule after
   // it started is final as it was, cut where it left.
-  track(engine, at) {
+  track(engine, at, musicStopped) {
     const seen = new Set();
     for (const v of engine.voices()) {
       if (v.silent) continue;
@@ -228,6 +228,7 @@ export class Record {
       if (seen.has(id)) continue;
       this.voices.delete(id);
       const e = this.owners.get(id);
+      if (musicStopped && e?.voice === id && v.committed && v.start <= at && at < v.stopAt) e.stoppedAt = at;
       if (v.committed && v.start < at) {
         const done = { ...v, stopAt: Math.min(v.stopAt, at) };
         this.done.set(id, done);

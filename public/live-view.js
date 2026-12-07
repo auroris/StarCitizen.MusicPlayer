@@ -416,7 +416,7 @@ export function createLiveView(handlers) {
     r.picked = el("span", "", "live-picked");
     r.options.append(r.quick, r.more, r.picked);
     r.history = el("ul", "", "live-history");
-    r.history.setAttribute("aria-label", "Input changes and decisions");
+    r.history.setAttribute("aria-label", "Input changes, decisions and playback commands");
     node.append(head, seekRow, r.options, r.history);
     return r;
   }

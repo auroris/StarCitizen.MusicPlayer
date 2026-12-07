@@ -6,6 +6,7 @@
 export function createMixPresets({
   store,
   getCues,
+  isSwitchCue = () => false,
   getSelection,
   choose,
   setSegment,
@@ -44,7 +45,15 @@ export function createMixPresets({
   }
 
   async function loadRecords() {
-    records = await store.savedMixes();
+    const saved = await store.savedMixes();
+    const cues = getCues();
+    records = saved.map(record => {
+      if (!isSwitchCue(record.cue)) return record;
+      const original = cues.find(q => q.id === record.cue);
+      if (original?.audio || original?.choices.includes(record.base)) return record;
+      const owner = cues.find(q => q.choices.includes(record.base));
+      return owner ? { ...record, cue: owner.id, cueName: owner.name } : record;
+    });
   }
 
   function saveMixAsNew() {
@@ -62,7 +71,7 @@ export function createMixPresets({
       async save(name) {
         const record = buildRecord(name, null, target, base);
         await store.storeMix(record);
-        records = await store.savedMixes();
+        await loadRecords();
         repair = null;
         loadedId = record.id;
         onBrowse();
@@ -76,7 +85,7 @@ export function createMixPresets({
     const { selected: target, segment: base } = getSelection();
     const updated = buildRecord(record.name, record.id, target, base);
     await store.storeMix(updated);
-    records = await store.savedMixes();
+    await loadRecords();
     const { selected, segment } = getSelection();
     if (selected !== target || segment !== base || loadedId !== record.id) return;
     repair = null;
@@ -98,7 +107,7 @@ export function createMixPresets({
         ),
       async save(name) {
         await store.storeMix({ ...record, name });
-        records = await store.savedMixes();
+        await loadRecords();
         if (repair?.id === record.id) repair = { ...record, name };
         onBrowse();
         onChange();
@@ -109,7 +118,7 @@ export function createMixPresets({
 
   async function deleteSavedMix(record) {
     await store.deleteMix(record.id);
-    records = await store.savedMixes();
+    await loadRecords();
     if (loadedId === record.id) loadedId = "";
     if (repair?.id === record.id) repair = null;
     onBrowse();
@@ -161,7 +170,7 @@ export function createMixPresets({
       base: base.id,
     };
     await store.storeMix(record);
-    records = await store.savedMixes();
+    await loadRecords();
     const { selected, segment } = getSelection();
     if (repair !== r || selected !== target || segment !== base) return;
     repair = null;

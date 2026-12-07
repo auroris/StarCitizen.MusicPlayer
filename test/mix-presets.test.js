@@ -78,6 +78,7 @@ function setup({ playing = false, store = fakeStore() } = {}) {
   const presets = createMixPresets({
     store,
     getCues: () => cues,
+    isSwitchCue: id => id === "global",
     getSelection: () => sel,
     choose(q, variation, options) {
       log.push(["choose", q.id, variation, options]);
@@ -398,4 +399,16 @@ test("clearLoaded and clearRepair reset the loaded mix and the repair", () => {
   assert.notEqual(presets.repair, null);
   presets.clearRepair();
   assert.equal(presets.repair, null);
+});
+
+
+test("a saved Global mix opens its original segment under its new cue", async () => {
+  const { presets, store, sel } = setup();
+  store.rows.set("r1", record({ cue: "global", base: "b1" }));
+  await presets.loadRecords();
+  presets.loadRecord(presets.records[0]);
+  assert.equal(sel.selected.id, "B");
+  assert.equal(sel.segment.id, "b1");
+  assert.equal(sel.draft.levels.t1, -6);
+  assert.equal(store.rows.get("r1").cue, "global");
 });

@@ -195,6 +195,7 @@ const { choose, setSegment } = selection;
 const presets = createMixPresets({
   store: { savedMixes, storeMix, deleteMix },
   getCues: () => cues,
+  isSwitchCue: id => nodes[id]?.type === "CAkMusicSwitchCntr",
   getSelection: () => selection,
   choose,
   setSegment,
@@ -944,8 +945,8 @@ async function init() {
   if (start)
     baseline = initialSync(start.id, nodes, segments, media, player.settings);
   player.sync = structuredClone(baseline);
-  await presets.loadRecords();
   cues = buildLibrary(cues, segments, nodes, media, gameSync?.names);
+  await presets.loadRecords();
   if (setupComparison) {
     $("#added-only").onchange = browse;
     await setupComparison(older => {
