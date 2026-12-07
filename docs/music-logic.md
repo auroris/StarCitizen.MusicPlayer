@@ -70,6 +70,8 @@ Below each entry’s seek bar are the things the music does with the inputs as t
 
 The window lists every destination the decisions ahead allow. Each row names the music it leads to, the game inputs it would set, whether you have heard that music in this session, and when its transition is heard (`at once`, `at the next bar`, `at the exit cue`, and so on).
 
+If a destination playlist makes a random choice on entry, each eligible audible opening segment has its own row. Picking a row sets the game inputs, including any sliders that drive its switches, and supplies the playlist draws for that segment. The saved log records those draws and the session seed so replay and download rendering follow the same choices.
+
 - **Up to date:** The list is ranked for the game inputs as they stand. Changing an input during a piece, or the game changing one, ranks the ways on again; the one you picked stays listed first.
 - **Order:** Changes that stay inside the current game mode, star system and mission come first, ranked by listening history: unheard destinations, then playlists mixing heard and unheard music, with previously offered choices after fresh ones and distinct playlists before alternate configurations for the same playlist. Changes that leave the current mode, system or mission follow under **Elsewhere in the game**, ranked the same way. A matching music setup event can supply companion settings such as a mission beat; they are listed with the inputs the row sets.
 - **Filter:** With many rows, type part of a piece name, an input or a status (`unheard`) to narrow the list.

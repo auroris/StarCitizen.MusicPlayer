@@ -356,9 +356,9 @@ export class Record {
     }
     const ranked = this.alternatives(sync)
       .flatMap(choice => {
-        const files = s.catalog.fileChoices(segmentId, choice.target);
+        const files = s.catalog.fileChoices(segmentId, choice.target).filter(file => s.catalog.audible(file.segment));
         if (!files.length) return [choice];
-        return files.filter(file => s.catalog.audible(file.segment)).map(file => ({
+        return files.map(file => ({
           ...choice, id: choice.id + "/" + file.segment, file: { ...file, root: s.musicRoot },
         }));
       })

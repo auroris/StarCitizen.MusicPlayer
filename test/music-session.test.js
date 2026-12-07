@@ -26,6 +26,43 @@ test("Where next uses the manual slider route, including a held pick", async () 
   }
 });
 
+test("weighted file picks agree across audition, playback, log replay and download", async () => {
+  const weighted = w => {
+    const random = w.nodes.PR.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
+    random.bIsUsingWeight = "1";
+    random.bIsShuffle = "1";
+    random.wAvoidRepeatCount = "1";
+    random.pPlayList.AkMusicRanSeqPlaylistItem.forEach((child, i) => child.Weight = [0, 1, 7][i]);
+    w.settings.switchGroups = { G: { parameter: "situation", points: [[0, "A"], [10, "R"]] } };
+  };
+  for (const segment of ["r2", "r3"]) {
+    const { c, host, run } = await setup(weighted);
+    run(1);
+    const options = c.entries[0].options.filter(o => o.id.startsWith("G=R/"));
+    assert.deepEqual(options.map(o => o.id).sort(), ["G=R/r2", "G=R/r3"]);
+    const option = "G=R/" + segment;
+    await c.audition(0, option);
+    run(5);
+    assert.ok(voicesOf(host, segment).length);
+    c.pick(0, option, "last");
+    run(45);
+    assert.equal(c.sync.parameters.situation, 10);
+    assert.equal(c.entries[1].segmentId, segment);
+    const sequence = ids(c);
+    assert.ok(sequence.length > 3);
+    const saved = c.saveLog();
+    await c.render();
+    const expected = host.renders.at(-1);
+    const replay = await setup(weighted, { random: () => 0.75 });
+    replay.c.loadLog(saved);
+    assert.deepEqual(ids(replay.c), sequence);
+    for (let i = 0; i < 2; i++) {
+      await replay.c.render();
+      assert.deepEqual(replay.host.renders.at(-1), expected);
+    }
+  }
+});
+
 test("brick choices rank unheard segments, then prior offers, using only preceding entries", async () => {
   const { c, run } = await setup();
   run(1);
@@ -38,7 +75,8 @@ test("brick choices rank unheard segments, then prior offers, using only precedi
   const choices = c.shortlist(1, first.segmentId);
   const order = choices.map((x) => x.id);
   assert.ok(order.indexOf("G=D") < order.indexOf("G=B"));
-  assert.ok(order.indexOf("G=B") < order.indexOf("G=R/r2"));
+  assert.ok(order.indexOf("G=R/r2") < order.indexOf("G=B"));
+  assert.ok(order.indexOf("G=B") < order.indexOf("G=R/r1"));
   assert.ok(order.indexOf("G=R/r2") < order.indexOf("G=C"));
   assert.equal(choices.find((x) => x.id === "G=D").historyLabel, "Unheard music");
   assert.match(choices.find((x) => x.id === "G=B").historyLabel, /Offered before/);

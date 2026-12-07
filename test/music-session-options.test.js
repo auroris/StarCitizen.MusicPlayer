@@ -32,7 +32,7 @@ test("every way on is an option with the music it leads to, the inputs it sets a
   const options = current(c).options;
   assert.deepEqual(options.filter((o) => o.kind === "own").map((o) => o.id), ["continue"]);
   const inputs = options.filter((o) => o.kind === "input");
-  assert.deepEqual(new Set(inputs.map((o) => o.id)), new Set(["G=B", "G=C", "G=D", "G=R", "G=F", "G=K"]));
+  assert.deepEqual(new Set(inputs.map((o) => o.id)), new Set(["G=B", "G=C", "G=D", "G=R/r1", "G=R/r2", "G=R/r3", "G=F", "G=K"]));
   const b = option(c, "G=B");
   assert.deepEqual(b.needs, [{ group: "G", name: "Situation", value: "B", valueName: "Battle" }]);
   assert.equal(b.sync, "at the next bar");
@@ -40,7 +40,7 @@ test("every way on is an option with the music it leads to, the inputs it sets a
   assert.ok(b.music);
   assert.equal(option(c, "G=C").sync, "at the exit cue");
   assert.equal(option(c, "G=D").sync, "at the next custom cue");
-  assert.equal(option(c, "G=R").sync, "at the exit cue", "no rule: the exit cue");
+  assert.equal(option(c, "G=R/r1").sync, "at the exit cue", "no rule: the exit cue");
 });
 
 test("changes that leave the current game mode are listed after those that fit it", async () => {

@@ -19,7 +19,7 @@ test("the preview follows inputs and options and matches the random handoff", as
   assert.equal(preview(), "PB · Part 1", "Continue keeps the inputs as they are");
   c.setCondition("G", "A");
   assert.equal(preview(), "PA · Part 2 of 2");
-  c.choose(0, "G=R");
+  c.choose(0, "G=R/r3");
   const expected = preview();
   assert.match(expected, /^PR · Part /);
   const before = c.saveLog();

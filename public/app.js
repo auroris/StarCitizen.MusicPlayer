@@ -71,7 +71,7 @@ let cues,
   live = null;
 
 // Live view of the catalog bindings init() sets.
-const catalog = {
+const catalogView = {
   get cues() {
     return cues;
   },
@@ -153,8 +153,8 @@ const playback = createLibraryPlayback({
   onStatus: status,
 });
 
-const resolve = (id) => resolveChoice(catalog, id);
-const impliedFor = (id, from) => impliedState(catalog, id, from);
+const resolve = (id) => resolveChoice(catalogView, id);
+const impliedFor = (id, from) => impliedState(catalogView, id, from);
 
 function takes(
   base = selection.segment,
@@ -162,7 +162,7 @@ function takes(
   customTakes = settings?.custom,
 ) {
   return takesFor(
-    catalog,
+    catalogView,
     syncAt(player.sync, player.ctx?.currentTime ?? 0),
     base,
     settings,
@@ -171,7 +171,7 @@ function takes(
 }
 
 const selection = createLibrarySelection({
-  catalog,
+  catalog: catalogView,
   getPlayer: () => player,
   resolve,
   impliedFor,
@@ -338,10 +338,10 @@ function downloadSelection() {
           : ""),
     path: rawPath,
     channels: rawPath ? part?.channels : undefined,
-    selection.segment,
+    segment: selection.segment,
     media,
     nodes,
-    selection.variants: { ...variants },
+    variants: { ...selection.variants },
     mix: structuredClone(currentMix()),
     settings: player.settings,
     sync: structuredClone(hostSync(player.sync, -exportTime)),
@@ -371,14 +371,14 @@ function updatePlayheads(seconds) {
 
 function buildMixBar() {
   return renderMixBar({
-    selection.selected,
-    selection.segment,
-    selection.choices,
-    selection.draft,
-    presets.records,
+    selected: selection.selected,
+    segment: selection.segment,
+    choices: selection.choices,
+    draft: selection.draft,
+    records: presets.records,
     cues,
-    presets.loadedId,
-    selection.unlinkedOpen,
+    loadedId: presets.loadedId,
+    unlinkedOpen: selection.unlinkedOpen,
     onToggleUnlinked: (open) => {
       selection.setUnlinkedOpen(open);
       render();
@@ -416,9 +416,9 @@ function buildDesk() {
 function buildTimeline() {
   return renderTimeline({
     audioAvailable,
-    selection.segment,
+    segment: selection.segment,
     media,
-    selection.variants,
+    variants: selection.variants,
     name: selection.selected.name,
     position: playback.elapsed(),
     open: timelineOpen,
@@ -512,14 +512,14 @@ function render() {
   frag.append(libraryTransport.root);
 
   const varPanel = renderVariationPanel({
-    selection.choices,
-    selection.segment,
+    choices: selection.choices,
+    segment: selection.segment,
     cueId: selection.selected.id,
     resolve,
     nodes,
     media,
-    presets.records,
-    selection.drafts,
+    records: presets.records,
+    drafts: selection.drafts,
     paneOpen,
     paneTab,
     sharedCount: shared.length,
@@ -531,11 +531,11 @@ function render() {
     frag.append(buildMixBar());
     if (varPanel) frag.append(varPanel);
 
-    const presets.repairBanner = renderRepairBanner({
-      selection.segment,
-      selection.draft,
+    const repairBanner = renderRepairBanner({
+      segment: selection.segment,
+      draft: selection.draft,
       media,
-      presets.repair,
+      repair: presets.repair,
       onRebase: presets.rebase,
       onReassign(id, dest) {
         reassignLayer(selection.draft, id, dest);
@@ -550,7 +550,7 @@ function render() {
         status("Cleared missing take — update or save mix to keep.");
       },
     });
-    if (presets.repairBanner) frag.append(presets.repairBanner);
+    if (repairBanner) frag.append(repairBanner);
 
     const gameState = gameSyncView(selection.segment, {
       custom: selection.draft.custom,
@@ -575,18 +575,18 @@ function render() {
   if (versionsPane) {
     if (paneOpen && selection.segment) {
       renderVersionsPane(versionsPane, {
-        selection.choices,
-        selection.segment,
+        choices: selection.choices,
+        segment: selection.segment,
         cueId: selection.selected.id,
         resolve,
         nodes,
         media,
-        presets.records,
-        selection.drafts,
+        records: presets.records,
+        drafts: selection.drafts,
         tab: paneTab,
         shared,
-        selection.sharedQuery,
-        selection.expandedShared,
+        sharedQuery: selection.sharedQuery,
+        expandedShared: selection.expandedShared,
         filter: selection.varFilter,
         onSelectTab: (tab) => {
           if (paneTab === tab) return;
@@ -657,7 +657,7 @@ function updateMediaSession() {
     session.metadata = new MediaMetadata({
       title: selection.selected.name + versionSuffix,
       artist: "Star Citizen",
-      album: [...selected.locations].join(" · ") || "Music Library",
+      album: [...selection.selected.locations].join(" · ") || "Music Library",
     });
   session.playbackState =
     playback.running()
@@ -872,7 +872,7 @@ function setupLive(catalog) {
     const host = new MusicHost({
       player: livePlayer,
       nodes,
-      selection.segments,
+      segments,
       media,
       // Decoded audio kept ready for the options on offer: 1.5 GB where the
       // machine reports plenty of memory, a third of that otherwise.
@@ -885,7 +885,7 @@ function setupLive(catalog) {
     const session = new MusicSession({
       host,
       nodes,
-      selection.segments,
+      segments,
       media,
       events,
       settings: player.settings,
@@ -1060,7 +1060,7 @@ async function init() {
       events: cues,
       media,
       objects: nodes,
-      selection.segments: data,
+      segments: data,
       gameSync,
       channel,
       setupComparison,
@@ -1083,7 +1083,7 @@ async function init() {
     if (manifest.gameSync) gameSync = await get(manifest.gameSync);
   }
   $("#build").textContent = [channel, build].filter(value => value != null && value !== "").join(" / ") + (audioAvailable ? "" : " · Index only");
-  selection.segments = new Map(data.map((s) => [s.id, s]));
+  segments = new Map(data.map((s) => [s.id, s]));
   player = new Player(media, nodes);
   player.settings = gameSync ?? {};
   events = cues;
@@ -1091,14 +1091,14 @@ async function init() {
   // start event and the silent controllers' opening cues set.
   const start = gameSync && startEvents(events, nodes)[0];
   if (start)
-    baseline = initialSync(start.id, nodes, selection.segments, media, player.settings);
+    baseline = initialSync(start.id, nodes, segments, media, player.settings);
   player.sync = structuredClone(baseline);
   await presets.loadRecords();
-  cues = buildLibrary(cues, selection.segments, nodes, media, gameSync?.names);
+  cues = buildLibrary(cues, segments, nodes, media, gameSync?.names);
   if (setupComparison) {
     $("#added-only").onchange = browse;
     await setupComparison(older => {
-      changes = older ? libraryDiff(cues, selection.segments, media, older) : new Map();
+      changes = older ? libraryDiff(cues, segments, media, older) : new Map();
       browse();
     });
   }

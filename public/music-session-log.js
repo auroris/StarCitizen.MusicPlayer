@@ -55,13 +55,16 @@ export function readLog(text, s) {
   const node = (id) => string(id) && Object.hasOwn(s.nodes, id);
   const event = (id) => node(id) && s.nodes[id].type === "CAkEvent";
   const values = (check) => (v) => dictionary(v, (x) => x === null || check(x));
+  const draws = values => every(values, x => finite(x) && x >= 0 && x < 1);
+  const playlistPick = p => object(p) && node(p.root) && node(p.target) && node(p.segment) && node(p.probe)
+    && draws(p.draws) && draws(p.jumpDraws);
   const commands = {
     postEvent: (c) => event(c.event),
     setState: (c) => string(c.group) && (c.value === null || string(c.value)),
     setSwitch: (c) => string(c.group) && (c.value === null || string(c.value)),
     setParameter: (c) => string(c.parameter) && (c.value === null || finite(c.value)),
     resetParameter: (c) => string(c.parameter),
-    setGameSync: (c) => opt(c.groups, values(string)) && opt(c.parameters, values(finite)),
+    setGameSync: (c) => opt(c.groups, values(string)) && opt(c.parameters, values(finite)) && opt(c.playlistPick, playlistPick),
     postTrigger: (c) => string(c.trigger),
     stopLane: (c) => node(c.root),
     stopAll: () => true,
@@ -72,7 +75,7 @@ export function readLog(text, s) {
     setSwitch: ["group", "value"],
     setParameter: ["parameter", "value", "transitionMs", "curve", "bypass"],
     resetParameter: ["parameter", "transitionMs", "curve", "bypass"],
-    setGameSync: ["groups", "parameters"],
+    setGameSync: ["groups", "parameters", "playlistPick"],
     postTrigger: ["trigger"],
     stopLane: ["root", "transitionMs", "curve"],
     stopAll: ["transitionMs", "curve"],

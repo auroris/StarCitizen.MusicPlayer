@@ -496,7 +496,7 @@ export class MusicEngine {
   setGameSync(change, how = {}) {
     const selection = change.playlistPick;
     const lane = selection && this.lane(selection.root);
-    if (lane) lane.playlistPick = selection;
+    if (lane && selection.target !== lane.target) lane.playlistPick = selection;
     const next = nextSync(this.state.sync, change);
     if (!syncChanged(this.state.sync, next, this.state.glides, how)) return;
     this.changeSync(next, { type: "command" }, how);
@@ -551,6 +551,11 @@ export class MusicEngine {
       thresholds: (id) => this.catalog.thresholds(id),
     });
     this.state.sync = next;
+    // A later input can redirect a slider before it reaches its threshold.
+    for (const lane of this.state.lanes) {
+      if (lane.playlistPick && resolve(lane.root, this.nodes, next, this.settings).target !== lane.playlistPick.target)
+        delete lane.playlistPick;
+    }
     this.notify("gameSyncChanged", { changes, source });
     this.refreshTakes();
     this.reresolve();
