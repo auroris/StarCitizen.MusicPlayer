@@ -1,0 +1,34 @@
+// The Library's keyboard shortcuts: which action a keydown means in the
+// Library's current state. The caller gathers the state, preventDefaults the
+// event whenever an action comes back, and carries the action out:
+//   { type: "sidebar" }                      toggle the sidebar (Ctrl/Cmd+B)
+//   { type: "history", step: -1 | 1 }        Alt+Left / Alt+Right
+//   { type: "closePane" }                    Escape with the versions pane open
+//   { type: "stop" | "pause" | "play" }      Space
+//   { type: "variation", step: -1 | 1 }      [ and ]
+// state: { liveMode, dialogOpen, typing, activeTag, paneOpen, canBack,
+// canForward, selected, audioAvailable, hasVariations, looping, auditioning,
+// playing }.
+export function libraryKeyAction(e, state) {
+  // The Library's keys belong to the Library; Music Logic has its own.
+  if (state.liveMode) return null;
+  const { dialogOpen } = state;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !dialogOpen)
+    return { type: "sidebar" };
+  if (e.altKey && e.key === "ArrowLeft" && !dialogOpen && state.canBack)
+    return { type: "history", step: -1 };
+  if (e.altKey && e.key === "ArrowRight" && !dialogOpen && state.canForward)
+    return { type: "history", step: 1 };
+  if (e.key === "Escape" && state.paneOpen && !dialogOpen) return { type: "closePane" };
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || state.typing || dialogOpen)
+    return null;
+  if (e.code === "Space" && state.selected && state.audioAvailable) {
+    // Space belongs to a focused button, summary, track or version row, or slider.
+    if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag)) return null;
+    if (state.looping || state.auditioning) return { type: "stop" };
+    return { type: state.playing ? "pause" : "play" };
+  }
+  if (e.key === "[" && state.hasVariations) return { type: "variation", step: -1 };
+  if (e.key === "]" && state.hasVariations) return { type: "variation", step: 1 };
+  return null;
+}

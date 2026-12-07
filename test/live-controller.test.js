@@ -1,0 +1,228 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { memoryStorage } from "./helpers/memory-storage.js";
+import { createCueLookup, createLiveController } from "../public/live-controller.js";
+
+// Manual timers: run(ms) fires what is due.
+function fakeTimers() {
+  let now = 0,
+    next = 1;
+  const pending = new Map();
+  return {
+    pending,
+    setTimeout(fn, ms) {
+      pending.set(next, { fn, at: now + ms });
+      return next++;
+    },
+    clearTimeout(id) {
+      pending.delete(id);
+    },
+    setInterval(fn, ms) {
+      pending.set(next, { fn, at: now + ms, every: ms });
+      return next++;
+    },
+    run(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...pending].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        const [id, t] = due;
+        now = t.at;
+        if (t.every) t.at += t.every;
+        else pending.delete(id);
+        t.fn();
+      }
+      now = end;
+    },
+  };
+}
+
+const idleSession = () => ({ phase: "stopped", pause: async () => {}, forget() {} });
+
+function setup({ session = idleSession(), restores = false, live = false } = {}) {
+  const log = [];
+  const timers = fakeTimers();
+  const state = { live, session };
+  const autosave = {
+    save: (s) => log.push(["save", s]),
+    restore: (s) => (log.push(["restore", s]), restores),
+  };
+  const ctl = createLiveController({
+    autosave,
+    getSession: () => state.session,
+    refresh: () => log.push(["refresh"]),
+    onStatus: (text) => log.push(["status", text]),
+    isLive: () => state.live,
+    setLive: (on) => {
+      state.live = on;
+      log.push(["live", on]);
+    },
+    showMode: (on) => log.push(["show", on]),
+    stopLibrary: () => log.push(["stopLibrary"]),
+    mount: () => log.push(["mount"]),
+    updateMediaSession: () => log.push(["media"]),
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+    setInterval: timers.setInterval,
+  });
+  return { ctl, log, timers, state };
+}
+
+const saves = (log) => log.filter(([kind]) => kind === "save").length;
+
+test("live act: refreshes at once and saves once, 400 ms after a run of actions", () => {
+  const { ctl, log, timers } = setup();
+  const calls = [];
+  const move = ctl.act((v) => calls.push(v));
+  move(1);
+  timers.run(300);
+  move(2);
+  timers.run(300);
+  move(3);
+  assert.deepEqual(calls, [1, 2, 3]);
+  assert.equal(log.filter(([k]) => k === "refresh").length, 3);
+  assert.equal(saves(log), 0);
+  timers.run(399);
+  assert.equal(saves(log), 0);
+  timers.run(1);
+  assert.equal(saves(log), 1);
+});
+
+test("live act: a thrown error and a rejected promise reach the status line", async () => {
+  const { ctl, log, timers } = setup();
+  ctl.act(() => {
+    throw new Error("boom");
+  })();
+  assert.deepEqual(log.slice(0, 2), [["status", "boom"], ["refresh"]]);
+  log.length = 0;
+  ctl.act(() => Promise.reject(new Error("later")))();
+  assert.deepEqual(log, [["refresh"]]);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(log, [["refresh"], ["status", "later"], ["refresh"]]);
+  timers.run(400);
+  assert.equal(saves(log), 1);
+});
+
+test("live act: a resolved promise refreshes again once it settles", async () => {
+  const { ctl, log } = setup();
+  let resolve;
+  ctl.act(() => new Promise((r) => (resolve = r)))("x");
+  assert.deepEqual(log, [["refresh"]]);
+  resolve();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(log, [["refresh"], ["refresh"]]);
+});
+
+test("live autosave: every 5 s while playing, and keep() only with a session", () => {
+  const { ctl, log, timers, state } = setup();
+  timers.run(5000);
+  assert.equal(saves(log), 0);
+  state.session.phase = "playing";
+  timers.run(10000);
+  assert.equal(saves(log), 2);
+  ctl.keep();
+  assert.equal(saves(log), 3);
+  state.session = undefined;
+  ctl.keep();
+  timers.run(5000);
+  assert.equal(saves(log), 3);
+});
+
+test("live autosave: with real storage, act debounces the saved session", () => {
+  const timers = fakeTimers();
+  const storage = memoryStorage();
+  let writes = 0;
+  const setItem = storage.setItem;
+  storage.setItem = (k, v) => (writes++, setItem(k, v));
+  const session = { phase: "stopped" }; // nothing to keep: no timeline
+  storage.setItem("sc-music.session:LIVE/1", "{}");
+  writes = 0;
+  const { act } = createLiveController({
+    storage,
+    catalog: "LIVE/1",
+    getSession: () => session,
+    refresh() {},
+    onStatus() {},
+    ...timers,
+  });
+  act(() => {})();
+  act(() => {})();
+  assert.ok(storage.map.has("sc-music.session:LIVE/1"));
+  timers.run(400);
+  // A session without a timeline clears what was kept for this catalog.
+  assert.equal(storage.map.has("sc-music.session:LIVE/1"), false);
+  assert.equal(writes, 0);
+});
+
+test("live mode: setMode(false) pauses and forgets the session and clears the status", async () => {
+  const calls = [];
+  const session = {
+    pause: () => (calls.push("pause"), Promise.reject(new Error("pause failed"))),
+    forget: () => calls.push("forget"),
+  };
+  const { ctl, log } = setup({ session, live: true });
+  ctl.setMode(false);
+  assert.deepEqual(calls, ["pause", "forget"]);
+  assert.deepEqual(log, [
+    ["live", false],
+    ["show", false],
+    ["status", ""],
+    ["refresh"],
+    ["media"],
+  ]);
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(log.at(-1), ["status", "pause failed"]);
+  log.length = 0;
+  ctl.setMode(false);
+  assert.deepEqual(log, [], "no change, nothing done");
+});
+
+test("live mode: setMode(false) without a session only switches", () => {
+  const { ctl, log, state } = setup({ live: true });
+  state.session = undefined;
+  ctl.setMode(false);
+  assert.deepEqual(log.map(([k]) => k), ["live", "show", "status", "refresh", "media"]);
+});
+
+test("live mode: setMode(true) stops the Library, mounts, and says a restore once", () => {
+  const { ctl, log } = setup({ restores: true });
+  assert.equal(ctl.restore({ id: "s" }), true);
+  log.length = 0;
+  ctl.setMode(true);
+  assert.deepEqual(log, [
+    ["live", true],
+    ["show", true],
+    ["stopLibrary"],
+    ["mount"],
+    ["status", "Restored last session"],
+    ["refresh"],
+    ["media"],
+  ]);
+  ctl.setMode(false);
+  log.length = 0;
+  ctl.setMode(true);
+  assert.deepEqual(log.find(([k]) => k === "status"), ["status", ""]);
+});
+
+test("live mode: no restored session means an empty status on entering", () => {
+  const { ctl, log } = setup({ restores: false });
+  ctl.restore({});
+  ctl.setMode(true);
+  assert.deepEqual(log.find(([k]) => k === "status"), ["status", ""]);
+});
+
+test("cue lookup: finds the Library entry for a piece once", () => {
+  let reads = 0;
+  const cues = [
+    { id: "A", choices: ["a1", "a2"] },
+    { id: "B" },
+    { id: "C", choices: ["c1"] },
+  ];
+  const lookup = createCueLookup(() => (reads++, cues));
+  assert.equal(lookup("c1").id, "C");
+  assert.equal(lookup("a2").id, "A");
+  assert.equal(lookup("zz"), null);
+  assert.equal(lookup("c1").id, "C");
+  assert.equal(lookup("zz"), null);
+  assert.equal(reads, 3);
+});

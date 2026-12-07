@@ -9,6 +9,11 @@ import { adjacentVariation } from "./variation-state.js";
 import { createLibraryPlayback } from "./library-playback.js";
 import { createLibrarySelection } from "./library-selection.js";
 import { createMixPresets } from "./mix-presets.js";
+import { libraryKeyAction } from "./library-shortcuts.js";
+import { createMediaSession, mediaSessionModel } from "./media-session.js";
+import { prefs } from "./prefs.js";
+import { createSidebar } from "./sidebar.js";
+import { captureViewState } from "./view-state.js";
 import {
   impliedFor as impliedState,
   resolveChoice,
@@ -30,7 +35,7 @@ import {
   resetDraft,
 } from "./mix-state.js";
 import { savedMixes, storeMix, deleteMix } from "./variations.js";
-import { createDownloads, download, exportDialogElements } from "./downloads.js";
+import { createDownloads, downloadBlob, exportDialogElements } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
 import { hostSync } from "./music-session-sync.js";
@@ -40,7 +45,7 @@ import { initialSync, startEvents } from "./music-advisor.js";
 import { MusicHost } from "./music-host.js";
 import { MusicSession } from "./music-session.js";
 import { createLiveView } from "./live-view.js";
-import { createAutosave } from "./live-autosave.js";
+import { createCueLookup, createLiveController } from "./live-controller.js";
 import { $, el, status, typingTarget } from "./ui.js";
 
 const { openDownload } = createDownloads(exportDialogElements());
@@ -99,19 +104,17 @@ let toggleSidebarFn = null;
 const PANE_OPEN_KEY = "sc-music-versions-open";
 const PANE_TAB_KEY = "sc-music-versions-tab";
 
+const appPrefs = prefs();
+
 function loadPanePrefs() {
-  try {
-    paneOpen = localStorage.getItem(PANE_OPEN_KEY) === "1";
-    const savedTab = localStorage.getItem(PANE_TAB_KEY);
-    if (savedTab === "cue" || savedTab === "shared") paneTab = savedTab;
-  } catch {}
+  paneOpen = appPrefs.get(PANE_OPEN_KEY) === "1";
+  const savedTab = appPrefs.get(PANE_TAB_KEY);
+  if (savedTab === "cue" || savedTab === "shared") paneTab = savedTab;
 }
 
 function savePanePrefs() {
-  try {
-    localStorage.setItem(PANE_OPEN_KEY, paneOpen ? "1" : "0");
-    localStorage.setItem(PANE_TAB_KEY, paneTab);
-  } catch {}
+  appPrefs.set(PANE_OPEN_KEY, paneOpen ? "1" : "0");
+  appPrefs.set(PANE_TAB_KEY, paneTab);
 }
 
 function applyVersionsPaneState() {
@@ -436,14 +439,11 @@ function buildTimeline() {
 function refreshTakesViews() {
   if (!selection.selected || !selection.segment) return;
   const currentDesk = $("#detail .mix-desk");
-  const mixLeft = currentDesk?.scrollLeft ?? 0;
+  // Only the desk is rebuilt: keep its scroll, nothing else.
+  const view = captureViewState({ panel: $("#detail") });
   if (currentDesk) {
-    const nextDesk = buildDesk();
-    currentDesk.replaceWith(nextDesk);
-    if (mixLeft) {
-      void nextDesk.offsetWidth;
-      nextDesk.scrollLeft = mixLeft;
-    }
+    currentDesk.replaceWith(buildDesk());
+    view.restore();
   }
   const currentTimeline = $("#detail .timeline-section");
   if (currentTimeline) currentTimeline.replaceWith(buildTimeline());
@@ -465,17 +465,12 @@ function render() {
   const panel = $("#detail");
   const deskEl = $("#desk");
   const versionsPane = $("#versions-pane");
-  const deskTop = deskEl?.scrollTop ?? 0;
-  const mixLeft = panel.querySelector(".mix-desk")?.scrollLeft ?? 0;
-  const activeEl = document.activeElement;
-  const focusedSearchClass = activeEl?.classList?.contains("var-search")
-    ? "var-search"
-    : activeEl?.classList?.contains("shared-search")
-      ? "shared-search"
-      : null;
-  const searchSel = focusedSearchClass
-    ? [activeEl.selectionStart, activeEl.selectionEnd]
-    : null;
+  const view = captureViewState({
+    panel,
+    desk: deskEl,
+    versionsPane,
+    activeElement: document.activeElement,
+  });
 
   if (!selection.selected) {
     libraryTransport = null;
@@ -606,104 +601,64 @@ function render() {
     }
   }
   refreshLayerLevels();
-  const nextMix = panel.querySelector(".mix-desk");
-  if (nextMix && mixLeft) {
-    void nextMix.offsetWidth;
-    nextMix.scrollLeft = mixLeft;
-  }
-  if (deskEl && deskTop) {
-    void deskEl.offsetHeight;
-    deskEl.scrollTop = deskTop;
-  }
-  if (searchSel && focusedSearchClass) {
-    const nextSearch = versionsPane?.querySelector("." + focusedSearchClass);
-    if (nextSearch) {
-      nextSearch.focus();
-      nextSearch.setSelectionRange(searchSel[0], searchSel[1]);
-    }
-  }
+  view.restore();
   updateMediaSession();
 }
 
+let mediaSession = null;
+
 function updateMediaSession() {
-  if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-  const session = navigator.mediaSession;
-  if (liveMode && live?.session) {
-    const snap = live.session.snapshot();
-    const title = snap.current?.name || "Music Logic";
-    if (typeof MediaMetadata !== "undefined")
-      session.metadata = new MediaMetadata({
-        title,
-        artist: "Star Citizen",
-        album: "Music Logic",
-      });
-    session.playbackState =
-      snap.phase === "playing"
-        ? "playing"
-        : snap.phase === "paused"
-          ? "paused"
-          : "none";
-    return;
-  }
-  if (!selection.selected) {
-    session.playbackState = "none";
-    return;
-  }
-  const versionSuffix =
-    selection.choices.length > 1 && selection.segment
-      ? ` (#${selection.choices.indexOf(selection.segment.id) + 1})`
-      : "";
-  if (typeof MediaMetadata !== "undefined")
-    session.metadata = new MediaMetadata({
-      title: selection.selected.name + versionSuffix,
-      artist: "Star Citizen",
-      album: [...selection.selected.locations].join(" · ") || "Music Library",
-    });
-  session.playbackState =
-    playback.running()
-      ? "playing"
-      : playback.storedPosition() > 0
-        ? "paused"
-        : "none";
+  if (!mediaSession) return;
+  mediaSession.update(
+    mediaSessionModel({
+      liveMode,
+      snapshot: liveMode && live?.session ? live.session.snapshot() : null,
+      selected: selection.selected,
+      segment: selection.segment,
+      choices: selection.choices,
+      running: playback.running(),
+      storedPosition: playback.storedPosition(),
+    }),
+  );
 }
 
 function setupMediaSession() {
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-  const session = navigator.mediaSession;
-  const set = (action, fn) => {
-    try {
-      session.setActionHandler(action, fn);
-    } catch {}
-  };
-  set("play", () => {
-    if (!audioAvailable) return;
-    if (liveMode) {
-      if (live?.session?.phase !== "playing")
-        live?.session?.playPause()?.catch((e) => status(e.message));
-    } else if (selection.selected && !playback.running()) {
-      playback.play().catch((e) => status(e.message));
-    }
-  });
-  set("pause", () => {
-    if (liveMode) {
-      live?.session?.pause()?.catch((e) => status(e.message));
-    } else if (playback.looping() || playback.auditioning()) {
-      playback.stop();
-    } else if (playback.playing()) {
-      playback.pause();
-    }
-  });
-  set("stop", () => {
-    if (liveMode) live?.session?.stop();
-    else playback.stop();
-  });
-  set("previoustrack", () => {
-    if (!liveMode && selection.choices.length > 1 && selection.segment)
-      selectVariation(adjacentVariation(selection.choices, selection.segment.id, -1));
-  });
-  set("nexttrack", () => {
-    if (!liveMode && selection.choices.length > 1 && selection.segment)
-      selectVariation(adjacentVariation(selection.choices, selection.segment.id, 1));
+  mediaSession = createMediaSession({
+    mediaSession: navigator.mediaSession,
+    MediaMetadata: typeof MediaMetadata !== "undefined" ? MediaMetadata : null,
+    handlers: {
+      play: () => {
+        if (!audioAvailable) return;
+        if (liveMode) {
+          if (live?.session?.phase !== "playing")
+            live?.session?.playPause()?.catch((e) => status(e.message));
+        } else if (selection.selected && !playback.running()) {
+          playback.play().catch((e) => status(e.message));
+        }
+      },
+      pause: () => {
+        if (liveMode) {
+          live?.session?.pause()?.catch((e) => status(e.message));
+        } else if (playback.looping() || playback.auditioning()) {
+          playback.stop();
+        } else if (playback.playing()) {
+          playback.pause();
+        }
+      },
+      stop: () => {
+        if (liveMode) live?.session?.stop();
+        else playback.stop();
+      },
+      previoustrack: () => {
+        if (!liveMode && selection.choices.length > 1 && selection.segment)
+          selectVariation(adjacentVariation(selection.choices, selection.segment.id, -1));
+      },
+      nexttrack: () => {
+        if (!liveMode && selection.choices.length > 1 && selection.segment)
+          selectVariation(adjacentVariation(selection.choices, selection.segment.id, 1));
+      },
+    },
   });
 }
 
@@ -725,67 +680,15 @@ function selectVariation(id) {
 }
 
 function setupSidebar() {
-  const workspace = $("#workspace");
-  const sidebar = $("#sidebar");
-  const collapseBtn = $("#sidebar-collapse");
-  const divider = $("#sidebar-divider");
-  const versions = $("#versions-pane");
-  const widthKey = "sc-music-sidebar-width";
-  const maxWidth = () => Math.max(160, workspace.clientWidth - versions.offsetWidth - 360);
-  const resize = (width) => {
-    workspace.style.setProperty("--sidebar-width", Math.min(maxWidth(), Math.max(160, width)) + "px");
-  };
-  const saveWidth = () => {
-    try { localStorage.setItem(widthKey, String(sidebar.offsetWidth)); } catch {}
-  };
-  try {
-    const saved = Number(localStorage.getItem(widthKey));
-    if (Number.isFinite(saved) && saved >= 160)
-      workspace.style.setProperty("--sidebar-width", saved + "px");
-  } catch {}
-  divider.setAttribute("aria-valuemin", 160);
-  const observer = new ResizeObserver(() => {
-    divider.setAttribute("aria-valuemax", maxWidth());
-    divider.setAttribute("aria-valuenow", sidebar.offsetWidth);
+  const { setCollapsed } = createSidebar({
+    workspace: $("#workspace"),
+    sidebar: $("#sidebar"),
+    collapseBtn: $("#sidebar-collapse"),
+    divider: $("#sidebar-divider"),
+    versions: $("#versions-pane"),
+    prefs: appPrefs,
+    ResizeObserver,
   });
-  for (const element of [workspace, sidebar, versions]) observer.observe(element);
-  let grabOffset = 0;
-  divider.onpointerdown = (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    grabOffset = event.clientX - sidebar.offsetWidth;
-    divider.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    divider.focus();
-  };
-  divider.onpointermove = (event) => {
-    if (divider.hasPointerCapture(event.pointerId)) resize(event.clientX - grabOffset);
-  };
-  divider.onlostpointercapture = saveWidth;
-  divider.onkeydown = (event) => {
-    if (event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-    event.preventDefault();
-    resize(sidebar.offsetWidth + (event.key === "ArrowRight" ? 16 : -16));
-    saveWidth();
-  };
-  const key = "sc-music-sidebar-collapsed";
-  const apply = (collapsed) => {
-    workspace.classList.toggle("sidebar-collapsed", collapsed);
-    if (sidebar) sidebar.inert = collapsed;
-  };
-  let collapsed = false;
-  try {
-    collapsed = localStorage.getItem(key) === "1";
-  } catch {}
-  apply(collapsed);
-
-  const setCollapsed = (next) => {
-    collapsed = typeof next === "boolean" ? next : !collapsed;
-    try {
-      localStorage.setItem(key, collapsed ? "1" : "0");
-    } catch {}
-    apply(collapsed);
-  };
-  if (collapseBtn) collapseBtn.onclick = () => setCollapsed(true);
   toggleSidebarFn = setCollapsed;
   return () => setCollapsed();
 }
@@ -814,41 +717,32 @@ function setupLive(catalog) {
     live.view.update(live.session.snapshot());
     updateMediaSession();
   };
-  // The session is kept across reloads: saved shortly after each thing the
-  // listener does (once for a run of them, such as a slider drag), every few
-  // seconds while it plays, and when the page is left.
   let storage;
   try { storage = window.localStorage; } catch {}
-  const autosave = createAutosave(storage, catalog),
-    keep = () => live?.session && autosave.save(live.session);
-  let restored = false,
-    soon;
-  const keepSoon = () => {
-    clearTimeout(soon);
-    soon = setTimeout(keep, 400);
-  };
-  setInterval(() => live?.session?.phase === "playing" && keep(), 5000);
+  const { act, keep, restore, setMode } = createLiveController({
+    storage,
+    catalog,
+    getSession: () => live?.session,
+    refresh,
+    onStatus: status,
+    isLive: () => liveMode,
+    setLive: (on) => {
+      liveMode = on;
+    },
+    showMode: (on) => {
+      $("#mode-library").setAttribute("aria-pressed", String(!on));
+      $("#mode-live").setAttribute("aria-pressed", String(on));
+      $("#workspace").hidden = on;
+      $("#live").hidden = !on;
+    },
+    stopLibrary: () => playback.stop(),
+    mount,
+    updateMediaSession,
+  });
+  // Saved also when the page is left.
   window.addEventListener("pagehide", keep);
   document.addEventListener("visibilitychange", () => document.hidden && keep());
-  const act =
-    (fn) =>
-    (...args) => {
-      const after = () => (refresh(), keepSoon());
-      try {
-        const done = fn(...args);
-        if (done?.then)
-          done.then(after, (e) => (status(e.message), after()));
-      } catch (e) {
-        status(e.message);
-      }
-      after();
-    };
-  // The Library entry a piece belongs to, if it has one.
-  const cueOf = new Map();
-  const libraryCue = (id) => {
-    if (!cueOf.has(id)) cueOf.set(id, cues.find((q) => q.choices?.includes(id)) ?? null);
-    return cueOf.get(id);
-  };
+  const libraryCue = createCueLookup(() => cues);
   function mount() {
     if (live) return;
     if (!player.settings?.names) {
@@ -900,9 +794,7 @@ function setupLive(catalog) {
       onStop: act(() => c.stop()),
       onReset: act(() => c.reset()),
       onSaveLog: act(() => {
-        const url = URL.createObjectURL(new Blob([c.saveLog()], { type: "application/json" }));
-        download(url, "Music Logic log.json");
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        downloadBlob(new Blob([c.saveLog()], { type: "application/json" }), "Music Logic log.json");
       }),
       onLoadLog: act(async (file) => {
         c.loadLog(await file.text());
@@ -946,27 +838,7 @@ function setupLive(catalog) {
     });
     live = { session, host, view, player: livePlayer, playFromLibrary };
     $("#live").replaceChildren(view.element);
-    restored = autosave.restore(session);
-  }
-  function setMode(on) {
-    if (on === liveMode) return;
-    liveMode = on;
-    $("#mode-library").setAttribute("aria-pressed", String(!on));
-    $("#mode-live").setAttribute("aria-pressed", String(on));
-    $("#workspace").hidden = on;
-    $("#live").hidden = !on;
-    if (on) {
-      playback.stop();
-      mount();
-      status(restored ? "Restored last session" : "");
-      restored = false;
-    } else {
-      live?.session?.pause().catch((e) => status(e.message));
-      live?.session?.forget();
-      status("");
-    }
-    refresh();
-    updateMediaSession();
+    restore(session);
   }
   $("#mode-library").onclick = () => setMode(false);
   $("#mode-live").onclick = () => setMode(true);
@@ -991,54 +863,33 @@ function setupLive(catalog) {
 
 function setupShortcuts(toggleSidebar) {
   window.addEventListener("keydown", (e) => {
-    // The Library's keys belong to the Library; Music Logic has its own.
     if (liveMode) return;
-    const dialogOpen = Boolean(document.querySelector("dialog[open]"));
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !dialogOpen) {
-      e.preventDefault();
-      toggleSidebar();
-      return;
-    }
-    if (e.altKey && e.key === "ArrowLeft" && !dialogOpen && selection.history.canBack()) {
-      e.preventDefault();
-      selection.navigateHistory(-1);
-      return;
-    }
-    if (e.altKey && e.key === "ArrowRight" && !dialogOpen && selection.history.canForward()) {
-      e.preventDefault();
-      selection.navigateHistory(1);
-      return;
-    }
-    if (e.key === "Escape" && paneOpen && !dialogOpen) {
-      e.preventDefault();
-      closeVersionsPane();
-      return;
-    }
-    const active = document.activeElement,
-      tag = active?.tagName;
-    if (
-      e.repeat ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.altKey ||
-      typingTarget(active) ||
-      dialogOpen
-    )
-      return;
-    if (e.code === "Space" && selection.selected && audioAvailable) {
-      // Space belongs to a focused button, summary, track or version row, or slider.
-      if (tag === "BUTTON" || tag === "INPUT" || tag === "SUMMARY") return;
-      e.preventDefault();
-      if (playback.looping() || playback.auditioning()) playback.stop();
-      else if (playback.playing()) playback.pause();
-      else playback.play().catch((err) => status(err.message));
-    } else if (e.key === "[" && selection.choices.length > 1 && selection.segment) {
-      e.preventDefault();
-      selectVariation(adjacentVariation(selection.choices, selection.segment.id, -1));
-    } else if (e.key === "]" && selection.choices.length > 1 && selection.segment) {
-      e.preventDefault();
-      selectVariation(adjacentVariation(selection.choices, selection.segment.id, 1));
-    }
+    const active = document.activeElement;
+    const action = libraryKeyAction(e, {
+      liveMode,
+      dialogOpen: Boolean(document.querySelector("dialog[open]")),
+      typing: typingTarget(active),
+      activeTag: active?.tagName,
+      paneOpen,
+      canBack: selection.history.canBack(),
+      canForward: selection.history.canForward(),
+      selected: Boolean(selection.selected),
+      audioAvailable,
+      hasVariations: selection.choices.length > 1 && Boolean(selection.segment),
+      looping: playback.looping(),
+      auditioning: playback.auditioning(),
+      playing: playback.playing(),
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action.type === "sidebar") toggleSidebar();
+    else if (action.type === "history") selection.navigateHistory(action.step);
+    else if (action.type === "closePane") closeVersionsPane();
+    else if (action.type === "stop") playback.stop();
+    else if (action.type === "pause") playback.pause();
+    else if (action.type === "play") playback.play().catch((err) => status(err.message));
+    else if (action.type === "variation")
+      selectVariation(adjacentVariation(selection.choices, selection.segment.id, action.step));
   });
 }
 

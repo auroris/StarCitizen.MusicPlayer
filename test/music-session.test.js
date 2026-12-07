@@ -79,7 +79,7 @@ test("brick choices rank unheard segments, then prior offers, using only precedi
   assert.ok(order.indexOf("G=B") < order.indexOf("G=R/r1"));
   assert.ok(order.indexOf("G=R/r2") < order.indexOf("G=C"));
   assert.equal(choices.find((x) => x.id === "G=D").historyLabel, "Unheard music");
-  assert.match(choices.find((x) => x.id === "G=B").historyLabel, /Offered before/);
+  assert.equal(choices.find((x) => x.id === "G=B").historyLabel, "Unheard music");
 });
 
 test("playlist pieces chain with the next entry cue on the current exit cue", async () => {

@@ -370,7 +370,7 @@ export class Record {
         const previous = offered.has(choice.id + "|" + choice.target);
         const status = ["Unheard music", "Includes unheard music", "Music unknown", "Heard before"][rank];
         const leave = leaveBy(s.catalog, segmentId, choice.file?.probe ?? choice.target);
-        return { ...choice, rank, previous, leave, historyLabel: status + (previous ? " · Offered before" : "") };
+        return { ...choice, rank, previous, leave, historyLabel: status };
       })
       .sort((a, b) => a.elsewhere - b.elsewhere || a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
     // Configurations that share music stay: they can unlock different later choices.

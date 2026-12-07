@@ -2779,6 +2779,14 @@ dialog::backdrop {
   color: #fff;
 }
 
+.where-next-option.unheard {
+  box-shadow: inset 3px 0 #67ca8c;
+}
+
+.where-next-option.heard {
+  box-shadow: inset 3px 0 #efa15c;
+}
+
 .where-next-option .live-option-key {
   visibility: visible;
 }

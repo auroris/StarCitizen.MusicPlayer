@@ -18,6 +18,21 @@ const snapshot = {
   }],
 };
 const keep = (w) => w.element.querySelector('input[type="checkbox"]');
+
+test("only local destinations have listening history highlights", () =>
+  withFakeDom(() => {
+    const w = createOptionsWindow({});
+    for (const elsewhere of [false, true]) {
+      for (const [status, highlight] of [["Unheard music", "unheard"], ["Includes unheard music", "unheard"], ["Music unknown", null], ["Heard before", "heard"]]) {
+        w.update({ entries: [{ ...snapshot.entries[0], options: [{ id: "choice", kind: "input", label: "Choice", status, elsewhere }] }] });
+        w.show();
+        const button = w.element.querySelector(".where-next-option");
+        assert.equal(button.classList.contains("heard"), !elsewhere && highlight === "heard");
+        assert.equal(button.classList.contains("unheard"), !elsewhere && highlight === "unheard");
+        assert.equal(button.querySelector(".where-next-status").textContent, status);
+      }
+    }
+  }));
 const escape = (w, target = w.element) =>
   w.element.dispatch("keydown", { key: "Escape", target });
 

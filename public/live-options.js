@@ -213,6 +213,10 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
   }
   function buildRow(o, index, quick) {
     const b = el("button", "", quick ? "live-option" : "where-next-option");
+    if (!quick && !o.elsewhere) {
+      if (o.status === "Unheard music" || o.status === "Includes unheard music") b.classList.add("unheard");
+      if (o.status === "Heard before") b.classList.add("heard");
+    }
     b.type = "button";
     if (o.key) {
       const key = el("span", String(o.key), "live-option-key");

@@ -140,7 +140,7 @@ test("shortlist: what was offered before for an earlier entry comes after fresh 
     ["G=B", 3, false],
     ["G=C", 3, true],
   ], "b1 and c1 (a voice of entry 0) were heard; G=D was offered for another target");
-  assert.equal(list[2].historyLabel, "Heard before · Offered before");
+  assert.equal(list[2].historyLabel, "Heard before");
   // Only entries before the index count.
   assert.deepEqual(r.shortlist(0, "a1", s).map((c) => c.previous), [false, false, false]);
 });
