@@ -3,9 +3,9 @@
 // little before the music moves to a few seconds into the new piece is
 // played through the host in place of the session, which steps aside and
 // afterwards goes on (or stays paused) exactly where it was.
-import { LEAD, MARGIN, RATE } from "./music-engine.js";
+import { MARGIN, RATE } from "./music-engine.js";
 import { rampOut } from "./music-engine-envelope.js";
-import { present } from "./music-session-voices.js";
+import { SOON, present } from "./music-session-voices.js";
 import { hostSync } from "./music-session-sync.js";
 import { latest, pickCommand } from "./music-session-schedule.js";
 import { clock, epochAt, newEpoch } from "./music-session-playback.js";
@@ -116,7 +116,7 @@ export function tickAudition(s, now = s.clock()) {
     // Nothing sounds until the first audio is loaded.
     t.epoch.offset = p + MARGIN - t.from;
     const rs = records(t),
-      first = rs.filter((r) => r.start < p + LEAD + MARGIN);
+      first = rs.filter((r) => r.start < p + SOON + MARGIN);
     s.host.want(rs);
     if (!first.every((r) => s.host.ready(r))) return true;
     t.stalled = false;

@@ -1,0 +1,32 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > PD NextUserMarker cue ToHigher boundary 4.050 start 4.050 commit 3.050
+3.200 L1 committed > PD boundary 4.050
+4.050 L1 entered d1 v7 transition of PD at 4.050
+5.000 L1 planned PD > PB Immediate boundary 5.050 start 5.050 commit 4.050
+5.000 L1 committed > PB boundary 5.050
+5.050 L1 entered b1 v10 transition of PB at 5.050
+6.100 L1 planned PB > PC Immediate boundary 6.650 start 6.150 commit 5.150
+6.100 L1 committed > PC boundary 6.650
+6.650 L1 entered c1 v12 transition of PC at 6.650
+7.200 L1 planned PC > PF Immediate boundary 7.250 start 7.250 commit 6.250 entryFallback
+7.200 L1 committed > PF boundary 7.250
+7.250 L1 entered f1 v14 transition of PF at 7.250
+8.400 L1 planned PF > PB Immediate boundary 8.450 start 8.450 commit 7.450
+8.400 L1 committed > PB boundary 8.450
+8.450 L1 entered b1 v17 transition of PB at 8.450
+9.300 L1 planned PB > PD NextUserMarker cue ToHigher boundary 15.450 start 15.450 commit 14.450
+13.950 L1 entered b1 v18 playlist of PB at 13.950
+14.450 L1 committed > PD boundary 15.450
+15.450 L1 entered d1 v19 transition of PD at 15.450
+voice v3 L1 a1 (start) 0.050 to 4.050
+voice v7 L1 d1 (transition) 4.050 to 5.050
+voice v10 L1 b1 (transition) 5.050 to 6.650
+voice v12 L1 c1 (transition) 6.150 to 7.250
+voice v14 L1 f1 (transition) 7.250 to 8.450
+voice v17 L1 b1 (transition) 8.450 to 13.950
+voice v18 L1 b1 (playlist) 13.950 to 15.450
+voice v19 L1 d1 (transition) 15.450 to 21.450
+stats playlist rule at exit=7, random marker missing=1, Weird entry=1

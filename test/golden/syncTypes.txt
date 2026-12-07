@@ -1,0 +1,35 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+1.100 L1 planned PA > PB NextMarker cue ToHigher boundary 4.050 start 4.050 commit 3.050
+3.050 L1 committed > PB boundary 4.050
+3.300 L1 planned PB > PF NextBeat boundary 3.550 start 3.550 commit 2.550
+3.300 L1 committed > PF boundary 3.550
+3.550 L1 entered f1 v8 transition of PF at 3.550
+5.200 L1 planned PF > PG NextGrid boundary 5.550 start 5.550 commit 4.550
+5.200 L1 committed > PG boundary 5.550
+5.550 L1 entered g1 v11 transition of PG at 5.550
+7.700 L1 planned PG > PR Immediate boundary 7.750 start 7.750 commit 6.750
+7.700 L1 committed > PR boundary 7.750
+7.750 L1 entered r2 v13 transition of PR at 7.750
+9.100 L1 planned PR > PC EntryMarker boundary 11.750 start 11.250 commit 10.250
+10.250 L1 committed > PC boundary 11.750
+11.750 L1 entered c1 v16 transition of PC at 11.750
+12.400 L1 planned PC > PD ExitMarker boundary 19.250 start 19.250 commit 18.250
+15.600 L1 cancelled > PD replaced
+15.600 L1 planned PC > PB NextMarker fallback boundary 26.750 start 26.750 commit 25.750
+18.200 L1 cancelled > PB replaced
+18.200 L1 planned PC > PA NextMarker boundary 19.250 start 18.250 commit 17.250
+18.200 L1 committed > PA boundary 19.250
+19.250 L1 entered a1 v22 transition of PA at 19.250
+voice v3 L1 a1 (start) 0.050 to 3.550
+voice v7 L1 b1 (transition) 4.050 to 12.050, dropped
+voice v8 L1 f1 (transition) 3.550 to 5.550
+voice v11 L1 g1 (transition) 5.550 to 7.750
+voice v13 L1 r2 (transition) 7.750 to 11.750
+voice v16 L1 c1 (transition) 11.250 to 19.250
+voice v17 L1 c1 (playlist) 18.750 to 26.750, dropped
+voice v22 L1 a1 (transition) 18.250 to 28.150
+voice v23 L1 a2 (playlist) 26.750 to 46.750
+stats playlist rule at exit=6

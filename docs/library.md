@@ -38,7 +38,7 @@ The **Game state** row always appears above the mixer, with **Reset** at the far
 - **Silence indicator:** When active values silence some or all layers, the **Game state** header reports the silent layer count.
 - **Play in Music Logic:** Appears for cues reachable from the global music hierarchy. Switches to [Music Logic mode](music-logic.md) and starts a log from the current game state at the point where the music system reaches the selected version.
 
-> **Playback scope:** The player reconstructs authored clips, static voice levels, inherited gain, clip volume and fade curves, and clip looping past source length. Filters, pitch/speed modulation, bus processing, and effects are omitted, so tone can differ from in-game output.
+> **Playback scope:** The player reconstructs authored clips, static voice levels, inherited gain, clip volume and fade curves, clip looping past source length, and the low-pass and high-pass filters set on tracks and the objects above them (including the game states, game parameters, and clip automation that move them; a parameter that only drives a filter appears under **Game state** like any other). Pitch/speed modulation, bus processing, and effects are omitted, so tone can differ from in-game output.
 
 ## Mixing desk and custom mixes
 

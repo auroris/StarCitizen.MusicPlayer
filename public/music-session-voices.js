@@ -2,7 +2,12 @@
 // clock in samples; each seek or resume starts an "epoch" that maps
 // timeline time onto it (playback = time + offset). Ids carry the epoch so
 // a re-simulated voice never collides with an earlier instance of itself.
+import { RATE } from "./music-engine.js";
 import { before, startFrom } from "./music-engine-envelope.js";
+
+// Playback that starts (or starts again) waits for the audio of what sounds
+// first: the voices that start within this of the playhead.
+export const SOON = RATE;
 
 // Voices that started before the epoch resume part-way unless already ringing out.
 // A Finish cuts playback at the chosen voice's exit cue:

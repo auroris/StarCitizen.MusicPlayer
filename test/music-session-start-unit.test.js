@@ -74,9 +74,9 @@ test("arrival: where the first piece, or a chosen one, is first heard", () => {
   const commands = startCommands("START", sync({ G: "A" })),
     plain = { keeps: [], hidden: null };
   // a1 begins 50 ms in with its lead-in; its entry cue is at time zero.
-  assert.deepEqual(arrival(start, 0, commands, plain), { at: 2400, entered: 0, first: true });
+  assert.deepEqual(arrival(start, 0, commands, plain), { at: 2400, entered: 0, segment: "a1", first: true });
   // a2 follows a1 from its exit cue, its half-second lead-in before.
-  assert.deepEqual(arrival(start, 0, commands, plain, "a2"), { at: 410400, entered: 434400, first: false });
+  assert.deepEqual(arrival(start, 0, commands, plain, "a2"), { at: 410400, entered: 434400, segment: "a2", first: false });
   assert.equal(arrival(start, 0, commands, plain, "b1"), null, "a piece the music never reaches");
 });
 
@@ -86,7 +86,7 @@ test("arrival after a hidden start-up is the first piece entering from then on",
     plan = startPlan(start, 0, commands, { G: "A" });
   const a = arrival(start, 0, commands, plan);
   assert.ok(a.entered >= plan.hidden);
-  assert.deepEqual(a, { at: 362400, entered: 410400, first: false });
+  assert.deepEqual(a, { at: 362400, entered: 410400, segment: "a1", first: false });
 });
 
 test("a Library handoff starts where the piece comes up", () => {
@@ -97,6 +97,7 @@ test("a Library handoff starts where the piece comes up", () => {
     plan: { keeps: [], hidden: null },
     at: 410400,
     entered: 434400,
+    segment: "a2",
   });
 });
 
@@ -109,6 +110,7 @@ test("a handoff takes the first seed whose first piece is the one asked for", ()
     plan: { keeps: [], hidden: null },
     at: 2400,
     entered: 0,
+    segment: "r2",
   });
 });
 

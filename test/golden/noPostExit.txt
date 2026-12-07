@@ -1,0 +1,10 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > PC ExitMarker boundary 9.050 start 8.550 commit 7.550
+7.550 L1 committed > PC boundary 9.050
+9.050 L1 entered c1 v7 transition of PC at 9.050
+voice v3 L1 a1 (start) 0.050 to 9.050
+voice v7 L1 c1 (transition) 8.550 to 16.550
+stats none

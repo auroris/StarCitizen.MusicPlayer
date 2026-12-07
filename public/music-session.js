@@ -99,14 +99,14 @@ export class MusicSession {
       marks: [],
       head: 0, // the end of the log
       seed: 0,
-      handoff: null, // a Library handoff's piece: { at, entered }
+      handoff: null, // a Library handoff's piece: { at, entered, segment }
       recorded: null, // the game version the log was recorded with, if known
+      rules: null, // the engine's timing rules (REVISION) it was recorded by, if known
       floor: 0, // nothing before this is played
       schedule: new Schedule(),
       epoch: null,
       ringing: [], // voices of an earlier epoch ringing out
-      finishing: null, // a Finish playing out
-      finished: null, // the Finish that stopped the music
+      finishing: null, // a Finish playing out (music-session-playback.js)
       applied: null, // the change just made, marked for a moment
       trial: null, // an audition playing (music-session-audition.js)
       pointed: null, // the option the view points at
@@ -307,22 +307,21 @@ export class MusicSession {
   // option applies its inputs there, Finish plays the piece again.
   async resume(e, id) {
     if (id === FINISH) {
-      this.finished = null;
       this.parked = { index: e.index, seconds: 0 };
       return this.playPause();
     }
     if (this.transitioning) return;
-    const f = this.finished;
+    const f = this.finished,
+      same = (g) => g?.voice === f.voice && g.exitAt === f.exitAt;
     const gen = ++this.transportGen;
     this.transitioning = "starting";
     try {
       await (this.active ? this.host.resume() : this.host.activate());
-      if (gen !== this.transportGen || this.finished !== f) return;
+      if (gen !== this.transportGen || !same(this.finished)) return;
       this.active = true;
     } finally {
       if (gen === this.transportGen) this.transitioning = false;
     }
-    this.finished = null;
     if (this.timeline.time < f.exitAt) this.position(f.exitAt);
     this.branch(this.timeline.time);
     this.choice(e.index, id, true);
@@ -495,9 +494,10 @@ export class MusicSession {
     const first = this.entries[0];
     this.position(first ? this.entryTime(first, 0) : this.floor);
   }
-  // For the status line: the log is from another game version ("" if not).
+  // For the status line: the log is from another game version or was
+  // recorded by other engine timing rules ("" if neither).
   get logNote() {
-    return this.timeline ? versionNote(this.recorded, this.gameVersion) : "";
+    return this.timeline ? versionNote(this.recorded, this.gameVersion, this.rules) : "";
   }
   checkpoint() {
     undo.checkpoint(this);
@@ -566,6 +566,12 @@ export class MusicSession {
     if (!e || !this.inLibrary(e.segmentId)) return null;
     const live = index === this.at().index && this.phase !== "setup";
     return { segmentId: e.segmentId, sync: live ? this.sync : copySync(e.changes.at(-1)?.sync ?? e.record.sync) };
+  }
+  // The Finish that stopped the music ({ index, voice, exitAt, endAt }), or
+  // null: derived from the log, the phase and the playhead (see
+  // music-session-playback.js), so it holds however the session got there.
+  get finished() {
+    return playback.finishedOf(this);
   }
   get finishedAt() {
     return this.finished?.index ?? null;

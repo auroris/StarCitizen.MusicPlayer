@@ -1,33 +1,24 @@
 // Decisions the Web Audio Player (public/engine.js) makes, as plain functions
-// over plain data: where a clip plays within a voice, what of its recording
-// that takes, the gains objects take
+// over plain data: where a clip plays within a voice, which sub-track a
+// switch track plays when, what of its recording that takes, the gains objects take
 // while game parameters glide, how a game sync change moves an object's
 // faders, and a layer's static gain. No audio nodes here.
 import {
+  PROPERTIES,
   amplitude,
   groupDb,
-  list,
   meterOf,
   parameterDb,
+  propertyValue,
   syncAt,
   syncChange,
   syncTime,
 } from "./wwise.js";
 
-// Wwise stores static voice volume in dB; runtime RTPCs may change it in game.
-export function authoredDb(id, nodes) {
-  let db = 0;
-  for (const prop of list(nodes[id]?.pProps).flatMap((p) =>
-    list(p.AkPropBundle),
-  )) {
-    if (
-      ["Volume", "MakeUpGain"].includes(prop.pID?.label) &&
-      Number.isFinite(Number(prop.pValue))
-    )
-      db += Number(prop.pValue);
-  }
-  return db;
-}
+// Wwise stores static voice volume in dB (Volume plus MakeUpGain, an
+// object's own setting); runtime RTPCs may change it in game.
+export const authoredDb = (id, nodes) =>
+  propertyValue(id, nodes, PROPERTIES.volume, { parts: ["own"] });
 
 // Where clip `c` (from timing()) plays in a voice started `offset` seconds
 // into a piece `pieceSeconds` long, from a recording `duration` seconds long:
@@ -50,6 +41,37 @@ export function clipWindow(c, offset, duration, pieceSeconds) {
     pieceSeconds - Math.max(offset, c.at),
   );
   return { at: Math.max(0, c.at - offset), skip, startPos, len, repeats, span };
+}
+
+// As clipWindow, for a clip that plays only from `from` to `until` seconds
+// after the voice starts (a sub-track of a switch track, between swaps):
+// `at` still counts from the voice's start, `len` ends at `until`.
+export function stretchWindow(c, offset, duration, pieceSeconds, from = 0, until = Infinity) {
+  const w = clipWindow(c, offset + from, duration, pieceSeconds),
+    at = w.at + from;
+  return { ...w, at, len: Math.min(w.len, until - at) };
+}
+
+// The stretches a switch track plays in a voice from `start` to `end`, one
+// sub-track each, in turn: `take` from the start, then each of `swaps` (the
+// track's own [{ take, out, in }], in order, gain points [time, gain, jump]
+// on the voice's clock). A stretch runs from where its sub-track's fade-in
+// starts (the voice's start for the first) until the next swap's fade-out
+// ends, its gain the points of both: [{ take, from, until, gain }]. What is
+// over before the start or begins after the end is left out.
+export function takeStretches(take, swaps, start, end = Infinity) {
+  const stretches = [];
+  let from = start,
+    fadeIn = [];
+  for (let i = 0; ; i++) {
+    const next = swaps[i],
+      until = next ? next.out.at(-1)[0] : Infinity;
+    if (until > start && from < end) stretches.push({ take, from: Math.max(from, start), until, gain: [...fadeIn, ...(next ? next.out : [])] });
+    if (!next) return stretches;
+    take = next.take;
+    from = next.in[0][0];
+    fadeIn = next.in;
+  }
 }
 
 // The stretch of its recording a clip window `w` (from clipWindow) plays in

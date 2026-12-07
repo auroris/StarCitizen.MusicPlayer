@@ -1,0 +1,27 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+1.500 L2 planned PL > nothing ExitMarker boundary 4.050 start 4.050 commit 4.050
+1.700 L2 cancelled > nothing replaced
+1.700 L2 planned PL > PH NextUserMarker cue ToHigher boundary 3.050 start 3.050 commit 3.050
+2.000 L2 cancelled > PH replaced
+2.000 L2 planned PL > nothing ExitMarker boundary 4.050 start 4.050 commit 4.050
+2.825 L2 cancelled > nothing replaced
+2.825 L2 planned PL > PH NextUserMarker cue ToHigher boundary 3.050 start 3.050 commit 3.050
+3.013 L2 cancelled > PH replaced
+3.013 L2 planned PL > nothing ExitMarker boundary 4.050 start 4.050 commit 4.050
+3.138 L2 cancelled > nothing returned
+4.125 L2 planned PL > nothing ExitMarker boundary 8.050 start 8.050 commit 8.050
+4.375 L2 cancelled > nothing replaced
+4.375 L2 planned PL > PH NextUserMarker cue ToHigher boundary 5.050 start 5.050 commit 5.050
+4.750 L2 cancelled > PH replaced
+4.750 L2 planned PL > nothing ExitMarker boundary 8.050 start 8.050 commit 8.050
+5.625 L2 cancelled > nothing replaced
+5.625 L2 planned PL > PH NextUserMarker cue ToHigher boundary 7.050 start 7.050 commit 7.050
+5.813 L2 cancelled > PH replaced
+5.813 L2 planned PL > nothing ExitMarker boundary 8.050 start 8.050 commit 8.050
+5.938 L2 cancelled > nothing returned
+voice v3 L1 a1 (start) 0.050 to 9.950
+voice v4 L1 a2 (playlist) 8.550 to 28.550
+stats none

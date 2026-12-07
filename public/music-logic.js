@@ -283,6 +283,32 @@ export function silentTracks(tracks, media) {
   return tracks.every((t) => t.clips.every((c) => c.sourceID === "0" || !media[c.sourceID] || media[c.sourceID].silent));
 }
 
+// Facts of a segment's tracks that the engine's host and the player share
+// (public/music-host.js, public/engine.js), one implementation for both.
+// The ids of a segment's switch tracks: those whose sub-track follows a
+// switch group (SwitchParams), and may change while the piece plays.
+export function switchTracks(segment, nodes) {
+  return (segment?.tracks ?? []).filter((t) => nodes?.[t.id]?.SwitchParams).map((t) => t.id);
+}
+// The sub-track a track plays for `takes` (track id → sub-track): the one
+// named, else that of its first clip.
+export function takeOf(track, takes) {
+  return takes?.[track?.id] ?? track?.clips[0]?.trackID;
+}
+// The clips of one sub-track of a track that have audio, in order, each as
+// { clip, index (among the track's clips), path (of its recording) }. A
+// sub-track with none ("-1", or only cues or clips without media) plays
+// nothing.
+export function takeClips(track, take, media) {
+  const found = [];
+  (track?.clips ?? []).forEach((clip, index) => {
+    const path = clip.trackID === take && (clip.audio || media?.[clip.sourceID]?.audio);
+    if (path) found.push({ clip, index, path });
+  });
+  return found;
+}
+export const hasAudio = (track, take, media) => takeClips(track, take, media).length > 0;
+
 export function eventCues(segment) {
   return (segment?.tracks ?? [])
     .flatMap((t) => t.clips)

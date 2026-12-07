@@ -4,9 +4,22 @@
 // checks the file's structure, catalog ids, ordering and sizes.
 //
 // A log also names the game version it was recorded with (gameVersion),
-// where that is known. That is for the reader's information only: a log
-// from another version, or with no or an odd value there, loads all the same.
-import { RATE } from "./music-engine.js";
+// where that is known, and the revision of the engine's timing rules it was
+// recorded by (engine: REVISION in music-engine.js). That is for the reader's
+// information only: a log from another version or other rules, or with no or
+// an odd value there, loads all the same.
+//
+// Times in a log are absolute: each command's and pick's `at`, the end of the
+// log (head) and a Library handoff ({ at, entered, segment }: where its piece's
+// audio starts, where the piece enters, and which piece it is). Replayed with
+// other music data or other timing rules the same commands can put pieces
+// elsewhere. Loading then moves only what describes the replay rather than
+// the listener's actions: the end of the log goes where the replay ends (at a
+// Finish) and the handoff to where its piece now comes up
+// (music-session-undo.js). Commands and picks are never re-timed relative to
+// the pieces: a log means its commands at their times, and moving them would
+// change what a replay means.
+import { RATE, REVISION } from "./music-engine.js";
 import { INVALID } from "./music-session-record.js";
 
 export const MAX_TEXT = 32 * 1024 * 1024,
@@ -30,11 +43,16 @@ function check(condition) {
 }
 
 // What the status line adds for a log recorded with game version `recorded`
-// when the music here is of version `here` (the log is re-simulated with
-// this one's music, which may have changed). "" when they agree or either is
-// unknown.
-export function versionNote(recorded, here) {
-  return recorded && here && recorded !== here ? "for other game version " + recorded : "";
+// when the music here is of version `here`, and by the engine's timing rules
+// `rules` (the log's `engine`; null for a log that predates the field) when
+// these are REVISION: the log is re-simulated with this one's music and
+// rules, so it may play differently. The game version counts where both are
+// known; rules not given count as these. "" when nothing differs.
+export function versionNote(recorded, here, rules = REVISION) {
+  const game = recorded && here && recorded !== here,
+    engine = rules !== REVISION;
+  if (game) return "for other game version " + recorded + (engine ? " and engine rules" : "");
+  return engine ? "for other engine rules" : "";
 }
 
 export function writeLog(s) {
@@ -45,6 +63,7 @@ export function logData(s, commands = s.timeline.commands) {
   return {
     version: 2,
     ...(s.recorded && { gameVersion: s.recorded }),
+    ...(s.rules != null && { engine: s.rules }),
     seed: s.seed,
     startEvent: s.startEvent,
     chosen: s.chosen,
@@ -134,5 +153,8 @@ export function readLog(text, s) {
   const label = string(data.gameVersion) ? data.gameVersion.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL) : "";
   if (label) data.gameVersion = label;
   else delete data.gameVersion;
+  if (!(Number.isSafeInteger(data.engine) && data.engine > 0)) delete data.engine;
+  // Nor is a handoff's piece: one not in this music data is as good as none.
+  if (data.handoff && !(string(data.handoff.segment) && s.segments?.has(data.handoff.segment))) delete data.handoff.segment;
   return data;
 }

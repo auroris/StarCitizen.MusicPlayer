@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MusicSession } from "../public/music-session.js";
-import { fromSeconds as S, toSeconds } from "../public/music-engine.js";
+import { REVISION, fromSeconds as S, toSeconds } from "../public/music-engine.js";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
 import { finishWorld, game, ids, logged, loopWorld, near, setup, voicesOf } from "./helpers/music-session-setup.js";
@@ -331,6 +331,31 @@ test("a log keeps the game version it was recorded with, and one from another ve
   assert.equal(plain.c.logNote, "");
 });
 
+test("a log names the engine rules it was recorded by, and one recorded by others loads with a note", async () => {
+  const { c, run } = await setup(null, { gameVersion: "PTU / 5.0" });
+  run(2);
+  const saved = JSON.parse(c.saveLog());
+  assert.equal(saved.engine, REVISION);
+  const old = { ...saved };
+  delete old.engine;
+  c.loadLog(JSON.stringify(old));
+  assert.equal(c.logNote, "for other engine rules", "a log from before the rules were named");
+  assert.ok(!("engine" in JSON.parse(c.saveLog())), "unknown stays unknown");
+  c.setCondition("G", "B");
+  c.undo();
+  assert.equal(c.logNote, "for other engine rules", "through undo too");
+  c.loadLog(JSON.stringify({ ...old, gameVersion: "LIVE / 4.10" }));
+  assert.equal(c.logNote, "for other game version LIVE / 4.10 and engine rules");
+  c.loadLog(JSON.stringify({ ...saved, engine: REVISION + 1 }));
+  assert.equal(c.logNote, "for other engine rules", "newer rules too");
+  assert.equal(JSON.parse(c.saveLog()).engine, REVISION + 1);
+  c.loadLog(JSON.stringify(saved));
+  assert.equal(c.logNote, "");
+  c.reset();
+  await c.begin();
+  assert.equal(JSON.parse(c.saveLog()).engine, REVISION, "a new log is these rules'");
+});
+
 test("a saved log that went on past a Finish, with something logged later, reopens whole", async () => {
   const { c, run } = await setup(null, loopWorld());
   run(1);
@@ -366,6 +391,43 @@ test("seeking into a finished piece's outro leaves the log ending at the Finish"
   assert.deepEqual(ids(c), ["g1"]);
   assert.equal(voicesOf(host, "g1").length, 2);
   assert.equal(c.finishedAt, 0);
+});
+
+test("a log ending at a Finish's exit cue stands finished however the session got there", async () => {
+  const { c, host, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(12);
+  const finished = (how) => {
+    const s = c.snapshot();
+    assert.equal(c.phase, "stopped", how);
+    assert.equal(c.finishedAt, 0, how);
+    assert.equal(s.nextTrackName, null, how);
+    assert.deepEqual(s.entries.map((e) => e.state), ["current"], how);
+    near(s.entries[0].position, 10, how + ": at its end");
+  };
+  finished("played out");
+  // A game input that moves the music takes the Finish's place: the log goes on.
+  c.setCondition("G", "B");
+  assert.equal(c.finishedAt, null);
+  c.undo();
+  finished("undone");
+  c.redo();
+  assert.equal(c.finishedAt, null, "redone, the log goes on again");
+  c.undo();
+  finished("undone again");
+  // Reopened and put where the playhead was, as a reload does (live-autosave.js).
+  const { index, seconds } = c.at();
+  c.loadLog(c.saveLog());
+  assert.equal(c.finishedAt, null, "a log is opened at its start");
+  c.seek(index, seconds);
+  finished("reopened");
+  // As after any finish, Continue goes on from the exit cue at once.
+  await c.choose(0, "continue");
+  assert.equal(c.phase, "playing");
+  run(13.2);
+  assert.deepEqual(ids(c), ["g1", "g1"]);
+  assert.equal(voicesOf(host, "g1").length, 2, "the finished piece is not played again");
 });
 
 test("the download of a log ending in Finish stops there however the log got here", async () => {
@@ -606,6 +668,32 @@ test("a handoff log whose piece comes up later than it was saved with starts whe
   assert.equal(Math.min(...download.voices.map((v) => v.start)), 0, "the download starts with the piece");
   assert.deepEqual(download.voices.map((v) => v.segment), ["a2"]);
   assert.deepEqual(JSON.parse(c.saveLog()).handoff, handoff, "and it is saved so");
+});
+
+test("a handoff log finds its piece by name where it now comes up sooner than saved", async () => {
+  const { c, run } = await setup();
+  const sync = { groups: { G: "A", I: "Low" }, parameters: {} };
+  await c.begin({ ...c.libraryStart("a2", sync), sync, takes: {} });
+  run(4);
+  const handoff = { ...c.handoff },
+    data = JSON.parse(c.saveLog());
+  assert.equal(handoff.segment, "a2", "the piece is saved");
+  assert.deepEqual(data.handoff, handoff);
+  // As saved where a2 came up half a second later than it does now.
+  data.handoff = { at: handoff.at + S(0.5), entered: handoff.entered + S(0.5), segment: "a2" };
+  c.loadLog(JSON.stringify(data));
+  assert.deepEqual(ids(c), ["a2"]);
+  assert.deepEqual(c.handoff, handoff, "where a2 is entered now, its audio from its pre-entry");
+  assert.equal(c.floor, handoff.at);
+  assert.equal(c.snapshot().timeline.position, 0);
+  assert.deepEqual(JSON.parse(c.saveLog()).handoff, handoff, "and it is saved so");
+  // A log that does not name its piece looks from the saved time on, as before.
+  delete data.handoff.segment;
+  c.loadLog(JSON.stringify(data));
+  assert.notDeepEqual(ids(c)[0], "a2");
+  // Nor does one naming a piece this music data lacks.
+  c.loadLog(JSON.stringify({ ...data, handoff: { ...data.handoff, segment: "nowhere" } }));
+  assert.notDeepEqual(ids(c)[0], "a2");
 });
 
 test("a Library handoff to a random playlist tries seeds and allows an authored transition", async () => {

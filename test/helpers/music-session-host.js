@@ -1,7 +1,7 @@
 // A deterministic stand-in for public/music-host.js: it keeps the voice
 // records it is given, "starts" a committed one when it falls due and its
 // audio is ready (part-way if that is late), and records every call.
-import { LEAD, RATE } from "../../public/music-engine.js";
+import { RATE } from "../../public/music-engine.js";
 
 export class FakeHost {
   constructor() {
@@ -49,7 +49,8 @@ export class FakeHost {
         Object.assign(had, { points: v.points, stopAt: v.stopAt, takes: v.committed ? had.takes : v.takes });
         continue;
       }
-      if (!v.committed || v.start - LEAD > now || v.stopAt <= now || !this.ready(v)) continue;
+      // Created a second ahead at most, as the real host does.
+      if (!v.committed || v.start - RATE > now || v.stopAt <= now || !this.ready(v)) continue;
       const at = Math.max(v.start, now);
       const voice = {
         id: v.segment,

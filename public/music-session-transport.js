@@ -1,12 +1,12 @@
 // The transport: start, play and pause, stop, reset and seek. Starting and
 // resuming wait for the host to activate; a newer transport action
 // supersedes one still waiting (transportGen). Functions of the session `s`.
-import { MARGIN } from "./music-engine.js";
+import { MARGIN, REVISION } from "./music-engine.js";
 import { impliedSync } from "./music-advisor.js";
 import { arrival, handoffStart, startCommands, startPlan } from "./music-session-start.js";
 import { Schedule } from "./music-session-schedule.js";
 import { copySync } from "./music-session-sync.js";
-import { leave, newEpoch, restart, tick } from "./music-session-playback.js";
+import { endingFinish, leave, newEpoch, restart, standFinished, tick } from "./music-session-playback.js";
 import { spans } from "./music-session-view.js";
 import { endAudition } from "./music-session-audition.js";
 
@@ -55,7 +55,8 @@ function open(s, seed) {
   s.schedule = new Schedule(plan.keeps);
   s.seed = found?.seed ?? seed;
   s.recorded = s.gameVersion || null;
-  s.handoff = at ? { at: at.at, entered: at.entered } : null;
+  s.rules = REVISION;
+  s.handoff = at ? { at: at.at, entered: at.entered, segment: at.segment } : null;
   s.floor = s.handoff?.at ?? 0;
   s.timeline = s.newTimeline(s.seed);
   s.record = s.newRecord({ live: true });
@@ -186,8 +187,13 @@ export function seek(s, index, seconds = 0) {
     leave(s);
     const T = s.entryTime(e, seconds);
     s.position(T);
-    // A Finish ends the log at its exit cue: the outro is not sought into.
-    if (s.timeline.time < T) seconds = s.record.secondsAt(e, s.timeline.time);
+    // A Finish ends the log at its exit cue: the outro is not sought into,
+    // and its end is where the music stands finished, as if played out.
+    if (s.timeline.time < T) {
+      const f = endingFinish(s);
+      if (f?.index === index && seconds >= e.duration) return standFinished(s, f);
+      seconds = s.record.secondsAt(e, s.timeline.time);
+    }
     playFrom(s, index, seconds);
   });
 }

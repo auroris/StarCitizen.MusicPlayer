@@ -3,7 +3,7 @@
 // 16 linear pieces). The engine's fades and cuts (public/music-engine.js) and
 // helpers for whoever trims a voice's envelope afterwards. Pure: functions
 // over points return new arrays; fadeIn/cut update the voice they are given.
-import { shape } from "./wwise.js";
+import { interpolate, shape } from "./wwise.js";
 
 // The gain at `t` (1 before the first point).
 export function valueAt(points, t) {
@@ -28,14 +28,15 @@ export function valueBefore(points, t) {
   return valueAt(i < 0 ? points : points.slice(0, i), t);
 }
 // Appends a fade from gain `from` at `start` to `to` over `duration` along
-// `curve`: shape(curve, u) of the way there, rising or falling alike, as
-// Wwise interpolates (a "SineRecip" fade-out is its constant-power one).
+// `curve`: interpolate() with the `shape` given, shape(curve, u) of the way
+// there, rising or falling alike, as Wwise interpolates (a "SineRecip"
+// fade-out is its constant-power one).
 export function fadePoints(points, start, duration, from, to, curve, shape) {
   points.push([start, from, true]);
   if (!(duration > 0)) return void points.push([start, to, true]);
   // The last point is the gain asked for itself: a fade-out ends in silence.
   for (let k = 1; k <= 16; k++)
-    points.push([start + Math.round((duration * k) / 16), k === 16 ? to : from + (to - from) * shape(curve, k / 16), false]);
+    points.push([start + Math.round((duration * k) / 16), k === 16 ? to : interpolate(from, to, curve, k / 16, shape), false]);
 }
 
 // The points before `t`.

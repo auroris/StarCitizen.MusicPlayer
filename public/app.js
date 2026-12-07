@@ -658,8 +658,6 @@ function setupLive(catalog, gameVersion, viewSwitch) {
     // On the Library player's store: one place holds the decoded audio.
     const livePlayer = new Player(media, nodes, player.audio);
     livePlayer.settings = player.settings;
-    // Music Logic plays the game's low-pass and high-pass filters.
-    livePlayer.filtering = true;
     const onError = (e) => console.error(e);
     const host = new MusicHost({
       player: livePlayer,

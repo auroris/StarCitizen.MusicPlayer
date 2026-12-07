@@ -767,6 +767,7 @@ test("a change is committed its tracks' authored look-ahead before it sounds, a 
   assert.equal(commit(100).p.commitAt, S(4.95));
   assert.equal(commit(0).p.commitAt, S(5), "never less than the margin");
   assert.equal(commit(-250).p.commitAt, S(4.05), "not a look-ahead time");
+  assert.equal(commit(5000).p.commitAt, S(4.05), "never more than a second");
   // A change of mind half a second before the bar: given up while not yet
   // committed, too late once it is.
   const early = commit(400).s;

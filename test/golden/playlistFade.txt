@@ -1,0 +1,8 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+9.050 L1 entered a2 v4 playlist of PA at 9.050
+voice v3 L1 a1 (start) 0.050 to 9.550, fading from 9.050
+voice v4 L1 a2 (playlist) 8.550 to 28.550
+stats none

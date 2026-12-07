@@ -1,0 +1,16 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+1.500 L2 planned PL > nothing ExitMarker boundary 4.050 start 4.050 commit 4.050
+1.500 L2 cancelled > nothing returned
+3.464 L2 planned PL > nothing ExitMarker boundary 4.050 start 4.050 commit 4.050
+3.510 L2 cancelled > nothing returned
+4.000 L2 planned PL > PH NextUserMarker cue ToHigher boundary 5.050 start 5.050 commit 5.050
+5.000 L1 planned PA > PB NextBar boundary 5.050 start 5.050 commit 4.050
+5.000 L2 cancelled > PH returned
+5.000 L1 committed > PB boundary 5.050
+5.050 L1 entered b1 v9 transition of PB at 5.050
+voice v3 L1 a1 (start) 0.050 to 5.050
+voice v9 L1 b1 (transition) 5.050 to 13.050
+stats playlist rule at exit=1

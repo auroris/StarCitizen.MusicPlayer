@@ -1,0 +1,16 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > PB NextGrid boundary 4.050 start 4.050 commit 3.050
+3.200 L1 committed > PB boundary 4.050
+4.050 L1 entered b1 v7 transition of PB at 4.050
+6.100 L1 planned PB > PA ExitMarker boundary 12.050 start 11.050 commit 10.050
+6.150 L1 cancelled > PA replaced
+6.150 L1 planned PB > PC ExitMarker boundary 12.050 start 11.550 commit 10.550
+10.550 L1 committed > PC boundary 12.050
+12.050 L1 entered c1 v11 transition of PC at 12.050
+voice v3 L1 a1 (start) 0.050 to 6.050, fading from 4.050
+voice v7 L1 b1 (transition) 4.050 to 12.050
+voice v11 L1 c1 (transition) 11.550 to 19.550
+stats playlist rule at exit=1, no rule=1

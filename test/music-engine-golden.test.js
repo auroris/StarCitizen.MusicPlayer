@@ -12,13 +12,38 @@
 //     "stops", "glideSlew": the same values to the last bit of rounding);
 //   - a sounding piece's switch track changes sub-track ("busy").
 // GOLDEN_PRINT=1 prints the current hashes.
+//
+// A hash says only that something moved, so each scenario also has a
+// readable summary of the same run, recorded in golden/<scenario>.txt (one
+// file per scenario: a change shows in a pull request under the name of the
+// scenario it moved, as plain lines without quoting). Times are seconds to
+// the millisecond. In time order, per lane (L1 the music, L2 the logic
+// controller): lanes started, stopped (with when their tails end) or idle;
+// each piece entered (segment, voice, role, target, its entry time; the
+// logic lane's playlist repeats left out); each transition planned (from >
+// target, sync type, cue, boundary, start and commit time, bridge, notes),
+// cancelled (and why) or committed; stingers scheduled; switch tracks
+// changing sub-track; logic cues fired. Then every voice that was committed
+// with audio: when it starts and stops, where its fade-out begins, and
+// "dropped" if it left the schedule before it started. Last, the counters
+// (stats()). The summary is compared first, so a run that moved shows what
+// moved as a diff of lines; the hash stays the authority: a summary that
+// matches does not excuse a hash that does not.
+// After an intended change of behaviour: read the summary diff, put the new
+// hashes (GOLDEN_PRINT=1) in GOLDEN, then GOLDEN_RECORD=1 writes the
+// summaries of the scenarios whose hash matches its recorded one, and
+// refuses (fails, writing nothing for it) any scenario whose hash does not,
+// so no summary is recorded from a run nobody vouched for.
+// GOLDEN_RECORD=force writes them all regardless.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { MusicEngine, cueHash, fromSeconds as S } from "../public/music-engine.js";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { MusicEngine, cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.js";
 import { EXIT, action, meter, rule, world } from "./helpers/music-fixtures.js";
 
 const STEP = S(0.05);
+const SUMMARIES = new URL("./golden/", import.meta.url);
 
 function trace(tweak, commands, { seed = 1, until = 20, sync } = {}) {
   const w = world();
@@ -46,8 +71,65 @@ function trace(tweak, commands, { seed = 1, until = 20, sync } = {}) {
     if (++k % 20 === 0) out.push(e.snapshot());
   }
   out.push(e.snapshot());
-  return createHash("sha256").update(JSON.stringify(out)).digest("hex").slice(0, 32);
+  return { hash: createHash("sha256").update(JSON.stringify(out)).digest("hex").slice(0, 32), summary: summarize(out) };
 }
+
+// The readable summary of a run (see the header): from what trace() hashed.
+const sec = (t) => toSeconds(t).toFixed(3);
+const looks = (out) => out.filter((x) => !Array.isArray(x) && "t" in x && "stats" in x);
+// Where a voice's last fade to silence begins: its fadeOutAt, else the start
+// of the falling ramp its gain points end with (a Stop's fade), if any.
+function fadeStart(v) {
+  if (v.fadeOutAt != null) return v.fadeOutAt;
+  const p = v.points;
+  let i = p.length - 1;
+  while (i > 0 && !p[i][2] && p[i][1] < p[i - 1][1]) i--;
+  return i < p.length - 1 ? p[i][0] : null;
+}
+function summarize(out) {
+  const seen = looks(out);
+  const logic = new Set(seen.flatMap((x) => x.lanes.filter((l) => !l.audible).map((l) => l.id)));
+  const lines = [];
+  const say = (n, text) => lines.push(`${sec(n.at)} ${n.lane} ${text}`);
+  for (const n of out.filter(Array.isArray).flat()) {
+    const to = n.target ?? "nothing";
+    if (n.kind === "laneStarted") say(n, `started ${n.root}`);
+    else if (n.kind === "laneStopped") say(n, `stopped, tails until ${sec(n.until)}`);
+    else if (n.kind === "laneIdle") say(n, "idle");
+    else if (n.kind === "nothingToPlay") say(n, `nothing to play for ${to}`);
+    else if (n.kind === "pieceEntered" && !(logic.has(n.lane) && n.role === "playlist"))
+      say(n, `entered ${n.segment} ${n.voice} ${n.role} of ${to} at ${sec(n.entryAt)}`);
+    else if (n.kind === "transitionPlanned")
+      say(
+        n,
+        `planned ${n.from ?? "nothing"} > ${to} ${n.sync}${n.cue ? " cue " + n.cue : ""}${n.fallback ? " fallback" : ""}` +
+          ` boundary ${sec(n.boundary)} start ${sec(n.startAt)} commit ${sec(n.commitAt)}` +
+          `${n.bridge ? " via " + n.bridge : ""}${n.notes.length ? " " + n.notes.join(" ") : ""}`,
+      );
+    else if (n.kind === "transitionCancelled") say(n, `cancelled > ${to} ${n.reason}`);
+    else if (n.kind === "transitionCommitted") say(n, `committed > ${to} boundary ${sec(n.boundary)}`);
+    else if (n.kind === "stingerScheduled") say(n, `stinger ${n.segment} ${n.voice} on ${n.host}`);
+    else if (n.kind === "trackSwitched") say(n, `track ${n.track} of ${n.voice} to take ${n.take} at ${sec(n.switchAt)}`);
+    else if (n.kind === "cueFired") say(n, `cue ${n.event}`);
+  }
+  const voices = new Map();
+  for (const x of seen) {
+    for (const v of x.voices) voices.set(v.id, { v, gone: null });
+    const here = new Set(x.voices.map((v) => v.id));
+    for (const [id, r] of voices) if (r.gone == null && !here.has(id)) r.gone = x.t;
+  }
+  for (const { v, gone } of voices.values()) {
+    if (!v.committed || v.silent) continue;
+    const fade = fadeStart(v);
+    const end = gone != null && gone <= v.start ? ", dropped" : "";
+    lines.push(`voice ${v.id} ${v.lane} ${v.segment} (${v.role}) ${sec(v.start)} to ${sec(v.stopAt)}${fade != null ? ", fading from " + sec(fade) : ""}${end}`);
+  }
+  const stats = Object.entries(seen.at(-1).stats);
+  lines.push(`stats ${stats.length ? stats.map(([k, n]) => `${k}=${n}`).join(", ") : "none"}`);
+  return lines;
+}
+const summaryFile = (name) => new URL(`${name}.txt`, SUMMARIES);
+const recorded = (name) => (existsSync(summaryFile(name)) ? readFileSync(summaryFile(name), "utf8").split(/\r?\n/).filter(Boolean) : null);
 
 const accent = (o = {}) => (w) => {
   w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0", ...o } };
@@ -314,13 +396,26 @@ const GOLDEN = {
   glideAction: "3807510e8b3efcbb00a5139a96d9e314",
 };
 
-test("engine runs are bit-identical to the recorded characterization", () => {
+test("engine runs are bit-identical to the recorded characterization", async (t) => {
   const got = Object.fromEntries(Object.entries(scenarios).map(([name, [tweak, cmds, o]]) => [name, trace(tweak, cmds, o)]));
-  if (process.env.GOLDEN_PRINT) console.log(JSON.stringify(got, null, 2));
-  for (const name of Object.keys(scenarios)) assert.equal(got[name], GOLDEN[name], name);
+  if (process.env.GOLDEN_PRINT) console.log(JSON.stringify(Object.fromEntries(Object.entries(got).map(([name, r]) => [name, r.hash])), null, 2));
+  const record = process.env.GOLDEN_RECORD;
+  for (const [name, { hash, summary }] of Object.entries(got)) {
+    await t.test(name, () => {
+      if (record && record !== "force") assert.equal(hash, GOLDEN[name], `${name}: hash moved, summary not recorded (GOLDEN_RECORD=force records it anyway)`);
+      if (record) {
+        mkdirSync(SUMMARIES, { recursive: true });
+        writeFileSync(summaryFile(name), summary.join("\n") + "\n");
+      }
+      const was = recorded(name);
+      if (was) assert.deepEqual(summary, was);
+      assert.equal(hash, GOLDEN[name], `${name}: hash moved${was ? " though the summary did not" : ""}`);
+      assert.ok(was, `${name}: no recorded summary (GOLDEN_RECORD=1 records it)`);
+    });
+  }
 });
 
 test("a characterization trace is reproducible", () => {
   const [tweak, cmds, o] = scenarios.busy;
-  assert.equal(trace(tweak, cmds, o), trace(tweak, cmds, o));
+  assert.deepEqual(trace(tweak, cmds, o), trace(tweak, cmds, o));
 });

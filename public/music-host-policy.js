@@ -1,6 +1,7 @@
 // Decisions the music host (public/music-host.js) makes, as plain functions
 // over plain data: what of a voice's piece to keep decoded, when a voice is
-// placed, and the order and span of an offline render. No audio here.
+// placed, what its switch tracks' swaps play, and the order and span of an
+// offline render. No audio here.
 import { RATE } from "./music-engine-catalog.js";
 
 const num = (x) => Number(x) || 0;
@@ -41,39 +42,22 @@ export function renderSpan(voices) {
   return { items, first, end };
 }
 
-// The player voices one engine voice is played as. A piece without switch
-// tracks is one voice, all its tracks. Each switch track (`switched`: their
-// ids) plays apart from the rest, so its sub-track can change while the
-// piece goes on: one part per sub-track it plays, in turn (v.swaps), with
-// the gain that fades it in and out.
-//   { key, takes, tracks: null | { except } | { only }, start, offset,
-//     gain: points | null, until, track?, take? }  times in samples
-export function voiceParts(v, switched = []) {
-  const whole = { key: "", takes: v.takes ?? {}, tracks: null, start: v.start, offset: v.offset, gain: null, until: Infinity };
-  if (!switched.length) return [whole];
-  const parts = [{ ...whole, tracks: { except: switched } }];
-  for (const track of switched) {
-    const swaps = (v.swaps ?? []).filter((s) => s.track === track);
-    let take = v.takes?.[track],
-      from = v.start,
-      fadeIn = [],
-      key = track;
-    for (let i = 0; ; i++) {
-      const next = swaps[i],
-        until = next ? next.out.at(-1)[0] : Infinity;
-      if (until > v.start && from < v.stopAt) {
-        const start = Math.max(from, v.start),
-          gain = [...fadeIn, ...(next ? next.out : [])];
-        parts.push({ key, takes: { ...v.takes, [track]: take }, tracks: { only: [track] }, track, take, start, offset: v.offset + start - v.start, gain: gain.length ? gain : null, until });
-      }
-      if (!next) break;
-      take = next.take;
-      from = next.in[0][0];
-      fadeIn = next.in;
-      key = track + "@" + next.at;
-    }
-  }
-  return parts;
+// The swaps of a voice (v.swaps), each with the stretch the sub-track it
+// changes to then plays, in samples: from where its fade-in starts until the
+// next swap on the same track has faded it out (Infinity when none does).
+export function swapStretches(v) {
+  const swaps = v.swaps ?? [];
+  return swaps.map((swap, i) => {
+    const next = swaps.slice(i + 1).find((s) => s.track === swap.track);
+    return { swap, from: swap.in[0][0], until: next ? next.out.at(-1)[0] : Infinity };
+  });
+}
+
+// A swap with its times moved by `time` (samples to audio seconds, say), as
+// the player takes it: { track, take, at, heard, out, in }.
+export function timedSwap(swap, time) {
+  const points = (ps) => ps.map(([t, g, j]) => [time(t), g, j]);
+  return { ...swap, at: time(swap.at), heard: time(swap.heard), out: points(swap.out), in: points(swap.in) };
 }
 
 // Render steps in order: { change } for each sync change, applied before any

@@ -23,7 +23,9 @@
 // ── Time base ─────────────────────────────────────────────────────────────
 //   Integer samples at RATE = 48000 per second; every comparison is exact.
 //   Authored milliseconds are converted once (fromMs); use fromSeconds,
-//   toSeconds and toMs at the edge. MARGIN = 2400 (50 ms): the soonest
+//   toSeconds and toMs at the edge. REVISION numbers the timing rules: it is
+//   raised whenever the same commands would come out with different timing.
+//   MARGIN = 2400 (50 ms): the soonest
 //   anything decided now can start: a lane's first piece, and the first
 //   thing a change plays. What a change plays before its sync point (the
 //   source's fade-out, the new piece's pre-entry and fade-in) needs that
@@ -33,7 +35,11 @@
 //   frozen; from then it is not dropped by a change): the longest look-ahead
 //   time authored on its segment's tracks (iLookAheadTime; 100 or 400 ms in
 //   the game's data, never less than MARGIN), or LEAD = 48000 (1 s) where
-//   the catalog has none. A pending transition with audio commits the
+//   the catalog has none: LEAD is also the longest a look-ahead gets, so
+//   nothing is committed earlier than that before it sounds. (LEAD is this
+//   and nothing else: how far ahead a host creates its audio, or what a
+//   session waits for before it plays, are theirs to say.) A pending
+//   transition with audio commits the
 //   longest look-ahead of its new pieces before its first new sound
 //   (commitAt); silent ones commit at their start. Until then a change of
 //   mind is still heard: the transition is given up or made anew. (A host
@@ -193,6 +199,10 @@ export {
 } from "./music-engine-catalog.js";
 export const MARGIN = fromMs(50),
   LEAD = RATE;
+// The revision of the engine's timing rules. Raise it whenever a change makes
+// the same commands produce different timing (where pieces enter, cues fall,
+// transitions land); saved logs record it (music-session-log.js).
+export const REVISION = 1;
 const SYNCS = new Set(["Immediate", "NextBeat", "NextBar", "NextGrid", "NextMarker", "NextUserMarker", "EntryMarker", "ExitMarker"]);
 const PASSES = 1000;
 const PREVIEW = 60 * RATE;
@@ -1166,7 +1176,7 @@ export class MusicEngine {
   lead(v) {
     if (v.silent) return 0;
     const authored = this.catalog.segment(v.segment).lookAhead;
-    return authored == null ? LEAD : Math.max(authored, MARGIN);
+    return authored == null ? LEAD : Math.min(LEAD, Math.max(authored, MARGIN));
   }
   playlistFadeAt(v) {
     const a = v.playlistFade;

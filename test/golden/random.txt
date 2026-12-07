@@ -1,0 +1,25 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered r1 v3 start of PR at 0.050
+0.000 L2 entered cl v5 start of PL at 0.050
+4.050 L1 entered r3 v4 playlist of PR at 4.050
+8.050 L1 entered r3 v7 playlist of PR at 8.050
+12.050 L1 entered r1 v9 playlist of PR at 12.050
+13.000 L1 planned PR > PA ExitMarker boundary 16.050 start 15.050 commit 14.050
+14.050 L1 committed > PA boundary 16.050
+14.300 L1 planned PA > PR ExitMarker boundary 16.050 start 16.050 commit 15.050
+15.050 L1 committed > PR boundary 16.050
+16.050 L1 entered r2 v14 transition of PR at 16.050
+20.050 L1 entered r3 v15 playlist of PR at 20.050
+24.050 L1 entered r2 v17 playlist of PR at 24.050
+28.050 L1 entered r3 v19 playlist of PR at 28.050
+voice v3 L1 r1 (start) 0.050 to 4.050
+voice v4 L1 r3 (playlist) 4.050 to 8.050
+voice v7 L1 r3 (playlist) 8.050 to 12.050
+voice v9 L1 r1 (playlist) 12.050 to 16.050
+voice v13 L1 a1 (transition) 15.050 to 16.050
+voice v14 L1 r2 (transition) 16.050 to 20.050
+voice v15 L1 r3 (playlist) 20.050 to 24.050
+voice v17 L1 r2 (playlist) 24.050 to 28.050
+voice v19 L1 r3 (playlist) 28.050 to 32.050
+stats no rule=2

@@ -39,7 +39,6 @@ function stub(o = {}) {
     floor: 0,
     ringing: [],
     finishing: null,
-    finished: null,
     applied: null,
     told: null,
     memo: {},
@@ -122,12 +121,12 @@ test("a stalled tick holds simulation time until the first audio is ready", () =
 });
 
 test("leave drops what was sounding and the listener's held change", () => {
-  const s = stub({ ringing: [1], finishing: {}, finished: {}, applied: {}, told: "x" });
+  const s = stub({ ringing: [1], finishing: {}, applied: {}, told: "x" });
   s.schedule = new Schedule([{ kind: "keep", at: 5, command: {} }]);
   s.schedule.hold({ kind: "pick", at: 3, entry: 0, option: "o", command: {} });
   leave(s);
   assert.deepEqual(s.calls, ["halt"]);
-  assert.deepEqual([s.ringing, s.finishing, s.finished, s.applied, s.told], [[], null, null, null, null]);
+  assert.deepEqual([s.ringing, s.finishing, s.applied, s.told], [[], null, null, null]);
   assert.deepEqual(s.schedule.changes.map((c) => c.kind), ["keep"]);
 });
 

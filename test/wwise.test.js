@@ -1,4 +1,4 @@
-import { cutoffHz, filterUse, filterValue, withParameterGlides } from "../public/wwise.js";
+import { PROPERTIES, cutoffHz, filterUse, filterValue, interpolate, propertyCurves, propertyUse, propertyValue, withParameterGlides, writePoints } from "../public/wwise.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Player } from "../public/engine.js";
@@ -111,15 +111,16 @@ test("clip Volume automation is a linear offset from full level, not decibels", 
       ],
     },
   };
+  // Points [seconds, gain, jump], as writePoints takes them.
   assert.deepEqual(envelope(volume), [
-    { at: 0, gain: 0, jump: true },
-    { at: 10, gain: 1, jump: false },
-    { at: 20, gain: 0.5, jump: true },
+    [0, 0, true],
+    [10, 1, false],
+    [20, 0.5, true],
   ]);
   // Entering the clip 5 s in starts halfway up the first ramp.
   assert.deepEqual(envelope(volume, 5).slice(0, 2), [
-    { at: 0, gain: 0.5, jump: true },
-    { at: 5, gain: 1, jump: false },
+    [0, 0.5, true],
+    [5, 1, false],
   ]);
   const fade = {
     eAutoType: { label: "FadeIn" },
@@ -129,8 +130,8 @@ test("clip Volume automation is a linear offset from full level, not decibels", 
   };
   const steps = envelope(fade, 0, 4);
   assert.equal(steps.length, 5);
-  near(steps[2].gain, Math.sin(Math.PI / 4));
-  assert.deepEqual(steps.at(-1), { at: 2, gain: 1, jump: false });
+  near(steps[2][1], Math.sin(Math.PI / 4));
+  assert.deepEqual(steps.at(-1), [2, 1, false]);
 });
 
 const state = (id, db) => ({
@@ -261,6 +262,79 @@ test("a filter value adds what an object is set to, its states and its parameter
   assert.deepEqual(filterUse("t", filtered, "LPF"), { set: true, moves: true });
   assert.deepEqual(filterUse("t", filtered, "HPF"), { set: false, moves: false });
   assert.deepEqual(filterUse("plain", filtered, "LPF"), { set: false, moves: false });
+});
+
+test("any property is read by name: own setting, state offsets and parameter curves", () => {
+  const prop = (label, pValue) => ({ pID: { label }, pValue: String(pValue) });
+  const curve = (label, To, eScaling = "None") => ({
+    RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label }, eScaling: { label: eScaling },
+    pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "10", To: String(To), Interp: { label: "Linear" } }] },
+  });
+  const state = (ulStateID, ...props) => ({ ulStateID, "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: props } } });
+  const nodes = {
+    o: {
+      pProps: { AkPropBundle: [prop("Pitch", 100), prop("Volume", -2), prop("MakeUpGain", 1)] },
+      pStateChunks: { AkStateGroupChunk: [
+        { ulStateGroupID: "G", pStates: { AkState: [state("up", prop("Pitch", 50)), state("loud", prop("Volume", 3))] } },
+        { ulStateGroupID: "H", pStates: { AkState: state("down", prop("Pitch", -20)) } },
+      ] },
+      pRTPCMgr: { RTPC: [curve("Pitch", 40), curve("Volume", -0.5, "dB"), { ...curve("Pitch", 99), rtpcType: { label: "Modulator" } }] },
+    },
+  };
+  const sync = { groups: { G: "up", H: "down" }, parameters: { P: 5 } };
+  // A property never named before (pitch, in cents) reads like any other.
+  assert.equal(propertyValue("o", nodes, "Pitch", { sync }), 100 + 50 - 20 + 20);
+  assert.equal(propertyValue("o", nodes, ["Pitch"], { sync, parts: ["own"] }), 100);
+  assert.equal(propertyValue("o", nodes, "Pitch", { sync, parts: ["states"] }), 30);
+  assert.equal(propertyValue("o", nodes, "Pitch", { sync, parts: ["parameters"] }), 20, "only game-parameter curves");
+  assert.equal(propertyValue("o", nodes, "Pitch", { parts: ["states"] }), 0, "no state set: none of the offsets");
+  // Several names add up, and a dB-scaled curve converts its gain - 1.
+  near(propertyValue("o", nodes, PROPERTIES.volume, { sync: { groups: { G: "loud" }, parameters: { P: 10 } } }), -2 + 1 + 3 + 20 * Math.log10(0.5));
+  assert.equal(propertyValue("missing", nodes, "Pitch", { sync }), 0);
+  assert.deepEqual(propertyCurves(nodes.o, "Pitch").map((c) => c.pRTPCMgr.AkRTPCGraphPoint[1].To), ["40"]);
+  assert.deepEqual(propertyUse("o", nodes, "Pitch"), { set: true, moves: true });
+  assert.deepEqual(propertyUse("o", nodes, "LPF"), { set: false, moves: false });
+  // The volume and filter functions are this read for their names.
+  assert.equal(filterValue("o", nodes, sync, {}, "Pitch"), propertyValue("o", nodes, "Pitch", { sync, settings: {} }));
+  assert.deepEqual(filterUse("o", nodes, "Pitch"), propertyUse("o", nodes, "Pitch"));
+  assert.equal(syncDb("o", nodes, { groups: { G: "loud" } }, {}), 3);
+});
+
+test("interpolate goes shape(curve, u) of the way, rising or falling alike", () => {
+  for (const curve of ["Linear", "Sine", "Log3", "Exp1", "SCurve"])
+    for (const u of [0, 0.25, 0.5, 1]) {
+      assert.equal(interpolate(2, 6, curve, u), 2 + (6 - 2) * shape(curve, u));
+      assert.equal(interpolate(6, 2, curve, u), 6 + (2 - 6) * shape(curve, u), "a falling curve is not mirrored");
+    }
+  assert.equal(interpolate(0, 10, "Anything", 0.3, () => 0.5), 5, "with a shape of the caller's");
+});
+
+test("writePoints sets jumps and ramps to the rest, after cancelling from a time if asked", () => {
+  const events = [];
+  const param = {
+    cancelScheduledValues: (t) => events.push(["cancel", t]),
+    setValueAtTime: (v, t) => events.push(["set", v, t]),
+    linearRampToValueAtTime: (v, t) => events.push(["ramp", v, t]),
+  };
+  writePoints(param, [[1, 0, true], [2, 1, false], [2, 0.5, true], [3, 0]]);
+  assert.deepEqual(events, [["set", 0, 1], ["ramp", 1, 2], ["set", 0.5, 2], ["ramp", 0, 3]]);
+  events.length = 0;
+  writePoints(param, [[4, 1, true]], 4);
+  assert.deepEqual(events, [["cancel", 4], ["set", 1, 4]]);
+});
+
+test("a parameter that only moves a filter is one of a segment's controls", () => {
+  const curve = (RTPCID, label, points) => ({
+    RTPCID, rtpcType: { label: "GameParameter" }, ParamID: { label },
+    pRTPCMgr: { AkRTPCGraphPoint: points.map(([From, To]) => ({ From: String(From), To: String(To), Interp: { label: "Linear" } })) },
+  });
+  const tree = {
+    seg: { parent: ["list"] },
+    list: { pRTPCMgr: { RTPC: curve("muffle", "LPF", [[0, 32], [10, 0]]) } },
+    track: { pRTPCMgr: { RTPC: [curve("thin", "HPF", [[0, 0], [5, 40]]), curve("ignored", "Pitch", [[0, 0], [1, 50]])] } },
+  };
+  const { parameters } = syncControls({ id: "seg", tracks: [{ id: "track" }] }, tree, { parameters: { muffle: 10 } });
+  assert.deepEqual(parameters.map((p) => [p.id, p.min, p.max, p.initial]), [["thin", 0, 5, 0], ["muffle", 0, 10, 10]]);
 });
 
 test("filter values map onto cutoff frequencies by Wwise's curve: a line to 30, then 9 % a step", () => {

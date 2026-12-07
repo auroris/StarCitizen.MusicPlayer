@@ -1,0 +1,8 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered tr v3 bridge of PB at 0.050
+0.000 L2 entered cl v5 start of PL at 0.050
+1.350 L1 entered b1 v4 start of PB at 1.550
+voice v3 L1 tr (bridge) 0.050 to 1.350, fading from 1.050
+voice v4 L1 b1 (start) 1.550 to 9.550
+stats transition segment=1, playlist rule at exit=1

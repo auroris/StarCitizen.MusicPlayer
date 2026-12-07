@@ -2,7 +2,7 @@
 // structural check readLog makes, against the shared fixture catalog.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RATE } from "../public/music-engine.js";
+import { RATE, REVISION } from "../public/music-engine.js";
 import { INVALID } from "../public/music-session-record.js";
 import { MAX_COMMANDS, MAX_MARKS, MAX_TEXT, MAX_TIME, logData, readLog, versionNote, writeLog } from "../public/music-session-log.js";
 import { world } from "./helpers/music-fixtures.js";
@@ -106,6 +106,36 @@ test("a note is due only when the log is from another known game version", () =>
   assert.equal(versionNote("LIVE / 4.10", "PTU / 5.0"), "for other game version LIVE / 4.10");
   for (const [recorded, here] of [["PTU / 5.0", "PTU / 5.0"], [null, "PTU / 5.0"], ["LIVE / 4.10", ""], [null, ""]])
     assert.equal(versionNote(recorded, here), "");
+});
+
+test("a log names the engine rules it was recorded by, where the session knows them", () => {
+  const s = { seed: 1, startEvent: "START", chosen: {}, handoff: null, head: 0, timeline: { commands: [] }, marks: [], entries: [] };
+  assert.ok(!("engine" in logData(s)), "unknown: left out");
+  assert.equal(logData({ ...s, rules: REVISION }).engine, REVISION);
+  assert.deepEqual(Object.keys(logData({ ...s, recorded: "LIVE / 4.10", rules: 3 })).slice(0, 3), ["version", "gameVersion", "engine"]);
+});
+
+test("the engine rules of a log are never a reason to refuse it", () => {
+  assert.equal(read({ ...valid(), engine: 1 }).engine, 1);
+  assert.equal(read({ ...valid(), engine: 99 }).engine, 99, "rules newer than these");
+  for (const odd of [undefined, null, 0, -1, 1.5, "1", true, [1], { revision: 1 }, Number.MAX_VALUE])
+    assert.ok(!("engine" in read({ ...valid(), engine: odd })), JSON.stringify(odd) ?? "absent");
+});
+
+test("a note is due when the log was recorded by other engine rules, or predates them", () => {
+  assert.equal(versionNote(null, "PTU / 5.0", REVISION), "");
+  assert.equal(versionNote("PTU / 5.0", "PTU / 5.0", REVISION + 1), "for other engine rules");
+  assert.equal(versionNote(null, "", null), "for other engine rules", "a log without them predates them");
+  assert.equal(versionNote("LIVE / 4.10", "PTU / 5.0", REVISION), "for other game version LIVE / 4.10");
+  assert.equal(versionNote("LIVE / 4.10", "PTU / 5.0", null), "for other game version LIVE / 4.10 and engine rules");
+});
+
+test("a handoff may name its piece; one this music data does not have is dropped", () => {
+  const s = { ...session(), segments: world().segments },
+    handoff = (segment) => readLog(JSON.stringify({ ...valid(), handoff: { at: RATE, entered: 2 * RATE, segment } }), s).handoff;
+  assert.deepEqual(handoff("a2"), { at: RATE, entered: 2 * RATE, segment: "a2" });
+  for (const odd of [undefined, null, "", "nowhere", "PA", 7, ["a2"]])
+    assert.deepEqual(handoff(odd), { at: RATE, entered: 2 * RATE }, JSON.stringify(odd) ?? "absent");
 });
 
 test("a version 1 log is refused as from an earlier player", () => {

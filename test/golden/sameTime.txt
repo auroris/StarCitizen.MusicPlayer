@@ -1,0 +1,21 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > PB NextBar boundary 5.050 start 5.050 commit 4.050
+4.050 L1 committed > PB boundary 5.050
+5.050 L1 entered b1 v7 transition of PB at 5.050
+6.000 L1 planned PB > PC Immediate boundary 6.050 start 6.050 commit 5.050
+6.000 L1 committed > PC boundary 6.050
+6.050 L1 entered c1 v10 transition of PC at 6.050
+6.600 L1 planned PC > PD ExitMarker boundary 8.050 start 8.050 commit 7.050
+7.050 L1 committed > PD boundary 8.050
+8.050 L1 entered d1 v12 transition of PD at 8.050
+16.050 L1 entered d1 v13 playlist of PD at 16.050
+voice v3 L1 a1 (start) 0.050 to 5.050
+voice v7 L1 b1 (transition) 5.050 to 6.050
+voice v10 L1 c1 (transition) 6.050 to 8.050
+voice v11 L1 c1 (playlist) 7.550 to 15.550, dropped
+voice v12 L1 d1 (transition) 8.050 to 16.050
+voice v13 L1 d1 (playlist) 16.050 to 24.050
+stats playlist rule at exit=2, same time past exit=1

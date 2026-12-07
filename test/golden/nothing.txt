@@ -1,0 +1,14 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > nothing NextBar boundary 5.050 start 5.050 commit 5.050
+5.050 L1 committed > nothing boundary 5.050
+6.000 L1 entered a1 v8 start of PA at 7.050
+9.000 L1 planned PA > nothing NextBar boundary 9.050 start 9.050 commit 9.050
+9.050 L1 committed > nothing boundary 9.050
+9.100 L1 entered b1 v11 start of PB at 9.150
+voice v3 L1 a1 (start) 0.050 to 7.050, fading from 5.050
+voice v8 L1 a1 (start) 6.050 to 11.050, fading from 9.050
+voice v11 L1 b1 (start) 9.150 to 17.150
+stats playlist rule at exit=1

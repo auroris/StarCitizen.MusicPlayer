@@ -6,8 +6,17 @@ import defaults from "./music-engine-defaults.json" with { type: "json" };
 export const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
 export const amplitude = (db) => 10 ** (db / 20);
 export const NONE = "748895195"; // FNV-1 of "none": a state group with no state set
-const GAIN = ["Volume", "MakeUpGain"];
 const BUNDLE = "AkPropBundle<float,unsigned short>";
+// The object properties the player follows, each by the names Wwise stores
+// it under (several names add up): volume in dB, the low-pass and high-pass
+// filters 0 to 100. A parameter curve on any of them is a game control
+// (syncControls); following another property starts with naming it here.
+export const PROPERTIES = {
+  volume: ["Volume", "MakeUpGain"],
+  LPF: ["LPF"],
+  HPF: ["HPF"],
+};
+const VOLUME = PROPERTIES.volume;
 
 const shapes = {
   Log3: (t) => 1 - (1 - t) ** 3,
@@ -25,6 +34,13 @@ const shapes = {
 export function shape(name, t) {
   return (shapes[name] ?? ((x) => x))(Math.min(1, Math.max(0, t)));
 }
+// The value `u` (0..1) of the way from `from` to `to` along `curve`:
+// shape(curve, u) of the difference, rising or falling alike (Wwise does not
+// mirror a curve that falls). Every curve the player applies goes through
+// here; `by` stands in for shape() where a caller passes its own.
+export function interpolate(from, to, curve, u, by = shape) {
+  return from + (to - from) * by(curve, u);
+}
 function graph(points) {
   return list(points).map((p) => ({
     x: Number(p.From),
@@ -40,44 +56,47 @@ function valueAt(points, x) {
       b = points[i];
     if (x > b.x) continue;
     if (a.shape === "Constant" || b.x === a.x) return x < b.x ? a.y : b.y;
-    return a.y + (b.y - a.y) * shape(a.shape, (x - a.x) / (b.x - a.x));
+    return interpolate(a.y, b.y, a.shape, (x - a.x) / (b.x - a.x));
   }
   return points.at(-1).y;
 }
 export const evaluate = (points, x) => valueAt(graph(points), x);
 
-// A "dB" scaled curve stores gain - 1, so -1 is silence and 0 leaves the level alone.
-export function curveDb(curve, x) {
+// What a game-parameter curve gives its property at parameter value `x`, in
+// the property's own unit. A "dB" scaled curve stores gain - 1, so -1 is
+// silence and 0 leaves the level alone; other curves store the value itself.
+export function curveValue(curve, x) {
   const v = evaluate(curve.pRTPCMgr?.AkRTPCGraphPoint, x);
   if (curve.eScaling?.label !== "dB") return v;
   return v <= -1 ? -96.3 : 20 * Math.log10(1 + Math.min(1, v));
 }
+export const curveDb = curveValue;
 
-// Clip automation as gain breakpoints, in seconds from where playback enters
-// the clip. Volume points use the same gain - 1 storage as dB curves; fades
-// store gain directly. Curved spans become short linear pieces.
+// Clip automation as gain points [seconds, gain, jump] (see writePoints),
+// from where playback enters the clip. Volume points use the same gain - 1
+// storage as dB curves; fades store gain directly. Curved spans become short
+// linear pieces.
 export function envelope(automation, skip = 0, pieces = 16) {
   const offset = automation.eAutoType?.label === "Volume" ? 1 : 0;
   const points = graph(automation.pArrayGraphPoints?.AkRTPCGraphPoint).map(
     (p) => ({ ...p, y: Math.max(0, p.y + offset) }),
   );
   if (!points.length) return [];
-  const steps = [{ at: 0, gain: valueAt(points, skip), jump: true }];
-  if (points[0].x > skip)
-    steps.push({ at: points[0].x - skip, gain: points[0].y, jump: true });
+  const steps = [[0, valueAt(points, skip), true]];
+  if (points[0].x > skip) steps.push([points[0].x - skip, points[0].y, true]);
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1],
       b = points[i];
     if (b.x <= skip) continue;
     if (a.shape === "Constant" || b.x === a.x) {
-      steps.push({ at: b.x - skip, gain: b.y, jump: true });
+      steps.push([b.x - skip, b.y, true]);
       continue;
     }
     const from = Math.max(a.x, skip),
       count = a.shape === "Linear" ? 1 : pieces;
     for (let k = 1; k <= count; k++) {
       const x = k === count ? b.x : from + ((b.x - from) * k) / count;
-      steps.push({ at: x - skip, gain: valueAt(points, x), jump: false });
+      steps.push([x - skip, valueAt(points, x), false]);
     }
   }
   return steps;
@@ -91,52 +110,71 @@ export function ancestors(id, nodes) {
   }
   return result;
 }
+// ── Object properties ────────────────────────────────────────────────────
+// Wwise keeps a property of an object in three places: its own setting
+// (pProps), offsets for the states the object is in (pStateChunks) and
+// game-parameter curves (pRTPCMgr), each under the property's name. A
+// property here is a name or a list of names whose values add up
+// (PROPERTIES). The volume and filter functions below are this read for
+// their names.
 const stateChunks = (node) => list(node?.pStateChunks?.AkStateGroupChunk);
-const curves = (node) =>
+const named = (bundles, names) =>
+  list(bundles)
+    .flatMap((b) => list(b.AkPropBundle))
+    .filter((p) => list(names).includes(p.pID?.label));
+// A bundle's values of the property, added up; what is not a number counts 0.
+function bundleValue(bundles, names) {
+  let value = 0;
+  for (const p of named(bundles, names)) {
+    const v = Number(p.pValue);
+    if (Number.isFinite(v)) value += v;
+  }
+  return value;
+}
+const stateValue = (state, names) => bundleValue(state[BUNDLE]?.pProps, names);
+// An object's game-parameter curves for the property.
+export const propertyCurves = (node, names) =>
   list(node?.pRTPCMgr)
     .flatMap((block) => list(block.RTPC))
     .filter(
       (c) =>
         c.rtpcType?.label === "GameParameter" &&
-        GAIN.includes(c.ParamID?.label),
+        list(names).includes(c.ParamID?.label),
     );
-function stateDb(state) {
-  let db = 0;
-  for (const prop of list(state[BUNDLE]?.pProps).flatMap((b) =>
-    list(b.AkPropBundle),
-  ))
-    if (GAIN.includes(prop.pID?.label)) db += Number(prop.pValue) || 0;
-  return db;
-}
-// A filter property of one object, "LPF" or "HPF" (0 to 100, and offsets to
-// it), as the game has it now: what it is set to, the offsets of the states
-// it is in and its game-parameter curves.
-export function filterValue(id, nodes, sync, settings, name) {
-  const node = nodes[id],
-    named = (bundles) => list(bundles).flatMap((b) => list(b.AkPropBundle)).filter((p) => p.pID?.label === name);
-  let value = 0;
-  for (const p of named(node?.pProps)) value += Number(p.pValue) || 0;
-  for (const chunk of stateChunks(node)) {
-    const current = sync?.groups?.[chunk.ulStateGroupID] ?? NONE;
-    for (const state of list(chunk.pStates?.AkState))
-      if (state.ulStateID === current) for (const p of named(state[BUNDLE]?.pProps)) value += Number(p.pValue) || 0;
-  }
-  for (const c of filterCurves(node, name)) value += evaluate(c.pRTPCMgr?.AkRTPCGraphPoint, parameterValue(c.RTPCID, sync, settings));
+const PARTS = ["own", "states", "parameters"];
+// A property of object `id` as the game has it under `sync`: what the object
+// is set to ("own"), the offsets of the states it is in ("states") and its
+// game-parameter curves at the parameters' values ("parameters"), added up
+// in that order; `parts` picks which of them count.
+export function propertyValue(id, nodes, names, { sync, settings, parts = PARTS } = {}) {
+  const node = nodes[id];
+  let value = parts.includes("own") ? bundleValue(node?.pProps, names) : 0;
+  if (parts.includes("states"))
+    for (const chunk of stateChunks(node)) {
+      const current = sync?.groups?.[chunk.ulStateGroupID] ?? NONE;
+      for (const state of list(chunk.pStates?.AkState))
+        if (state.ulStateID === current) value += stateValue(state, names);
+    }
+  if (parts.includes("parameters"))
+    for (const curve of propertyCurves(node, names))
+      value += curveValue(curve, parameterValue(curve.RTPCID, sync, settings));
   return value;
 }
-const filterCurves = (node, name) =>
-  list(node?.pRTPCMgr)
-    .flatMap((block) => list(block.RTPC))
-    .filter((c) => c.rtpcType?.label === "GameParameter" && c.ParamID?.label === name);
-// What of that an object has at all: { set, moves } (moves: with the game sync).
-export function filterUse(id, nodes, name) {
+// What of a property an object has at all: { set, moves }: a value of its
+// own other than 0, and states or curves that move it with the game sync.
+export function propertyUse(id, nodes, names) {
   const node = nodes[id],
-    has = (bundles) => list(bundles).flatMap((b) => list(b.AkPropBundle)).some((p) => p.pID?.label === name && Number(p.pValue));
+    has = (bundles) => named(bundles, names).some((p) => Number(p.pValue));
   const moves =
-    filterCurves(node, name).length > 0 ||
+    propertyCurves(node, names).length > 0 ||
     stateChunks(node).some((chunk) => list(chunk.pStates?.AkState).some((state) => has(state[BUNDLE]?.pProps)));
   return { set: has(node?.pProps), moves };
 }
+
+// A filter property of one object, "LPF" or "HPF" (0 to 100, and offsets to
+// it), as the game has it now, and whether the object has one at all.
+export const filterValue = (id, nodes, sync, settings, name) => propertyValue(id, nodes, name, { sync, settings });
+export const filterUse = (id, nodes, name) => propertyUse(id, nodes, name);
 // The cutoff frequency (Hz) of a Wwise low-pass or high-pass filter value,
 // 0 to 100, by the curve of Audiokinetic's table of them ("Associating
 // low-pass and high-pass filter values with their corresponding cutoff
@@ -194,7 +232,7 @@ export function glideValue(g, t) {
   if (t <= g.start) return g.from;
   const u = (t - g.start) / (g.end - g.start);
   if (g.filter) return g.to + (g.from - g.to) * 200 ** -u;
-  return g.from + (g.to - g.from) * shape(g.curve, u);
+  return interpolate(g.from, g.to, g.curve, u);
 }
 // The game sync in force at `t`: gliding parameters at the value reached.
 export function syncAt(sync, t) {
@@ -215,8 +253,10 @@ export function groupValue(id, sync, settings, fallback = NONE) {
   for (const [from, to] of driver.points) if (x >= from) value = to;
   return value;
 }
+// Volume. An object with any state group (whatever its states set) or a
+// volume curve gets a fader of its own in the player.
 export const hasGameSync = (id, nodes) =>
-  stateChunks(nodes[id]).length > 0 || curves(nodes[id]).length > 0;
+  stateChunks(nodes[id]).length > 0 || propertyCurves(nodes[id], VOLUME).length > 0;
 
 // Gain the game adds to one object right now: the offsets of the states it is
 // in plus its game-parameter volume curves. This is what moves during play.
@@ -224,24 +264,13 @@ export function syncDb(id, nodes, sync, settings) {
   return groupDb(id, nodes, sync) + parameterDb(id, nodes, sync, settings);
 }
 
-export function groupDb(id, nodes, sync) {
-  let db = 0;
-  for (const chunk of stateChunks(nodes[id])) {
-    const current = sync?.groups?.[chunk.ulStateGroupID] ?? NONE;
-    for (const state of list(chunk.pStates?.AkState))
-      if (state.ulStateID === current) db += stateDb(state);
-  }
-  return db;
-}
+export const groupDb = (id, nodes, sync) => propertyValue(id, nodes, VOLUME, { sync, parts: ["states"] });
 
-export function parameterDb(id, nodes, sync, settings) {
-  let db = 0;
-  for (const curve of curves(nodes[id]))
-    db += curveDb(curve, parameterValue(curve.RTPCID, sync, settings));
-  return db;
-}
+export const parameterDb = (id, nodes, sync, settings) =>
+  propertyValue(id, nodes, VOLUME, { sync, settings, parts: ["parameters"] });
 
-export const mixedSync = (id, nodes) => stateChunks(nodes[id]).length > 0 && curves(nodes[id]).length > 0;
+export const mixedSync = (id, nodes) =>
+  stateChunks(nodes[id]).length > 0 && propertyCurves(nodes[id], VOLUME).length > 0;
 
 export function transitionSeconds(group, from, to, settings) {
   const info = settings?.stateGroups?.[group];
@@ -267,7 +296,7 @@ export function syncChange(id, nodes, before, after, settings) {
       to = after?.groups?.[group];
     if ((from ?? NONE) === (to ?? NONE)) continue;
     const states = list(chunk.pStates?.AkState);
-    const contribution = value => states.filter(state => state.ulStateID === (value ?? NONE)).reduce((sum, state) => sum + stateDb(state), 0);
+    const contribution = value => states.filter(state => state.ulStateID === (value ?? NONE)).reduce((sum, state) => sum + stateValue(state, VOLUME), 0);
     if (contribution(from) === contribution(to)) continue;
     if (!stateful) wait = chunk.eStateSyncType?.label ?? "Immediate";
     stateful = true;
@@ -342,14 +371,27 @@ export class Fader {
     this.path = points;
     this.schedule(points, now);
   }
+  // A path jumps to its first point, and to any point no later than the one
+  // before it; it ramps to the rest.
   schedule(path, now) {
-    this.param.cancelScheduledValues(now);
-    this.param.setValueAtTime(path[0][1], path[0][0]);
-    for (let i = 1; i < path.length; i++)
-      if (path[i][0] > path[i - 1][0])
-        this.param.linearRampToValueAtTime(path[i][1], path[i][0]);
-      else this.param.setValueAtTime(path[i][1], path[i][0]);
+    writePoints(
+      this.param,
+      path.map(([t, gain], i) => [t, gain, !(i > 0 && t > path[i - 1][0])]),
+      now,
+    );
   }
+}
+
+// Values over time on an AudioParam, the one form all of the player's
+// automation takes: points [time, value, jump] in seconds, where a jump sets
+// the value at its time and any other point ramps linearly to it from the
+// point before. With `cancel`, what the param had scheduled from that time
+// on is dropped first.
+export function writePoints(param, points, cancel) {
+  if (cancel != null) param.cancelScheduledValues(cancel);
+  for (const [t, value, jump] of points)
+    if (jump) param.setValueAtTime(value, t);
+    else param.linearRampToValueAtTime(value, t);
 }
 
 // Which sub-track a switch track plays for the current game sync values.
@@ -430,7 +472,9 @@ export function syncControls(segment, nodes, settings) {
           node.SwitchParams.uDefaultSwitch,
         );
     }
-    for (const curve of curves(node))
+    // The curves of every property the player follows: a parameter that
+    // only opens or closes a filter is a control too.
+    for (const curve of Object.values(PROPERTIES).flatMap((names) => propertyCurves(node, names)))
       parameter(
         curve.RTPCID,
         list(curve.pRTPCMgr?.AkRTPCGraphPoint).map((p) => Number(p.From)),

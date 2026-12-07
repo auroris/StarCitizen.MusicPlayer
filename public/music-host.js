@@ -15,7 +15,10 @@
 // Audio is decoded in pieces by the player's store (public/recordings.js)
 // and kept only while claimed. The host claims in the order things are
 // needed, whatever the audio is read from and however slowly: what its
-// voices sound in the next seconds ("playing"), then the guesses, an option
+// voices sound in the next seconds ("playing"), the other sub-tracks of
+// their switch tracks for a few seconds from where they are ("standby": a
+// switch can move at any moment, and its swap is due a moment later), then
+// the guesses, an option
 // the listener points at ("hover") and what the music would go on to by
 // itself ("next"), and only then the remainder of what plays ("rest"). So a
 // source that barely keeps up still has the next piece's opening before the
@@ -24,38 +27,43 @@
 //   busy                   "Rendering the log…" while any render() runs, else
 //                          null (the latest render call clears it)
 //
+// One engine voice is one player voice, whatever it plays. A switch track
+// changing sub-track while its piece sounds (the voice's swaps) is the
+// player's to play, inside that voice (Player.schedule, Player.swap): the
+// host converts the swaps to the audio clock and gives each once the audio it
+// changes to can start, so the sub-track before plays on until then. That
+// audio (Player.subTrack) is claimed for decoding with the rest of what
+// plays, from where it comes in; a render decodes it whole beforehand. So
+// that a swap finds its audio there already, every other sub-track a
+// sounding piece's switch tracks could change to is kept decoded a few
+// seconds ahead of the piece ("standby").
+//
 // The mix settings (state transitions, parameter defaults) are read from
 // player.settings, the game sync in force from player.sync. A game sync's
 // glides (parameters moving over time, MusicEngine.gameSync()) reach the
 // player with their times on the audio clock, as Player.gameSync expects.
-import { Player, refreshFaders } from "./engine.js";
-import { LEAD, MARGIN, toSeconds } from "./music-engine.js";
-import { silenceFrom, valueAt } from "./music-engine-envelope.js";
-import { claimFrom, placement, renderSpan, renderSteps, trimSilence, voiceParts, voiceSync } from "./music-host-policy.js";
+import { Player, automate, refreshFaders } from "./engine.js";
+import { MARGIN, toSeconds } from "./music-engine.js";
+import { silenceFrom } from "./music-engine-envelope.js";
+import { claimFrom, placement, renderSpan, renderSteps, swapStretches, timedSwap, trimSilence, voiceSync } from "./music-host-policy.js";
+import { hasAudio, switchTracks, takeOf } from "./music-logic.js";
 import { segmentName } from "./music-session-names.js";
 import { copySync as clone, timedGlides } from "./music-session-sync.js";
 import { ancestors, syncAt, syncDb } from "./wwise.js";
 
-const AHEAD = toSeconds(LEAD), // audio nodes are created this long before they sound
+// The host's own horizon, not the engine's commit look-ahead: a voice is
+// created once it is committed, which may be nearer its start than this.
+const AHEAD = 1, // audio nodes are created at most this long before they sound
   SOONEST = toSeconds(MARGIN), // how soon after now a late voice starts
   AFTER = 0.1, // a finished voice is ended this long after its stop
   OPENING = 10, // seconds of a guessed piece that are decoded
   NEAR = 20, // seconds of what plays that are decoded before any guess
-  RANK = { playing: 0, hover: 2, next: 3, rest: 4 }; // the Library's own track is 1
+  STANDBY = 10, // seconds of a switch track's other sub-tracks kept decoded from where its piece is
+  RANK = { playing: 0, standby: 0.5, hover: 2, next: 3, rest: 4 }; // the Library's own track is 1
 const num = (x) => Number(x) || 0;
 const keyOf = (v) => v.segment + "|" + JSON.stringify(v.takes ?? {});
 const idOf = (segment) => (typeof segment === "object" ? segment?.id : segment);
 
-function automate(param, points, now) {
-  const t0 = Math.max(now, points[0]?.[0] ?? now);
-  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now);
-  else param.cancelScheduledValues(now);
-  param.setValueAtTime(valueAt(points, t0), t0);
-  for (const [t, v, jump] of points)
-    if (t > t0)
-      if (jump) param.setValueAtTime(v, t);
-      else param.linearRampToValueAtTime(v, t);
-}
 // A voice's envelope in samples, silent from its stop when that cuts the piece.
 function envelope(v) {
   return v.stopAt < v.endAt ? silenceFrom(v.points, v.stopAt) : v.points;
@@ -66,8 +74,7 @@ export class MusicHost {
     Object.assign(this, { player, nodes, segments, media, onError, onNote });
     this.base = 0;
     this.loads = new Map(); // segment|takes → { done, prepared, failed }
-    this.sounding = new Map(); // voice id → { voice, parts, segment, stopAt, stamp }
-    this.switchTracks = new Map(); // segment id → its switch tracks' ids
+    this.sounding = new Map(); // voice id → { voice, segment, stopAt, stamp, swaps }
     this.played = new Set(); // voice ids already created (never twice)
     this.broken = new Set(); // voice ids whose audio could not be scheduled
     this.noted = new Set();
@@ -131,6 +138,45 @@ export class MusicHost {
     }
     return this.player.primed?.(load.prepared, this.position(v)) ?? true;
   }
+  // The audio a switch track of voice `v` changes to: sub-track `take` of
+  // `track`, as `player` prepares it from the voice's piece; null when that
+  // sub-track has no audio (music-logic.js: hasAudio).
+  subTrack(v, prepared, track, take, player = this.player) {
+    const t = this.segments.get(v.segment)?.tracks.find((x) => x.id === track);
+    if (!prepared || !hasAudio(t, take, this.media)) return null;
+    return player.subTrack?.(prepared, track, take) ?? null;
+  }
+  // Seconds into its piece where a swap's stretch (swapStretches) is, or
+  // starts: where its sub-track comes in, or where the voice is now.
+  from(v, from) {
+    return Math.max(this.position(v), toSeconds(v.offset + from - v.start));
+  }
+  // The swaps a voice's player voice is given, on the audio clock: each once
+  // the audio it changes to can start, there (a recording that cannot be read
+  // is not waited for: it plays silently), and those after it on the same
+  // track only with it. A stretch already over needs no audio.
+  given(v, prepared) {
+    const given = [],
+      waiting = new Set();
+    for (const { swap, from, until } of swapStretches(v)) {
+      if (waiting.has(swap.track)) continue;
+      const sub = this.seconds(until) > this.now() && this.subTrack(v, prepared, swap.track, swap.take);
+      if (sub && !this.subPrimed(v, sub, from)) {
+        waiting.add(swap.track);
+        continue;
+      }
+      given.push(timedSwap(swap, (t) => this.seconds(t)));
+    }
+    return given;
+  }
+  subPrimed(v, sub, from) {
+    const error = this.player.failure?.(sub);
+    if (error) {
+      this.report(error, "load|" + keyOf(v) + "|" + sub.clips?.[0]?.path, "Could not load the audio for " + this.segmentName(v.segment) + "; it plays silently");
+      return true;
+    }
+    return this.player.primed?.(sub, this.from(v, from)) ?? true;
+  }
   // What is playing and about to: all it has still to sound, the voices
   // listed before those only asked for. The next NEAR seconds of each go
   // first; what lies beyond waits until the guesses have their openings.
@@ -149,13 +195,49 @@ export class MusicHost {
     const playing = new Set(this.listed.map((v) => v.id));
     for (const v of this.listed) {
       add(v, this.position(v));
-      // A switch track's sub-tracks to come are other audio than the voice's own.
-      for (const part of this.partsOf(v)) if (part.gain) add(part.of, this.position(part.of));
+      // The sub-tracks a switch track changes to are audio of their own:
+      // each from where it comes in until it is swapped out or the voice stops.
+      const prepared = this.loads.get(keyOf(v))?.prepared;
+      for (const { swap, from, until } of swapStretches(v)) {
+        const sub = this.subTrack(v, prepared, swap.track, swap.take);
+        if (!sub || this.seconds(until) <= this.now()) continue;
+        const item = claimFrom({ ...v, stopAt: Math.min(v.stopAt, until) }, this.from(v, from)),
+          key = keyOf(v) + "|" + swap.track + "=" + swap.take + "|" + item.at + "|" + item.until;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({ ...item, prepared: sub, ahead: true });
+      }
     }
     for (const v of this.ahead.values()) if (!playing.has(v.id)) add(v, toSeconds(v.offset));
     const key = [...seen].join("\n");
     this.stake("playing", items.map((i) => ({ ...i, until: Math.min(i.until, i.at + NEAR) })), key);
     this.stake("rest", items.filter((i) => i.until > i.at + NEAR).map((i) => ({ ...i, at: i.at + NEAR })), key);
+    const standby = this.standby();
+    this.stake("standby", standby, standby.map((i) => i.key).join("|"));
+  }
+  // What a switch moving now would need: for each voice listed, every
+  // sub-track of its switch tracks other than the one it plays, from where
+  // the piece is (or starts) for the next STANDBY seconds. Sub-tracks without
+  // audio have nothing to decode.
+  standby() {
+    const items = [];
+    for (const v of this.listed) {
+      const prepared = this.loads.get(keyOf(v))?.prepared,
+        segment = this.segments.get(v.segment);
+      if (!prepared) continue;
+      for (const id of switchTracks(segment, this.nodes)) {
+        const track = segment.tracks.find((t) => t.id === id),
+          playing = takeOf(track, v.takes);
+        for (const take of new Set(track.clips.map((c) => c.trackID))) {
+          const sub = take !== playing && this.subTrack(v, prepared, id, take);
+          if (!sub) continue;
+          const { at, until } = claimFrom(v, this.position(v)),
+            end = Math.min(until, at + STANDBY);
+          if (end > at) items.push({ at, until: end, prepared: sub, ahead: true, key: keyOf(v) + "|" + id + "=" + take + "|" + at + "|" + end });
+        }
+      }
+    }
+    return items;
   }
   // Claims `items` under `owner` unless that is what it holds already.
   stake(owner, items, key) {
@@ -228,17 +310,23 @@ export class MusicHost {
     if (v.silent) return;
     keys.add(keyOf(v));
     const load = this.load(v),
-      s = this.sounding.get(v.id),
-      switched = this.switched(v.segment);
+      s = this.sounding.get(v.id);
     if (s) {
       const stamp = JSON.stringify([v.points, v.stopAt, v.endAt]);
       if (stamp !== s.stamp) {
         s.stamp = stamp;
         s.stopAt = v.stopAt;
-        for (const voice of [s.voice, ...[...s.parts.values()].map((p) => p.voice)])
-          automate(voice.master.gain, this.timed(envelope(v)), this.now());
+        automate(s.voice.master.gain, this.timed(envelope(v)), this.now());
       }
-      if (switched.length) this.placeParts(s, v, switched, keys);
+      // Swaps come, and those not yet heard may go.
+      if (v.swaps || s.swaps !== "[]") {
+        const swaps = this.given(v, load.prepared),
+          key = JSON.stringify(swaps);
+        if (key !== s.swaps) {
+          s.swaps = key;
+          this.player.swap(s.voice, swaps);
+        }
+      }
       return;
     }
     if (!v.committed || v.held || v.planned || !load.done || load.failed) return;
@@ -257,80 +345,18 @@ export class MusicHost {
     if (!at) return;
     const { start, offset } = at;
     this.played.add(v.id);
-    const voice = switched.length
-      ? this.player.schedule(load.prepared, start, offset, 0, {}, { except: switched })
+    const swaps = v.swaps ? this.given(v, load.prepared) : [];
+    const voice = v.swaps
+      ? this.player.schedule(load.prepared, start, offset, 0, {}, swaps)
       : this.player.schedule(load.prepared, start, offset, 0, {});
-    const sounding = {
+    this.sounding.set(v.id, {
       voice,
-      parts: new Map(), // a switch track's sub-tracks: key → { voice, stamp }
       segment: v.segment,
       stopAt: v.stopAt,
       stamp: JSON.stringify([v.points, v.stopAt, v.endAt]),
-    };
-    this.sounding.set(v.id, sounding);
+      swaps: JSON.stringify(swaps),
+    });
     automate(voice.master.gain, this.timed(envelope(v)), start);
-    if (switched.length) this.placeParts(sounding, v, switched, keys);
-  }
-  // The ids of a segment's switch tracks: each plays as a voice of its own,
-  // so its sub-track can change part-way (music-host-policy.js: voiceParts).
-  switched(segmentId) {
-    if (!this.switchTracks.has(segmentId))
-      this.switchTracks.set(segmentId, (this.segments.get(segmentId)?.tracks ?? []).filter((t) => this.nodes[t.id]?.SwitchParams).map((t) => t.id));
-    return this.switchTracks.get(segmentId);
-  }
-  // True when a track's sub-track has audio ("-1", or one without clips, is silence).
-  audible(segmentId, track, take) {
-    const t = this.segments.get(segmentId)?.tracks.find((x) => x.id === track);
-    return !!t?.clips.some((c) => c.trackID === take && (c.audio || this.media[c.sourceID]?.audio));
-  }
-  // A voice's switch-track parts that have audio, each with the voice record
-  // that stands for it (`of`: its takes, where it starts and stops).
-  partsOf(v) {
-    const switched = v.silent ? [] : this.switched(v.segment);
-    if (!switched.length) return [];
-    return voiceParts(v, switched)
-      .filter((p) => p.track && this.audible(v.segment, p.track, p.take))
-      .map((p) => ({ ...p, of: { ...v, takes: p.takes, start: p.start, offset: p.offset, stopAt: Math.min(v.stopAt, p.until) } }));
-  }
-  // Creates the switch-track parts due, follows their fades as swaps come
-  // and go, and ends those a change of mind took away.
-  placeParts(s, v, switched, keys) {
-    const now = this.now(),
-      wanted = new Set();
-    for (const p of voiceParts(v, switched)) if (p.track) wanted.add(p.key);
-    for (const p of this.partsOf(v)) {
-      const of = p.of,
-        load = this.load(of),
-        had = s.parts.get(p.key),
-        stamp = JSON.stringify(p.gain);
-      keys.add(keyOf(of));
-      if (had) {
-        if (had.stamp !== stamp) {
-          had.stamp = stamp;
-          automate(had.voice.volume.gain, this.timed(p.gain ?? [[p.start, 1, true]]), now);
-        }
-        continue;
-      }
-      if (!load.done || load.failed || !this.primed(load, of)) continue;
-      const at = placement({
-        now,
-        start: this.seconds(p.start),
-        stop: this.seconds(Math.min(v.stopAt, p.until)),
-        offset: toSeconds(p.offset),
-        ahead: AHEAD,
-        soonest: SOONEST,
-      });
-      if (!at) continue;
-      const voice = this.player.schedule(load.prepared, at.start, at.offset, 0, {}, p.tracks);
-      automate(voice.master.gain, this.timed(envelope(v)), at.start);
-      if (p.gain) automate(voice.volume.gain, this.timed(p.gain), at.start);
-      s.parts.set(p.key, { voice, stamp });
-    }
-    for (const [key, part] of s.parts)
-      if (!wanted.has(key)) {
-        s.parts.delete(key);
-        this.end(part.voice);
-      }
   }
   end(voice) {
     try {
@@ -345,8 +371,7 @@ export class MusicHost {
   release(id) {
     const s = this.sounding.get(id);
     this.sounding.delete(id);
-    if (!s) return;
-    for (const voice of [s.voice, ...[...s.parts.values()].map((p) => p.voice)]) this.end(voice);
+    if (s) this.end(s.voice);
   }
   halt() {
     for (const id of [...this.sounding.keys()]) this.release(id);
@@ -366,11 +391,10 @@ export class MusicHost {
       const now = this.now(),
         settings = this.player.settings,
         glidePath = (id, s, t) => this.player.glidePath?.(id, s, t);
-      for (const s of this.sounding.values())
-        for (const voice of [s.voice, ...[...s.parts.values()].map((p) => p.voice)]) {
-          refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
-          for (const f of voice.filters ?? []) if (f.moves) this.player.tune?.(f, sync, Math.max(now, voice.start));
-        }
+      for (const { voice } of this.sounding.values()) {
+        refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
+        for (const f of voice.filters ?? []) if (f.moves) this.player.tune?.(f, sync, Math.max(now, voice.start));
+      }
     } catch (e) {
       this.report(e, null, "Something went wrong: " + (e?.message ?? e));
     }
@@ -384,7 +408,7 @@ export class MusicHost {
       (sum, id) => sum + syncDb(id, this.nodes, sync, settings),
       0,
     );
-    const ids = [...new Set([s.voice, ...[...s.parts.values()].map((p) => p.voice)].flatMap((voice) => [...(voice.layers?.keys() ?? [])]))];
+    const ids = [...(s.voice.layers?.keys() ?? [])];
     return {
       total: ids.length,
       audible: ids.filter((id) => lineage + syncDb(id, this.nodes, sync, settings) > -60).length,
@@ -454,7 +478,6 @@ export class MusicHost {
       // is not decoded again, and the rest is claimed for the render alone.
       const r = new Renderer(this.media, this.nodes, this.player?.audio);
       r.settings = this.player?.settings ?? {};
-      r.filtering = !!this.player?.filtering;
       r.ctx = ctx;
       owner = "render" + token;
       released = () => r.release?.(owner);
@@ -465,32 +488,29 @@ export class MusicHost {
         if (typeof r.gameSync === "function") r.gameSync(sync, at(t));
         else r.sync = sync;
       };
-      // Every piece the log plays is decoded whole before anything is placed.
-      const prepared = new Map();
+      // Every piece the log plays is decoded whole before anything is placed,
+      // with the sub-tracks its switch tracks change to (Player.subTrack).
+      const prepared = new Map(),
+        subs = new Map(); // voice → the sub-tracks it changes to
       const failed = (v, cause) =>
         Error("Could not render " + this.segmentName(v.segment) + " (" + v.segment + "): " + (cause?.message ?? cause), { cause });
-      // A switch track's sub-tracks play as parts of their own (voiceParts).
-      const partsOf = (v) =>
-        voiceParts(v, this.switched(v.segment))
-          .filter((p) => !p.track || this.audible(v.segment, p.track, p.take))
-          .map((p) => ({ ...p, of: { ...v, takes: p.takes } }));
       for (const v of items) {
         const segment = this.segments.get(v.segment);
         if (!segment) throw Error("Missing recorded segment " + v.segment);
-        for (const p of partsOf(v)) {
-          const key = keyOf(p.of);
-          if (prepared.has(key)) continue;
+        const key = keyOf(v);
+        if (!prepared.has(key))
           try {
-            prepared.set(key, await r.prepare(segment, p.takes ?? {}));
+            prepared.set(key, await r.prepare(segment, v.takes ?? {}));
           } catch (cause) {
             throw failed(v, cause);
           }
-        }
+        const own = swapStretches(v).map(({ swap }) => this.subTrack(v, prepared.get(key), swap.track, swap.take, r));
+        subs.set(v, [...new Set(own.filter(Boolean))]);
       }
-      r.claim?.(owner, [...prepared.values()].map((p) => ({ prepared: p })), RANK.playing);
+      r.claim?.(owner, [...new Set([...prepared.values(), ...[...subs.values()].flat()])].map((p) => ({ prepared: p })), RANK.playing);
       for (const v of items) {
         try {
-          for (const p of partsOf(v)) await r.complete?.(prepared.get(keyOf(p.of)));
+          for (const p of [prepared.get(keyOf(v)), ...subs.get(v)]) await r.complete?.(p);
         } catch (cause) {
           throw failed(v, cause);
         }
@@ -503,13 +523,11 @@ export class MusicHost {
         const v = step.voice,
           timed = (points) => points.map(([t, g, j]) => [at(t), g, j]);
         r.sync = voiceSync(v, running);
-        for (const p of partsOf(v)) {
-          const voice = p.tracks
-            ? r.schedule(prepared.get(keyOf(p.of)), at(p.start), toSeconds(p.offset), 0, {}, p.tracks)
-            : r.schedule(prepared.get(keyOf(p.of)), at(p.start), toSeconds(p.offset), 0, {});
-          automate(voice.master.gain, timed(envelope(v)), 0);
-          if (p.gain) automate(voice.volume.gain, timed(p.gain), 0);
-        }
+        // Exports play what live playback does: the same voice, the same swaps.
+        const voice = v.swaps
+          ? r.schedule(prepared.get(keyOf(v)), at(v.start), toSeconds(v.offset), 0, {}, v.swaps.map((swap) => timedSwap(swap, at)))
+          : r.schedule(prepared.get(keyOf(v)), at(v.start), toSeconds(v.offset), 0, {});
+        automate(voice.master.gain, timed(envelope(v)), 0);
         r.sync = running;
       }
       const buffer = await ctx.startRendering();

@@ -33,7 +33,8 @@ function playbackHistory(e, rec, t, fade) {
 export function snapshot(s) {
   const at = s.at(),
     t = s.timeline ? s.displayTime() : 0,
-    playing = s.phase === "playing";
+    playing = s.phase === "playing",
+    done = s.finished;
   const entries = s.entries.map((e, i) => {
     const state = i < at.index ? "past" : i === at.index ? "current" : "ahead";
     const rec = s.record.voice(e.voice),
@@ -43,7 +44,7 @@ export function snapshot(s) {
     if (state === "current") position = at.seconds;
     else if (state === "past")
       position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
-    const natural = e.playedOut || s.finishing?.index === i || s.finished?.index === i;
+    const natural = e.playedOut || s.finishing?.index === i || done?.index === i;
     let fade = !natural && rec ? fadeStart(rec.points) : null;
     if (fade != null && fade === rec.start && rec.fadeOutAt != null) fade = Math.min(fade, rec.fadeOutAt);
     return {

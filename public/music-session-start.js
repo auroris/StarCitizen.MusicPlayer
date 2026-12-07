@@ -74,7 +74,9 @@ export function startPlan(start, seed, commands, mine) {
 
 // The audio start and entry notification can occur in either order.
 // Where a start is first heard: the piece `target` (a Library handoff's), or
-// the first piece after a hidden start-up. { at, entered, first } or null.
+// the first piece after a hidden start-up. { at, entered, segment, first }
+// or null: `at` where its audio starts (its pre-entry), `entered` where it
+// enters (its entry cue), `segment` the piece.
 export function arrival(start, seed, commands, plan, target = null) {
   const entering = (n) => n.kind === "pieceEntered" && n.root === start.root && n.voiceKind === "segment",
     hit = (n) => entering(n) && (target == null || n.segment === target) && (plan.hidden == null || n.at >= plan.hidden);
@@ -86,11 +88,16 @@ export function arrival(start, seed, commands, plan, target = null) {
   const p = tl.preview([], { until: (plan.hidden ?? 0) + SEARCH, stop: hit }),
     n = p.notes.find(hit);
   if (!n) return null;
-  return { at: p.voices.find((x) => x.id === n.voice).start, entered: n.at, first: !p.notes.some((x) => entering(x) && x !== n) };
+  return {
+    at: p.voices.find((x) => x.id === n.voice).start,
+    entered: n.at,
+    segment: n.segment,
+    first: !p.notes.some((x) => entering(x) && x !== n),
+  };
 }
 
 // A Library handoff starts where the chosen piece comes up: each seed is
-// simulated and the soonest wins. { seed, plan, at, entered }, or { seed,
+// simulated and the soonest wins. { seed, plan, at, entered, segment }, or { seed,
 // plan, missed } when it never comes up and the music plays from the top.
 export function handoffStart(start, seed0, commands, mine, target) {
   let best = null;
@@ -99,7 +106,7 @@ export function handoffStart(start, seed0, commands, mine, target) {
       plan = startPlan(start, seed, commands, mine),
       a = arrival(start, seed, commands, plan, target);
     if (!a) continue;
-    if (!best || a.at < best.at) best = { seed, plan, at: a.at, entered: a.entered };
+    if (!best || a.at < best.at) best = { seed, plan, at: a.at, entered: a.entered, segment: a.segment };
     if (a.first) break;
   }
   if (best) return best;

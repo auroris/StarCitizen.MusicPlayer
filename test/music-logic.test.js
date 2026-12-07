@@ -7,7 +7,11 @@ import {
   cues,
   eventCues,
   eventEffects,
+  hasAudio,
   resolve,
+  switchTracks,
+  takeClips,
+  takeOf,
 } from "../public/music-logic.js";
 
 // A music switch container from rows of [key per group..., child].
@@ -503,4 +507,22 @@ test("stop actions read their fade time and curve", () => {
   assert.deepEqual(eventEffects("E", { E: { type: "CAkEvent", actions: ["a"] }, a: n }), [
     { delayMs: 0, kind: "stop", id: "37669698", transitionMs: 1000, curve: "Linear" },
   ]);
+});
+
+test("a segment's switch tracks, and which of a track's sub-tracks have audio", () => {
+  const clip = (trackID, sourceID, o = {}) => ({ trackID, sourceID, ...o });
+  const track = { id: "t1", clips: [clip("0", "m"), clip("0", "0", { eventID: "E" }), clip("1", "gone"), clip("2", "x", { audio: "own.ogg" }), clip("1", "m2")] };
+  const segment = { id: "s", tracks: [track, { id: "t2", clips: [clip("0", "m")] }] };
+  const media = { m: { audio: "m.ogg" }, m2: { audio: "m2.ogg" } };
+  assert.deepEqual(switchTracks(segment, { t2: { SwitchParams: {} } }), ["t2"]);
+  assert.deepEqual(switchTracks(segment, {}), []);
+  assert.deepEqual(switchTracks(undefined, {}), []);
+  assert.equal(takeOf(track, { t1: "1" }), "1");
+  assert.equal(takeOf(track, {}), "0", "its first clip's when none is named");
+  assert.deepEqual(takeClips(track, "0", media).map((c) => [c.index, c.path]), [[0, "m.ogg"]], "a cue has no audio");
+  assert.deepEqual(takeClips(track, "1", media).map((c) => [c.index, c.path]), [[4, "m2.ogg"]], "nor a clip whose media is missing");
+  assert.deepEqual(takeClips(track, "2", media).map((c) => c.path), ["own.ogg"], "a clip may name its own audio");
+  assert.equal(hasAudio(track, "1", media), true);
+  assert.equal(hasAudio(track, "-1", media), false, "-1 is silence");
+  assert.equal(hasAudio(undefined, "0", media), false);
 });

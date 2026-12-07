@@ -1,0 +1,18 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.000 L1 stopped, tails until 5.000
+6.000 L8 started MUSIC
+6.000 L8 entered a1 v9 start of PA at 7.050
+8.500 L2 stopped, tails until 8.500
+8.500 L8 stopped, tails until 9.000
+9.500 L12 started MUSIC
+9.500 L13 started CTRL
+9.500 L12 entered a1 v14 start of PA at 10.550
+9.500 L13 entered cl v16 start of PL at 9.550
+10.500 L13 stopped, tails until 10.500
+voice v3 L1 a1 (start) 0.050 to 5.000, fading from 3.000
+voice v9 L8 a1 (start) 6.050 to 9.000, fading from 8.500
+voice v14 L12 a1 (start) 9.550 to 19.450
+stats none

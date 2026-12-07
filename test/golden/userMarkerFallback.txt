@@ -1,0 +1,12 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > PB NextUserMarker fallback boundary 28.050 start 28.050 commit 27.050
+9.050 L1 entered a2 v4 playlist of PA at 9.050
+27.050 L1 committed > PB boundary 28.050
+28.050 L1 entered b1 v7 transition of PB at 28.050
+voice v3 L1 a1 (start) 0.050 to 9.950
+voice v4 L1 a2 (playlist) 8.550 to 28.050
+voice v7 L1 b1 (transition) 28.050 to 36.050
+stats playlist rule at exit=1

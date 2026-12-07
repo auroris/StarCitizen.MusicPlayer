@@ -7,7 +7,7 @@
 // Functions of explicit dependencies `x` and a state slice `st`:
 //   x  { catalog, interval?, musicRoot, makeRecord(options), now? (ms) }
 //   st { timeline, record, marks, head (the end of the log), seed,
-//        handoff ({ at, entered } or null), floor }
+//        handoff ({ at, entered, segment? } or null), floor }
 // The session passes itself as `st`, so the fields stay where its other
 // parts read them.
 //
@@ -47,7 +47,8 @@ export function finishOf(x, tl, record, pickOf) {
   if (v?.kind !== "segment" || tl.time > v.exitAt) return null;
   return { index: e.index, voice: v.id, exitAt: v.exitAt, endAt: v.endAt, voices };
 }
-const picked = (e) => (e.picked ? e.pick : null);
+// The pick the log holds for an entry (no change held back), or null.
+export const picked = (e) => (e.picked ? e.pick : null);
 
 // Re-simulates a log from its start, to `upTo` or to the Finish that ends it
 // (`finish`, as finishOf gives it: the timeline then stands at its exit cue,

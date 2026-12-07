@@ -1,0 +1,25 @@
+0.000 L1 started MUSIC
+0.000 L2 started CTRL
+0.000 L1 entered a1 v3 start of PA at 1.050
+0.000 L2 entered cl v5 start of PL at 0.050
+3.200 L1 planned PA > PB NextBar boundary 5.050 start 5.050 commit 4.050 via tr
+4.050 L1 committed > PB boundary 5.050
+5.050 L1 entered tr v7 bridge of PB at 5.050
+6.000 L1 planned PB > PC Immediate boundary 6.550 start 6.050 commit 5.050
+6.000 L1 committed > PC boundary 6.550
+6.350 L1 entered c1 v10 transition of PC at 6.550
+8.000 L1 planned PC > PB NextBar boundary 8.550 start 8.550 commit 7.550 via tr
+8.000 L1 committed > PB boundary 8.550
+8.550 L1 entered tr v12 bridge of PB at 8.550
+9.850 L1 entered b1 v13 transition of PB at 10.050
+11.500 L1 planned PB > PD Immediate boundary 11.550 start 11.550 commit 10.550 bridgeMissing
+11.500 L1 committed > PD boundary 11.550
+11.550 L1 entered d1 v16 transition of PD at 11.550
+voice v3 L1 a1 (start) 0.050 to 5.050
+voice v7 L1 tr (bridge) 5.050 to 6.350, fading from 5.950
+voice v8 L1 b1 (transition) 6.550 to 14.550, dropped
+voice v10 L1 c1 (transition) 6.050 to 8.550
+voice v12 L1 tr (bridge) 8.550 to 9.850, fading from 9.450
+voice v13 L1 b1 (transition) 10.050 to 11.550
+voice v16 L1 d1 (transition) 11.550 to 19.550
+stats transition segment=2, playlist rule at exit=3, transition segment missing=1

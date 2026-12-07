@@ -37,7 +37,8 @@ export class FakePlayer {
     this.prepared = [];
     this.calls = [];
     this.claims = []; // [owner, items, rank] as claimed; [owner] as released
-    this.unprimed = new Set(); // segments whose audio is not decoded yet
+    this.unprimed = new Set(); // segments (or "track=take" sub-tracks) whose audio is not decoded yet
+    this.swapped = []; // [voice, swaps] as given to swap()
     this.held = new Map();
     this.sync = { groups: {}, parameters: {} };
     this.settings = {};
@@ -60,23 +61,29 @@ export class FakePlayer {
       this.held.set(segment.id, (fail) => (fail ? reject(Error("Missing audio: " + segment.id)) : resolve({ segment, takes }))),
     );
   }
+  // A sub-track a switch track changes to, as Player.subTrack gives it.
+  subTrack(prepared, track, take) {
+    const memo = (prepared.subTracks ??= new Map());
+    if (!memo.has(track + "=" + take)) memo.set(track + "=" + take, { segment: prepared.segment, takes: { ...prepared.takes, [track]: take }, sub: track + "=" + take });
+    return memo.get(track + "=" + take);
+  }
   claim(owner, items, rank) {
-    this.claims.push([owner, items.map((i) => ({ segment: i.prepared.segment.id, at: i.at, until: i.until, ahead: i.ahead })), rank]);
+    this.claims.push([owner, items.map((i) => ({ segment: i.prepared.segment.id, ...(i.prepared.sub && { sub: i.prepared.sub }), at: i.at, until: i.until, ahead: i.ahead })), rank]);
   }
   release(owner) {
     this.claims.push([owner]);
   }
   primed(prepared) {
-    return !this.unprimed.has(prepared.segment.id);
+    return !this.unprimed.has(prepared.segment.id) && !this.unprimed.has(prepared.sub);
   }
-  schedule(prepared, start, offset, fade, mix, tracks) {
+  schedule(prepared, start, offset, fade, mix, swaps) {
     if (prepared.segment.unplayable) throw Error("no nodes");
     const voice = {
       id: prepared.segment.id,
       takes: prepared.takes,
       start,
       offset,
-      ...(tracks && { tracks }),
+      ...(swaps && { swaps }),
       master: { gain: new Param() },
       volume: { gain: new Param() },
       layers: new Map(),
@@ -84,6 +91,10 @@ export class FakePlayer {
     };
     this.voices.push(voice);
     return voice;
+  }
+  swap(voice, swaps) {
+    voice.swaps = swaps;
+    this.swapped.push([voice, swaps]);
   }
   end(voice) {
     this.ended.push(voice);
@@ -95,15 +106,20 @@ export class FakePlayer {
   }
 }
 
-// Just enough of an OfflineAudioContext for Player.schedule().
+// Just enough of an OfflineAudioContext for Player.schedule(). Nodes keep
+// what they were connected to (`outputs`), sources when they start and stop.
 class Node {
   constructor() {
     this.gain = new Param();
+    this.outputs = [];
   }
   connect(node) {
+    this.outputs.push(node);
     return node;
   }
-  disconnect() {}
+  disconnect() {
+    this.outputs = [];
+  }
 }
 export class FakeOfflineContext {
   static made = [];
@@ -124,10 +140,11 @@ export class FakeOfflineContext {
   createBufferSource() {
     const source = new Node();
     source.start = (when, offset, duration) => Object.assign(source, { when, from: offset, duration });
-    source.stop = () => {};
+    source.stop = (when = 0) => (source.stopped = when);
     this.sources.push(source);
     return source;
   }
+  async resume() {}
   async startRendering() {
     return { getChannelData: () => new Float32Array(4) };
   }
