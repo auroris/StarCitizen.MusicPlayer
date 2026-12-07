@@ -6,9 +6,11 @@ export function musicRecords(b) {
     s32 = (p) => b.readInt32LE(p);
   const hex = (p, n) => b.toString("hex", p, p + n);
   function string(base, i) {
-    const p = base + i,
-      end = b.indexOf(0, p);
-    if (p >= b.length || end < 0) throw Error("Invalid DataCore string");
+    // Strings must end inside their own pool: values ends where names starts.
+    const limit = base === names ? names + h[29] : names,
+      p = base + i,
+      end = p < limit ? b.subarray(0, limit).indexOf(0, p) : -1;
+    if (end < 0) throw Error("Invalid DataCore string");
     return b.toString("utf8", p, end);
   }
   const h = Array.from({ length: 30 }, (_, i) => u32(4 * i));
@@ -169,12 +171,16 @@ export function musicRecords(b) {
   }
   let remaining = 4000000;
   function object(t, p, depth) {
+    if (t >= ns) throw Error("Invalid DataCore structure");
     if (depth > 128 || !Number.isSafeInteger(p) || p + width(t) > b.length || --remaining < 0)
       throw Error("Invalid DataCore object bounds");
-    const o = Object.create(null);
+    const o = Object.create(null),
+      end = p + width(t);
     o.$type = string(names, u32(structBase + t * 16));
     for (const f of props(t)) {
       const stride = f.type === 16 ? width(f.index) : size[f.type];
+      // Record headers supply widths; the fields must still fit inside one.
+      if (p + (f.array ? 8 : stride) > end) throw Error("Invalid DataCore structure width");
       if (f.array) {
         const count = u32(p),
           start = u32(p + 4),
@@ -197,6 +203,7 @@ export function musicRecords(b) {
   for (const [key, r] of records)
     if (/musiclogic/i.test(r.name + r.source) || /\/music\//i.test(r.source)) {
       const [t, i] = key.split("/").map(Number);
+      if (!(i < (counts.get(t) ?? 0))) throw Error("Invalid DataCore record");
       result.push({ ...r, fields: object(t, starts.get(t) + i * width(t), 0) });
     }
   return result;

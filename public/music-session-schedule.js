@@ -107,7 +107,8 @@ export function planOf(tl, root, command, t) {
   const ends = Object.keys(command.parameters).map(id => preview.sync?.glides?.[id]?.end ?? t);
   const until = Math.max(t, ...ends);
   if (until <= t) return null;
-  return tl.preview(commands, { until, stop: n => planned(n) && n.at > t }).notes.find(n => planned(n) && n.at > t) ?? null;
+  // A rising glide crosses a threshold it ends on at its last sample: until + 1.
+  return tl.preview(commands, { until: until + 1, stop: n => planned(n) && n.at > t }).notes.find(n => planned(n) && n.at > t) ?? null;
 }
 
 // A timing search previews one command against one unchanged timeline.

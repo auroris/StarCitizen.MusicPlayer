@@ -204,6 +204,18 @@ test("live mode: setMode(true) stops the Library, mounts, and says a restore onc
   assert.deepEqual(log.find(([k]) => k === "status"), ["status", ""]);
 });
 
+test("live mode: entering for a fresh start does not announce the restore it replaces", () => {
+  const { ctl, log } = setup({ restores: true });
+  ctl.restore({ id: "s" });
+  log.length = 0;
+  ctl.setMode(true, { fresh: true });
+  assert.deepEqual(log.find(([k]) => k === "status"), ["status", ""]);
+  ctl.setMode(false);
+  log.length = 0;
+  ctl.setMode(true);
+  assert.deepEqual(log.find(([k]) => k === "status"), ["status", ""], "the notice is spent");
+});
+
 test("live mode: no restored session means an empty status on entering", () => {
   const { ctl, log } = setup({ restores: false });
   ctl.restore({});

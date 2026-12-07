@@ -18,6 +18,8 @@ The track list on the left indexes playable music cues from the open game build.
 
 Select a track to open its default playable arrangement. Clicking an already-selected track restarts it from the beginning.
 
+Choose **SC Music** in the location dropdown to browse full recordings at least one minute long whose indexed music clips use less than 50% of the source. Overlapping excerpts count once. Each row shows a cue using the recording, its searchable recording ID, and the used and full durations. Press **Play** to hear the whole recording from the beginning.
+
 ### How cues are named
 
 An entry triggered directly by a Wwise event keeps that event's name. Most in-game music sits inside a single global hierarchy steered by switches, so the Library names those cues from the switch path that leads to them — for example, **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**. Events that resolve to the same playback structure share a single Library entry, and their location tags merge under the location dropdown. Unnamed music segments also appear in the list. Silent Wwise timer objects used purely for game logic are omitted from the Library.

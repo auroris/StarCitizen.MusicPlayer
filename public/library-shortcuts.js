@@ -12,6 +12,8 @@
 export function libraryKeyAction(e, state) {
   // The Library's keys belong to the Library; Music Logic has its own.
   if (state.liveMode) return null;
+  // A focused control (such as a fader's role="button" readout) handled it.
+  if (e.defaultPrevented) return null;
   const { dialogOpen } = state;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !dialogOpen)
     return { type: "sidebar" };

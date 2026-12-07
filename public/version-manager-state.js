@@ -83,14 +83,15 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
       state.compareId = "";
       setStatus("");
     },
-    // Deletes a version and any baseline choice naming it. True when the
+    // Deletes a version; a baseline choice naming it becomes "none" (removing
+    // the key would fall back to the install's previous). True when the
     // applied comparison was that version and must be applied again.
     async remove(id) {
       await db.remove(id);
       prefs.remove(comparisonKey(id));
       for (const item of state.versions) {
         if (prefs.get(comparisonKey(item.id)) === id) {
-          prefs.remove(comparisonKey(item.id));
+          prefs.set(comparisonKey(item.id), "");
         }
       }
       state.versions = await db.versions();

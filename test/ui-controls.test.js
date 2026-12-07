@@ -67,6 +67,36 @@ test("gain fader distinguishes pointer snapping, keyboard steps, unity and autho
     assert.equal(value.textContent, "+18.0 dB");
   }));
 
+test("gain fader commits a drag released at its starting value, once per gesture", () =>
+  withFakeDom(() => {
+    const events = [];
+    const { input } = gainFader("Bass", {
+      level: -6, base: -6, resettable: false,
+      onLevel: db => events.push(db), onCommit: () => events.push("commit"),
+    });
+    // Out and back: a native range fires no change, but onLevel already ran.
+    input.onpointerdown();
+    input.value = "-3";
+    input.oninput();
+    input.value = "-6";
+    input.oninput();
+    input.onpointerup();
+    assert.deepEqual(events, [-3, -6, "commit"]);
+    // A drag that ends elsewhere fires change too: still one commit.
+    events.length = 0;
+    input.onpointerdown();
+    input.value = "-4";
+    input.oninput();
+    input.onpointerup();
+    input.onchange();
+    assert.deepEqual(events, [-4, "commit"]);
+    // A click on the thumb that moves nothing commits nothing.
+    events.length = 0;
+    input.onpointerdown();
+    input.onpointerup();
+    assert.deepEqual(events, []);
+  }));
+
 test("level meters cap their fill and clear hot and clip states as peaks fall", () =>
   withFakeDom(() => {
     const { root, update } = levelMeter("Master left");

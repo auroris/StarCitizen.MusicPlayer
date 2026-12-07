@@ -62,6 +62,8 @@ test("liveKeyAction maps keys to actions and lets the rest through", () => {
   assert.deepEqual(liveKeyAction(key("w"), s, { ...ways, open: true, pinned: "e0" }), { type: "ways", show: true },
     "a window pinned to another row follows playback instead of closing");
   assert.equal(liveKeyAction(key("1"), null, ways), null, "no snapshot yet");
+  assert.equal(liveKeyAction(key(" ", { code: "Space", defaultPrevented: true }), s, ways), null,
+    "a key a control already handled");
   assert.equal(liveKeyAction(key("1"), snap({ entries: [entry({ state: "past" })] }), ways), null, "no current entry");
   assert.deepEqual(liveKeyAction(key(" ", { code: "Space" }), snap({ phase: "setup" }), ways), { type: "play", handler: "onBegin" });
   assert.deepEqual(liveKeyAction(key(" ", { code: "Space" }), snap({ starting: true }), ways), { type: "play", handler: null });

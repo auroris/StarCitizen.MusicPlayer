@@ -68,14 +68,15 @@ export function createLiveController({
     return restored;
   }
 
-  function setMode(on) {
+  // `fresh`: the caller starts a new log at once, replacing any restored one.
+  function setMode(on, { fresh = false } = {}) {
     if (on === isLive()) return;
     setLive(on);
     showMode(on);
     if (on) {
       stopLibrary();
       mount();
-      onStatus(restored ? "Restored last session" : "");
+      onStatus(restored && !fresh ? "Restored last session" : "");
       restored = false;
     } else {
       getSession()?.pause().catch((e) => onStatus(e.message));

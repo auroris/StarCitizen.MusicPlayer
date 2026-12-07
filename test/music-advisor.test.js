@@ -403,3 +403,15 @@ test("start events are the named events that play a music switch container", () 
     { id: "START", name: "Play_Other" },
   ]);
 });
+
+test("a slider-driven option sets only the inputs its own changes need, not unchanged ancestors'", () => {
+  const nodes = tree();
+  nodes.T = sw(["G0"], [["S1", "R"], ["S2", "P3"]]);
+  link(nodes);
+  const driven = { ...settings, parameters: { mode: 0 }, switchGroups: { G0: { parameter: "mode", points: [[0, "S1"], [10, "S2"]] } } };
+  const sync = { groups: {}, parameters: {} };
+  const byId = Object.fromEntries(choices("T", nodes, sync, driven).map((c) => [c.id, c]));
+  assert.deepEqual(Object.keys(byId).sort(), ["G0=S2", "G1=A", "G1=B"]);
+  assert.equal(byId["G1=B"].inputs, undefined, "G1 is not slider-driven: the plain group change");
+  assert.deepEqual(byId["G0=S2"].inputs, { groups: {}, parameters: { mode: 10 } });
+});

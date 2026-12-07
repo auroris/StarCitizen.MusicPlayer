@@ -292,5 +292,55 @@ export function buildLibrary(events, segments, nodes, media, names) {
     counts.set(entry.name, count);
     if (count > 1) entry.name += " (" + count + ")";
   }
-  return [...entries.values()];
+  const cues = [...entries.values()];
+  return cues.concat(underusedRecordings(cues, segments, nodes, media));
+}
+
+function underusedRecordings(cues, segments, nodes, media) {
+  const standalone = new Set(cues.flatMap(cue => cue.choices.filter(id => id.startsWith("part:"))));
+  for (const node of Object.values(nodes))
+    if (node.type === "CAkSound")
+      for (const id of node.media ?? []) standalone.add("part:" + id);
+
+  const cueNames = new Map();
+  for (const cue of cues)
+    for (const choice of cue.choices)
+      if (!cueNames.has(choice)) cueNames.set(choice, cue.name);
+
+  const usage = new Map();
+  for (const segment of segments.values()) {
+    for (const track of segment.tracks) {
+      for (const clip of track.clips) {
+        const id = clip.sourceID, recording = media[id];
+        if (!recording || recording.silent || !(recording.durationSeconds >= 60) ||
+            standalone.has("part:" + id)) continue;
+        const start = Number(clip.fBeginTrimOffset);
+        const end = Number(clip.fSrcDuration) + Number(clip.fEndTrimOffset);
+        // Extended or ambiguous clips may loop through the source.
+        if (!(start >= 0 && end >= start && end <= Number(clip.fSrcDuration))) {
+          standalone.add("part:" + id);
+          continue;
+        }
+        if (!usage.has(id)) usage.set(id, { ranges: [] });
+        const item = usage.get(id);
+        item.name ??= cueNames.get(segment.id);
+        item.ranges.push([start, end]);
+      }
+    }
+  }
+  const result = [];
+  for (const [id, { name, ranges }] of usage) {
+    const key = "part:" + id, duration = media[id].durationSeconds;
+    if (!name || standalone.has(key)) continue;
+    let covered = 0, lastEnd = 0;
+    for (const [start, end] of ranges.sort((a, b) => a[0] - b[0])) {
+      covered += Math.max(0, end - Math.max(start, lastEnd));
+      lastEnd = Math.max(lastEnd, end);
+    }
+    const usedSeconds = covered / 1000;
+    if (usedSeconds > 0 && usedSeconds < duration * 0.5)
+      result.push({ id: key, name: name + " · " + id, choices: [key],
+        locations: new Set(["SC Music"]), sourceCueName: name, usedSeconds, duration });
+  }
+  return result;
 }

@@ -496,10 +496,17 @@ export class MusicEngine {
   setGameSync(change, how = {}) {
     const selection = change.playlistPick;
     const lane = selection && this.lane(selection.root);
+    // Kept for the plan that moves there.
     if (lane && selection.target !== lane.target) lane.playlistPick = selection;
     const next = nextSync(this.state.sync, change);
-    if (!syncChanged(this.state.sync, next, this.state.glides, how)) return;
-    this.changeSync(next, { type: "command" }, how);
+    if (syncChanged(this.state.sync, next, this.state.glides, how)) this.changeSync(next, { type: "command" }, how);
+    // The newest pick wins: a transition already planned to that playlist is
+    // planned again with its draws (the same draws leave it as it is).
+    const p = lane && lane.playlistPick === selection ? lane.pending : null;
+    if (!p || p.target !== selection.target) return;
+    const draws = (x) => JSON.stringify([x?.draws ?? null, x?.jumpDraws ?? null]);
+    if (draws(p.cursor?.spec) === draws(selection)) delete lane.playlistPick;
+    else this.plan(lane, p.target, p.owner);
   }
   // The game sync the music follows now: parameters still moving count at
   // the value they have reached.

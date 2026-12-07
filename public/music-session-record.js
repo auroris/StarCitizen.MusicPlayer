@@ -53,7 +53,9 @@ export class Record {
     }
     for (const n of notes) this.note(n, engine);
     const e = this.current();
-    if (e && (command || notes.some((n) => n.kind === "gameSyncChanged"))) this.label(e, engine);
+    // Openings offered while a move was only planned go once it is committed.
+    const settled = e?.siblings && notes.some((n) => n.kind === "transitionCommitted" && n.root === this.s.musicRoot);
+    if (e && (command || settled || notes.some((n) => n.kind === "gameSyncChanged"))) this.label(e, engine);
     this.track(engine, at, notes.some(n => n.kind === "laneStopped" && n.root === this.s.musicRoot));
     this.command = null;
   }
@@ -180,10 +182,18 @@ export class Record {
       e.points = null;
     }
     const taken = e.taken && !e.shortlist.some((c) => c.id === e.taken) ? e.choices.get(e.taken) : null;
+    // While the move to a picked opening is only planned, the playlist's other
+    // openings stay on offer: the newest pick replaces it.
+    const picked = e.taken ? e.choices.get(e.taken) : null,
+      planned = engine.lanes().find((l) => l.root === s.musicRoot)?.pending?.target,
+      base = picked?.file && planned === picked.target ? e.taken.slice(0, e.taken.lastIndexOf("/") + 1) : null,
+      listed = new Set(e.shortlist.map((c) => c.id)),
+      siblings = base ? [...e.choices.values()].filter((c) => c.file && c.id !== e.taken && c.id.startsWith(base) && !listed.has(c.id)) : [];
+    e.siblings = siblings.length > 0;
     e.options = [
       { id: CONTINUE, kind: "own", label, detail: "" },
       ...(outro ? [{ id: FINISH, kind: "own", label: "Finish", detail: "" }] : []),
-      ...(taken ? [taken, ...e.shortlist] : e.shortlist).map((c) => {
+      ...[...(taken ? [taken] : []), ...siblings, ...e.shortlist].map((c) => {
         const needs = c.changes.map(([g, x]) => ({ group: g, name: groupName(g, s.settings), value: x, valueName: valueName(x, g, s.settings) }));
         for (const [id, value] of Object.entries(c.inputs?.parameters ?? {}))
           needs.push({ group: id, name: groupName(id, s.settings), value, valueName: String(value) });

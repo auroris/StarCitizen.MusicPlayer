@@ -209,3 +209,15 @@ test("startAudition steps the session aside and plays the plan", async () => {
   assert.equal(host.syncs.at(-1).groups.G, "A", "the host starts from the inputs before the change");
   assert.equal(c.trial.epoch.from, c.trial.from);
 });
+
+test("auditionPlan: the inputs after the change are taken as it is made, a slider still on its way", async () => {
+  const { c, run } = await setup((w) => {
+    w.settings.switchGroups = { G: { parameter: "p", points: [[0, "A"], [10, "B"]] } };
+    w.settings.ramps = { p: { type: "SlewRate", up: 20, down: 20 } };
+  });
+  run(1.5);
+  const plan = auditionPlan(c, 0, "G=B");
+  assert.equal(plan.after.parameters.p, 10);
+  // 0 → 10 at 20/s: half a second, well within the audition.
+  assert.deepEqual(plan.after.glides?.p, { from: 0, to: 10, start: plan.at, end: plan.at + RATE / 2, curve: "Linear" });
+});

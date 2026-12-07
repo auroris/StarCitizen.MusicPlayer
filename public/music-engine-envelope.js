@@ -21,6 +21,12 @@ export function valueAt(points, t) {
   }
   return value;
 }
+// The gain just before `t`: as valueAt, without a jump at `t` (a ramp ending
+// at `t` still arrives).
+export function valueBefore(points, t) {
+  const i = points.findIndex(([at, , jump]) => at === t && jump);
+  return valueAt(i < 0 ? points : points.slice(0, i), t);
+}
 // Appends a fade from gain `from` at `start` to `to` over `duration` along
 // `curve` (shape(curve, u) rising, 1 - shape(curve, 1 - u) falling).
 export function fadePoints(points, start, duration, from, to, curve, shape) {
@@ -39,7 +45,7 @@ export const before = (points, t) => points.filter(([at]) => at < t);
 // The envelope from `t` on: the gain reached there as its first point.
 export const startFrom = (points, t) => [[t, valueAt(points, t), true], ...points.filter(([at]) => at > t)];
 // The envelope cut at `t`: as it was up to `t`, silent from it.
-export const silenceFrom = (points, t) => [...before(points, t), [t, valueAt(points, t), false], [t, 0, true]];
+export const silenceFrom = (points, t) => [...before(points, t), [t, valueBefore(points, t), false], [t, 0, true]];
 // The envelope ramped linearly from the gain at `from` to silence at `to`.
 export const rampOut = (points, from, to) => [...before(points, from), [from, valueAt(points, from), false], [to, 0, false]];
 // The envelope faded out from `t` over `T` samples along `curve`.

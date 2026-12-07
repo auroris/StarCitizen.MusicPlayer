@@ -156,3 +156,15 @@ test("tailFade fades what sounds out from now", () => {
   assert.deepEqual(tailFade(v, 1500, 960, null), tailFade(v, 1500, 960, "Linear"), "linear by default");
   assert.deepEqual(v.points, [[1000, 0, true], [2000, 1, false]], "the voice is not changed");
 });
+
+test("silenceFrom keeps the gain reached just before t: a hard cut is not turned into a fade", () => {
+  const v = voice();
+  cut(v, 5000, fade(0));
+  assert.deepEqual(silenceFrom(v.points, v.stopAt), [[1000, 1, true], [5000, 1, false], [5000, 0, true]]);
+  // A ramp that ends at t still arrives; a jump at t is the cut itself.
+  assert.deepEqual(silenceFrom([[0, 0, true], [1000, 1, false]], 1000), [[0, 0, true], [1000, 1, false], [1000, 0, true]]);
+  assert.deepEqual(silenceFrom([[0, 1, true], [500, 0.5, true], [1000, 0, false]], 500), [[0, 1, true], [500, 1, false], [500, 0, true]]);
+  const faded = voice();
+  cut(faded, 5000, fade(1600));
+  assert.deepEqual(silenceFrom(faded.points, faded.stopAt).slice(-2), [[5000, 0, false], [5000, 0, true]]);
+});

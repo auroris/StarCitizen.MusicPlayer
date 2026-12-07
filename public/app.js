@@ -632,15 +632,14 @@ function setupMediaSession() {
       play: () => {
         if (!audioAvailable) return;
         if (liveMode) {
-          if (live?.session?.phase !== "playing")
-            live?.session?.playPause()?.catch((e) => status(e.message));
+          if (live?.session?.phase !== "playing") live?.transport?.playPause();
         } else if (selection.selected && !playback.running()) {
           playback.play().catch((e) => status(e.message));
         }
       },
       pause: () => {
         if (liveMode) {
-          live?.session?.pause()?.catch((e) => status(e.message));
+          live?.transport?.pause();
         } else if (playback.looping() || playback.auditioning()) {
           playback.stop();
         } else if (playback.playing()) {
@@ -648,7 +647,7 @@ function setupMediaSession() {
         }
       },
       stop: () => {
-        if (liveMode) live?.session?.stop();
+        if (liveMode) live?.transport?.stop();
         else playback.stop();
       },
       previoustrack: () => {
@@ -834,10 +833,17 @@ function setupLive(catalog) {
       const route = c.libraryStart(selection.segment.id, player.sync);
       if (!route) return;
       const start = { ...route, sync: structuredClone(player.sync) };
-      setMode(true);
+      setMode(true, { fresh: true });
       await c.begin(start);
     });
-    live = { session, host, view, player: livePlayer, playFromLibrary };
+    // OS media keys go through act() too: pause/stop end `sounding` at once, so
+    // the 80 ms loop would never redraw the view or the OS controls.
+    const transport = {
+      playPause: act(() => c.playPause()),
+      pause: act(() => c.pause()),
+      stop: act(() => c.stop()),
+    };
+    live = { session, host, view, player: livePlayer, playFromLibrary, transport };
     $("#live").replaceChildren(view.element);
     restore(session);
   }
@@ -957,7 +963,8 @@ async function init() {
   $("#mode-live").disabled = !audioAvailable;
   const refreshLive = audioAvailable ? setupLive([channel, build].join("/")) : null;
   $("#region").add(new Option("All locations", ""));
-  for (const r of [...new Set(cues.flatMap((q) => [...q.locations]))].sort())
+  const locations = new Set(cues.flatMap(q => [...q.locations]));
+  for (const r of [...locations].sort())
     $("#region").add(new Option(r, r));
   $("#region").onchange = () => browse();
   $("#search").oninput = () => browse();
@@ -972,7 +979,8 @@ async function init() {
         if (live?.session?.sounding) refreshLive();
         return;
       }
-      if (player.sync?.glides) {
+      const gliding = Boolean(player.sync?.glides);
+      if (gliding) {
         refreshParameterRails();
         if (selection.segment && !playback.busy() && JSON.stringify(takes()) !== JSON.stringify(selection.variants)) {
           const changed = applyMix(selection.draft.custom);
@@ -981,7 +989,11 @@ async function init() {
         playback.settleGlides();
       }
       const { voice: v, loop, active } = playback.tick();
-      if (!active && !wasActive) return;
+      if (!active && !wasActive) {
+        // Paused or stopped, a glide still moves the levels the faders show.
+        if (gliding && !document.hidden) refreshLayerLevels();
+        return;
+      }
       if (document.hidden) return;
       wasActive = active;
       refreshLayerLevels();

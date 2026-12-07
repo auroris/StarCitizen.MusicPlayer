@@ -70,3 +70,11 @@ test("ZIP64 extra fields supply sizes and offsets that overflow 32 bits", () => 
   });
   assert.throws(() => parseCentralDirectory(record("big.wem", { size: max })), /Incomplete ZIP64 field/);
 });
+
+test("the production filters never keep an empty archive name", async () => {
+  const { musicPath } = await import("../extractor/archive.js");
+  const { archiveFilter } = await import("../extractor/cli-options.js");
+  const dir = Buffer.concat([record(""), record("Data/music.bnk")]);
+  for (const filter of [musicPath, archiveFilter(true), archiveFilter(false)])
+    assert.deepEqual([...parseCentralDirectory(dir, filter).keys()], ["Data/music.bnk"]);
+});

@@ -44,3 +44,9 @@ test("truncation anywhere in a frame is reported", () => {
   for (const length of [4, 5, 7, 9, 13, whole.length - 1])
     assert.throws(() => zstdFramesEnd(whole.subarray(0, length)), /Truncated Zstandard frame/, String(length));
 });
+
+test("input that does not start with a Zstandard frame is rejected", () => {
+  const one = frame();
+  for (const bad of [Buffer.concat([Buffer.alloc(4), one]), Buffer.from([0x50, 0x2a, 0x4d, 0x18, 0, 0, 0, 0]), Buffer.alloc(3)])
+    assert.throws(() => zstdFramesEnd(bad), /Invalid Zstandard frame/);
+});

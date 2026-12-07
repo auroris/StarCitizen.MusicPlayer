@@ -85,3 +85,12 @@ test("library keys: Music Logic mode owns every key", () => {
   ])
     assert.equal(act(e, { liveMode: true, paneOpen: true }), null);
 });
+
+test("library keys: a key a focused control already handled is left to it", () => {
+  // The fader readout (<output role="button">) resets on Space and
+  // preventDefaults; the shortcut must not toggle playback as well.
+  assert.equal(act(space({ defaultPrevented: true }), { activeTag: "OUTPUT" }), null);
+  assert.equal(act(key("]", { defaultPrevented: true })), null);
+  assert.equal(act(key("b", { ctrlKey: true, defaultPrevented: true })), null);
+  assert.deepEqual(act(space(), { activeTag: "OUTPUT" }), { type: "play" });
+});

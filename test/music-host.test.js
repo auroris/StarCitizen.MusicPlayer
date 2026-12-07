@@ -490,6 +490,19 @@ test("render cuts a voice that stops before its end", async () => {
   assert.deepEqual(cut.master.gain.events, [["set", 1, 0], ["ramp", 1, 3], ["set", 0, 3]]);
 });
 
+test("a hard cut sounds at full gain up to the cut, live and rendered", async () => {
+  const { host, player, sync } = await setup();
+  player.buffers = buffers();
+  const { made, Recorder } = renderer();
+  // As the engine stores a cut without a fade (music-engine-envelope.js cut).
+  const v = rec({ stopAt: S(3), points: [[0, 1, true], [S(3), 0, true]] });
+  const expected = [["set", 1, 0], ["ramp", 1, 3], ["set", 0, 3]];
+  await host.render({ voices: [v], Context: FakeOfflineContext, Renderer: Recorder });
+  assert.deepEqual([...made[0].voices][0].master.gain.events, expected, "rendered");
+  sync([v], 0);
+  assert.deepEqual(player.voices[0].master.gain.events, expected, "live");
+});
+
 test("render reports the piece whose audio can no longer be prepared", async () => {
   const { host } = await setup({ tweak: (w) => (w.segments.get("a2").broken = true) });
   await assert.rejects(

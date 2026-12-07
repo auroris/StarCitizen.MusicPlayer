@@ -1,4 +1,4 @@
-import { $, clean, el, status } from "./ui.js";
+import { $, clean, clock, el, status } from "./ui.js";
 import { savedCounts } from "./variation-state.js";
 
 export { savedCounts };
@@ -48,7 +48,15 @@ export function renderLibrary(cues, selected, choose, records = [], changes = ne
     radio.onclick = () => Promise.resolve().then(() => choose(q)).catch(err => status(err.message));
     b.append(radio);
     b.title = q.name;
-    b.append(el("span", clean(q.name), "result-name"));
+    const name = el("span", clean(q.name), "result-name");
+    if (q.usedSeconds !== undefined) {
+      b.classList.add("recording-result");
+      const detail = q.id.slice(5) + " · " + q.usedSeconds.toFixed(2) + " s used of " + clock(Math.round(q.duration));
+      name.textContent = clean(q.name.slice(0, q.name.lastIndexOf(" · ")));
+      name.append(el("small", detail));
+      b.title = q.name + "\n" + detail;
+    }
+    b.append(name);
     const badges = el("span", "", "result-badges");
     const change = changes.get(q.id);
     if (change?.newCue) badges.append(el("span", "New cue", "badge"));

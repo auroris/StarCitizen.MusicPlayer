@@ -76,7 +76,8 @@ export function liveTransportModel(s) {
 // while playback is starting), { type: "ways", show } or
 // { type: "choose", index, id, when }; each one is preventDefault-ed.
 export function liveKeyAction(ev, snap, ways) {
-  if (!snap || typingTarget(ev.target)) return null;
+  // A control that handled the key itself (a role=button readout) keeps it.
+  if (!snap || ev.defaultPrevented || typingTarget(ev.target)) return null;
   const history = historyKey(ev);
   if (history) return { type: "history", handler: history === "undo" ? "onUndo" : "onRedo" };
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return null;

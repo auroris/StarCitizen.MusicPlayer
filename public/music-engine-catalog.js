@@ -246,7 +246,8 @@ export class Catalog {
         if (!files.has(segment)) files.set(segment, { segment, probe, target, draws, jumpDraws });
     }
     const choices = [...files.values()];
-    return choices.some(file => file.draws.length || file.jumpDraws.length) ? choices : [];
+    // A random draw with only one possible opening is no choice.
+    return choices.length > 1 && choices.some(file => file.draws.length || file.jumpDraws.length) ? choices : [];
   }
   jumpItem(target, jump) {
     const root = list([].concat(this.nodes[target]?.pPlayList ?? [])[0]?.AkMusicRanSeqPlaylistItem)[0];

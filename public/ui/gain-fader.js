@@ -19,18 +19,28 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
     value.textContent = formatDb(v) + " dB";
   };
   let pointerInput = false;
+  // Input since the last commit: a drag released at its starting value fires
+  // no native change, yet onLevel already ran (and may have left Original).
+  let dirty = false;
+  const commit = () => {
+    dirty = false;
+    onCommit();
+  };
+  const commitIfDirty = () => dirty && commit();
   slider.onpointerdown = () => { pointerInput = true; };
+  slider.onpointerup = commitIfDirty;
   slider.onkeydown = () => { pointerInput = false; };
   slider.onblur = () => { pointerInput = false; };
   slider.oninput = () => {
+    dirty = true;
     if (pointerInput && Math.abs(slider.valueAsNumber) <= 1) slider.value = "0";
     applyLevel(slider.valueAsNumber);
   };
-  slider.onchange = onCommit;
+  slider.onchange = commitIfDirty;
   const commitLevel = (db) => {
     slider.value = db;
     applyLevel(db);
-    onCommit();
+    commit();
   };
   slider.oncontextmenu = (event) => {
     event.preventDefault();
@@ -42,7 +52,7 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
       slider.value = base;
       value.textContent = formatDb(base) + " dB";
       onReset();
-      onCommit();
+      commit();
     } else {
       commitLevel(base);
     }

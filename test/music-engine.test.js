@@ -1017,3 +1017,54 @@ test("looking ahead on a timeline does not outlive a command appended behind it"
   again.seek(S(30));
   assert.equal(JSON.stringify(t.engine.snapshot()), JSON.stringify(again.engine.snapshot()));
 });
+
+test("the newest playlist pick replaces the opening of a transition already planned", () => {
+  const { e, cmd, run, log } = setup();
+  run(1);
+  const lane = () => e.state.lanes.find((l) => l.root === "MUSIC");
+  const files = e.catalog.fileChoices("a1", "PR");
+  const pick = (segment) => ({ type: "setGameSync", groups: { G: "R" }, playlistPick: { ...files.find((f) => f.segment === segment), root: "MUSIC" } });
+  const cancelled = () => log.filter((n) => n.kind === "transitionCancelled").map((n) => n.reason);
+  cmd(pick("r2"));
+  assert.equal(lane().pending?.dest, "r2");
+  // The inputs are the same, so only the pick says anything new.
+  cmd(pick("r3"));
+  assert.equal(lane().pending?.dest, "r3");
+  assert.equal(lane().playlistPick, undefined, "no pick left over");
+  assert.deepEqual(cancelled(), ["replaced"]);
+  assert.equal(planned(log).length, 2);
+  // The same pick again leaves the plan alone.
+  const plan = lane().pending;
+  cmd(pick("r3"));
+  assert.equal(lane().pending, plan);
+  assert.equal(lane().playlistPick, undefined, "no pick left over");
+  assert.deepEqual(cancelled(), ["replaced"]);
+  run(20);
+  assert.equal(entered(log)[1], "r3");
+});
+
+test("a playlist pick replaces an opening the playlist drew by itself", () => {
+  const { e, cmd, run, log } = setup();
+  run(1);
+  const lane = () => e.state.lanes.find((l) => l.root === "MUSIC");
+  cmd({ type: "setGameSync", groups: { G: "R" } });
+  const drawn = lane().pending?.dest;
+  const other = e.catalog.fileChoices("a1", "PR").find((f) => f.segment !== drawn);
+  cmd({ type: "setGameSync", groups: { G: "R" }, playlistPick: { ...other, root: "MUSIC" } });
+  assert.equal(lane().pending?.dest, other.segment);
+  run(20);
+  assert.equal(entered(log)[1], other.segment);
+});
+
+test("a playlist pick sent while a plan to another playlist is pending waits for its own plan", () => {
+  const { e, cmd, run } = setup();
+  run(1);
+  const lane = () => e.state.lanes.find((l) => l.root === "MUSIC");
+  const file = e.catalog.fileChoices("a1", "PR")[0];
+  cmd({ type: "setGameSync", groups: { G: "B" } });
+  const plan = lane().pending;
+  assert.equal(plan?.target, "PB");
+  // Unchanged inputs: nothing to plan, and the plan to PB is not touched.
+  cmd({ type: "setGameSync", groups: { G: "B" }, playlistPick: { ...file, root: "MUSIC" } });
+  assert.equal(lane().pending, plan);
+});

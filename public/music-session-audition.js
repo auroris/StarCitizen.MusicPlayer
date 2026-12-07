@@ -52,7 +52,8 @@ export function auditionPlan(s, index, id, when = "soon") {
     end,
     voices: run.voices.filter((x) => !x.silent && x.committed && x.stopAt > from && x.start < end),
     before: engine.gameSync(),
-    after: run.sync,
+    // As the change is made, so a slider's glide is heard moving.
+    after: engine.preview(change, { until: at + 1 }).sync,
   };
 }
 

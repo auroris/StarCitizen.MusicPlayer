@@ -188,8 +188,29 @@ test("removing the compare target clears it and every baseline choice naming it"
   assert.deepEqual(db.removed, ["live41"]);
   assert.equal(state.compareId, "");
   assert.equal(state.selectedId, "ptu50");
-  assert.deepEqual([...storage.map.keys()], []);
+  assert.deepEqual(Object.fromEntries(storage.map), {
+    [comparisonKey("live42")]: "",
+    [comparisonKey("ptu50")]: "",
+  });
   assert.deepEqual(state.versions.map((x) => x.id), ["live42", "ptu50"]);
+});
+
+test("removing a chosen baseline leaves none, not the install's previous", async () => {
+  const storage = memoryStorage({ [comparisonKey("ptu50")]: "live42" });
+  const { vm, state } = setup({
+    storage,
+    active: { id: "ptu50" },
+    installs: [{ id: "ptu50", folder: "F", previous: "live41" }],
+    snapshots: { live41: { catalog: {} }, live42: { catalog: {} } },
+  });
+  vm.open();
+  await vm.loadComparison();
+  assert.equal(state.compareId, "live42");
+  assert.equal(await vm.remove("live42"), true);
+  assert.equal(state.compareId, "");
+  assert.equal(vm.resolvedCompareFor("ptu50"), "");
+  assert.deepEqual(await vm.loadComparison(), { info: undefined, older: null });
+  assert.equal(state.appliedCompareId, state.compareId);
 });
 
 test("removing the selected version falls back to the active one, else the newest", async () => {

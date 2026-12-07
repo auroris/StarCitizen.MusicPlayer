@@ -256,3 +256,15 @@ test("inputTiming: a point already passed is not waited for", () => {
   assert.deepEqual([v.segment, tl.time], ["a1", EXIT]);
   for (const when of ["beat", "bar", "last"]) assert.equal(inputTiming(tl, "MUSIC", catalog, when, H), null, when);
 });
+
+test("planOf finds a transition a ramped parameter plans as its glide arrives on the threshold", () => {
+  const w = world();
+  w.settings.switchGroups = { G: { parameter: "p", points: [[0, "A"], [10, "B"]] } };
+  w.settings.ramps = { p: { type: "SlewRate", up: 20, down: 20 } };
+  const tl = new MusicTimeline({ catalog: new Catalog(w), seed: 0 });
+  for (const c of startCommands("START", { groups: {}, parameters: { p: 0 } })) tl.command(c);
+  tl.advance(1.5 * RATE);
+  // 0 → 10 at 20/s: p reaches B's threshold on the glide's last sample.
+  const p = planOf(tl, "MUSIC", { type: "setGameSync", groups: { G: null }, parameters: { p: 10 } }, tl.time);
+  assert.deepEqual([p?.at, p?.target], [tl.time + RATE / 2, "PB"]);
+});

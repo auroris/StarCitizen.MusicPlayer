@@ -222,7 +222,9 @@ function sliderInputs(changes, path, sync, settings) {
   const groups = Object.fromEntries(changes), parameters = {};
   const drivers = settings?.switchGroups ?? {};
   const required = new Map([...path.flatMap(step => step.values).filter(([, v]) => v !== "0"), ...changes]);
-  const ids = new Set([...required].filter(([g]) => drivers[g]?.points?.length).map(([g]) => drivers[g].parameter));
+  // Only the changed groups' sliders move; each value still has to keep every
+  // group on the path that slider drives.
+  const ids = new Set(changes.filter(([g]) => drivers[g]?.points?.length).map(([g]) => drivers[g].parameter));
   if (!ids.size) return {};
   for (const id of ids) {
     const driven = Object.entries(drivers).filter(([, d]) => d.parameter === id && d.points?.length);

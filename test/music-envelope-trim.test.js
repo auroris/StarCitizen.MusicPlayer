@@ -28,7 +28,12 @@ test("startFrom, before and silenceFrom match the trims they replaced at every t
       const at = JSON.stringify(points) + " @ " + t;
       assert.deepEqual(startFrom(points, t), inline.clip(points, t), "startFrom " + at);
       assert.deepEqual(before(points, t), inline.natural(points, t), "before " + at);
-      assert.deepEqual(silenceFrom(points, t), inline.host(points, t), "silenceFrom " + at);
+      // Except where a jump sits at t: the gain held up to t is kept, not the
+      // gain after the jump (a hard cut stays a cut).
+      const jumpAt = points.findIndex(([p, , j]) => p === t && j);
+      const host = inline.host(points, t);
+      if (jumpAt >= 0) host.at(-2)[1] = valueAt(points.slice(0, jumpAt), t);
+      assert.deepEqual(silenceFrom(points, t), host, "silenceFrom " + at);
     }
 });
 
