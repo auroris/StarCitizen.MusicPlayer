@@ -181,12 +181,15 @@ export class Catalog {
       .flatMap((id) => list(this.nodes[id].pStingers?.CAkStinger))
       .find((s) => s.TriggerID === trigger);
   }
-  // A playlist iterator for a cursor spec {target, jump, key, first}.
+  // A playlist iterator for a cursor spec {target, jump, key, first,
+  // states?}: { next(), states() }. states: what the playlist had reached
+  // when the cursor was made (createPlaylist); the iterator's states() what
+  // it has reached since.
   playlist(spec, rng, exploreDraw) {
     const { target, jump, key, first } = spec;
     if (this.nodes[target]?.type === SEGMENT) {
       let done = false;
-      return { next: () => (done ? null : ((done = true), target)) };
+      return { next: () => (done ? null : ((done = true), target)), states: () => ({}) };
     }
     // Only child-selection draws are substituted. Loop counts and later draws
     // still consume the same seeded stream when a cursor is reconstructed.
@@ -196,7 +199,7 @@ export class Catalog {
       let i = 0;
       return (_weights, _total, natural) => draws[i++] ?? natural;
     }
-    const main = createPlaylist(target, this.nodes, rng(key), first ?? undefined, drawFrom(spec.draws));
+    const main = createPlaylist(target, this.nodes, rng(key), first ?? undefined, drawFrom(spec.draws), spec.states);
     const item = jump && this.jumpItem(target, jump);
     if (!item) return main;
     const sub = createPlaylist(
@@ -204,13 +207,15 @@ export class Catalog {
       { jump: { type: PLAYLIST, pPlayList: [{ AkMusicRanSeqPlaylistItem: item }] } },
       rng(key + "|jump"), undefined, drawFrom(spec.jumpDraws),
     );
-    return { next: () => sub.next() ?? main.next() };
+    return { next: () => sub.next() ?? main.next(), states: main.states };
   }
   // Replay just the first yield, branching at the actual weighted chooser.
   // The midpoint of each positive interval is a reproducible legal draw.
-  openings(target, jump = null) {
+  // `states`: what the playlist has reached (a Step group opens with its
+  // next piece, an avoided repeat is no opening).
+  openings(target, jump = null, states) {
     const memo = (this.memo.openings ??= new Map());
-    const key = JSON.stringify([target, jump]);
+    const key = JSON.stringify([target, jump, states ?? null]);
     if (memo.has(key)) return memo.get(key);
     const pending = [[]], openings = new Map();
     while (pending.length) {
@@ -230,18 +235,18 @@ export class Catalog {
         draws.push(candidates[0]);
         return candidates[0];
       };
-      const segment = this.playlist({ target, jump }, () => () => 0, choose).next();
+      const segment = this.playlist({ target, jump, states }, () => () => 0, choose).next();
       if (this.has(segment) && !openings.has(segment)) openings.set(segment, [...path, ...draws]);
     }
     memo.set(key, openings);
     return openings;
   }
-  fileChoices(from, target) {
+  fileChoices(from, target, states) {
     const files = new Map();
-    for (const [probe, draws] of this.openings(target)) {
+    for (const [probe, draws] of this.openings(target, null, states)) {
       const rule = this.rule(from, probe);
       const jump = rule && destinationRule(rule.b).jump;
-      const openings = jump && this.jumpItem(target, jump) ? this.openings(target, jump) : [[probe, []]];
+      const openings = jump && this.jumpItem(target, jump) ? this.openings(target, jump, states) : [[probe, []]];
       for (const [segment, jumpDraws] of openings)
         if (!files.has(segment)) files.set(segment, { segment, probe, target, draws, jumpDraws });
     }

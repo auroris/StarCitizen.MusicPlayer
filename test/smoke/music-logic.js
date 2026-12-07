@@ -259,7 +259,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
         close: inside(w.querySelector(".where-next-close")),
         filter: inside(w.querySelector(".where-next-filter")),
         filterHidden: w.querySelector(".where-next-filter").hidden,
-        radios: [...w.querySelectorAll(".where-next-when")].map(inside),
+        radios: [...w.querySelectorAll(".where-next-timing .seg-btn")].map(inside),
         keep: inside(w.querySelector(".where-next-keep")),
         rows: w.querySelectorAll(".where-next-option").length,
         count: w.querySelector(".where-next-count").textContent,
@@ -299,7 +299,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       return LATER.map((sync) => pool.find((r) => r.option.sync === sync)).find(Boolean) ?? pool[0] ?? rows[0];
     };
     const first = choose(new Set());
-    await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-when input")].find((i) => i.value === "soon"));
+    await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-timing input")].find((i) => i.value === "soon"));
     const keepOn = await look(() => __smoke.ways().querySelector(".where-next-keep input").checked);
     if (keepOn) await page.click(() => __smoke.ways().querySelector(".where-next-keep input"));
     pointing(await measure("point at a row (as soon as)", () => page.hover((id) => __smoke.rowButton(id), first.id), { settle: 600 }));
@@ -371,7 +371,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     await wait(800);
     e = await cur();
     await page.click(() => __smoke.row().querySelector(".live-more"));
-    await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-when input")].find((i) => i.value === "last"));
+    await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-timing input")].find((i) => i.value === "last"));
     const checked = await look(() => {
       const keep = __smoke.ways().querySelector(".where-next-keep input");
       keep.focus();

@@ -293,6 +293,50 @@ test("step groups play one child per visit and remember where they were", () => 
   ]);
 });
 
+test("what a playlist has reached is handed on to the next time it is played", () => {
+  const P = (root) => ({ P: playlist(root) });
+  // A Step group plays one child per visit of the playlist.
+  const steps = P(group("StepSequence", [seg("a"), seg("b"), seg("c")]));
+  let reached;
+  const visits = [];
+  for (let k = 0; k < 4; k++) {
+    const cursor = createPlaylist("P", steps, () => 0, undefined, undefined, reached);
+    visits.push([cursor.next(), cursor.next()]);
+    reached = cursor.states();
+  }
+  assert.deepEqual(visits, [["a", null], ["b", null], ["c", null], ["a", null]]);
+  assert.deepEqual(reached, { "": { index: 1 } });
+  assert.deepEqual(createPlaylist("P", steps).states(), {}, "nothing reached, nothing kept");
+  // A nested group is named by its place; a group back at its start keeps nothing.
+  const nested = P(group("ContinuousSequence", [seg("x"), group("StepSequence", [seg("a"), seg("b")])], { Loop: "0" }));
+  const cursor = createPlaylist("P", nested);
+  assert.deepEqual([cursor.next(), cursor.next()], ["x", "a"]);
+  assert.deepEqual(cursor.states(), { 1: { index: 1 } });
+  assert.deepEqual([cursor.next(), cursor.next()], ["x", "b"]);
+  assert.deepEqual(cursor.states(), {});
+  // Avoid-repeat history and what is left of a shuffle.
+  const avoid = P(group("StepRandom", [seg("a"), seg("b"), seg("c")], { wAvoidRepeatCount: "1" }));
+  const first = createPlaylist("P", avoid, () => 0);
+  assert.equal(first.next(), "a");
+  assert.deepEqual(first.states(), { "": { history: [0] } });
+  assert.equal(createPlaylist("P", avoid, () => 0, undefined, undefined, first.states()).next(), "b", "not a again");
+  assert.equal(createPlaylist("P", avoid, () => 0).next(), "a");
+  const shuffle = P(group("StepRandom", [seg("a"), seg("b"), seg("c")], { bIsShuffle: "1" }));
+  const round = [];
+  reached = undefined;
+  for (let k = 0; k < 3; k++) {
+    const c = createPlaylist("P", shuffle, () => 0, undefined, undefined, reached);
+    round.push(c.next());
+    reached = c.states();
+  }
+  assert.deepEqual(round, ["a", "b", "c"], "one round across three visits");
+  assert.deepEqual(reached, {}, "the round over: the next one starts whole");
+  // A plain random group has nothing to remember.
+  const plain = createPlaylist("P", P(group("StepRandom", [seg("a"), seg("b")])), () => 0.9);
+  plain.next();
+  assert.deepEqual(plain.states(), {});
+});
+
 test("random groups avoid repeats, shuffle whole rounds and honour weights", () => {
   const avoid = group("StepRandom", [seg("a"), seg("b"), seg("c")], {
     Loop: "2",

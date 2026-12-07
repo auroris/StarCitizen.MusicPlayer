@@ -694,6 +694,49 @@ test("a same-time destination the source has outrun is entered at its entry cue,
   assert.equal(s.e.stats()["same time past exit"], 1);
 });
 
+test("a playlist left and entered again goes on from where it was", () => {
+  // B's playlist steps through b1, c1, d1: one piece per visit.
+  const stepping = (w) => {
+    const piece = (SegmentID) => ({ SegmentID, eRSType: { label: "None" }, Loop: "1" });
+    w.nodes.PB.pPlayList = [{ AkMusicRanSeqPlaylistItem: { SegmentID: "0", eRSType: { label: "StepSequence" }, Loop: "1", pPlayList: { AkMusicRanSeqPlaylistItem: ["b1", "c1", "d1"].map(piece) } } }];
+    w.nodes.PB.children = ["b1", "c1", "d1"];
+    for (const id of w.nodes.PB.children) w.nodes[id].parent = ["PB"];
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule = [rule("PB", "Immediate"), rule("PA", "Immediate")];
+  };
+  const s = setup(stepping);
+  assert.equal(s.e.playlistState("PB"), undefined);
+  // Two seconds apart: a1's second of pre-entry plays before each return to A.
+  for (const [at, value] of [[1, "B"], [3, "A"], [5, "B"], [7, "A"], [9, "B"], [11, "A"], [13, "B"]]) {
+    s.run(at);
+    game(s, "G", value);
+  }
+  s.run(14);
+  assert.deepEqual(entered(s.log).filter((id) => id !== "a1"), ["b1", "c1", "d1", "b1"]);
+  assert.deepEqual(s.e.playlistState("PB"), { "": { index: 1 } });
+  assert.deepEqual(s.e.playlistState(), { PB: { "": { index: 1 } } });
+  // A plan given up does not count: only what a lane took.
+  const t = setup(stepping);
+  t.run(1);
+  game(t, "G", "B");
+  t.run(3);
+  game(t, "G", "A");
+  t.run(5);
+  const before = t.e.playlistState("PB");
+  assert.deepEqual(before, { "": { index: 1 } });
+  t.e.preview([{ type: "setState", group: "G", value: "B" }], { until: S(7) });
+  assert.deepEqual(t.e.playlistState("PB"), before, "a look ahead is not a visit");
+  // Waiting for a1's exit cue, then given up.
+  t.w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "ExitMarker");
+  game(t, "G", "B", 5.2);
+  assert.equal(t.e.lanes()[0].pending.target, "PB");
+  assert.deepEqual(t.e.playlistState("PB"), before, "planned, not yet taken");
+  game(t, "G", "A", 5.4);
+  assert.deepEqual(t.e.playlistState("PB"), before);
+  // Saved and restored with the rest of the state.
+  const copy = new MusicEngine({ ...t.w, seed: 1 }).restore(t.e.snapshot());
+  assert.deepEqual(copy.playlistState("PB"), before);
+});
+
 test("a container that does not continue on a switch change starts its music again", () => {
   // G = A2 picks the playlist G = A does.
   const twin = (flag) => (w) => {

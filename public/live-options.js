@@ -1,4 +1,5 @@
 import { el, button, setText, toggle } from "./ui.js";
+import { segmented } from "./ui/choices.js";
 import { prefs } from "./prefs.js";
 
 // Music Logic's "Where next" window: every place the music can go from the
@@ -93,7 +94,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     query = "",
     place = saved.x != null ? { x: saved.x, y: saved.y } : null;
   const remember = () =>
-    store.setJSON(STORE, { keep: keep.checked, when: when(), ...place });
+    store.setJSON(STORE, { keep: keep.checked, when: selectedTiming, ...place });
 
   const root = el("section", "", "where-next");
   root.setAttribute("role", "dialog");
@@ -148,20 +149,13 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
   // back so the piece plays up to its last one.
   const timing = el("fieldset", "", "where-next-timing");
   timing.append(el("legend", "Change"));
-  const whenInputs = WHEN.map(([id, label, hint]) => {
-    const wrap = el("label", "", "where-next-when");
-    const input = el("input");
-    input.type = "radio";
-    input.name = "where-next-when";
-    input.value = id;
-    input.checked = id === (saved.when === "last" ? "last" : "soon");
-    input.onchange = remember;
-    wrap.title = hint;
-    wrap.append(input, el("span", label));
-    timing.append(wrap);
-    return input;
+  let selectedTiming = saved.when === "last" ? "last" : "soon";
+  const choices = segmented("Change", WHEN, value => {
+    selectedTiming = value;
+    remember();
   });
-  const when = () => whenInputs.find((i) => i.checked)?.value ?? "soon";
+  choices.set(selectedTiming);
+  timing.append(choices);
   foot.append(timing, keepWrap, count);
 
   root.append(head, filter, body, foot);
@@ -211,7 +205,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
   function point(option, index) {
     if (!option && !pointing) return;
     pointing = !!option;
-    handlers.onPoint?.(option ? { index, id: option.id, when: when(), needs: option.needs ?? [] } : null);
+    handlers.onPoint?.(option ? { index, id: option.id, when: selectedTiming, needs: option.needs ?? [] } : null);
   }
   function buildRow(o, index, quick) {
     const b = el("button", "", quick ? "live-option" : "where-next-option");
@@ -238,7 +232,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     b.onclick = () => {
       point(null);
       // Continue and Finish act on the piece as it is; only a change waits.
-      handlers.onChoose(index, o.id, quick ? "soon" : when());
+      handlers.onChoose(index, o.id, quick ? "soon" : selectedTiming);
       pinned = null;
       if (!keep.checked) hide();
     };
@@ -249,9 +243,9 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     const a = el("button", "▶", "where-next-audition");
     a.type = "button";
     a.setAttribute("aria-label", "Audition " + (o.music || o.label));
-    a.onclick = () => handlers.onAudition?.(index, o.id, when());
+    a.onclick = () => handlers.onAudition?.(index, o.id, selectedTiming);
     // Pointing at it says it may be played next: its audio is got ready.
-    a.onpointerenter = a.onfocus = () => handlers.onConsider?.({ index, id: o.id, when: when() });
+    a.onpointerenter = a.onfocus = () => handlers.onConsider?.({ index, id: o.id, when: selectedTiming });
     const li = el("li", "", "where-next-row");
     li.append(b, a);
     return { node: li, b, a, id: o.id };
@@ -339,7 +333,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     },
     // "soon" or "last": when a pick takes effect.
     get when() {
-      return when();
+      return selectedTiming;
     },
     // The entry it was opened from, or null while it follows playback.
     get pinned() {

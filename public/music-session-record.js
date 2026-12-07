@@ -167,11 +167,12 @@ export class Record {
     // The ways on are ranked for the inputs as they stand: a change during
     // the piece re-ranks them. Every way ever offered stays a valid pick,
     // and the one taken stays listed (first) so the row can still show it.
+    // So does a playlist moving on: it opens with another piece.
     const sync = copySync(engine.gameSync()),
-      key = this.optionKey(sync);
+      key = this.optionKey(sync) + JSON.stringify(engine.playlistState?.() ?? {});
     if (e.rankedFor !== key) {
       e.rankedFor = key;
-      e.shortlist = this.shortlist(e.index, e.segmentId, sync);
+      e.shortlist = this.shortlist(e.index, e.segmentId, sync, engine);
       // Earlier logs record a playlist pick without a file-specific draw.
       for (const c of e.shortlist) {
         if (!c.file) continue;
@@ -356,7 +357,8 @@ export class Record {
   // the current scene before the rest of the game, then by listening
   // history: unheard music first, then mixes, unknowns, music heard before;
   // earlier offers after fresh ones.
-  shortlist(index, segmentId, sync) {
+  // `engine`: where its playlists have got to decides how each opens.
+  shortlist(index, segmentId, sync, engine) {
     const s = this.s,
       heard = new Set([segmentId]),
       offered = new Set();
@@ -367,7 +369,7 @@ export class Record {
     }
     const ranked = this.alternatives(sync)
       .flatMap(choice => {
-        const files = s.catalog.fileChoices(segmentId, choice.target).filter(file => s.catalog.audible(file.segment));
+        const files = s.catalog.fileChoices(segmentId, choice.target, engine?.playlistState(choice.target)).filter(file => s.catalog.audible(file.segment));
         if (!files.length) return [choice];
         return files.map(file => ({
           ...choice, id: choice.id + "/" + file.segment, file: { ...file, root: s.musicRoot },

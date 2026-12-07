@@ -161,10 +161,23 @@ export function playlistPieces(target, nodes) {
   return [...ids];
 }
 
-export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment, chooseDraw) {
+// A playlist's pieces in order: { next(), states() }. What a playlist has
+// reached stays with it when its music is left and entered again: a Step
+// group's position, a random group's avoid-repeat history and what is left
+// of a shuffle. states() gives that as plain data, by group ("" the root,
+// then child indices: "0/2"), {} when there is none; `initial` takes it up.
+export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment, chooseDraw, initial) {
   const root = rootItem(nodes[playlistId]),
     states = new Map(),
-    known = new Map();
+    known = new Map(),
+    paths = new Map([[root, ""]]);
+  const kidsOf = (item) => {
+    const kids = itemsOf(item),
+      at = paths.get(item);
+    kids.forEach((kid, i) => paths.has(kid) || paths.set(kid, (at ? at + "/" : "") + i));
+    return kids;
+  };
+  const avoided = (item) => Number(item.wAvoidRepeatCount) || 0;
   const playable = (item) => {
     if (!known.has(item))
       known.set(
@@ -174,10 +187,24 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
     return known.get(item);
   };
   const state = (item) => {
-    if (!states.has(item))
-      states.set(item, { index: 0, history: [], pool: [] });
+    if (!states.has(item)) {
+      const had = initial?.[paths.get(item)];
+      states.set(item, { index: had?.index ?? 0, history: [...(had?.history ?? [])], pool: [...(had?.pool ?? [])] });
+    }
     return states.get(item);
   };
+  // Only what changes what comes next.
+  function reached() {
+    const out = {};
+    for (const [item, s] of states) {
+      const kept = {};
+      if (item.eRSType?.label === "StepSequence" && s.index) kept.index = s.index;
+      if (avoided(item) > 0 && s.history.length) kept.history = s.history.slice(-avoided(item));
+      if (+item.bIsShuffle && s.pool.length) kept.pool = [...s.pool];
+      if (Object.keys(kept).length) out[paths.get(item)] = kept;
+    }
+    return out;
+  }
   // LoopMin/LoopMax are offsets the loop count is randomised by.
   function loops(item) {
     let count = Number(item.Loop);
@@ -193,7 +220,7 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
       all = kids.flatMap((k, i) => (playable(k) ? [i] : []));
     if (shuffle && !s.pool.length) s.pool = all;
     const options = shuffle ? s.pool : all,
-      avoid = Math.min(Number(item.wAvoidRepeatCount) || 0, all.length - 1),
+      avoid = Math.min(avoided(item), all.length - 1),
       recent = avoid > 0 ? s.history.slice(-avoid) : [];
     let allowed = options.filter((i) => !recent.includes(i));
     if (!allowed.length) allowed = options;
@@ -228,7 +255,7 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
       for (let k = 0; k < times; k++) yield item.SegmentID;
       return;
     }
-    const kids = itemsOf(item),
+    const kids = kidsOf(item),
       type = item.eRSType?.label;
     for (let k = 0; k < times; k++) {
       const first = firstSegment == null ? -1 :
@@ -247,7 +274,7 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
     }
   }
   const cursor = play(root);
-  return { next: () => cursor.next().value ?? null };
+  return { next: () => cursor.next().value ?? null, states: reached };
 }
 
 // True when no clip of a segment's `tracks` has audio: event cues (source

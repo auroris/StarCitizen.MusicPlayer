@@ -105,7 +105,11 @@
 // ── Queries (plain copies) ────────────────────────────────────────────────
 //   time, gameSync(), stats(), lanes(), voices(), nextEventTime(),
 //   snapshot(), restore(snapshot) (returns this), fork(), silent(segmentId),
-//   audible(targetId)
+//   audible(targetId), playlistState(targetId)
+//   playlistState(id?): what a playlist had reached when a lane last played it
+//     (a Step group's position, a random group's avoid-repeat history, what
+//     is left of a shuffle; createPlaylist in music-logic.js), or undefined.
+//     A playlist entered again goes on from there.
 //   gameSync(): { groups, parameters, glides? }: parameters hold the values
 //     set (targets). glides, present while any parameter is still moving:
 //     { id: { from, to, start, end, curve } | { from, to, start, end,
@@ -423,12 +427,15 @@ export class MusicEngine {
     return { lane: lane.id, root: lane.root };
   }
   // A playlist position {spec, count}; the iterator is rebuilt on demand.
+  // It starts from what the playlist had reached the last time a lane played
+  // it (state.playlists, kept only for playlists that reached something).
   newCursor(lane, target, jump = null, key, first = null) {
     key ??= "c|" + lane.root + "|" + this.state.time + "|" + target;
     if (jump) this.count(this.catalog.jumpItem(target, jump) ? "jump to item" : "jump target missing");
-    return { spec: { target, jump, key, first }, count: 0 };
+    const states = this.state.playlists?.[target];
+    return { spec: { target, jump, key, first, ...(states && { states: copy(states) }) }, count: 0 };
   }
-  draw(cursor) {
+  iterator(cursor) {
     const key = JSON.stringify(cursor.spec);
     let c = this.iterators.get(key);
     if (!c || c.count !== cursor.count) {
@@ -437,12 +444,37 @@ export class MusicEngine {
       if (this.iterators.size >= 128) this.iterators.delete(this.iterators.keys().next().value);
       this.iterators.set(key, c);
     }
+    return c;
+  }
+  draw(cursor) {
+    const c = this.iterator(cursor);
     c.count++;
     cursor.count++;
     return c.it.next();
   }
+  // What the playlist a lane plays has reached stays with the playlist:
+  // left and entered again, it goes on from there (a plan's cursor counts
+  // once the lane takes it).
+  keep(cursor) {
+    const states = this.iterator(cursor).it.states(),
+      target = cursor.spec.target,
+      all = this.state.playlists;
+    if (Object.keys(states).length) (this.state.playlists ??= {})[target] = states;
+    else if (all && target in all) {
+      delete all[target];
+      if (!Object.keys(all).length) delete this.state.playlists;
+    }
+  }
+  // One playlist's, or without a target all of them by playlist.
+  playlistState(target) {
+    return copy(target == null ? (this.state.playlists ?? {}) : this.state.playlists?.[target]);
+  }
   nextId(lane) {
-    return lane.ahead.length ? lane.ahead.shift() : lane.cursor ? this.draw(lane.cursor) : null;
+    if (lane.ahead.length) return lane.ahead.shift();
+    if (!lane.cursor) return null;
+    const id = this.draw(lane.cursor);
+    this.keep(lane.cursor);
+    return id;
   }
   // The takes a piece plays: Random tracks draw, Sequence tracks step their
   // counter, switch tracks follow the game sync.
@@ -874,6 +906,7 @@ export class MusicEngine {
       return void this.queueFirst(lane);
     }
     lane.cursor = w.cursor;
+    this.keep(lane.cursor);
     lane.floating = { segment: w.dest, takes: w.takes, b: w.found ? destinationRule(w.found.b) : PLAIN.b, bridge: null };
     if (w.bridge?.segment) {
       lane.floating.bridge = w.bridge;
@@ -1019,6 +1052,7 @@ export class MusicEngine {
     if (p.target == null) lane.nothing = p.owner;
     lane.ahead = [];
     lane.cursor = p.target ? p.cursor : null;
+    if (lane.cursor) this.keep(lane.cursor);
     const [first, second] = p.items;
     if (second) this.voice(first).then = second;
     for (const id of p.items) {

@@ -2857,6 +2857,18 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 
+.where-next-timing .segmented {
+  max-width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+.where-next-timing .seg-btn {
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+  text-align: center;
+}
+
 .where-next-timing legend {
   float: left;
   padding: 0;
@@ -2864,7 +2876,6 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text);
 }
 
-.where-next-when,
 .where-next-keep {
   display: inline-flex;
   align-items: center;
@@ -2873,7 +2884,6 @@ input[type="range"]::-moz-range-thumb {
   color: var(--text);
 }
 
-.where-next-when input,
 .where-next-keep input {
   margin: 0;
   accent-color: var(--cyan);

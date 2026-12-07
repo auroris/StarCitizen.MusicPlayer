@@ -595,7 +595,7 @@ export class MusicSession {
     return { index: i, seconds: this.record.secondsAt(es[i], t) };
   }
   shortlist(index, segmentId) {
-    return this.record.shortlist(index, segmentId, this.sync);
+    return this.record.shortlist(index, segmentId, this.sync, this.timeline?.engine);
   }
   layersOf(voiceId) {
     return this.epoch ? this.host.layers(this.epoch.n + ":" + voiceId) : null;
