@@ -1,3 +1,4 @@
+import { localRecordingReader, recordingBlob } from "./recording-source.js";
 import { Player } from "./engine.js";
 import { encodeFloat32Wav } from "./wav.js";
 import { ffmpegArgs } from "./encode-args.js";
@@ -132,7 +133,17 @@ export function createDownloads({
       preset = format.value;
     if (preset === "original") {
       const file = originalFile(t);
-      saveUrl(file.url, file.name);
+      if (localRecordingReader) {
+        save.disabled = true;
+        try {
+          const blob = await recordingBlob(t.path);
+          if (job !== generation) return;
+          downloadBlob(blob, file.name, saveUrl);
+        } catch (error) {
+          if (job === generation) { status.textContent = error.message; save.disabled = false; }
+          return;
+        }
+      } else saveUrl(file.url, file.name);
       dialog.close();
       return;
     }
@@ -162,6 +173,11 @@ export function createDownloads({
       }
       status.textContent = "Encoding…";
       const message = encodeJob(t, preset, channels);
+      if (localRecordingReader) {
+        message.compressedEncoder = true;
+        if (t.path) message.input = await localRecordingReader(t.path);
+        if (job !== generation) return;
+      }
       worker = makeWorker();
       worker.onerror = (e) => fail(e.message || "Encoder failed to load.");
       worker.onmessageerror = () => fail("Could not read the encoder response.");
@@ -178,7 +194,7 @@ export function createDownloads({
         );
         dialog.close();
       };
-      worker.postMessage(message, channels || []);
+      worker.postMessage(message, channels || (message.input ? [message.input] : []));
     } catch (error) {
       fail(error.message);
     }

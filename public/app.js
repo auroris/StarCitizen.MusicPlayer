@@ -912,8 +912,7 @@ async function init() {
     gameSync,
     setupComparison,
     channel;
-  if (window.desktopMusic) {
-    const { desktopCatalog } = await import("./desktop-catalog.js");
+  if (window.desktopMusic || window.browserMusic) {
     ({
       events: cues,
       media,
@@ -924,7 +923,7 @@ async function init() {
       setupComparison,
       audioAvailable,
       build,
-    } = await desktopCatalog());
+    } = window.browserMusic ?? await (await import("./desktop-catalog.js")).desktopCatalog());
   } else {
     const manifest = await get("catalog.json");
     build = manifest.build;

@@ -1,3 +1,4 @@
+import { localRecordingReader, recordingBlob } from "./recording-source.js";
 // Library playback: the transport over the Library's Player (segments and
 // loops) and an Audio element for auditioning a raw recording. Owns the
 // position, the loading flag, the audition and the run counter that drops
@@ -24,6 +25,7 @@ export function createLibraryPlayback({
   const cursor = new TransportPosition();
   let busy = false,
     audition = null,
+    auditionUrl = null,
     activeRun = 0;
 
   const looping = () => Boolean(getPlayer()?.loopVoice);
@@ -58,6 +60,11 @@ export function createLibraryPlayback({
     return loopPlayhead(player.ctx.currentTime - loop.start, loopStart, loopEnd);
   }
 
+  function releaseAuditionUrl() {
+    if (auditionUrl) URL.revokeObjectURL(auditionUrl);
+    auditionUrl = null;
+  }
+
   function stop() {
     cursor.position = 0;
     busy = false;
@@ -65,6 +72,7 @@ export function createLibraryPlayback({
     getPlayer()?.stop();
     if (audition) {
       audition.pause();
+      releaseAuditionUrl();
       audition = null;
     }
     onStatus("Stopped");
@@ -74,12 +82,19 @@ export function createLibraryPlayback({
   async function listen(path) {
     stop();
     const run = activeRun;
-    audition = makeAudio("/data/" + path);
+    let url = "/data/" + path;
+    if (localRecordingReader) {
+      const blob = await recordingBlob(path);
+      if (run !== activeRun) return;
+      auditionUrl = url = URL.createObjectURL(blob);
+    }
+    audition = makeAudio(url);
     audition.onloadedmetadata = () => {
       if (run === activeRun) onChange();
     };
     audition.onended = () => {
       if (run === activeRun) {
+        releaseAuditionUrl();
         audition = null;
         onStatus("Playback finished");
         onChange();
@@ -89,6 +104,7 @@ export function createLibraryPlayback({
       await audition.play();
     } catch (error) {
       if (run !== activeRun) return;
+      releaseAuditionUrl();
       audition = null;
       onChange();
       throw error;

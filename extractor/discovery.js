@@ -2,7 +2,7 @@ import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.
 import { isCryXml } from "./cryxml.js";
 import path from "node:path";
 import { xml, serialize } from "./xml.js";
-import { musicPath } from "./archive.js";
+import { musicPath } from "./archive-entry.js";
 import { wwiseId as hash } from "./fnv.js";
 const stem = (p) => path.posix.parse(p).name;
 // Banks, XML and OGG files with a music path, or named "init", are export sources.

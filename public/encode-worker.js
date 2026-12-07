@@ -1,19 +1,22 @@
 // Runs one ffmpeg job; the command line comes from encode-args.js.
-self.onmessage = async ({ data: { args, output, extension, mime, path, channels } }) => {
+self.onmessage = async ({ data: { args, output, extension, mime, path, channels, input, compressedEncoder } }) => {
   try {
     importScripts("/encoder/ffmpeg-core.js");
-    const wasm = await fetch("/encoder/ffmpeg-core.wasm");
+    const wasm = await fetch("/encoder/ffmpeg-core.wasm" + (compressedEncoder ? ".gz" : ""));
     if (!wasm.ok)
       throw Error("Local encoder missing. Run npm ci in the player checkout.");
     const core = await createFFmpegCore({
-      wasmBinary: await wasm.arrayBuffer(),
+      wasmBinary: compressedEncoder
+        ? await new Response(wasm.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()
+        : await wasm.arrayBuffer(),
     });
     const log = [];
     core.setLogger(({ message }) => {
       log.push(String(message).slice(-500));
       if (log.length > 8) log.shift();
     });
-    if (path) {
+    if (input) core.FS.writeFile("input", new Uint8Array(input));
+    else if (path) {
       const r = await fetch("/data/" + path);
       if (!r.ok) throw Error("Recording unavailable.");
       core.FS.writeFile("input", new Uint8Array(await r.arrayBuffer()));

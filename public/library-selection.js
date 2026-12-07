@@ -1,3 +1,4 @@
+import { localRecordingReader, recordingBlob } from "./recording-source.js";
 // The Library's selection: the cue, its choices and the segment open, the
 // per-[cue, segment] mix drafts, the takes playing, the cue/version history,
 // and the view state that resets with them (Versions filter and search,
@@ -107,7 +108,14 @@ export function createLibrarySelection({
           ready(true);
         };
       });
-      audio.src = "/data/" + q.audio;
+      if (localRecordingReader) {
+        recordingBlob(q.audio).then(blob => {
+          const url = URL.createObjectURL(blob);
+          audio.addEventListener("loadedmetadata", () => URL.revokeObjectURL(url), { once: true });
+          audio.addEventListener("error", () => URL.revokeObjectURL(url), { once: true });
+          audio.src = url;
+        }).catch(() => audio.onerror());
+      } else audio.src = "/data/" + q.audio;
     }
     onSelectCue(q);
     onStatus("");

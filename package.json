@@ -13,7 +13,8 @@
     "release:linux": "electron-builder --linux AppImage --x64 --publish never",
     "postinstall": "node extractor/run.js --setup",
     "test": "node --test \"test/*.test.js\"",
-    "smoke": "node test/smoke/desktop.js"
+    "smoke": "node test/smoke/desktop.js",
+    "build": "node browser/build.js"
   },
   "engines": {
     "node": ">=22.15.0"
@@ -24,8 +25,13 @@
     "fflate": "0.8.3"
   },
   "devDependencies": {
+    "@bokuweb/zstd-wasm": "^0.0.28",
+    "@noble/ciphers": "^2.4.0",
+    "buffer": "^6.0.3",
     "electron": "45.6.1",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.28.2",
+    "path-browserify": "^1.0.1"
   },
   "main": "desktop/main.cjs",
   "build": {

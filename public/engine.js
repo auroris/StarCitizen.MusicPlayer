@@ -1,3 +1,4 @@
+import { recordingBytes } from "./recording-source.js";
 import {
   Fader,
   amplitude,
@@ -109,9 +110,7 @@ export class Player {
     const inflight = this.inFlight.get(path);
     if (inflight) return inflight;
     const task = (async () => {
-      const response = await fetch("/data/" + path);
-      if (!response.ok) throw Error("Missing audio: " + path);
-      const b = await this.ctx.decodeAudioData(await response.arrayBuffer());
+      const b = await this.ctx.decodeAudioData(await recordingBytes(path));
       return this.buffers.add(path, b);
     })().finally(() => this.inFlight.delete(path));
     this.inFlight.set(path, task);
