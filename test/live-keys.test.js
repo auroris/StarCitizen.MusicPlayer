@@ -80,7 +80,7 @@ test("liveTransportModel sets the top bar for each phase", () => {
   assert.equal(setup.titleTip, "");
   assert.equal(setup.kicker, "");
   assert.equal(setup.seekDisabled, true);
-  assert.equal(setup.downloadText, "↓ Download");
+  assert.equal(setup.downloadText, "↓ Export mix");
   assert.equal(setup.downloadDisabled, true);
 
   const playing = liveTransportModel(snap({ canUndo: true, canDownload: true }));

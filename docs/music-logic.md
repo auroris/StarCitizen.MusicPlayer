@@ -84,7 +84,7 @@ Seeking into an earlier entry replays the recorded timeline deterministically �
 | **Reset** | Clears the log and returns to **Game Inputs** setup (undoable). |
 | **Save Log** | Exports `Music Logic log.json` (seed, start event, initial inputs, timed edits, and picks). |
 | **Load Log** | Imports a `.json` log against the matching catalog, paused at entry 1. |
-| **↓ Download** | Renders the full log (starting from the chosen piece if launched from Library) as a 48 kHz stereo mix in WAV, MP3 (128/192/320 kbps), Ogg Vorbis (q4/q7), or Ogg Opus (96/160 kbps). |
+| **↓ Export mix** | Renders the full log (starting from the chosen piece if launched from Library) as a 48 kHz stereo mix in WAV, MP3 (128/192/320 kbps), Ogg Vorbis (q4/q7), or Ogg Opus (96/160 kbps). |
 
 Sessions autosave per game version in local storage (log and playhead) and restore paused on reload; **Reset** clears the saved session. Undo history does not persist across reloads.
 

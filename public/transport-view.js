@@ -53,7 +53,7 @@ export function transportView(
     );
   }
   const actions = el("div", "", "transport-actions");
-  if (audioAvailable) actions.append(button("↓ Download", onDownload, "ghost-btn"));
+  if (audioAvailable) actions.append(button("↓ Export track", onDownload, "ghost-btn"));
   top.append(titleWrap, actions);
 
   const deck = el("div", "", "transport-deck");

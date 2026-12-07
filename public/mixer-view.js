@@ -69,14 +69,9 @@ export function mixerStrip(
     release.setAttribute("aria-label", release.title);
     release.hidden = true;
     card.append(release);
-    const effective = el("small", "", "effective-level");
-    effective.title = "Effective layer gain before master volume";
-    card.append(effective);
     registerLevel((db, manual, setting) => {
-      const text = fader.update(db, manual, setting);
+      fader.update(db, manual, setting);
       release.hidden = !manual;
-      effective.hidden = !manual;
-      if (manual) effective.textContent = "Effective " + text;
     });
   }
 

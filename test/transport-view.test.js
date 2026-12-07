@@ -48,7 +48,7 @@ test("transportView shows the cue, its places and a seek bar for a segment", () 
     assert.equal(root.querySelector(".time").textContent, "0:30 / 1:30");
     update(45, 90);
     assert.equal(root.querySelector(".time").textContent, "0:45 / 1:30");
-    assert.equal(root.querySelector(".transport-actions").textContent, "↓ Download");
+    assert.equal(root.querySelector(".transport-actions").textContent, "↓ Export track");
   }));
 
 test("transportView without audio disables playback; a loop shows a plain clock", () =>

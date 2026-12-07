@@ -12,7 +12,8 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
 
   const formatDb = (v) => (v > 0 ? "+" : "") + Number(v).toFixed(1);
   const value = el("output", formatDb(level) + " dB");
-  value.title = "Click to reset to " + formatDb(base) + " dB";
+  const resetHint = resettable ? "Click to reset to " + formatDb(base) + " dB" : "";
+  value.title = resetHint;
 
   const highlight = (setting) => {
     value.classList.toggle("gain-edited", setting !== base);
@@ -76,7 +77,7 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
         resetToBase();
       }
     };
-  } else value.title = "Effective layer gain";
+  }
 
   function update(db, manual, setting) {
     const text = Number.isFinite(db) ? formatDb(db) + " dB" : "−∞ dB";
@@ -85,8 +86,10 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
     slider.value = Math.max(Number(slider.min), shown);
     highlight(manual ? setting : base);
     value.textContent = manual ? formatDb(setting) + " dB" : text;
+    value.title = manual && value.textContent !== text
+      ? ["Applied gain before master volume: " + text, resetHint].filter(Boolean).join("\n")
+      : resetHint;
     slider.setAttribute("aria-valuetext", value.textContent);
-    return text;
   }
 
   return { input: slider, value, update };

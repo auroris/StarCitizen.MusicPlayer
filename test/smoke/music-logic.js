@@ -686,10 +686,10 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     ok("The download render is stereo and not silent", r.left.n > 0 && r.left.n === r.right.n && r.left.peak > 0.001 && r.right.peak > 0.001,
       `${(r.left.n / 48000).toFixed(1)} s (log ${r.log.toFixed(1)} s), peak ${r.left.peak.toFixed(3)}/${r.right.peak.toFixed(3)}, rms ${r.left.rms.toFixed(4)}`);
     // The button only opens the format dialog; nothing renders until Save.
-    await page.click(() => __smoke.button("↓ Download"));
+    await page.click(() => __smoke.button("↓ Export mix"));
     const dialog = await look(() => document.querySelector("#export-dialog")?.open ?? false);
     if (dialog) await look(() => document.querySelector("#export-dialog").close());
-    ok("↓ Download opens the format dialog", dialog);
+    ok("↓ Export mix opens the format dialog", dialog);
   });
 
   // ── Replaying and branching ────────────────────────────────────────────

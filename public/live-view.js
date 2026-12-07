@@ -62,7 +62,7 @@ export function liveTransportModel(s) {
     saveDisabled: !s.entries.length,
     loadDisabled: !!s.busy,
     downloadDisabled: !s.canDownload || !!s.busy,
-    downloadText: s.busy ?? "↓ Download",
+    downloadText: s.busy ?? "↓ Export mix",
     title: c?.name ?? "Music Logic",
     titleTip: c?.name ?? "",
     kicker: c ? "#" + (c.index + 1) + " of " + s.entries.length : "",
@@ -205,11 +205,11 @@ export function createLiveView(handlers) {
   const reset = button("Reset", () => handlers.onReset(), "ghost-btn");
   reset.title = "Clear the log back to the initial conditions";
   const download = button(
-    "↓ Download",
+    "↓ Export mix",
     () => handlers.onDownload(),
     "ghost-btn",
   );
-  download.title = "Download the whole log as one file";
+  download.title = "Export the whole log as one audio file";
   const file = el("input");
   file.type = "file";
   file.accept = ".json,application/json";

@@ -25,7 +25,7 @@ Open **Manage versions** to load a published snapshot or use it as a comparison 
 ## Explore the music
 
 - **Inspect layers:** In a build with Nyx, search `TSG Solo` and open **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**. Adjust **SC Music FPS Intensity** during playback or solo individual layers.
-- **Build mixes:** On multi-version cues (such as **Nyx System · TSG**), switch versions and adjust faders. **Game state → Reset** restores the original mix. **Download** exports WAV, MP3, Ogg Vorbis, or Ogg Opus.
+- **Build mixes:** On multi-version cues (such as **Nyx System · TSG**), switch versions and adjust faders. **Game state → Reset** restores the original mix. **Export track** exports WAV, MP3, Ogg Vorbis, or Ogg Opus.
 - **Emulate game rules:** In **Music Logic** (or via **Play in Music Logic** from a Library cue), set location and combat conditions to follow Wwise playlists, timers, and transitions. Seek through the log to replay or branch from any point.
 - **Compare builds:** In **Manage versions**, select a Library build and a **Compare** baseline, then enable **Added only** to filter for new cues and newly indexed recordings. The repo includes the [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json.gz).
 

@@ -24,7 +24,7 @@ Direct Wwise event cues keep their event name. Switch-driven cues inside the glo
 - **Play / Pause (`Space`):** Starts or pauses playback. Switches to **■ Stop part** or **■ Stop loop** while auditioning an individual recording or embedded loop.
 - **Stop (`■`):** Stops playback and resets the playhead to `0:00`.
 - **Seek slider:** Scrubs the active arrangement or auditioned recording.
-- **↓ Download:** Opens the [export dialog](#download-mixes-and-recordings) for the active arrangement.
+- **↓ Export track:** Opens the [export dialog](#download-mixes-and-recordings) for the active arrangement.
 - **Media keys:** `Play`, `Pause`, `Stop`, `Previous Track`, and `Next Track` integrate with the OS media session; track keys step between cue versions.
 
 Switching versions while playing starts the new version immediately; switching while paused cues it at `0:00`.
@@ -93,7 +93,7 @@ Expand **Timeline & Clips** below the mixer to inspect clip placement across lay
 
 ## Download mixes and recordings
 
-Click **↓ Download** in the transport bar to render the active cue version, or `↓` on a **Timeline & Clips** row to export a single recording.
+Click **↓ Export track** in the transport bar to render the active cue version, or `↓` on a **Timeline & Clips** row to export a single recording.
 
 ![Download dialog for Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1 showing format selection](images/download-dialog.png)
 

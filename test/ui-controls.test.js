@@ -67,6 +67,9 @@ test("gain fader distinguishes pointer snapping, keyboard steps, unity and autho
     update(-12, true, 18);
     assert.equal(input.max, 18);
     assert.equal(value.textContent, "+18.0 dB");
+    assert.equal(value.title, "Applied gain before master volume: -12.0 dB\nClick to reset to -6.0 dB");
+    update(18, true, 18);
+    assert.equal(value.title, "Click to reset to -6.0 dB");
   }));
 
 test("gain fader commits a drag released at its starting value, once per gesture", () =>
