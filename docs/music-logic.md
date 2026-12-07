@@ -22,7 +22,7 @@ To configure the TSG infiltration scenario manually in **Game Inputs**:
 3. Choose **Nyx TSG Progress** (`TSG 5 Infiltrate`), **Nyx TSG Locations** (`Internal`), **Combat Intensity** (`Ambient`), and **Global State** (`FPS`).
 4. Choose what happens when you leave the music alone under **If I don't pick**, then click **Begin**.
 
-![Music Logic Game Inputs configured for Nyx System, Mission Active, TSG, TSG 5 Infiltrate, Internal, Ambient, and FPS before pressing Begin](images/music-logic-setup.png)
+![Music Logic before Begin: Game Inputs set to PU, Star Systems, Nyx System, Cutscene Inactive, Mission Active, TSG, TSG 5 Infiltrate, Internal, Ambient, FPS and Global, with If I don't pick on Continue and the parameter sliders at their defaults](images/music-logic-setup.png)
 
 ### Game Inputs controls
 
@@ -45,7 +45,7 @@ Raising a parameter such as **FPS Intensity** or **Enemies In Combat** affects b
 
 As playback runs, each piece played is added to the top of the log (newest first).
 
-![Active Music Logic session launched from TSG Solo transitioning from Ambient/Combat 1 into Combat 2/Combat 3 after raising Combat Intensity, showing the FADING OUT tag, 14/14 layers, numbered options, exit cue markers, and timestamped input and transition history](images/music-logic-session.png)
+![A Music Logic session started with Play in Music Logic on TSG Solo · FPS/EVA · Ambient/Combat 1: raising Combat Intensity to Combat 2 at 0:05.0 led on the next bar into Combat 2/Combat 3, now entry 2 with Continue, Finish and Where next · 17 on its row and the predicted next track above it; entry 1 below is FADING OUT, both show 14/14 layers, their seek bars carry the decision points and exit cue, and entry 1 lists its timestamped history, from Your start setting kept to the Next Bar transition](images/music-logic-session.png)
 
 ### Reading a log entry
 
