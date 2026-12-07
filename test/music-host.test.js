@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { MusicHost } from "../public/music-host.js";
 import { MusicEngine, fromSeconds as S, toSeconds } from "../public/music-engine.js";
 import { Player } from "../public/engine.js";
-import { amplitude } from "../public/wwise.js";
+import { amplitude, cutoffHz } from "../public/wwise.js";
 import { world } from "./helpers/music-fixtures.js";
 import {
   FakeOfflineContext,
@@ -611,28 +611,62 @@ test("a filtering player plays tracks through the game's low-pass and high-pass 
     const { host, player } = await setup({ tweak: filtered });
     player.audio = fakeAudio();
     player.filtering = filtering;
-    const { made, Recorder } = renderer();
+    const { made: rendered, Recorder } = renderer();
     await host.render({ voices: [v, rec({ id: "plain", start: S(1), origin: S(1) })], syncChanges, initialSync: {}, Context: FakeOfflineContext, Renderer: Recorder });
-    return [...made[0].voices];
+    made.push(...rendered);
+    return [...rendered[0].voices];
   };
+  const made = [];
   const [off] = await render(false);
   assert.deepEqual(off.filters, [], "only where it is asked for");
   const [on, plain] = await render(true);
   assert.deepEqual(plain.filters, [], "a1 has no filter set");
   const [high, low] = on.filters;
   assert.deepEqual([high.name, low.name], ["HPF", "LPF"]);
-  assert.deepEqual(high.param.events, [["set", 80, 0]], "HPF 20, where it stays");
+  assert.deepEqual(high.param.events, [["set", cutoffHz("HPF", 20), 0]], "HPF 20, where it stays");
+  near(high.param.events[0][1], 94.1, "some 94 Hz", 0.1);
   const at = (t) => low.param.events.find((e) => Math.abs(e[2] - t) < 1e-9)?.[1];
-  near(at(0), 1000, "LPF 50 and the clip's 20");
-  near(at(2), 1500, "half-way through its sweep: 60");
-  near(at(4), 2300, "the sweep over: 50");
+  near(at(0), cutoffHz("LPF", 70), "LPF 50 and the clip's 20");
+  near(at(0), 222.9, "some 223 Hz", 0.1);
+  near(at(2), cutoffHz("LPF", 60), "half-way through its sweep: 60");
+  near(at(4), cutoffHz("LPF", 50), "the sweep over: 50");
   assert.ok(low.param.events.at(-1)[2] <= 4 + 1e-9, "and it rests there");
+  near(made.at(-1).ctx.filters[0].Q.value, -3.0103, "flat to the cutoff: Web Audio takes this Q in dB", 1e-4);
   // The game parameter moves at 2 s: the cutoff follows from then.
   const [moved] = await render(true, [{ at: S(2), sync: { groups: {}, parameters: { P: 1 } } }]);
   const lpf = moved.filters[1].param.events;
-  near(lpf.find((e) => Math.abs(e[2] - 1.9) < 1e-9)[1], 1469.9, "before it, as it was: 60.5", 0.1);
-  near(lpf.find((e) => e[0] === "set" && Math.abs(e[2] - 2) < 1e-9)[1], 5600, "60 less the parameter's 30");
-  near(lpf.at(-1)[1], 8000, "and 20 once the sweep is over");
+  near(lpf.find((e) => Math.abs(e[2] - 1.9) < 1e-9)[1], cutoffHz("LPF", 60.5), "before it, as it was");
+  near(lpf.find((e) => e[0] === "set" && Math.abs(e[2] - 2) < 1e-9)[1], 7000, "60 less the parameter's 30");
+  near(lpf.at(-1)[1], cutoffHz("LPF", 20), "and 20 once the sweep is over");
+});
+
+test("an immediate game sync reaches every part of a voice, and its filters", async () => {
+  const { host, player, sync } = await setup({ tweak: switching });
+  sync([rec({ segment: "b1", takes: { tb1: "0" }, stopAt: S(8), endAt: S(8) })], 0);
+  const seen = [];
+  player.voices.forEach((voice, i) => {
+    voice.faders.set("b1", { set: (gain, now) => seen.push(["fader", i, now]) });
+    voice.filters = [{ moves: true, name: "LPF" }, { moves: false, name: "HPF" }];
+  });
+  player.tune = (f, s, from) => seen.push(["tune", f.name, s.groups.H, from]);
+  player.ctx.currentTime = 1;
+  host.gameSync({ groups: { H: "X" }, parameters: {} }, { immediate: true });
+  assert.deepEqual(seen, [["fader", 0, 1], ["tune", "LPF", "X", 1], ["fader", 1, 1], ["tune", "LPF", "X", 1]]);
+});
+
+test("the audio of a sub-track a switch track changes to is claimed for decoding", async () => {
+  const { player, sync } = await setup({ tweak: switching });
+  const v = rec({ segment: "b1", takes: { tb1: "0" }, stopAt: S(8), endAt: S(8) });
+  const playing = () => player.claims.findLast(([owner, items]) => owner === "playing" && items)[1];
+  sync([v], 0);
+  assert.deepEqual(playing(), [{ segment: "b1", at: 0, until: 8, ahead: true }], "the voice's own takes");
+  player.unprimed.add("b1");
+  sync([{ ...v, swaps: [swapTo("1", 3)] }], 1.6);
+  assert.deepEqual(playing().map((i) => i.until), [8, 3, 8], "the piece, the sub-track on its way out, the one coming in");
+  assert.equal(player.voices.length, 2, "which waits for its audio");
+  player.unprimed.clear();
+  sync([{ ...v, swaps: [swapTo("1", 3)] }], 1.7);
+  assert.equal(player.voices.length, 3);
 });
 
 test("render cuts a voice that stops before its end", async () => {

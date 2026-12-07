@@ -667,7 +667,8 @@ export class MusicEngine {
       if (waiting) swaps = swaps.filter((s) => s !== waiting);
       const last = mine.findLast((s) => s !== waiting);
       if ((last ? last.take : (v.takes?.[track.id] ?? track.clips[0]?.trackID)) === wanted) continue;
-      const swap = this.swap(v, track.id, wanted, node.TransParams, last ? last.in.at(-1)[0] : now);
+      // After the swap before it has run its fades.
+      const swap = this.swap(v, track.id, wanted, node.TransParams, last ? Math.max(last.in.at(-1)[0], last.out.at(-1)[0]) : now);
       if (swap) swaps = [...swaps, swap].sort((a, b) => a.at - b.at);
     }
     if (swaps === before) return;

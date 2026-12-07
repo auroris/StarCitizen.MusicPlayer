@@ -147,7 +147,11 @@ export class MusicHost {
       items.push({ ...item, prepared: load.prepared, ahead: true });
     };
     const playing = new Set(this.listed.map((v) => v.id));
-    for (const v of this.listed) add(v, this.position(v));
+    for (const v of this.listed) {
+      add(v, this.position(v));
+      // A switch track's sub-tracks to come are other audio than the voice's own.
+      for (const part of this.partsOf(v)) if (part.gain) add(part.of, this.position(part.of));
+    }
     for (const v of this.ahead.values()) if (!playing.has(v.id)) add(v, toSeconds(v.offset));
     const key = [...seen].join("\n");
     this.stake("playing", items.map((i) => ({ ...i, until: Math.min(i.until, i.at + NEAR) })), key);
@@ -279,16 +283,23 @@ export class MusicHost {
     const t = this.segments.get(segmentId)?.tracks.find((x) => x.id === track);
     return !!t?.clips.some((c) => c.trackID === take && (c.audio || this.media[c.sourceID]?.audio));
   }
+  // A voice's switch-track parts that have audio, each with the voice record
+  // that stands for it (`of`: its takes, where it starts and stops).
+  partsOf(v) {
+    const switched = v.silent ? [] : this.switched(v.segment);
+    if (!switched.length) return [];
+    return voiceParts(v, switched)
+      .filter((p) => p.track && this.audible(v.segment, p.track, p.take))
+      .map((p) => ({ ...p, of: { ...v, takes: p.takes, start: p.start, offset: p.offset, stopAt: Math.min(v.stopAt, p.until) } }));
+  }
   // Creates the switch-track parts due, follows their fades as swaps come
   // and go, and ends those a change of mind took away.
   placeParts(s, v, switched, keys) {
     const now = this.now(),
       wanted = new Set();
-    for (const p of voiceParts(v, switched)) {
-      if (!p.track) continue;
-      wanted.add(p.key);
-      if (!this.audible(v.segment, p.track, p.take)) continue;
-      const of = { ...v, takes: p.takes },
+    for (const p of voiceParts(v, switched)) if (p.track) wanted.add(p.key);
+    for (const p of this.partsOf(v)) {
+      const of = p.of,
         load = this.load(of),
         had = s.parts.get(p.key),
         stamp = JSON.stringify(p.gain);
@@ -355,8 +366,11 @@ export class MusicHost {
       const now = this.now(),
         settings = this.player.settings,
         glidePath = (id, s, t) => this.player.glidePath?.(id, s, t);
-      for (const { voice } of this.sounding.values())
-        refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
+      for (const s of this.sounding.values())
+        for (const voice of [s.voice, ...[...s.parts.values()].map((p) => p.voice)]) {
+          refreshFaders(voice, { nodes: this.nodes, sync, settings, now, glidePath });
+          for (const f of voice.filters ?? []) if (f.moves) this.player.tune?.(f, sync, Math.max(now, voice.start));
+        }
     } catch (e) {
       this.report(e, null, "Something went wrong: " + (e?.message ?? e));
     }

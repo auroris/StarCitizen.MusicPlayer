@@ -356,7 +356,8 @@ export class Player {
       if (!automation && !uses.some((u) => u.set || u.moves)) continue;
       const node = this.ctx.createBiquadFilter();
       node.type = type;
-      node.Q.value = Math.SQRT1_2;
+      // Flat to the cutoff (Butterworth): Web Audio takes these two types' Q in dB.
+      node.Q.value = 20 * Math.log10(Math.SQRT1_2);
       node.connect(first);
       first = node;
       const f = { name, param: node.frequency, chain, automation, when, skip, moves: uses.some((u) => u.moves) };

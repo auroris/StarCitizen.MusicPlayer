@@ -137,19 +137,16 @@ export function filterUse(id, nodes, name) {
     stateChunks(node).some((chunk) => list(chunk.pStates?.AkState).some((state) => has(state[BUNDLE]?.pProps)));
   return { set: has(node?.pProps), moves };
 }
-// The cutoff frequency (Hz) of a Wwise low-pass or high-pass filter value.
-// Wwise maps its 0 to 100 scale onto frequency by a curve of its own; these
-// points approximate it (they are not from Audiokinetic's table, which could
-// not be consulted) and are joined geometrically. 0 or less filters nothing.
-const CUTOFF = {
-  LPF: [20000, 12000, 8000, 5600, 3600, 2300, 1500, 1000, 640, 400, 100],
-  HPF: [10, 40, 80, 150, 250, 450, 900, 1800, 3550, 7100, 14000],
-};
+// The cutoff frequency (Hz) of a Wwise low-pass or high-pass filter value,
+// 0 to 100, by the curve of Audiokinetic's table of them ("Associating
+// low-pass and high-pass filter values with their corresponding cutoff
+// frequencies"): a low-pass falls in a line from 20 kHz to 7 kHz at 30, then
+// by 9 % a step (1249 Hz at 50, 17 Hz at 100); a high-pass value v cuts
+// where the low-pass value 100 - v does (94 Hz at 20, 7 kHz at 70).
 export function cutoffHz(name, value) {
-  const table = CUTOFF[name],
-    x = Math.min(100, Math.max(0, Number(value) || 0)) / 10,
-    i = Math.min(9, Math.floor(x));
-  return table[i] * (table[i + 1] / table[i]) ** (x - i);
+  const x = Math.min(100, Math.max(0, Number(value) || 0)),
+    v = name === "HPF" ? 100 - x : x;
+  return v <= 30 ? 20000 - (13000 / 30) * v : 7000 / 1.09 ** (v - 30);
 }
 export function parameterValue(id, sync, settings) {
   const value = sync?.parameters?.[id];

@@ -723,6 +723,7 @@ test("a sounding piece's switch track changes sub-track by its own rule", () => 
   assert.equal(b1(s).swaps[0].at, S(3.07));
   game(s, "S", "s0", 2.5);
   assert.deepEqual(b1(s).swaps.map((x) => [x.take, x.at]), [["1", S(3.07)], ["0", S(4.12)]], "after the first has faded in");
+  assert.ok(b1(s).swaps[1].heard >= Math.max(b1(s).swaps[0].in.at(-1)[0], b1(s).swaps[0].out.at(-1)[0]), "its fades after the first one's");
   game(s, "S", "s1", 2.6);
   assert.deepEqual(b1(s).swaps.map((x) => x.take), ["1"], "back to what the first swap brings");
   // The next piece is entered with the value then in force.

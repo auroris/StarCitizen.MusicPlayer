@@ -263,15 +263,17 @@ test("a filter value adds what an object is set to, its states and its parameter
   assert.deepEqual(filterUse("plain", filtered, "LPF"), { set: false, moves: false });
 });
 
-test("filter values map onto cutoff frequencies: lower for a low-pass, higher for a high-pass", () => {
-  assert.equal(cutoffHz("LPF", 0), 20000);
+test("filter values map onto cutoff frequencies by Wwise's curve: a line to 30, then 9 % a step", () => {
+  // Audiokinetic's table, to the hertz.
+  const table = [[0, 20000], [10, 15667], [20, 11333], [30, 7000], [40, 2957], [50, 1249], [60, 528], [70, 223], [80, 94], [90, 40], [100, 17]];
+  for (const [value, hz] of table) {
+    assert.ok(Math.abs(cutoffHz("LPF", value) - hz) < 1, "LPF " + value);
+    assert.ok(Math.abs(cutoffHz("HPF", 100 - value) - hz) < 1, "HPF " + (100 - value) + ": the mirror image");
+  }
   assert.equal(cutoffHz("LPF", -30), 20000, "less than none is none");
-  assert.equal(cutoffHz("LPF", 50), 2300);
-  assert.equal(cutoffHz("LPF", 250), 100);
-  assert.ok(Math.abs(cutoffHz("LPF", 55) - Math.sqrt(2300 * 1500)) < 1e-9, "between points, geometrically");
-  assert.equal(cutoffHz("HPF", 0), 10);
-  assert.equal(cutoffHz("HPF", 20), 80);
-  assert.equal(cutoffHz("HPF", 100), 14000);
+  assert.equal(cutoffHz("LPF", 250), cutoffHz("LPF", 100));
+  assert.equal(cutoffHz("HPF", -5), cutoffHz("HPF", 0));
+  assert.equal(cutoffHz("HPF", 100), 20000);
   for (let x = 1; x <= 100; x++) {
     assert.ok(cutoffHz("LPF", x) < cutoffHz("LPF", x - 1), "LPF " + x);
     assert.ok(cutoffHz("HPF", x) > cutoffHz("HPF", x - 1), "HPF " + x);

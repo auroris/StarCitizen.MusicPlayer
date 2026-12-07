@@ -117,7 +117,9 @@ export class FakeOfflineContext {
     return new Node();
   }
   createBiquadFilter() {
-    return Object.assign(new Node(), { frequency: new Param(), Q: new Param() });
+    const filter = Object.assign(new Node(), { frequency: new Param(), Q: new Param() });
+    (this.filters ??= []).push(filter);
+    return filter;
   }
   createBufferSource() {
     const source = new Node();
