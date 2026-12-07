@@ -1,8 +1,8 @@
-import { browserVersions } from "./browser-versions.js";
-import { identityKey } from "./index-snapshot.js";
-import { versionStore } from "./version-store.js";
-import { indexProgress } from "./index-progress.js";
-import { setLocalRecordingReader, setPieceReader } from "./recording-source.js";
+import { browserVersions } from "./versions.js";
+import { identityKey } from "../public/index-snapshot.js";
+import { versionStore } from "../public/version-store.js";
+import { indexProgress } from "../public/index-progress.js";
+import { setLocalRecordingReader, setPieceReader } from "../public/recording-source.js";
 
 const manage = document.querySelector("#manage-versions");
 const button = document.createElement("button");
@@ -56,11 +56,11 @@ async function launch(catalog, identity, available, channel = "Data.p4k") {
   await versions?.activate(identityKey(identity), available);
   window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + identity.hash.slice(0, 8),
     audioAvailable: available, setupComparison: versions?.setupComparison };
-  return import("./app.js");
+  return import("../public/app.js");
 }
 
 function connect(report) {
-  const worker = new Worker("/archive-worker.js");
+  const worker = new Worker(new URL("./archive-worker.js", import.meta.url));
   const pending = new Map();
   let sequence = 0, failed;
   worker.onmessage = ({ data }) => {

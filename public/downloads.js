@@ -109,7 +109,7 @@ export function createDownloads({
   save,
   status,
   nameLabel,
-  makeWorker = () => new Worker("/encode-worker.js"),
+  makeWorker = () => new Worker(new URL("./encode-worker.js", import.meta.url)),
   makeOption = (label, id) => new Option(label, id),
   renderMix = mix,
   download: saveUrl = download,

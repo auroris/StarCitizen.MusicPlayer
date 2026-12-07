@@ -13,7 +13,7 @@ let archive, entries, zstd, decoder;
 // The archive file is this worker's source of bytes; decoding them is
 // vgmstream.js's, on the runtime the build put in front of this script.
 const loaded = () =>
-  (decoder ??= WebAssembly.compileStreaming(fetch("/vgmstream-cli.wasm")).then(module =>
+  (decoder ??= WebAssembly.compileStreaming(fetch("./vgmstream-cli.wasm")).then(module =>
     vgmstream(() => createVgmRuntime(module))));
 
 function decompress(bytes, size) {
@@ -52,7 +52,7 @@ async function open(file) {
   // Part by part: a piece costs a read of its own bytes, not the recording's.
   const partly = entry => recordingReader(entry, file.size, readAt, unpack);
   const descriptor = name => recordingDescriptor(files.get(name), file.size, readAt);
-  zstd ??= await createZstd({ wasmBinary: await (await fetch("/zstd.wasm")).arrayBuffer() });
+  zstd ??= await createZstd({ wasmBinary: await (await fetch("./zstd.wasm")).arrayBuffer() });
   archive = { build: null, files, descriptor, recording, partly, read: name => recording(descriptor(name)) };
   return { layout: 7, build: null, size: file.size, hash: Buffer.from(digest).toString("hex") };
 }

@@ -1,7 +1,7 @@
-import { identityKey, readSnapshot } from "./index-snapshot.js";
-import { versionManagerState } from "./version-manager-state.js";
-import { versionDialog } from "./version-dialog.js";
-import { prefs } from "./prefs.js";
+import { identityKey, readSnapshot } from "../public/index-snapshot.js";
+import { versionManagerState } from "../public/version-manager-state.js";
+import { versionDialog } from "../public/version-dialog.js";
+import { prefs } from "../public/prefs.js";
 
 export function browserVersions(db, { openVersion, addInstall }) {
   let published = [];

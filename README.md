@@ -52,3 +52,7 @@ npm run desktop
 - **Local catalog server:** [Extract a catalog from the CLI](docs/versions-and-extraction.md#extract-a-catalog-from-the-cli), then [run the local browser server](docs/versions-and-extraction.md#browser-player-from-an-exported-catalog).
 
 Star Citizen Music Player is an unofficial project. Star Citizen and its music belong to their respective owners.
+
+<p align="right">
+  <img src="public/icons/made-by-the-community.png" alt="Made by the Community" width="80" height="80">
+</p>

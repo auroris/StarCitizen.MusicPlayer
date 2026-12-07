@@ -1,8 +1,8 @@
 // Runs one ffmpeg job; the command line comes from encode-args.js.
 self.onmessage = async ({ data: { args, output, extension, mime, path, channels, input, compressedEncoder } }) => {
   try {
-    importScripts("/encoder/ffmpeg-core.js");
-    const wasm = await fetch("/encoder/ffmpeg-core.wasm" + (compressedEncoder ? ".gz" : ""));
+    importScripts("./encoder/ffmpeg-core.js");
+    const wasm = await fetch("./encoder/ffmpeg-core.wasm" + (compressedEncoder ? ".gz" : ""));
     if (!wasm.ok)
       throw Error("Local encoder missing. Run npm ci in the player checkout.");
     const core = await createFFmpegCore({
