@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RATE } from "../public/music-engine.js";
 import { INVALID } from "../public/music-session-record.js";
-import { MAX_COMMANDS, MAX_MARKS, MAX_TEXT, MAX_TIME, logData, readLog, writeLog } from "../public/music-session-log.js";
+import { MAX_COMMANDS, MAX_MARKS, MAX_TEXT, MAX_TIME, logData, readLog, versionNote, writeLog } from "../public/music-session-log.js";
 import { world } from "./helpers/music-fixtures.js";
 import { setup } from "./helpers/music-session-setup.js";
 
@@ -84,6 +84,28 @@ test("text that is not a string, too large or not JSON is refused with its own m
   assert.throws(() => readLog(null, session()));
   assert.throws(() => readLog(" ".repeat(MAX_TEXT + 1), session()), /too large/);
   assert.throws(() => readLog("{", session()), /not a JSON music log/);
+});
+
+test("a log names the game version it was recorded with, where the session knows one", () => {
+  const s = { seed: 1, startEvent: "START", chosen: {}, handoff: null, head: 0, timeline: { commands: [] }, marks: [], entries: [] };
+  assert.ok(!("gameVersion" in logData(s)), "unknown: left out");
+  assert.equal(logData({ ...s, recorded: "LIVE / 4.10" }).gameVersion, "LIVE / 4.10");
+  assert.deepEqual(Object.keys(logData({ ...s, recorded: "LIVE / 4.10" })).slice(0, 2), ["version", "gameVersion"]);
+});
+
+test("the game version of a log is never a reason to refuse it", () => {
+  assert.equal(read({ ...valid(), gameVersion: "PTU / 5.0.203.55743" }).gameVersion, "PTU / 5.0.203.55743");
+  assert.equal(read({ ...valid(), gameVersion: "  LIVE \n/  4.10 " }).gameVersion, "LIVE / 4.10", "one line");
+  assert.equal(read({ ...valid(), gameVersion: "x".repeat(5000) }).gameVersion.length, 100, "of a length to show");
+  // Anything that is not a label is as good as none.
+  for (const odd of [undefined, null, "", "   ", 7, true, ["LIVE"], { channel: "LIVE" }])
+    assert.ok(!("gameVersion" in read({ ...valid(), gameVersion: odd })), JSON.stringify(odd) ?? "absent");
+});
+
+test("a note is due only when the log is from another known game version", () => {
+  assert.equal(versionNote("LIVE / 4.10", "PTU / 5.0"), "for other game version LIVE / 4.10");
+  for (const [recorded, here] of [["PTU / 5.0", "PTU / 5.0"], [null, "PTU / 5.0"], ["LIVE / 4.10", ""], [null, ""]])
+    assert.equal(versionNote(recorded, here), "");
 });
 
 test("a version 1 log is refused as from an earlier player", () => {

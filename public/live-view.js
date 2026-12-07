@@ -105,6 +105,17 @@ export { timeLabel } from "./ui/seek-bar.js";
 export const newestFirst = (entries) =>
   entries.map((entry, index) => ({ entry, index })).reverse();
 
+// The log's rows: the entries, newest first, with the predicted next track
+// above the entry playing where the log ends with it. Further back the next
+// track is no prediction: it is the entry above.
+export function logRows(s) {
+  const rows = newestFirst(s.entries),
+    c = s.current;
+  if (c && s.nextTrackName && c.index === s.entries.length - 1)
+    rows.splice(rows.findIndex((row) => row.index === c.index), 0, { preview: s.nextTrackName });
+  return rows;
+}
+
 // Structural key of an entry's choice buttons.
 export const optionsKey = (options) =>
   JSON.stringify(options.map((o) => [o.id, o.label, o.detail]));
@@ -565,11 +576,8 @@ export function createLiveView(handlers) {
       if (c) announce.textContent = "Now playing: " + c.name;
     }
 
-    const rows = newestFirst(s.entries);
-    if (c && s.nextTrackName)
-      rows.splice(rows.findIndex(row => row.index === c.index), 0, { preview: s.nextTrackName });
     renderLog(
-      rows,
+      logRows(s),
       (x) => x.preview ? "preview" : x.entry.id,
       () => "",
       (x) => {

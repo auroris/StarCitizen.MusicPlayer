@@ -237,6 +237,156 @@ test("a finish stored in the log ends playback again when replayed", async () =>
   assert.ok(!host.renders[0].voices.some((v) => v.segment === "f2"));
 });
 
+// g1 as another build's music data has it: its entry or exit cue elsewhere.
+const cue = (which, ms) => (w) => {
+  w.segments.get("g1").markers.AkMusicMarkerWwise[which === "entry" ? 0 : 1].fPosition = String(ms);
+};
+const selected = (c) => c.snapshot().entries.map((e) => e.selected);
+
+test("a log ending in Finish reopens without a next track, under music data with an earlier exit cue too", async () => {
+  const { c, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(2);
+  c.choose(0, "continue");
+  run(3);
+  c.choose(0, "finish");
+  run(12);
+  assert.equal(c.phase, "stopped");
+  assert.equal(c.head, S(6.05), "the log ends at the exit cue");
+  const saved = c.saveLog();
+  assert.deepEqual(JSON.parse(saved).marks.map((m) => [m.entry, m.id]), [[0, "finish"], [0, "continue"], [0, "finish"]]);
+  // Under the other data the exit cue (5 s into the piece) comes before the saved end of the log.
+  for (const [exit, tweak] of [[6, null], [5, cue("exit", 5000)]]) {
+    const other = await setup(tweak, loopWorld());
+    other.c.loadLog(saved);
+    assert.deepEqual(ids(other.c), ["g1"], "nothing follows the Finish, exit cue at " + exit + " s");
+    assert.deepEqual(selected(other.c), ["finish"]);
+    assert.equal(other.c.head, S(exit + 0.05), "the log ends at this data's exit cue");
+    assert.equal(other.c.snapshot().nextTrackName, null);
+    // The log as reopened is a log like any other: saved, opened and played.
+    const again = other.c.saveLog();
+    other.c.loadLog(again);
+    assert.equal(other.c.saveLog(), again);
+    await other.c.playPause();
+    other.run(other.at() + 12);
+    assert.equal(other.c.phase, "stopped", "played again, it finishes again");
+    assert.deepEqual(ids(other.c), ["g1"]);
+  }
+});
+
+test("a log whose last pick is Continue reopens with the next track", async () => {
+  const { c, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(2);
+  c.choose(0, "continue");
+  run(7);
+  assert.deepEqual(ids(c), ["g1", "g1"]);
+  const saved = c.saveLog();
+  assert.deepEqual(JSON.parse(saved).marks.map((m) => m.id), ["finish", "continue"]);
+  for (const tweak of [null, cue("exit", 5000)]) {
+    const other = await setup(tweak, loopWorld());
+    other.c.loadLog(saved);
+    assert.deepEqual(ids(other.c), ["g1", "g1"]);
+    assert.deepEqual(selected(other.c), ["continue", "continue"]);
+    assert.equal(other.c.head, c.head, "the whole log, to its saved end");
+  }
+});
+
+test("a log keeps the game version it was recorded with, and one from another version loads with a note", async () => {
+  const { c, run } = await setup(null, { gameVersion: "LIVE / 4.10" });
+  run(2);
+  assert.equal(c.logNote, "");
+  const saved = c.saveLog();
+  assert.equal(JSON.parse(saved).gameVersion, "LIVE / 4.10");
+  c.loadLog(saved);
+  assert.equal(c.logNote, "", "its own version: nothing to say");
+
+  const other = await setup(null, { gameVersion: "PTU / 5.0" });
+  other.c.loadLog(saved);
+  assert.deepEqual(ids(other.c), ids(c), "loaded all the same");
+  assert.equal(other.c.logNote, "for other game version LIVE / 4.10");
+  // Carried on with here and saved again, it is still the log recorded there.
+  await other.c.playPause();
+  other.run(other.at() + 1);
+  other.c.setCondition("G", "B");
+  assert.equal(JSON.parse(other.c.saveLog()).gameVersion, "LIVE / 4.10");
+  other.c.undo();
+  assert.equal(other.c.logNote, "for other game version LIVE / 4.10", "through undo too");
+  other.c.reset();
+  assert.equal(other.c.logNote, "");
+  await other.c.begin();
+  assert.equal(JSON.parse(other.c.saveLog()).gameVersion, "PTU / 5.0", "a new log is this version's");
+
+  // Logs saved before the version was written, and sessions that know none.
+  const old = JSON.parse(saved);
+  delete old.gameVersion;
+  other.c.loadLog(JSON.stringify(old));
+  assert.equal(other.c.logNote, "");
+  assert.ok(!("gameVersion" in JSON.parse(other.c.saveLog())), "unknown stays unknown");
+  const plain = await setup();
+  assert.ok(!("gameVersion" in JSON.parse(plain.c.saveLog())));
+  plain.c.loadLog(saved);
+  assert.equal(plain.c.logNote, "");
+});
+
+test("a saved log that went on past a Finish, with something logged later, reopens whole", async () => {
+  const { c, run } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(12);
+  // As earlier versions wrote it after a seek into the outro: the next piece
+  // entered at the exit cue (6 s), and an input changed during it.
+  const data = JSON.parse(c.saveLog());
+  data.commands.push({ type: "setGameSync", groups: {}, parameters: { intensity: 5 }, by: "input", input: ["intensity"], at: S(7) });
+  data.head = S(8);
+  c.loadLog(JSON.stringify(data));
+  assert.deepEqual(ids(c), ["g1", "g1"]);
+  assert.deepEqual(selected(c), ["finish", "continue"]);
+  assert.equal(c.head, S(8));
+  assert.equal(c.sync.parameters.intensity, undefined, "paused at the start of the log");
+  c.seek(1, 1.5);
+  assert.equal(c.sync.parameters.intensity, 5);
+});
+
+test("seeking into a finished piece's outro leaves the log ending at the Finish", async () => {
+  const { c, host, run, at } = await setup(null, loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(12);
+  assert.equal(c.phase, "stopped");
+  c.seek(0, 8);
+  assert.deepEqual(ids(c), ["g1"], "no next piece is logged");
+  assert.equal(c.head, S(6.05));
+  near(c.snapshot().current.position, 6, "the playhead stands at the exit cue");
+  await c.playPause();
+  run(at() + 5);
+  assert.equal(c.phase, "stopped", "the outro plays out again");
+  assert.deepEqual(ids(c), ["g1"]);
+  assert.equal(voicesOf(host, "g1").length, 2);
+  assert.equal(c.finishedAt, 0);
+});
+
+test("the download of a log ending in Finish stops there however the log got here", async () => {
+  // The repeat's lead-in starts before the exit cue: committed by the end of the log.
+  const { c, host, run } = await setup(cue("entry", 500), loopWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(13);
+  assert.equal(c.phase, "stopped");
+  await c.render();
+  const expected = host.renders.at(-1);
+  assert.deepEqual(expected.voices.map((v) => v.segment), ["g1"]);
+  near(toSeconds(expected.voices[0].stopAt - expected.voices[0].origin), 10, "played out");
+  c.stop();
+  await c.render();
+  assert.deepEqual(host.renders.at(-1), expected, "after a stop");
+  c.loadLog(c.saveLog());
+  await c.render();
+  assert.deepEqual(host.renders.at(-1), expected, "saved and reopened");
+});
+
 test("stop clears finish state so picking afterwards does not continue", async () => {
   const { c, run } = await setup((w) => {
     w.segments.get("a1").durationMs = 15000;

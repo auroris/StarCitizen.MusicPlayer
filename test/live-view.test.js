@@ -9,6 +9,7 @@ import {
   layersLabel,
   timeLabel,
   newestFirst,
+  logRows,
   optionsKey,
   currentIndex,
   rowOptions,
@@ -74,6 +75,17 @@ test("the log shows newest first and keeps each entry's index", () => {
   );
   assert.equal(currentIndex(entries), 1);
   assert.equal(currentIndex([{ state: "past" }]), -1);
+});
+
+test("the predicted next track shows above the entry playing only where the log ends with it", () => {
+  const entries = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const rows = (index, nextTrackName = "Next") =>
+    logRows({ entries, nextTrackName, current: index == null ? null : { index } }).map((x) => x.preview ?? x.entry.id);
+  assert.deepEqual(rows(2), ["Next", "c", "b", "a"]);
+  assert.deepEqual(rows(0), ["c", "b", "a"], "entries 2 and 3 are there already: no prediction of them");
+  assert.deepEqual(rows(1), ["c", "b", "a"]);
+  assert.deepEqual(rows(2, null), ["c", "b", "a"], "nothing predicted, as after a Finish");
+  assert.deepEqual(rows(null), ["c", "b", "a"]);
 });
 
 test("choice buttons rebuild only when the options themselves change", () => {

@@ -10,8 +10,13 @@
 //        handoff ({ at, entered } or null), floor }
 // The session passes itself as `st`, so the fields stay where its other
 // parts read them.
+//
+// A Finish ends the log: the simulation does not pass the exit cue of the
+// piece playing while Finish is the pick for its entry (finishOf), whether
+// the log is played, sought past its end or re-simulated.
 import { RATE } from "./music-engine.js";
 import { MusicTimeline } from "./music-engine-timeline.js";
+import { FINISH } from "./music-session-record.js";
 
 export const INTERVAL = 10 * RATE, // timeline snapshot spacing
   REPLAY_MS = 2000, // a bounded run's time limit
@@ -28,35 +33,68 @@ export function newRecord(x, st, options = {}) {
   return x.makeRecord({ floor: recordFloor(st), ...options });
 }
 
-// Re-simulates a log from its start.
+// The Finish standing where the timeline is: the piece playing on the music
+// lane, when Finish is the pick for its entry (`pickOf(entry)`), its exit cue
+// is still to come and no move elsewhere is pending.
+// { index, voice, exitAt, endAt, voices (the engine's) }, or null.
+export function finishOf(x, tl, record, pickOf) {
+  const e = record.current();
+  if (!e || pickOf(e) !== FINISH || !e.options.some((o) => o.id === FINISH)) return null;
+  const lane = tl.engine.lanes().find((l) => l.root === x.musicRoot);
+  if (!lane || lane.cur !== e.voice || lane.pending) return null;
+  const voices = tl.engine.voices(),
+    v = voices.find((y) => y.id === e.voice);
+  if (v?.kind !== "segment" || tl.time > v.exitAt) return null;
+  return { index: e.index, voice: v.id, exitAt: v.exitAt, endAt: v.endAt, voices };
+}
+const picked = (e) => (e.picked ? e.pick : null);
+
+// Re-simulates a log from its start, to `upTo` or to the Finish that ends it
+// (`finish`, as finishOf gives it: the timeline then stands at its exit cue,
+// which a log saved under other music data may put before `upTo`). A log with
+// anything logged after that cue went on past it, and is run as it is.
 export function derive(x, commands, marks, upTo, { seed, floor, layers, bounded = false } = {}) {
   const tl = newTimeline(x, seed, commands);
   const record = x.makeRecord({ floor, layers });
-  runTo(x, tl, record, upTo, bounded);
-  for (const m of marks) if (m.at <= upTo) record.mark(m);
-  return { tl, record };
+  marks = marks.filter((m) => m.at <= upTo);
+  // The marks are made once the run is over; until then the picks they leave.
+  const picks = new Map(marks.map((m) => [m.entry, m.id])),
+    last = Math.max(commands.findLast((c) => c.at <= upTo)?.at ?? 0, marks.at(-1)?.at ?? 0);
+  const ending = (pickOf) => {
+    const f = finishOf(x, tl, record, pickOf);
+    return f && f.exitAt >= last ? f : null;
+  };
+  const finishes = marks.some((m) => m.id === FINISH);
+  runTo(x, tl, record, upTo, bounded, finishes ? () => ending((e) => picks.get(e.index)) : null);
+  for (const m of marks) record.mark(m);
+  const finish = finishes ? ending(picked) : null;
+  return { tl, record, finish: finish && { index: finish.index, voice: finish.voice, exitAt: finish.exitAt, endAt: finish.endAt } };
 }
 // Steps a timeline to `to`, feeding the record: logged commands at or
 // before it, events before it. Bounded, a run that takes too long throws.
-export function runTo(x, tl, record, to, bounded = false) {
-  let steps = 0;
+// Where `ending()` gives a Finish standing, the run ends at its exit cue.
+export function runTo(x, tl, record, to, bounded = false, ending = null) {
+  let steps = 0,
+    end = to;
   const now = x.now ?? clock;
   const deadline = bounded ? now() + REPLAY_MS : Infinity;
   const music = x.musicRoot;
   for (;;) {
+    const finish = ending?.();
+    end = finish ? Math.min(to, finish.exitAt) : to;
     const t = tl.next();
     if (t == null) break;
     const command = tl.log[tl.applied]?.at === t;
-    if (command ? t > to : t >= to) break;
+    if (command ? t > end : t >= end) break;
     if (bounded && (++steps > REPLAY_STEPS || now() > deadline)) throw Error("Music log exceeds the replay limit.");
     const r = tl.step();
     record.feed(r, tl.engine);
     if (r.notes.some((n) => n.kind === "pieceEntered" && n.root === music)) tl.mark();
   }
-  if (to > tl.time) tl.advance(to);
+  if (end > tl.time) tl.advance(end);
 }
 // Playback: behind the end of the log the timeline replays; at the end it
-// runs on and the record grows.
+// runs on and the record grows, up to a Finish's exit cue.
 export function advanceTo(x, st, target) {
   const tl = st.timeline;
   if (target <= tl.time) return;
@@ -66,11 +104,11 @@ export function advanceTo(x, st, target) {
     if (target <= st.head) return;
   }
   st.record.live = true;
-  runTo(x, tl, st.record, target);
+  runTo(x, tl, st.record, target, false, () => finishOf(x, tl, st.record, picked));
   st.head = Math.max(st.head, tl.time);
 }
-// Seeking (no branch). Past the end of the log it simulates on. Scheduled
-// changes (`schedule`) before T are dropped.
+// Seeking (no branch). Past the end of the log it simulates on, as far as
+// advanceTo goes. Scheduled changes (`schedule`) before T are dropped.
 export function position(x, st, T, schedule) {
   const tl = st.timeline;
   T = Math.max(T, st.floor);
@@ -92,7 +130,7 @@ export function branch(x, st, T) {
   st.timeline = d.tl;
   st.record = d.record;
   st.record.live = true;
-  st.head = T;
+  st.head = d.tl.time;
 }
 // A command at the playhead, which must be the end of the log.
 export function apply(st, command) {

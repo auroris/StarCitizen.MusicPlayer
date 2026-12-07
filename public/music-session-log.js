@@ -2,13 +2,18 @@
 // command log, the listener's picks and the little display data that cannot
 // be derived again (layer counts). Loading re-simulates; this module only
 // checks the file's structure, catalog ids, ordering and sizes.
+//
+// A log also names the game version it was recorded with (gameVersion),
+// where that is known. That is for the reader's information only: a log
+// from another version, or with no or an odd value there, loads all the same.
 import { RATE } from "./music-engine.js";
 import { INVALID } from "./music-session-record.js";
 
 export const MAX_TEXT = 32 * 1024 * 1024,
   MAX_TIME = 24 * 3600 * RATE,
   MAX_COMMANDS = 100000,
-  MAX_MARKS = 100000;
+  MAX_MARKS = 100000,
+  MAX_LABEL = 100; // of a game version, as shown
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const string = (v) => typeof v === "string";
 const count = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -24,6 +29,14 @@ function check(condition) {
   if (!condition) throw Error(INVALID);
 }
 
+// What the status line adds for a log recorded with game version `recorded`
+// when the music here is of version `here` (the log is re-simulated with
+// this one's music, which may have changed). "" when they agree or either is
+// unknown.
+export function versionNote(recorded, here) {
+  return recorded && here && recorded !== here ? "for other game version " + recorded : "";
+}
+
 export function writeLog(s) {
   return JSON.stringify(logData(s));
 }
@@ -31,6 +44,7 @@ export function writeLog(s) {
 export function logData(s, commands = s.timeline.commands) {
   return {
     version: 2,
+    ...(s.recorded && { gameVersion: s.recorded }),
     seed: s.seed,
     startEvent: s.startEvent,
     chosen: s.chosen,
@@ -116,5 +130,9 @@ export function readLog(text, s) {
   const ordered = (list) => list.every((x, i) => i === 0 || list[i - 1].at <= x.at);
   check(ordered(data.commands) && ordered(data.marks) && data.commands[0].at === 0 && data.commands[0].by === "start");
   check(data.commands.at(-1).at <= data.head && (data.marks.at(-1)?.at ?? 0) <= data.head);
+  // Never a reason to refuse a log: anything but a label is as good as none.
+  const label = string(data.gameVersion) ? data.gameVersion.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL) : "";
+  if (label) data.gameVersion = label;
+  else delete data.gameVersion;
   return data;
 }

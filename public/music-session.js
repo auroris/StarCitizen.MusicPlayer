@@ -39,7 +39,7 @@ import { list } from "./wwise.js";
 import { CONTINUE, FINISH, Record } from "./music-session-record.js";
 import * as run from "./music-session-run.js";
 import * as names from "./music-session-names.js";
-import { readLog, writeLog } from "./music-session-log.js";
+import { readLog, versionNote, writeLog } from "./music-session-log.js";
 import { natural, shift } from "./music-session-voices.js";
 import { copySync, diffSync, hostSync, noChange, sameSync } from "./music-session-sync.js";
 import { Schedule, inputTiming, latest, pickCommand, planOf } from "./music-session-schedule.js";
@@ -55,8 +55,10 @@ const TIMINGS = ["now", "beat", "bar", "last"];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export class MusicSession {
-  constructor({ host, nodes, segments, media, events = [], settings = {}, label, inLibrary = () => false, random = Math.random, clock, onError = (e) => console.error(e) }) {
-    Object.assign(this, { host, nodes, segments, media, settings, inLibrary, random, onError });
+  // gameVersion: what the music data is from, as shown ("LIVE / 4.10…"); a
+  // log is saved with the one it was recorded with.
+  constructor({ host, nodes, segments, media, events = [], settings = {}, gameVersion = "", label, inLibrary = () => false, random = Math.random, clock, onError = (e) => console.error(e) }) {
+    Object.assign(this, { host, nodes, segments, media, settings, gameVersion, inLibrary, random, onError });
     this.catalog = new Catalog({ nodes, segments, media, settings });
     this.clock = clock ?? (() => host.now());
     this.label = label ?? (() => "");
@@ -98,6 +100,7 @@ export class MusicSession {
       head: 0, // the end of the log
       seed: 0,
       handoff: null, // a Library handoff's piece: { at, entered }
+      recorded: null, // the game version the log was recorded with, if known
       floor: 0, // nothing before this is played
       schedule: new Schedule(),
       epoch: null,
@@ -492,6 +495,10 @@ export class MusicSession {
     const first = this.entries[0];
     this.position(first ? this.entryTime(first, 0) : this.floor);
   }
+  // For the status line: the log is from another game version ("" if not).
+  get logNote() {
+    return this.timeline ? versionNote(this.recorded, this.gameVersion) : "";
+  }
   checkpoint() {
     undo.checkpoint(this);
   }
@@ -502,20 +509,20 @@ export class MusicSession {
     this.safely(() => undo.revert(this, this.redos, this.undos));
   }
   // Downloads re-simulate the log and mix every voice that sounded, with
-  // the game-sync changes as they happened.
+  // the game-sync changes as they happened. A log a Finish ends plays that
+  // piece out, and nothing that would have followed it.
   async render({ Renderer, Context, rate } = {}) {
     const token = ++this.renderToken;
     this.busy = "Rendering the log…";
     try {
       const d = this.derive(this.timeline.commands, this.marks, this.head);
-      const last = d.record.current(),
-        finished = last && this.finished?.index === last.index ? last.voice : null;
+      const f = d.finish;
       // Times count from where the log starts (a Library handoff's piece).
       const from = { n: 0, offset: -this.floor };
       const voices = d.record
         .sounded(this.head)
-        .filter((v) => !v.silent && v.start >= this.floor && (!finished || v.id === finished || v.entryAt < this.finished.exitAt))
-        .map((v) => shift(v.id === finished ? natural(v) : v, from));
+        .filter((v) => !v.silent && v.start >= this.floor && (!f || v.id === f.voice || v.entryAt < f.exitAt))
+        .map((v) => shift(v.id === f?.voice ? natural(v) : v, from));
       const changes = d.record.syncChanges;
       const initial = changes.findLast((c) => c.at <= this.floor)?.sync ?? { groups: {}, parameters: {} };
       return await this.host.render({

@@ -47,6 +47,8 @@ export function revert(s, from, to) {
 }
 
 // Takes on a saved log, re-simulated, paused; the caller places the playhead.
+// The log ends where its re-simulation does: at a Finish's exit cue, where
+// this music data puts that before the saved end.
 export function adopt(s, data, bounded = false) {
   endAudition(s);
   const before = s.startEvent;
@@ -68,10 +70,11 @@ export function adopt(s, data, bounded = false) {
   Object.assign(s, {
     seed: data.seed,
     handoff: data.handoff,
+    recorded: data.gameVersion ?? null,
     floor: data.handoff?.at ?? 0,
     chosen: copySync(data.chosen),
     marks: structuredClone(data.marks),
-    head: data.head,
+    head: d.tl.time,
     timeline: d.tl,
     record: d.record,
     library: null,

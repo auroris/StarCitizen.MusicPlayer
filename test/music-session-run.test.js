@@ -245,3 +245,22 @@ test("newRecord starts at a handoff's entry", () => {
   run.newRecord(y, { handoff: { at: 10, entered: 20 } });
   assert.deepEqual(seen, [{ floor: 0, live: true }, { floor: 20 }]);
 });
+
+test("a run ends at a standing Finish's exit cue: commands at it are made, events at it wait", () => {
+  const exitAt = 3 * RATE,
+    tl = run.newTimeline(x, SEED, COMMANDS),
+    s = spy();
+  let asked = 0;
+  run.runTo(x, tl, s.record, HEAD, false, () => (asked++, { exitAt }));
+  assert.ok(asked > 1, "asked before every step: a Finish can come to stand on the way");
+  assert.equal(tl.time, exitAt);
+  assert.equal(tl.applied, COMMANDS.length, "the command logged at the cue");
+  assert.ok(s.fed.every((r) => r.command || r.at < exitAt), "no event at or after it");
+  // No Finish standing: to the end.
+  run.runTo(x, tl, s.record, HEAD, false, () => null);
+  assert.equal(tl.time, HEAD);
+});
+
+test("derive reports no Finish for a log without one", () => {
+  assert.equal(run.derive(x, COMMANDS, [], HEAD, { seed: SEED }).finish, null);
+});

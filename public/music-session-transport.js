@@ -54,6 +54,7 @@ function open(s, seed) {
   s.redos = [];
   s.schedule = new Schedule(plan.keeps);
   s.seed = found?.seed ?? seed;
+  s.recorded = s.gameVersion || null;
   s.handoff = at ? { at: at.at, entered: at.entered } : null;
   s.floor = s.handoff?.at ?? 0;
   s.timeline = s.newTimeline(s.seed);
@@ -183,7 +184,10 @@ export function seek(s, index, seconds = 0) {
   seconds = clamp(Number(seconds) || 0, 0, e.duration);
   s.safely(() => {
     leave(s);
-    s.position(s.entryTime(e, seconds));
+    const T = s.entryTime(e, seconds);
+    s.position(T);
+    // A Finish ends the log at its exit cue: the outro is not sought into.
+    if (s.timeline.time < T) seconds = s.record.secondsAt(e, s.timeline.time);
     playFrom(s, index, seconds);
   });
 }

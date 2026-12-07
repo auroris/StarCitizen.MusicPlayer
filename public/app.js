@@ -606,7 +606,7 @@ function showEmptyDesktop(message) {
 // Music Logic: the session plays through a host on a player of its own, so
 // neither mode can disturb the other's voices; switching modes stops the one
 // left.
-function setupLive(catalog) {
+function setupLive(catalog, gameVersion) {
   const refresh = () => {
     if (!live?.view || !liveMode) return;
     live.session.tick();
@@ -679,6 +679,7 @@ function setupLive(catalog) {
       media,
       events,
       settings: player.settings,
+      gameVersion,
       label: (id) => names.get(id) ?? paths(id).join(" · "),
       inLibrary: (id) => Boolean(libraryCue(id)),
       onError,
@@ -694,7 +695,7 @@ function setupLive(catalog) {
       }),
       onLoadLog: act(async (file) => {
         c.loadLog(await file.text());
-        status("Loaded " + file.name);
+        status(["Loaded " + file.name, c.logNote].filter(Boolean).join("; "));
       }),
       onDownload: act(() =>
         openDownload({
@@ -839,7 +840,8 @@ async function init() {
     // Catalogs exported before game sync support simply have no controls.
     if (manifest.gameSync) gameSync = await get(manifest.gameSync);
   }
-  $("#build").textContent = [channel, build].filter(value => value != null && value !== "").join(" / ") + (audioAvailable ? "" : " · Index only");
+  const gameVersion = [channel, build].filter(value => value != null && value !== "").join(" / ");
+  $("#build").textContent = gameVersion + (audioAvailable ? "" : " · Index only");
   segments = new Map(data.map((s) => [s.id, s]));
   // The desktop app decodes recordings piece by piece, four at a time.
   if (window.desktopMusic) setPieceReader(fetchPiece, 4);
@@ -861,7 +863,7 @@ async function init() {
     });
   }
   $("#mode-live").disabled = !audioAvailable;
-  const refreshLive = audioAvailable ? setupLive([channel, build].join("/")) : null;
+  const refreshLive = audioAvailable ? setupLive([channel, build].join("/"), gameVersion) : null;
   $("#region").add(new Option("All locations", ""));
   const locations = new Set(cues.flatMap(q => [...q.locations]));
   for (const r of [...locations].sort())

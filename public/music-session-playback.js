@@ -8,6 +8,7 @@
 // waits for it. Functions of the session `s`.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
 import { FINISH } from "./music-session-record.js";
+import { finishOf } from "./music-session-run.js";
 import { comingUp } from "./music-session-view.js";
 import { hostSync } from "./music-session-sync.js";
 import { present } from "./music-session-voices.js";
@@ -82,7 +83,7 @@ function run(s, p) {
       s.fire(due);
       continue;
     }
-    if (plan && tl.time >= plan.prep && tl.time < plan.exitAt) {
+    if (plan && tl.time >= plan.prep) {
       s.finishing = plan;
       continue;
     }
@@ -92,24 +93,21 @@ function run(s, p) {
     }
     s.advanceTo(target);
     const next = exitPlan(s);
-    if (next && tl.time >= next.prep && tl.time < next.exitAt) continue;
+    if (next && tl.time >= next.prep) continue;
     return stopIfIdle(s, p);
   }
 }
 
-// Prepare Finish before the next piece is committed.
+// The Finish standing for the piece playing, up to its exit cue (the log
+// ends there: music-session-run.js), with when to prepare it: before the
+// next piece is committed.
 function exitPlan(s) {
-  const lane = s.musicLane();
-  if (!lane?.cur || lane.pending) return null;
-  const voices = s.timeline.engine.voices(),
-    v = voices.find((x) => x.id === lane.cur),
-    e = v && s.record.owner(v.id);
-  if (!e || v.kind !== "segment" || e.voice !== v.id) return null;
-  if (s.selectedOf(e) !== FINISH || !s.hasFinish(e)) return null;
+  const f = finishOf(s, s.timeline, s.record, (e) => s.selectedOf(e));
+  if (!f) return null;
   // Decided before anything that would follow is committed.
-  const follow = voices.filter((x) => x.id !== v.id && !x.silent && x.entryAt >= v.exitAt).map((x) => x.start);
-  const prep = Math.min(v.exitAt, ...follow) - LEAD;
-  return { index: e.index, voice: v.id, exitAt: v.exitAt, endAt: v.endAt, prep };
+  const follow = f.voices.filter((x) => x.id !== f.voice && !x.silent && x.entryAt >= f.exitAt).map((x) => x.start);
+  const prep = Math.min(f.exitAt, ...follow) - LEAD;
+  return { index: f.index, voice: f.voice, exitAt: f.exitAt, endAt: f.endAt, prep };
 }
 
 // A Finish given up: what it was playing out rings on and the music goes on.
