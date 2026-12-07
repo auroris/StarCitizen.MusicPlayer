@@ -386,7 +386,7 @@ export function createLiveView(handlers) {
     head.append(r.num, r.name, r.path, r.tags);
     const seekRow = el("div", "", "live-entry-seek");
     const track = el("div", "", "live-seek-wrap");
-    r.seek = seekBar("Seek in " + e.name, (s) => handlers.onSeek(r.index, s));
+    r.seek = seekBar("Seek in " + e.name, (s) => handlers.onSeek(r.index, s), track);
     // Where the piece can be left: its entry and exit cues, the decision
     // points between them, and where a change is (or would be) heard.
     r.entryTick = el("span", "", "live-tick entry");

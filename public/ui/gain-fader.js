@@ -16,6 +16,8 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
 
   const highlight = (setting) => {
     value.classList.toggle("gain-edited", setting !== base);
+    const percent = 100 * (slider.value - slider.min) / (slider.max - slider.min);
+    slider.style.backgroundSize = "4px " + percent + "%, 4px 100%";
   };
   highlight(level);
   const applyLevel = (v) => {
@@ -78,10 +80,10 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
 
   function update(db, manual, setting) {
     const text = Number.isFinite(db) ? formatDb(db) + " dB" : "−∞ dB";
-    highlight(manual ? setting : base);
     const shown = manual ? setting : db;
     slider.max = Math.max(12, base, Number.isFinite(shown) ? shown : 0);
     slider.value = Math.max(Number(slider.min), shown);
+    highlight(manual ? setting : base);
     value.textContent = manual ? formatDb(setting) + " dB" : text;
     slider.setAttribute("aria-valuetext", value.textContent);
     return text;
