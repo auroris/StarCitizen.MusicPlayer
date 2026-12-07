@@ -21,6 +21,28 @@ npm test
 
 The Node test suite (`node --test`) exercises the indexer, Wwise bank parser, cue graph builder, audio conversion, desktop install and audio services, mixer state, Wwise curves and sync points, the Music Logic emulator, audio host and session, Library views, and window-state persistence. All tests use lightweight fixtures and run without a Star Citizen installation.
 
+### Smoke test the desktop app
+
+```sh
+npm run smoke
+npm run smoke -- --shots docs/images   # also save screenshots
+```
+
+The unit tests run on fakes: no real DOM, no Web Audio and a tiny catalog. `npm run smoke` (`test/smoke/desktop.js`, not part of `npm test`) checks the real thing. It launches the Electron app from the checkout it lives in, muted, with a remote debugging port of its own, and drives the page over the Chrome DevTools Protocol with real mouse and key events, checking both the page and `window.scMusic.session.snapshot()`. It covers Music Logic as [Music Logic mode](music-logic.md) describes it:
+
+- the page loads and no console error or uncaught exception occurs during the whole run;
+- **Begin** starts a piece on a running AudioContext; pause, resume, seeking a piece's bar and the whole-log bar, stop and play;
+- **Continue**, **Finish** and **Hold** on the row, the predicted next track, the `W`, `Space` and `1` keys;
+- **Where next**: its rows, that its close button, filter, timing radios and **Keep open** lie inside the window and the viewport, the filter, pointing at a row, a pick made at once and one held back to the last decision point (which must land on the point it reported), **Keep open** following the new piece, an earlier row and **Follow playback**;
+- the decision-point, cue and landing ticks on the seek bar against the snapshot;
+- **Changes apply**: a change held for the next bar, shown as waiting and made on the bar; a slider drag;
+- an input chosen in set-up still in force a few seconds in; **Play in Music Logic** from the Library on a combat piece starting with that piece and staying on it; a fade-out shown while it overlaps the new piece;
+- **Save Log** then **Load Log** round-tripping the entries, and a download render (`session.render()`) giving non-silent stereo audio. Nothing is written to your disk: the saved log is caught in the page and loaded back from a temporary file.
+
+It ends with a table of how long the session's work takes on the main thread (`begin()`, a refresh while playing, picks, held-back picks, a Game Input change in each timing mode, each event of a slider drag, opening **Where next**, Load Log), with the option count and log length at the time, the session methods the time went to, and a flag on anything over a frame (16 ms) or 50 ms. Options are chosen by their properties, not by name, so any indexed game version will do.
+
+It needs `npm ci` (Electron and the audio decoder), a display, and a desktop profile with an indexed Star Citizen version whose install is still on disk. It never opens that profile: it copies it, leaving out the caches, to a temporary folder (by default from the app's own `userData` folder, `%APPDATA%\star-citizen-music-player` on Windows; set `SC_MUSIC_SMOKE_PROFILE` to copy another), and runs on the copy. At the end it closes the app it started, found by that folder's `--user-data-dir`, and deletes the copy; a copy of the app you have open is never touched. With no profile, or no version with audio, it prints why and exits with status 77 (skipped); a failed check exits with 1. `--keep` leaves the app open at the end for a look around.
+
 ## Architecture and source map
 
 The desktop app and the browser server share the entire front-end (`public/`) and archive/Wwise parsing pipeline (`extractor/`):
