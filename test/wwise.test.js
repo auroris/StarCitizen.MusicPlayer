@@ -11,12 +11,27 @@ import {
   followSwitches,
   groupValue,
   meterOf,
+  parameterValue,
   shape,
   syncChange,
   syncControls,
   syncDb,
   syncTime,
 } from "../public/wwise.js";
+
+test("distance from center uses the player default until explicitly set", () => {
+  const settings = {
+    names: { 42: "SC_Music_DistanceFromCenter", 43: "Other" },
+    parameters: { 42: 0, 43: 0.5 },
+  };
+  const sync = { parameters: {} };
+  assert.equal(parameterValue(42, sync, settings), 1);
+  sync.parameters[42] = 0;
+  assert.equal(parameterValue(42, sync, settings), 0);
+  delete sync.parameters[42];
+  assert.equal(parameterValue(42, sync, settings), 1);
+  assert.equal(parameterValue(43, sync, settings), 0.5);
+});
 
 const point = (From, To, label = "Linear") => ({
   From: String(From),

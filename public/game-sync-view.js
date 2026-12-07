@@ -82,7 +82,7 @@ export function gameSyncView(
     const wrap = el("label", clean(parameter.name), "choice"),
       input = el("input"),
       value = el("output");
-    wrap.title = parameter.name + " · game default " + trim(parameter.initial);
+    wrap.title = parameter.name + " · default " + trim(parameter.initial);
     input.type = "range";
     input.min = parameter.min;
     input.max = parameter.max;

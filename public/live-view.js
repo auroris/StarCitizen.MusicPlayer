@@ -390,9 +390,10 @@ export function createLiveView(handlers) {
       drag = new AbortController();
       input.dataset.drag = "yes";
       const options = { signal: drag.signal, capture: true };
-      window.addEventListener("pointerup", release, options);
-      window.addEventListener("pointercancel", release, options);
-      window.addEventListener("blur", release, options);
+      const surface = input.ownerDocument?.defaultView ?? input;
+      surface.addEventListener("pointerup", release, options);
+      surface.addEventListener("pointercancel", release, options);
+      surface.addEventListener("blur", release, options);
     });
     input.addEventListener("change", () => { if (!drag) release(); });
     input.oninput = () => {

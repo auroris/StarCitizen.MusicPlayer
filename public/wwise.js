@@ -1,6 +1,8 @@
 // Wwise runtime maths shared by the player, the exporter and the tests.
 // Curve shapes and RTPC scaling follow bnnm's wwiser research; the value
 // ranges were checked against a v154 Star Citizen catalog.
+import defaults from "./music-engine-defaults.json" with { type: "json" };
+
 export const list = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
 export const amplitude = (db) => 10 ** (db / 20);
 export const NONE = "748895195"; // FNV-1 of "none": a state group with no state set
@@ -106,8 +108,12 @@ function stateDb(state) {
     if (GAIN.includes(prop.pID?.label)) db += Number(prop.pValue) || 0;
   return db;
 }
-export const parameterValue = (id, sync, settings) =>
-  sync?.parameters?.[id] ?? settings?.parameters?.[id] ?? 0;
+export function parameterValue(id, sync, settings) {
+  const value = sync?.parameters?.[id];
+  if (value != null) return value;
+  const override = defaults.parameters[settings?.names?.[id]];
+  return Number.isFinite(override) ? override : settings?.parameters?.[id] ?? 0;
+}
 // A game parameter moving over time ({ from, to, start, end, curve } or
 // { ..., filter: true }; see MusicEngine.gameSync()): along a curve, or by
 // filtering over time, which closes 99.5% of the gap by `end` and then holds
