@@ -12,7 +12,8 @@
     "release:windows": "electron-builder --win portable --x64 --publish never",
     "release:linux": "electron-builder --linux AppImage --x64 --publish never",
     "postinstall": "node extractor/run.js --setup",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "smoke": "node test/smoke/desktop.js"
   },
   "engines": {
     "node": ">=22.15.0"
