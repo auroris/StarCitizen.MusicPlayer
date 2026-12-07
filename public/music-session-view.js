@@ -6,7 +6,7 @@
 import { RATE, toSeconds as sec } from "./music-engine.js";
 import { SEGMENT, createPlaylist, resolve } from "./music-logic.js";
 import { conditions, groupName, silenceAt, silenceNote } from "./music-advisor.js";
-import { parameterValue, syncControls } from "./wwise.js";
+import { parameterValue, syncAt, syncControls } from "./wwise.js";
 import { spaced } from "./library.js";
 import { FINISH } from "./music-session-record.js";
 import { fadeStart } from "./music-session-voices.js";
@@ -53,8 +53,13 @@ export function snapshot(s) {
   });
   const current = s.entries[at.index];
   // A change held back shows as made, marked as waiting.
-  const sync = s.effective(),
+  const auditionSync = s.trial && (s.trial.told ? s.trial.after : s.trial.before);
+  const sync = auditionSync ?? s.effective(),
     waiting = s.schedule.waiting();
+  const heard = s.timeline && s.record.syncChanges.findLast(change => change.at <= t);
+  const actual = auditionSync
+    ? syncAt(auditionSync, s.p - s.trial.epoch.offset)
+    : syncAt(heard?.sync ?? (s.timeline ? s.setupState : sync), t);
   const roots = playing ? s.timeline.engine.lanes().map((l) => l.root) : s.roots;
   const activeConditions = conditions(roots, s.nodes, sync, s.settings);
   return {
@@ -67,7 +72,7 @@ export function snapshot(s) {
     canUndo: s.undos.length > 0,
     canRedo: s.redos.length > 0,
     conditions: activeConditions.filter((c) => !s.settings.switchGroups?.[c.id]?.points?.length).map((c) => ({ ...c, waiting: waiting.has(c.id) })),
-    parameters: parameterList(s, activeConditions, sync).map((p) => ({ ...p, waiting: waiting.has(p.id) })),
+    parameters: parameterList(s, activeConditions, sync).map((p) => ({ ...p, actual: parameterValue(p.id, actual, s.settings), waiting: waiting.has(p.id) })),
     entries,
     nextTrackName: nextTrackName(s, current),
     current: current ? { index: at.index, name: current.name, position: at.seconds, duration: current.duration } : null,

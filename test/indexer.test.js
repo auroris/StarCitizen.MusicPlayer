@@ -437,6 +437,33 @@ test("switchTree keeps early-terminating leaves with zero or out-of-range node I
   assert.equal(children[1].audioNodeId, String((2 << 16) | 2));
 });
 
+test("switchTree follows child indices when the leaf blocks are stored in reverse branch order", () => {
+  const prefix = Buffer.alloc(4 + 1 + 31 + 4 + 23 + 4 + 4);
+  const args = Buffer.alloc(1 + 4 + 8 + 2);
+  args.writeUInt32LE(2, 1);
+  args.writeUInt32LE(10, 5);
+  args.writeUInt32LE(20, 9);
+  const nodes = Buffer.alloc(5 * 12);
+  function branch(index, key, first, count) {
+    nodes.writeUInt32LE(key, index * 12);
+    nodes.writeUInt16LE(first, index * 12 + 4);
+    nodes.writeUInt16LE(count, index * 12 + 6);
+  }
+  branch(0, 0, 1, 2);
+  branch(1, 11, 4, 1);
+  branch(2, 12, 3, 1);
+  nodes.writeUInt32LE(21, 3 * 12);
+  nodes.writeUInt32LE(101, 3 * 12 + 4);
+  nodes.writeUInt32LE(22, 4 * 12);
+  nodes.writeUInt32LE(102, 4 * 12 + 4);
+  const header = Buffer.alloc(5);
+  header.writeUInt32LE(nodes.length);
+  const [, parsed] = parseObject(12, Buffer.concat([prefix, args, header, nodes]), "test");
+  const paths = parsed.AkDecisionTree.pNodes.Node.pNodes.Node.map(({ key, pNodes }) =>
+    [key, pNodes.Node.key, pNodes.Node.audioNodeId]);
+  assert.deepEqual(paths, [["11", "22", "102"], ["12", "21", "101"]]);
+});
+
 test("musicRecords falls through from 32-byte to 36-byte records when the first probe is out of bounds", () => {
   // Build a minimal 36-byte-record DataCore with 1 struct, 0 props, 0 enums, 0 maps, 1 record.
   const header = Buffer.alloc(120);

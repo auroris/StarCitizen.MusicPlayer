@@ -2584,6 +2584,28 @@ dialog::backdrop {
   accent-color: var(--amber);
 }
 
+/* The thumb shows the target and the rail shows the audible value. */
+.live-param input.parameter-rail,
+.game-sync input.parameter-rail {
+  appearance: none;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--cyan);
+  background: linear-gradient(currentColor, currentColor) left center no-repeat,
+              linear-gradient(#42515a, #42515a) left center no-repeat;
+  cursor: pointer;
+}
+.live-param.waiting input.parameter-rail { color: var(--amber); }
+.parameter-rail::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
 /* A row's own options, and the button that opens "Where next" */
 .live-quick {
   display: contents;

@@ -122,7 +122,15 @@ function createAudioService({
     );
   }
   return {
-    audio,
+    async audio(req, name) {
+      try {
+        return await audio(req, name);
+      } catch (error) {
+        // Closing the pool cancels outstanding protocol requests.
+        if (closed) return new Response(null, { status: 503 });
+        throw error;
+      }
+    },
     select(next) {
       for (const job of waiting.splice(0)) job.reject(Error("Installation changed"));
       install = next;

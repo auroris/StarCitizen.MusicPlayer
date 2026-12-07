@@ -5,12 +5,6 @@ export function el(tag, text = "", cls = "") {
   if (cls) e.className = cls;
   return e;
 }
-// Paint the value playback has reached underneath the native range control.
-export function paintParameter(input, value) {
-  const span = input.max - input.min;
-  const fraction = span > 0 ? Math.min(1, Math.max(0, (value - input.min) / span)) : 0;
-  input.style.backgroundSize = (fraction * 100) + "% 3px, 100% 3px";
-}
 export function button(text, fn, cls = "") {
   const b = el("button", text, cls);
   b.type = "button";

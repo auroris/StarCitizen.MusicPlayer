@@ -72,6 +72,27 @@ test("each catalog keeps its own session, and one that no longer fits is dropped
   assert.equal(createAutosave(storage, "LIVE/1").restore(fresh()), false);
 });
 
+test("playhead-only saves restore the later position and retain the original log", async () => {
+  const storage = new Storage(), save = createAutosave(storage, "LIVE/1");
+  const { c, run } = await setup();
+  run(1);
+  save.save(c);
+  const key = "sc-music.session:LIVE/1";
+  const baseline = storage.getItem(key);
+  run(2);
+  save.save(c);
+  assert.equal(storage.getItem(key), baseline);
+  const again = fresh();
+  assert.ok(createAutosave(storage, "LIVE/1").restore(again));
+  near(again.at().seconds, c.at().seconds, "restored playhead", 0.01);
+  assert.equal(again.head, c.head);
+  const legacy = JSON.parse(baseline);
+  storage.removeItem("sc-music.position:LIVE/1");
+  storage.setItem(key, JSON.stringify({ at: legacy.at, log: JSON.stringify(legacy.log) }));
+  assert.ok(createAutosave(storage, "LIVE/1").restore(again));
+  near(again.at().seconds, legacy.at.seconds, "legacy playhead", 0.01);
+});
+
 test("storage that refuses writes is no more than a session not kept", async () => {
   const { c, run } = await setup();
   run(1);

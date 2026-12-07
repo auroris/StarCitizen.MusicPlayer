@@ -166,7 +166,7 @@ test("concurrent requests after Data.p4k is touched share one install check", as
   }
 });
 
-test("shutdown rejects waiting reads without opening another worker", async t => {
+test("shutdown ends active and waiting reads without opening another worker", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-audio-close-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const archive = path.join(dir, "Data.p4k");
@@ -178,19 +178,24 @@ test("shutdown rejects waiting reads without opening another worker", async t =>
     request() {
       calls++;
       started();
-      return new Promise(resolve => { finish = resolve; });
+      return new Promise((resolve, reject) => { finish = reject; });
     },
-    close() { finish(Buffer.from("data")); },
+    close() { finish(Error("Audio worker exited (1)")); },
   }) });
   t.after(() => service.close());
   service.select({ archive, key: "a", size: 4, mtime: stat.mtimeMs });
   const entry = { offset: 0, size: 4, packed: 4, method: 0 };
   service.mount({ a: entry, b: entry });
   const req = new Request("https://player/");
-  const first = service.audio(req, "a");
+  const crash = assert.rejects(service.audio(req, "a"), /Audio worker exited/);
   await running;
-  const second = assert.rejects(service.audio(req, "b"), /closed/);
+  finish(Error("Audio worker exited (1)"));
+  await crash;
+  const restarted = new Promise(resolve => { started = resolve; });
+  const first = service.audio(req, "a");
+  await restarted;
+  const second = service.audio(req, "b");
   service.close();
-  await Promise.all([first, second]);
-  assert.equal(calls, 1);
+  assert.deepEqual((await Promise.all([first, second])).map(r => r.status), [503, 503]);
+  assert.equal(calls, 2);
 });

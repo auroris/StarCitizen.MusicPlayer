@@ -1,3 +1,4 @@
+import { parameterSlider } from "./parameter-slider.js";
 import { el, button, clock } from "./ui.js";
 import { createOptionsWindow } from "./live-options.js";
 
@@ -196,7 +197,6 @@ const historyTime = (seconds) => {
   return clock(tenths / 10) + "." + tenths % 10;
 };
 
-const trim = (v) => String(Number(Number(v).toPrecision(4)));
 
 // ── The view ───────────────────────────────────────────────────────────
 
@@ -370,58 +370,14 @@ export function createLiveView(handlers) {
     const node = el("label", "", "live-cond live-param");
     node.title = p.name + " · double-click for the default";
     const name = el("span", "", "live-cond-name");
-    const value = el("output", "");
-    name.append(el("span", p.name), value);
-    const input = el("input");
-    input.type = "range";
-    input.min = p.min;
-    input.max = p.max;
-    input.step = "any";
-    input.setAttribute("aria-label", p.name);
-    let gesture, drag;
-    const release = () => {
-      drag?.abort();
-      drag = undefined;
-      delete input.dataset.drag;
-      gesture = undefined;
-    };
-    input.addEventListener("pointerdown", () => {
-      release();
-      drag = new AbortController();
-      input.dataset.drag = "yes";
-      const options = { signal: drag.signal, capture: true };
-      const surface = input.ownerDocument?.defaultView ?? input;
-      surface.addEventListener("pointerup", release, options);
-      surface.addEventListener("pointercancel", release, options);
-      surface.addEventListener("blur", release, options);
-    });
-    input.addEventListener("change", () => { if (!drag) release(); });
-    input.oninput = () => {
-      value.textContent = trim(input.value);
-      handlers.onParameter(p.id, Number(input.value), gesture ??= {});
-    };
-    const r = { node, input, value, p };
-    input.ondblclick = () => {
-      input.value = r.p.initial;
-      value.textContent = trim(r.p.initial);
-      handlers.onParameter(p.id, null);
-    };
-    node.append(name, input);
-    return r;
+    const slider = parameterSlider(p, (value, gesture) => handlers.onParameter(p.id, value, gesture));
+    name.append(el("span", p.name), slider.value);
+    node.append(name, slider.input);
+    return { node, slider };
   }
-  // The range follows the segment playing, so it is patched here, not keyed:
-  // a rebuild would drop the slider under the pointer mid-drag.
   function patchParameter(r, p) {
-    const { input, value } = r;
-    r.p = p;
     toggle(r.node, "waiting", !!p.waiting);
-    if (input.dataset.drag) return;
-    const min = String(p.min),
-      max = String(p.max);
-    if (input.min !== min) input.min = min;
-    if (input.max !== max) input.max = max;
-    if (Number(input.value) !== p.value) input.value = p.value;
-    setText(value, trim(p.value));
+    r.slider.update(p, p.actual);
   }
 
   // ── Log entries ──

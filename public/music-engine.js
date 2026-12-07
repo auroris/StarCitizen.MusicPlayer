@@ -150,7 +150,7 @@
 //   stingerScheduled {lane, root, voice, trigger, segment, host}
 //   count {what, total}   the session's `stats` counters, also in stats()
 import { SWITCH, applyEffects, eventEffects, resolve } from "./music-logic.js";
-import { followSwitches, parameterValue, shape, syncAt } from "./wwise.js";
+import { authoredGlide, followSwitches, parameterValue, shape, syncAt } from "./wwise.js";
 import {
   Catalog,
   MUSIC,
@@ -538,14 +538,7 @@ export class MusicEngine {
     if (from === to) return null;
     const time = fromMs(transitionMs);
     if (time > 0) return { from, to, start: now, end: now + time, curve: curve ?? "Linear" };
-    const ramp = !bypass && this.settings.ramps?.[id],
-      rate = ramp && (to > from ? ramp.up : ramp.down);
-    if (!(rate > 0)) return null;
-    // Slew: units per second; filtering: seconds to close 99.5% of the gap.
-    if (ramp.type === "SlewRate")
-      return { from, to, start: now, end: now + Math.max(1, Math.ceil((Math.abs(to - from) / rate) * RATE)), curve: "Linear" };
-    if (ramp.type === "FilteringOverTime") return { from, to, start: now, end: now + Math.max(1, Math.round(rate * RATE)), filter: true };
-    return null;
+    return authoredGlide(!bypass && this.settings.ramps?.[id], from, to, now, RATE);
   }
   // The times a glide changes a switch group it drives, then its end.
   glideSteps(id, g) {

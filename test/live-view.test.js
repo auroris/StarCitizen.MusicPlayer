@@ -1,3 +1,4 @@
+import { gameSyncView } from "../public/game-sync-view.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -252,7 +253,9 @@ test("a game-parameter slider survives a range change mid-drag", () =>
     input.value = "0.8";
     input.oninput();
     // Crossing a threshold widens the range the session reports.
-    view.update(snapshot({ min: 0, max: 2, value: 0.8, initial: 0.5 }));
+    view.update(snapshot({ min: 0, max: 2, value: 0.8, actual: 0.4, initial: 0.5 }));
+    assert.equal(input.style.backgroundSize, "40% 3px, 100% 3px");
+    assert.equal(Number(input.value), 0.8);
     assert.equal(slider(), input, "the slider under the pointer is kept");
     assert.equal(input.dataset.drag, "yes");
     assert.equal(String(input.max), "1", "the range waits for the drag to end");
@@ -308,4 +311,22 @@ test("a condition set to a value its container does not test still shows that va
     assert.deepEqual([input.children.length, input.value], [2, "A"]);
     view.update(snapshot("", ""));
     assert.equal(input.value, "A", "a listed value is left alone while focused");
+  }));
+
+test("Library parameter knob follows the game target while the rail shows playback", () =>
+  withFakeDom(() => {
+    let display;
+    const panel = gameSyncView({ id: "s", tracks: [{ id: "t", clips: [] }] }, {
+      nodes: { t: { SwitchParams: { uGroupID: "g" } } },
+      settings: { switchGroups: { g: { parameter: "p", points: [[0, "a"], [100, "b"]] } } },
+      sync: { groups: {}, parameters: {} },
+      registerParameter: (id, update) => { assert.equal(id, "p"); display = update; },
+    });
+    const knob = panel.find(n => n.type === "range");
+    display(80, 30);
+    assert.equal(Number(knob.value), 80);
+    assert.equal(knob.style.backgroundSize, "30% 3px, 100% 3px");
+    display(20, 25);
+    assert.equal(Number(knob.value), 20);
+    assert.equal(knob.style.backgroundSize, "25% 3px, 100% 3px");
   }));

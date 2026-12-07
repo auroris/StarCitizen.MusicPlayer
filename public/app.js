@@ -27,7 +27,7 @@ import { savedMixes, storeMix, deleteMix } from "./variations.js";
 import { download, openDownload } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
-import { followSwitches } from "./wwise.js";
+import { followSwitches, parameterValue, syncAt, withParameterGlides } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
 import { matchingCues } from "./other-cues.js";
 import { resolve as resolveMusic } from "./music-logic.js";
@@ -366,7 +366,7 @@ function takes(
     selectedTakes(base, media, settings, customTakes),
     base,
     nodes,
-    player.sync,
+    syncAt(player.sync, player.ctx?.currentTime ?? 0),
     player.settings,
     customTakes ? settings?.takes : null,
   );
@@ -376,7 +376,10 @@ function takes(
 // their own; a switch track that lands on another take needs a restart (or a
 // desk/timeline refresh while paused so the new take is shown right away).
 function applyGameSync(next, redraw = false) {
+  if (player.current)
+    next = withParameterGlides(player.sync, next, player.settings, player.ctx.currentTime);
   player.gameSync(next);
+  refreshParameterRails();
   const takesChanged = applyMix(draft.custom);
   if (redraw) render();
   else {
@@ -442,6 +445,12 @@ function applyMix(mode = true) {
   return changed;
 }
 
+const parameterDisplays = new Map();
+function refreshParameterRails() {
+  const actual = syncAt(player.sync, player.ctx?.currentTime ?? 0);
+  for (const [id, display] of parameterDisplays)
+    display(parameterValue(id, player.sync, player.settings), parameterValue(id, actual, player.settings));
+}
 const layerDisplays = new Map();
 function refreshLayerLevels() {
   if (!layerDisplays.size) return;
@@ -808,6 +817,7 @@ function refreshMixBar() {
 }
 
 function render() {
+  parameterDisplays.clear();
   layerDisplays.clear();
   const panel = $("#detail");
   const deskEl = $("#desk");
@@ -915,11 +925,13 @@ function render() {
       sync: player.sync,
       baseline: impliedFor(segment.id, baseline) ?? baseline,
       onChange: applyGameSync,
+      registerParameter: (id, display) => parameterDisplays.set(id, display),
       onPlayInMusicLogic: live?.playFromLibrary ?? null,
       canPlayInMusicLogic: (sync) =>
         Boolean(live?.session?.libraryStart(segment.id, sync)),
     });
     if (gameState) frag.append(gameState);
+    refreshParameterRails();
 
     frag.append(buildDesk(), buildTimeline());
   }
@@ -1473,6 +1485,15 @@ async function init() {
       if (liveMode) {
         if (live?.session?.sounding) refreshLive();
         return;
+      }
+      if (player.sync?.glides) {
+        refreshParameterRails();
+        if (segment && !busy && JSON.stringify(takes()) !== JSON.stringify(variants)) {
+          const changed = applyMix(draft.custom);
+          if (changed && !(player.current || busy)) refreshTakesViews();
+        }
+        if (Object.values(player.sync.glides).every(g => g.end <= player.ctx.currentTime) && !busy)
+          delete player.sync.glides;
       }
       const before = player.current;
       player.tick();

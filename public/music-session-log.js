@@ -28,7 +28,7 @@ export function writeLog(s) {
   return JSON.stringify(logData(s));
 }
 
-export function logData(s) {
+export function logData(s, commands = s.timeline.commands) {
   return {
     version: 2,
     seed: s.seed,
@@ -36,7 +36,7 @@ export function logData(s) {
     chosen: s.chosen,
     handoff: s.handoff,
     head: s.head,
-    commands: s.timeline.commands,
+    commands,
     marks: s.marks,
     layers: s.entries.filter((e) => e.layers).map((e) => [e.index, e.layers.total, e.layers.audible]),
   };

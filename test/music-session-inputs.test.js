@@ -297,3 +297,22 @@ test("a parameter gliding to its value reaches the host on the playback clock an
   const change = host.renders[0].syncChanges.find((x) => x.sync.glides);
   assert.deepEqual([change.at, change.sync.glides.level.start, change.sync.glides.level.end], [made, made, made + 48000], "in the download, from the log's start");
 });
+
+test("game-driven parameter changes move the target while the rail follows the playhead", async () => {
+  const { c, run } = await setup(w => {
+    w.nodes.ta1 = { SwitchParams: { uGroupID: "level" } };
+    w.settings.switchGroups = { level: { parameter: "p", points: [[0, "low"], [100, "high"]] } };
+    w.settings.ramps = { p: { type: "SlewRate", up: 20, down: 20 } };
+  });
+  const slider = () => c.snapshot().parameters.find(p => p.id === "p");
+  run(1);
+  c.inject({ type: "setParameter", parameter: "p", value: 100 });
+  run(2);
+  const rising = slider();
+  assert.equal(rising.value, 100);
+  assert.ok(rising.actual > 15 && rising.actual < 25);
+  c.inject({ type: "setParameter", parameter: "p", value: 0 });
+  run(2.5);
+  assert.equal(slider().value, 0);
+  assert.ok(slider().actual > 0 && slider().actual < rising.actual);
+});

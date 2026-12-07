@@ -114,6 +114,36 @@ export function parameterValue(id, sync, settings) {
   const override = defaults.parameters[settings?.names?.[id]];
   return Number.isFinite(override) ? override : settings?.parameters?.[id] ?? 0;
 }
+// Engine time is measured in samples and Library audio time in seconds.
+export function authoredGlide(ramp, from, to, start, samplesPerSecond) {
+  const rate = ramp && (to > from ? ramp.up : ramp.down);
+  if (!(rate > 0) || from === to) return null;
+  const filter = ramp.type === "FilteringOverTime";
+  if (!filter && ramp.type !== "SlewRate") return null;
+  const seconds = filter ? rate : Math.abs(to - from) / rate;
+  const duration = samplesPerSecond
+    ? Math.max(1, (filter ? Math.round : Math.ceil)(seconds * samplesPerSecond))
+    : seconds;
+  return { from, to, start, end: start + duration, ...(filter ? { filter: true } : { curve: "Linear" }) };
+}
+
+// A Library edit can reverse a moving parameter while other glides carry on.
+export function withParameterGlides(before, next, settings, now) {
+  const actual = syncAt(before, now);
+  const glides = {};
+  const ids = new Set([...Object.keys(before.parameters), ...Object.keys(next.parameters), ...Object.keys(before.glides ?? {})]);
+  for (const id of ids) {
+    const to = parameterValue(id, next, settings);
+    if (to === parameterValue(id, before, settings)) {
+      if (before.glides?.[id]?.end > now) glides[id] = before.glides[id];
+    } else {
+      const glide = authoredGlide(settings.ramps?.[id], parameterValue(id, actual, settings), to, now);
+      if (glide) glides[id] = glide;
+    }
+  }
+  return Object.keys(glides).length ? { ...next, glides } : next;
+}
+
 // A game parameter moving over time ({ from, to, start, end, curve } or
 // { ..., filter: true }; see MusicEngine.gameSync()): along a curve, or by
 // filtering over time, which closes 99.5% of the gap by `end` and then holds

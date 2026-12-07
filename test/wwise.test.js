@@ -1,3 +1,4 @@
+import { withParameterGlides } from "../public/wwise.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Player } from "../public/engine.js";
@@ -566,4 +567,15 @@ test("missing state transition times and unrelated state changes leave valid par
   assert.equal(syncChange("layer", nodes, before, { groups: { intensity: "fight" } },
     { ...settings, stateGroups: { intensity: {} } }).seconds, 0);
   assert.equal(syncChange("layer", nodes, before, { parameters: { danger: 50 } }, settings).wait, "Immediate");
+});
+
+test("Library edits reverse from the audible value and preserve other active glides", () => {
+  const ramp = { type: "SlewRate", up: 20, down: 10 };
+  const settings = { ramps: { a: ramp, b: ramp } };
+  const sync = parameters => ({ groups: {}, parameters });
+  const rising = withParameterGlides(sync({}), sync({ a: 80, b: 60 }), settings, 10);
+  const reversed = withParameterGlides(rising, sync({ b: 60 }), settings, 11);
+  assert.deepEqual(reversed.glides.a, { from: 20, to: 0, start: 11, end: 13, curve: "Linear" });
+  assert.equal(reversed.glides.b, rising.glides.b);
+  assert.deepEqual(withParameterGlides(reversed, sync({ b: 60 }), settings, 14), sync({ b: 60 }));
 });

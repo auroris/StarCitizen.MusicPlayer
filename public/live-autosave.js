@@ -7,37 +7,56 @@ const KEY = "sc-music.session:";
 
 export function createAutosave(storage, catalog) {
   const key = KEY + catalog;
-  let last = null;
-  const write = (text) => {
-    if (text === last) return;
-    try {
-      if (text) storage.setItem(key, text);
-      else storage.removeItem(key);
-      last = text;
-    } catch {}
-  };
+  const positionKey = "sc-music.position:" + catalog;
+  let metadata, lastCommand, lastPosition;
+  function clear() {
+    storage.removeItem(positionKey);
+    storage.removeItem(key);
+    metadata = lastCommand = lastPosition = undefined;
+  }
   return {
-    // Cheap to call often: nothing is written while nothing has changed.
     save(session) {
-      if (!session?.timeline) return write("");
-      const { index, seconds } = session.at();
-      write(JSON.stringify({ at: { index, seconds }, log: logData(session) }));
-    },
-    // Loads what was kept, paused where it was left. False when there is
-    // nothing, or it no longer fits this catalog (then it is dropped).
-    restore(session) {
-      let saved;
       try {
-        saved = JSON.parse(storage.getItem(key) ?? "null");
+        if (!session?.timeline) {
+          if (metadata !== undefined || storage.getItem(key) !== null) clear();
+          return;
+        }
+        const { index, seconds } = session.at();
+        const at = { index, seconds };
+        const position = JSON.stringify({ at, head: session.head });
+        // Timeline commands are appended or truncated, never edited in place.
+        const command = session.timeline.log.at(-1);
+        const log = logData(session, null);
+        const signature = JSON.stringify({ ...log, head: undefined });
+        if (metadata !== signature || command !== lastCommand) {
+          log.commands = session.timeline.commands;
+          // Removing the old position first leaves a complete, restorable
+          // baseline even if the following write fails.
+          if (storage.getItem(positionKey) !== null) storage.removeItem(positionKey);
+          lastPosition = undefined;
+          storage.setItem(key, JSON.stringify({ at, log }));
+          metadata = signature;
+          lastCommand = command;
+        } else if (position !== lastPosition) {
+          storage.setItem(positionKey, position);
+        }
+        lastPosition = position;
       } catch {}
-      if (!saved?.log) return false;
+    },
+    restore(session) {
       try {
-        session.loadLog(typeof saved.log === "string" ? saved.log : JSON.stringify(saved.log));
-        session.seek(saved.at?.index ?? 0, saved.at?.seconds ?? 0);
-        last = null;
+        const saved = JSON.parse(storage.getItem(key) ?? "null");
+        if (!saved?.log) return false;
+        const log = typeof saved.log === "string" ? JSON.parse(saved.log) : saved.log;
+        const position = JSON.parse(storage.getItem(positionKey) ?? "null");
+        if (position) log.head = position.head;
+        session.loadLog(JSON.stringify(log));
+        const at = position?.at ?? saved.at;
+        session.seek(at?.index ?? 0, at?.seconds ?? 0);
+        metadata = undefined;
         return true;
       } catch {
-        write("");
+        try { clear(); } catch {}
         return false;
       }
     },

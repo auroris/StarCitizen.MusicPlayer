@@ -1,3 +1,4 @@
+import { parameterSlider } from "./parameter-slider.js";
 import { el, button, clean } from "./ui.js";
 import { syncControls } from "./wwise.js";
 import { silenceAt, silenceNote } from "./music-advisor.js";
@@ -15,6 +16,7 @@ export function gameSyncView(
     baseline,
     custom,
     onChange,
+    registerParameter,
     onPlayInMusicLogic,
     canPlayInMusicLogic = () => Boolean(onPlayInMusicLogic),
   },
@@ -79,27 +81,12 @@ export function gameSyncView(
     fields.append(wrap);
   }
   for (const parameter of parameters) {
-    const wrap = el("label", clean(parameter.name), "choice"),
-      input = el("input"),
-      value = el("output");
+    const wrap = el("label", clean(parameter.name), "choice");
     wrap.title = parameter.name + " · default " + trim(parameter.initial);
-    input.type = "range";
-    input.min = parameter.min;
-    input.max = parameter.max;
-    input.step = "any";
-    input.value = current.parameters[parameter.id] ?? parameter.initial;
-    input.setAttribute("aria-label", parameter.name);
-    value.textContent = trim(Number(input.value));
-    input.oninput = () => {
-      value.textContent = trim(Number(input.value));
-      change("parameters", parameter.id, Number(input.value));
-    };
-    input.ondblclick = () => {
-      input.value = parameter.initial;
-      value.textContent = trim(parameter.initial);
-      change("parameters", parameter.id, undefined);
-    };
-    wrap.append(input, value);
+    const slider = parameterSlider({ ...parameter, value: current.parameters[parameter.id] ?? parameter.initial },
+      target => change("parameters", parameter.id, target ?? undefined));
+    registerParameter?.(parameter.id, (value, actual) => slider.update({ ...parameter, value }, actual));
+    wrap.append(slider.input, slider.value);
     fields.append(wrap);
   }
   panel.append(fields);
