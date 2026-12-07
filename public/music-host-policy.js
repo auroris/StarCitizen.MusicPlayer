@@ -1,45 +1,18 @@
 // Decisions the music host (public/music-host.js) makes, as plain functions
-// over plain data: what to decode ahead, when a voice is placed, which loads
-// are dropped, and the order and span of an offline render. No audio here.
+// over plain data: what of a voice's piece to keep decoded, when a voice is
+// placed, and the order and span of an offline render. No audio here.
 import { RATE } from "./music-engine-catalog.js";
 
 const num = (x) => Number(x) || 0;
 const SLIVER = 0.01; // a voice with less than this left to play is not started
 
-// The recordings a piece needs for the given takes, with their decoded size
-// (32-bit float at `rate`), keyed by audio path.
-export function recordings(segment, takes, media = {}, rate = 48000) {
-  const found = new Map();
-  for (const track of segment?.tracks ?? []) {
-    const sub = takes?.[track.id] ?? track.clips[0]?.trackID;
-    for (const clip of track.clips) {
-      const info = media[clip.sourceID],
-        path = clip.audio || info?.audio;
-      if (clip.trackID !== sub || !path || info?.silent) continue;
-      found.set(path, num(info?.durationSeconds) * rate * (num(info?.channels) || 2) * 4);
-    }
-  }
-  return found;
-}
-
-// What to decode ahead: each piece's recordings (Maps from recordings()) in
-// order, a piece skipped whole when it would overrun `limit` bytes. Returns
-// the paths wanted, those still to decode (not pinned or decoding now) and
-// the pinned ones no longer wanted.
-export function warmPlan(needs, limit, { pinned = new Map(), current = null } = {}) {
-  const wanted = new Map();
-  let total = 0;
-  for (const need of needs) {
-    let extra = 0;
-    for (const [path, bytes] of need) if (!wanted.has(path)) extra += bytes;
-    if (total + extra > limit) continue;
-    total += extra;
-    for (const [path, bytes] of need) wanted.set(path, bytes);
-  }
+// What a voice has still to sound, in seconds of its piece: from `at` (where
+// it is now, counted back to a whole step so that the answer changes only now
+// and then) until its stop. Times of the voice are in samples.
+export function claimFrom(v, at, step = 5) {
   return {
-    wanted,
-    queue: [...wanted.keys()].filter((p) => !pinned.has(p) && p !== current),
-    drop: [...pinned.keys()].filter((p) => !wanted.has(p)),
+    at: Math.max(0, Math.floor(num(at) / step) * step),
+    until: (num(v.offset) + num(v.stopAt) - num(v.start)) / RATE,
   };
 }
 
@@ -55,16 +28,6 @@ export function placement({ now, start, stop, offset, ahead, soonest }) {
   }
   if (start >= stop - SLIVER) return null;
   return { start, offset };
-}
-
-// Load keys to drop: failed loads no listed voice uses, and the oldest unused
-// beyond the `spare` most recent. `loads` iterates [key, { failed }] oldest
-// first; `used` holds the keys listed voices need.
-export function evictions(loads, used, spare) {
-  const unused = [...loads].filter(([k]) => !used.has(k));
-  const out = new Set(unused.filter(([, l]) => l?.failed).map(([k]) => k));
-  for (const [key] of unused.slice(0, Math.max(0, unused.length - spare))) out.add(key);
-  return [...out];
 }
 
 // The voices an offline render plays, by start, and its span in samples:

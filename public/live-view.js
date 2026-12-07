@@ -290,6 +290,7 @@ export function createLiveView(handlers) {
   const ways = createOptionsWindow({
     onChoose: (index, id, when) => handlers.onChoose(index, id, when),
     onAudition: (index, id, when) => handlers.onAudition?.(index, id, when),
+    onConsider: (p) => handlers.onConsider?.(p),
     onPoint: (p) => {
       pointed = new Map((p?.needs ?? []).map((n) => [n.group, n.valueName]));
       if (handlers.onPoint) handlers.onPoint(p && { index: p.index, id: p.id, when: p.when });

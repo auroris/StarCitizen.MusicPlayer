@@ -11,7 +11,8 @@ export class FakeHost {
     this.ended = [];
     this.syncs = [];
     this.wanted = new Set();
-    this.prewarms = [];
+    this.prewarms = []; // what was guessed to come next, list by list
+    this.hovers = []; // what the auditions pointed at would play
     this.renders = [];
     this.notReady = new Set();
     this.live = new Map();
@@ -79,8 +80,8 @@ export class FakeHost {
   layers(id) {
     return this.live.has(id) ? { total: 2, audible: 1 } : null;
   }
-  prewarm(items) {
-    this.prewarms.push(items);
+  prewarm(items, owner = "next") {
+    (owner === "hover" ? this.hovers : this.prewarms).push(items);
   }
   forget() {
     this.calls.forget++;

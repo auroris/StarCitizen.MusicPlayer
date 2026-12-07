@@ -141,7 +141,7 @@ export function indexRecordings(
       };
       if (artifacts) {
         artifacts.recording(id, bytes);
-        recordings.set(id, { file, encoding, ...info });
+        recordings.set(id, { file, encoding, bytes: bytes.length, ...info });
       }
       if (++done % 10 === 0)
         report({ step: "desktop_media", done, total: ids.size });

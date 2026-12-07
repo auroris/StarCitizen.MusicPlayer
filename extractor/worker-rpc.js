@@ -1,6 +1,7 @@
 // Request/response correlation over a worker-like port ({ postMessage, on }).
-// Replies are { id, wav } or { id, error }. The first error or exit rejects
-// every pending and later request.
+// Replies are { id, wav } or { id, error }; a request resolves with the WAV,
+// or with { wav, piece } when the reply says which piece of the recording it
+// is. The first error or exit rejects every pending and later request.
 export function workerRpc(port, onExit) {
   const requests = new Map();
   let next = 0,
@@ -16,12 +17,12 @@ export function workerRpc(port, onExit) {
   port.on("exit", (code) => {
     fail(Error("Audio worker exited (" + code + ")"));
   });
-  port.on("message", ({ id, wav, error }) => {
+  port.on("message", ({ id, wav, error, piece }) => {
     const request = requests.get(id);
     if (!request) return;
     requests.delete(id);
     if (error) request.reject(Error(error));
-    else request.resolve(wav);
+    else request.resolve(piece ? { wav, piece } : wav);
   });
   return {
     request(job, transfer) {

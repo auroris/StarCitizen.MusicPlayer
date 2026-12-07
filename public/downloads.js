@@ -3,6 +3,10 @@ import { Player } from "./engine.js";
 import { encodeFloat32Wav } from "./wav.js";
 import { ffmpegArgs } from "./encode-args.js";
 
+// What a recording is saved as: its own format, or WAV for the game's .wem
+// (which the page decodes).
+const extension = (path) => (path.endsWith(".wem") ? "wav" : path.split(".").pop());
+
 // Format choices for a selection, as [preset, label]: the original file when
 // there is one (else a WAV mix), then the encoded presets.
 export function exportOptions(selection) {
@@ -11,7 +15,7 @@ export function exportOptions(selection) {
     selection.path
       ? [
           "original",
-          "Original " + selection.path.split(".").pop().toUpperCase(),
+          "Original " + extension(selection.path).toUpperCase(),
         ]
       : ["wav", "WAV mix · stereo"],
     ...[128, 192, 320].map((rate) => [
@@ -29,7 +33,7 @@ export function exportOptions(selection) {
 // The source recording, saved as it is.
 export const originalFile = (selection) => ({
   url: "/data/" + selection.path,
-  name: selection.name + "." + selection.path.split(".").pop(),
+  name: selection.name + "." + extension(selection.path),
 });
 
 // The encode worker's message: the ffmpeg job plus its input (a recording
@@ -58,8 +62,11 @@ export function downloadBlob(blob, name, save = download) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+let mixes = 0;
 async function mix(t) {
-  const renderer = new Player(t.media, t.nodes);
+  // On the listener's own store: what is decoded for playback is not decoded
+  // again, and the rest is claimed for this mix alone.
+  const renderer = new Player(t.media, t.nodes, t.audio);
   // Render with the game state the listener is hearing.
   renderer.settings = t.settings ?? {};
   renderer.sync = t.sync ?? renderer.sync;
@@ -68,19 +75,20 @@ async function mix(t) {
     Math.max(1, Math.round(t.segment.durationMs * 48)),
     48000,
   );
-  const prepared =
-    t.prepared &&
-    [...t.prepared.buffers.values()].every(
-      (b) => b.sampleRate === renderer.ctx.sampleRate,
-    )
-      ? t.prepared
-      : await renderer.prepare(t.segment, t.variants);
-  renderer.schedule(prepared, 0, 0, 0, t.mix);
-  const buffer = await renderer.ctx.startRendering();
-  return [
-    buffer.getChannelData(0).slice().buffer,
-    buffer.getChannelData(1).slice().buffer,
-  ];
+  const owner = "mix" + ++mixes,
+    prepared = renderer.prepare(t.segment, t.variants);
+  try {
+    renderer.claim(owner, [{ prepared }]);
+    await renderer.complete(prepared);
+    renderer.schedule(prepared, 0, 0, 0, t.mix);
+    const buffer = await renderer.ctx.startRendering();
+    return [
+      buffer.getChannelData(0).slice().buffer,
+      buffer.getChannelData(1).slice().buffer,
+    ];
+  } finally {
+    renderer.release(owner);
+  }
 }
 
 // The download dialog's elements in index.html.

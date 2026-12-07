@@ -2,7 +2,7 @@ import { locateDirectory } from "./zip64-directory.cjs";
 import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
-import { MAX_BYTES, recordingDescriptor, unpackEntry } from "./archive-entry.js";
+import { MAX_BYTES, recordingDescriptor, recordingReader, unpackEntry } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
 export { entryMetadata };
 import fs from "node:fs";
@@ -31,6 +31,19 @@ export function readRecording(archive, entry) {
     return unpack(readAt(fd, entry.offset, entry.packed), entry);
   } finally {
     fs.closeSync(fd);
+  }
+}
+
+// A recording in the archive, to read ({ size, read }, see recordingReader);
+// close() when done.
+export function openRecording(archive, entry) {
+  const fd = fs.openSync(archive, "r");
+  try {
+    const reader = recordingReader(entry, fs.fstatSync(fd).size, (offset, n) => readAt(fd, offset, n), unpack);
+    return { read: reader.read, get size() { return reader.size; }, close: () => fs.closeSync(fd) };
+  } catch (e) {
+    fs.closeSync(fd);
+    throw e;
   }
 }
 

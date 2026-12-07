@@ -1,5 +1,14 @@
 // Fake audio for the music host and session tests.
-import { world } from "./music-fixtures.js";
+import { Recordings } from "../../public/recordings.js";
+
+// A store whose every recording decodes at once, whole: `seconds` of stereo.
+export function fakeAudio(seconds = 100) {
+  return new Recordings({
+    read: async (path) => ({ bytes: path }),
+    decode: async (path) => ({ path, sampleRate: 48000, length: seconds * 48000, numberOfChannels: 2, duration: seconds }),
+    lanes: () => 8,
+  });
+}
 
 export class Param {
   constructor() {
@@ -27,6 +36,8 @@ export class FakePlayer {
     this.syncs = [];
     this.prepared = [];
     this.calls = [];
+    this.claims = []; // [owner, items, rank] as claimed; [owner] as released
+    this.unprimed = new Set(); // segments whose audio is not decoded yet
     this.held = new Map();
     this.sync = { groups: {}, parameters: {} };
     this.settings = {};
@@ -48,6 +59,15 @@ export class FakePlayer {
     return new Promise((resolve, reject) =>
       this.held.set(segment.id, (fail) => (fail ? reject(Error("Missing audio: " + segment.id)) : resolve({ segment, takes }))),
     );
+  }
+  claim(owner, items, rank) {
+    this.claims.push([owner, items.map((i) => ({ segment: i.prepared.segment.id, at: i.at, until: i.until, ahead: i.ahead })), rank]);
+  }
+  release(owner) {
+    this.claims.push([owner]);
+  }
+  primed(prepared) {
+    return !this.unprimed.has(prepared.segment.id);
   }
   schedule(prepared, start, offset) {
     if (prepared.segment.unplayable) throw Error("no nodes");
@@ -71,47 +91,6 @@ export class FakePlayer {
     this.syncs.push(sync);
     this.sync = sync;
   }
-}
-
-// Decodes on request, one promise per recording, resolved by finish(path).
-// prepare() asks for its recordings the way Player does, pinned audio first.
-export class DecodingPlayer extends FakePlayer {
-  requests = [];
-  waiting = new Map();
-  constructor(media) {
-    super();
-    this.media = media;
-  }
-  buffer(path) {
-    const held = this.pinned?.get(path);
-    if (held) return Promise.resolve(held);
-    this.requests.push(path);
-    return new Promise((resolve) => this.waiting.set(path, () => resolve({ path })));
-  }
-  finish(path) {
-    this.waiting.get(path)();
-    return new Promise((resolve) => setImmediate(resolve));
-  }
-  async prepare(segment, takes) {
-    this.prepared.push([segment.id, takes]);
-    const paths = segment.tracks.flatMap((t) => t.clips.map((c) => this.media[c.sourceID]?.audio).filter(Boolean));
-    await Promise.all(paths.map((p) => this.buffer(p)));
-    return { segment, takes };
-  }
-}
-
-// Every audible piece gets a recording of its own: 10 s of stereo, 3.84 MB decoded.
-export function ownRecordings() {
-  const w = world();
-  for (const [id, segment] of w.segments) {
-    const clip = segment.tracks[0].clips[0];
-    if (clip.sourceID !== "m") continue;
-    clip.sourceID = "r" + id;
-    w.media["r" + id] = { audio: id + ".wav", durationSeconds: 10, channels: 2 };
-    segment.tracks[0].clips = segment.tracks[0].clips.filter((x) => x.sourceID !== "m2");
-    delete segment.tracks[0].trackType;
-  }
-  return w;
 }
 
 // Just enough of an OfflineAudioContext for Player.schedule().

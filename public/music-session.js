@@ -48,7 +48,7 @@ import * as transport from "./music-session-transport.js";
 import * as playback from "./music-session-playback.js";
 import * as view from "./music-session-view.js";
 import * as undo from "./music-session-undo.js";
-import { endAudition, startAudition, tickAudition } from "./music-session-audition.js";
+import { auditionPlan, endAudition, startAudition, tickAudition } from "./music-session-audition.js";
 
 const LOG_SIZE = 400; // history lines kept
 const TIMINGS = ["now", "beat", "bar", "last"];
@@ -107,6 +107,7 @@ export class MusicSession {
       applied: null, // the change just made, marked for a moment
       trial: null, // an audition playing (music-session-audition.js)
       pointed: null, // the option the view points at
+      considered: [], // what the auditions pointed at would play, newest first
       parked: null, // where a stopped session plays from
       stalled: false, // waiting for the first audio
       moved: false, // the playhead moved while not playing
@@ -446,6 +447,30 @@ export class MusicSession {
   // anything else the listener does ends it first.
   audition(index, id, when) {
     return startAudition(this, index, id, when);
+  }
+  // The listener points at an option's audition ({ index, id, when }): what
+  // it would play is decoded ahead, and stays so with the others pointed at
+  // until the options change or their window closes (consider(null)).
+  consider(p) {
+    if (!p) {
+      this.considered = [];
+      return void this.host.prewarm([], "hover");
+    }
+    if (!this.timeline || this.trial) return;
+    const plan = this.safely(() => auditionPlan(this, p.index, p.id, p.when));
+    if (!plan) return;
+    // Each piece once, as this audition would enter it; the newest first.
+    const found = new Map();
+    for (const v of plan.voices) {
+      const key = JSON.stringify([v.segment, v.takes]);
+      if (!found.has(key)) found.set(key, { segment: v.segment, takes: v.takes, offset: v.offset + Math.max(0, plan.from - v.start) });
+    }
+    for (const i of this.considered) {
+      const key = JSON.stringify([i.segment, i.takes]);
+      if (!found.has(key)) found.set(key, i);
+    }
+    this.considered = [...found.values()].slice(0, 24);
+    this.host.prewarm(this.considered, "hover");
   }
   // True while there is something to keep ticking for.
   get sounding() {

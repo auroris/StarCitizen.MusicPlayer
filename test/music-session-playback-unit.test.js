@@ -208,31 +208,57 @@ test("feedHost looks ahead with the scheduled changes, never past a Finish", () 
   assert.deepEqual(s.calls.find((c) => c[0] === "want"), ["want", []]);
 });
 
-test("feedHost prewarms the first pieces of the ways on, a held pick first, once per state", () => {
-  const s = stub({ phase: "playing", musicRoot: "MUSIC", at: () => ({ index: 0, seconds: 0 }) });
+test("feedHost hands the host what the music goes on to by itself, once per plan", () => {
+  const s = stub({
+    phase: "playing",
+    musicRoot: "MUSIC",
+    at: () => ({ index: 0, seconds: 0 }),
+    marks: [],
+    musicLane: () => ({ pending: null }),
+    selectedOf: () => "continue",
+    hasFinish: () => true,
+    trackName: (target, segment) => "Track " + segment,
+    record: { voice: () => ({ endAt: 5000 }) },
+    considered: [],
+    consider(p) {
+      this.calls.push(["consider", p]);
+      this.considered = [];
+    },
+  });
   s.epoch = { n: 1, from: 0, offset: 0 };
-  const choice = (id, groups) => [id, { id, changes: Object.entries(groups) }];
-  s.entries = [{ id: "e0", index: 0, shortlist: [{ id: "G=B" }, { id: "G=C" }, { id: "gone" }], choices: new Map([choice("G=B", { G: "B" }), choice("G=C", { G: "C" })]) }];
-  s.schedule.hold({ kind: "pick", at: 5000, heard: 6000, entry: 0, option: "G=C", command: {} });
-  const leads = { B: ["b", "same"], C: ["c", "quiet", "same"] };
-  s.engine.preview = ([command], options) => {
-    s.calls.push(["engine.preview", command.groups.G, options]);
-    const ids = leads[command.groups.G];
+  s.entries = [{ id: "e0", index: 0, voice: "now" }];
+  s.timeline.preview = (extra, options) => {
+    if (!options.stop) return { voices: [] }; // the audio lookahead
+    s.calls.push(["predict", options.until]);
     return {
-      notes: [{ kind: "transitionPlanned", root: "MUSIC", voices: ids }, { kind: "transitionPlanned", root: "CTRL", voices: ["ctrl"] }],
+      notes: [{ kind: "pieceEntered", root: "MUSIC", voiceKind: "segment", voice: "next", target: "PB", segment: "b1", at: 6000 }],
       voices: [
-        { id: "b", segment: "b1", takes: null },
-        { id: "c", segment: "c1", takes: { t: 1 } },
-        { id: "quiet", segment: "cl", silent: true },
-        { id: "same", segment: "d1", takes: null },
-        { id: "ctrl", segment: "ch1" },
+        { id: "now", segment: "a1", takes: null, start: 0, offset: 0 },
+        { id: "bridge", segment: "tr", takes: null, start: 5000, offset: 0 },
+        { id: "next", segment: "b1", takes: { t: 1 }, start: 5500, offset: 480 },
+        { id: "quiet", segment: "cl", silent: true, start: 5500, offset: 0 },
       ],
     };
   };
+  const prewarms = () => s.calls.filter((c) => c[0] === "prewarm").map((c) => c[1]);
   feedHost(s, 0);
-  assert.deepEqual(s.calls.filter((c) => c[0] === "engine.preview").map((c) => [c[1], c[2]]), [["C", { until: 1001 }], ["B", { until: 1001 }]], "the held pick first; an id without a choice is passed over");
-  assert.deepEqual(s.calls.at(-1), ["prewarm", [{ segment: "c1", takes: { t: 1 } }, { segment: "d1", takes: null }, { segment: "b1", takes: null }]], "silent and repeated pieces left out");
-  s.calls.length = 0;
+  assert.deepEqual(s.calls.filter((c) => c[0] === "predict"), [["predict", 5000 + 30 * RATE]], "one preview, to the next piece's entry");
+  assert.deepEqual(prewarms(), [[{ segment: "tr", takes: null, offset: 0 }, { segment: "b1", takes: { t: 1 }, offset: 480 }]], "what starts on the way, the piece playing and silence left out");
   feedHost(s, 0);
-  assert.ok(!s.calls.some((c) => c[0] === "prewarm"), "the same entry, log, pick and sync: not again");
+  assert.equal(prewarms().length, 1, "the same plan: not again");
+  assert.ok(!s.calls.some((c) => c[0] === "consider"));
+  // The plan changes: the guess is made anew, and what was decoded for the
+  // options pointed at before goes.
+  s.considered = [{ segment: "c1" }];
+  s.timeline.length++;
+  feedHost(s, 0);
+  assert.equal(prewarms().length, 2);
+  assert.deepEqual(s.calls.filter((c) => c[0] === "consider"), [["consider", null]]);
+  s.selectedOf = () => "finish";
+  feedHost(s, 0);
+  assert.deepEqual(prewarms().at(-1), [], "a Finish ends the music: nothing is expected after it");
+  s.selectedOf = () => "continue";
+  s.entries.push({ id: "e1", index: 1, name: "already logged" });
+  feedHost(s, 0);
+  assert.equal(prewarms().length, 3, "where the log goes on, its own lookahead loads what follows");
 });

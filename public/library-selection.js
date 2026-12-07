@@ -157,6 +157,7 @@ export function createLibrarySelection({
     };
     drafts.set(key, draft);
     variants = takes(segment, draft);
+    if (catalog.audioAvailable && segment) playback.cue?.();
     if (renderNow) onChange();
   }
 

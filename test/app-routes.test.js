@@ -32,6 +32,14 @@ test("app routes send /data/ to the audio service with a decoded name", () => {
   assert.equal(status("/data/%E0%A4%A"), 400);
 });
 
+test("a /data/ request may ask for some frames of the recording only", () => {
+  assert.deepEqual(resolve("/data/audio/7.wav?from=240000&frames=240000"), { kind: "audio", name: "audio/7.wav", piece: { from: 240000, frames: 240000 } });
+  assert.deepEqual(resolve("/data/audio/7.wav?from=0&frames=1"), { kind: "audio", name: "audio/7.wav", piece: { from: 0, frames: 1 } });
+  for (const query of ["from=1", "frames=10", "from=-1&frames=10", "from=1.5&frames=10", "from=0&frames=0", "from=a&frames=b", "from=1&frames=99999999999"])
+    assert.equal(status("/data/audio/7.wav?" + query), 400, query);
+  assert.deepEqual(resolve("/data/audio/7.wav?other=1"), { kind: "audio", name: "audio/7.wav" });
+});
+
 test("app routes serve allowlisted public files", () => {
   assert.deepEqual(resolve("/"), {
     kind: "file",

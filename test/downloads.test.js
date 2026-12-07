@@ -44,6 +44,9 @@ test("export options offer the original file or a stereo WAV mix, then encoded p
 });
 
 test("original files keep their extension and encoded jobs carry the ffmpeg command", () => {
+  // The game's own format is decoded by the page and saved as WAV.
+  assert.equal(exportOptions({ name: "a", path: "audio/1.wem", channels: 2 })[0][1], "Original WAV");
+  assert.equal(originalFile({ name: "Theme - 12", path: "audio/12.wem" }).name, "Theme - 12.wav");
   assert.deepEqual(originalFile({ name: "Theme - 12", path: "audio/12.flac" }), {
     url: "/data/audio/12.flac",
     name: "Theme - 12.flac",

@@ -199,3 +199,51 @@ test("shutdown ends active and waiting reads without opening another worker", as
   assert.deepEqual((await Promise.all([first, second])).map(r => r.status), [503, 503]);
   assert.equal(calls, 2);
 });
+
+test("pieces are decoded as asked and kept by nobody; only the last whole recording stays for its byte ranges", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-piece-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const archive = path.join(dir, "Data.p4k");
+  fs.writeFileSync(archive, "AAAABBBB");
+  const stat = fs.statSync(archive),
+    install = { archive, size: stat.size, mtime: stat.mtimeMs, key: "piece" };
+  const jobs = [];
+  const service = createAudioService({
+    startWorker: () => ({
+      async request(job) {
+        jobs.push(job);
+        // The first recording can be cut; the second cannot.
+        if (job.piece && job.entry.offset === 0)
+          return { wav: Buffer.from("PIECE" + job.piece.from), piece: { start: job.piece.from, frames: 5, total: 12 } };
+        return Buffer.from("WHOLE" + job.entry.offset);
+      },
+      close() {},
+    }),
+  });
+  t.after(() => service.close());
+  service.select(install);
+  service.mount({
+    "audio/a.wav": { offset: 0, size: 4, packed: 4, method: 0 },
+    "audio/b.wav": { offset: 4, size: 4, packed: 4, method: 0 },
+  });
+  const get = (name, piece, headers) => service.audio(new Request("https://player/data/" + name, { headers }), name, piece);
+  const first = await get("audio/a.wav", { from: 5, frames: 5 });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("X-Audio-Piece"), "5 5 12");
+  assert.equal(first.headers.get("Cache-Control"), "no-store");
+  assert.equal(await first.text(), "PIECE5");
+  assert.deepEqual(jobs[0].piece, { from: 5, frames: 5 });
+  await get("audio/a.wav", { from: 5, frames: 5 });
+  assert.equal(jobs.length, 2, "asked again, decoded again: the service keeps no pieces");
+
+  const whole = await get("audio/b.wav", { from: 0, frames: 5 });
+  assert.equal(whole.headers.get("X-Audio-Piece"), null, "it cannot be cut: this is all of it");
+  assert.equal(await whole.text(), "WHOLE4");
+  const range = await get("audio/b.wav", null, { Range: "bytes=0-4" });
+  assert.equal(range.status, 206);
+  assert.equal(await range.text(), "WHOLE");
+  assert.equal(jobs.length, 3, "an audio element's ranges come from the recording served last");
+  await get("audio/a.wav");
+  await get("audio/b.wav");
+  assert.equal(jobs.length, 5, "and from no further back");
+});

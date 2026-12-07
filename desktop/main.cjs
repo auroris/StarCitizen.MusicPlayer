@@ -96,7 +96,7 @@ app.whenReady().then(async () => {
     try {
       const route = resolveAppRequest(req.url, root);
       if (route.status) return new Response(null, { status: route.status });
-      if (route.kind === "audio") return await audioService.audio(req, route.name);
+      if (route.kind === "audio") return await audioService.audio(req, route.name, route.piece);
       await fs.access(route.target);
       const resource = await net.fetch(pathToFileURL(route.target).href);
       const headers = new Headers(resource.headers);

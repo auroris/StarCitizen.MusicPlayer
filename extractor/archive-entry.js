@@ -45,3 +45,44 @@ export function recordingDescriptor(entry, archiveSize, readAt) {
     encrypted,
   };
 }
+
+// A recording in the game's archive, to read: { size, read(start, length) },
+// the same as one on a web server (public/http-recording.js) to whatever
+// reads it (public/vgmstream.js). An entry the archive stores as it is is
+// read in place, only the bytes asked for; any other is unpacked whole
+// (`unpack(bytes, entry)`) on first use. `readAt(offset, length)` reads the
+// archive.
+export function recordingReader(entry, archiveSize, readAt, unpack) {
+  const { offset, packed, size } = entry;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(packed) || packed <= 0 ||
+      packed > MAX_BYTES || offset > archiveSize - packed)
+    throw Error("Invalid archive offset");
+  const within = (start, length, limit) => {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length < 0 || start + length > limit)
+      throw Error("Invalid recording range");
+  };
+  if (entry.method !== 0 || entry.encrypted) {
+    let bytes;
+    const whole = () => (bytes ??= unpack(readAt(offset, packed), entry));
+    return {
+      get size() {
+        return whole().length;
+      },
+      read(start, length) {
+        within(start, length, whole().length);
+        return whole().subarray(start, start + length);
+      },
+    };
+  }
+  if (!Number.isSafeInteger(size) || size < 0 || size > packed) throw Error("Incomplete archive entry");
+  const base = offset + (entry.start ?? 0),
+    length = entry.start === undefined ? size : entry.length;
+  within(entry.start ?? 0, length, size);
+  return {
+    size: length,
+    read(start, count) {
+      within(start, count, length);
+      return readAt(base + start, count);
+    },
+  };
+}

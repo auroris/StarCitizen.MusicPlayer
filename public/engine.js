@@ -1,4 +1,3 @@
-import { recordingBytes } from "./recording-source.js";
 import {
   Fader,
   amplitude,
@@ -13,10 +12,16 @@ import {
   syncDb,
 } from "./wwise.js";
 import { cues } from "./music-logic.js";
-import { ByteLRU } from "./engine-cache.js";
-import { authoredDb, clipWindow, glidePoints, layerGain, syncMoves } from "./engine-policy.js";
+import { RATE } from "./music-engine-catalog.js";
+import { PIECE, Recordings } from "./recordings.js";
+import { authoredDb, clipNeed, clipRun, clipWindow, glidePoints, layerGain, syncMoves } from "./engine-policy.js";
 
-export { ByteLRU, authoredDb, clipWindow, glidePoints, layerGain, syncMoves };
+export { authoredDb, clipWindow, glidePoints, layerGain, syncMoves };
+
+const AHEAD = 8, // seconds before it sounds that a piece gets its audio node
+  JOIN = 0.02, // how soon after now a late piece joins in
+  PRIME = 2, // a voice starts once what sounds in its first seconds is decoded
+  OPENING = PIECE / RATE; // seconds of a track decoded before it is played
 
 export function timing(clip) {
   const offset = Number(clip.fBeginTrimOffset) / 1000;
@@ -40,6 +45,16 @@ function clipAutomation(node, index) {
       ["Volume", "FadeIn", "FadeOut"].includes(a.eAutoType?.label),
   );
 }
+// A context that plays, at the recordings' rate where the browser allows.
+function liveContext() {
+  try {
+    return new AudioContext({ sampleRate: RATE });
+  } catch {
+    return new AudioContext();
+  }
+}
+// True for a context that renders its whole graph in one go.
+const offline = (ctx) => typeof ctx.startRendering === "function";
 function analyser(ctx) {
   const node = ctx.createAnalyser();
   node.fftSize = 2048;
@@ -66,21 +81,27 @@ export function peak(meter) {
   for (const x of meter.data) max = Math.max(max, Math.abs(x));
   return max;
 }
+// The Player's audio comes from a Recordings store (public/recordings.js),
+// in pieces: it claims what it is to play and the store decodes that, the
+// part heard first before the rest. Players may share a store; `owner` names
+// this one's own claim (the track cued or playing).
 export class Player {
-  constructor(media, nodes = {}) {
+  constructor(media, nodes = {}, audio = new Recordings()) {
     this.nodes = nodes;
     this.media = media;
+    this.audio = audio;
+    this.owner = "library";
     this.generation = 0;
     this.voices = new Set();
-    this.buffers = new ByteLRU(); // decoded audio, at most 300 MB
-    this.inFlight = new Map();
     // The game-driven part of the mix: catalog defaults and transition times,
     // and the state and game parameter values currently in force.
     this.settings = {};
     this.sync = { groups: {}, parameters: {} };
   }
   async activate() {
-    this.ctx ??= new AudioContext();
+    // At the recordings' own rate, pieces played one after another meet on
+    // exact frames.
+    this.ctx ??= liveContext();
     await this.ctx.resume();
   }
   stop() {
@@ -88,6 +109,7 @@ export class Player {
     for (const v of this.voices) this.end(v);
     this.current = null;
     this.loopVoice = null;
+    this.audio.poke(); // whoever waits for audio sees it is no longer wanted
   }
   end(v) {
     for (const s of v.sources) {
@@ -97,47 +119,90 @@ export class Player {
     }
     v.master.disconnect();
     this.voices.delete(v);
+    if (!this.voices.size) {
+      this.unwatch?.();
+      this.unwatch = null;
+    }
   }
-  get cachedBytes() {
-    return this.buffers.bytes;
-  }
-  async buffer(path) {
-    const hit = this.buffers.touch(path);
-    if (hit) return hit;
-    // Audio a caller decoded ahead of time and is keeping ready.
-    const held = this.pinned?.get(path);
-    if (held) return held;
-    const inflight = this.inFlight.get(path);
-    if (inflight) return inflight;
-    const task = (async () => {
-      const b = await this.ctx.decodeAudioData(await recordingBytes(path));
-      return this.buffers.add(path, b);
-    })().finally(() => this.inFlight.delete(path));
-    this.inFlight.set(path, task);
-    return task;
-  }
-  async prepare(segment, variants) {
+
+  // ── Audio in pieces ────────────────────────────────────────────────────
+  // What a piece plays for the given takes: its clips, each with the stream
+  // of its recording. Decodes nothing; see claim().
+  prepare(segment, variants = {}) {
     const clips = [];
     for (const t of segment.tracks) {
       const sub = variants[t.id] ?? t.clips[0]?.trackID;
       for (const c of t.clips.filter((c) => c.trackID === sub)) {
-        const path = c.audio || this.media[c.sourceID]?.audio;
+        const info = this.media[c.sourceID],
+          path = c.audio || info?.audio;
         if (path) {
           const envelopes = clipAutomation(this.nodes[t.id], t.clips.indexOf(c));
-          clips.push({ ...timing(c), path, track: t.id, envelopes });
+          clips.push({ ...timing(c), path, track: t.id, envelopes, stream: this.audio.stream(path, info?.sampleRate) });
         }
       }
     }
     if (!clips.length) throw Error("This selection has no resolved audio.");
-    const buffers = new Map(
-      await Promise.all(
-        [...new Set(clips.map((x) => x.path))].map(async (p) => [
-          p,
-          await this.buffer(p),
-        ]),
-      ),
-    );
-    return { segment, clips, buffers };
+    return { segment, clips };
+  }
+  // A recording's length in seconds: its own once known, till then the
+  // length its clip was authored against.
+  lengthOf(c) {
+    return c.stream.seconds ?? (c.source > 0 ? c.source : Infinity);
+  }
+  // Has the store decode, under `owner`, what `items` need and drop what
+  // that owner claimed before: [{ prepared, at, until, ahead }]. All of a
+  // piece's audio by default, what sounds at `at` seconds first; with
+  // `ahead`, only what sounds from `at` (up to `until`). Lower ranks first.
+  claim(owner, items = [], rank = 0) {
+    const wants = [];
+    for (const { prepared, at = 0, until, ahead = false } of items)
+      for (const c of prepared.clips ?? []) {
+        const need = clipNeed(c, this.lengthOf(c), prepared.segment.durationMs / 1000, at, until, ahead);
+        if (need) wants.push({ stream: c.stream, ...need });
+      }
+    this.audio.claim(owner, wants, rank);
+  }
+  release(owner) {
+    this.audio.release(owner);
+  }
+  // True once what a piece sounds in the first seconds from `at` is decoded
+  // (a recording that failed stays silent and is not waited for).
+  primed(prepared, at = 0) {
+    const seconds = prepared.segment.durationMs / 1000;
+    for (const c of prepared.clips ?? []) {
+      if (c.stream.failed) continue;
+      const w = clipWindow(c, at, this.lengthOf(c), Math.min(seconds, at + PRIME));
+      if (w.len > 0 && !c.stream.find(Math.round(w.startPos * c.stream.rate))) return false;
+    }
+    return true;
+  }
+  // The error of the first of a piece's recordings that could not be read.
+  failure(prepared) {
+    return (prepared.clips ?? []).find((c) => c.stream.failed)?.stream.failed ?? null;
+  }
+  // Resolves once all of a piece's audio is decoded (something must claim it).
+  complete(prepared) {
+    const seconds = prepared.segment.durationMs / 1000;
+    return this.audio.until(() => {
+      const error = this.failure(prepared);
+      if (error) throw error;
+      return prepared.clips.every((c) => {
+        const need = clipNeed(c, this.lengthOf(c), seconds);
+        return !need || c.stream.covers(need.from, need.to);
+      });
+    });
+  }
+  // The track about to be played: its opening is decoded so that Play starts
+  // at once, the rest when it is played. Replaces what was cued before.
+  cue(segment, variants = {}, at = 0, all = false) {
+    const key = JSON.stringify([segment.id, variants]);
+    const prepared = this.last?.key === key ? this.last.prepared : this.prepare(segment, variants);
+    this.last = { key, prepared };
+    this.claim(this.owner, [all ? { prepared, at } : { prepared, at, until: at + OPENING, ahead: true }]);
+    return prepared;
+  }
+  uncue() {
+    this.release(this.owner);
   }
   outputBus() {
     const ctx = this.ctx;
@@ -156,7 +221,7 @@ export class Player {
     return this.output;
   }
   schedule(prepared, start, offset = 0, fade = 0, mix = {}) {
-    const { segment, clips, buffers } = prepared,
+    const { segment, clips } = prepared,
       ctx = this.ctx,
       master = ctx.createGain();
     const volume = ctx.createGain(),
@@ -208,13 +273,15 @@ export class Player {
       meters: new Map(),
       clipGains: new Map(),
       sources: [],
+      feeds: [],
       layers: new Map(),
       end: start + segment.durationMs / 1000 - offset,
     };
     for (const c of clips) {
-      const buffer = buffers.get(c.path);
-      const { at, skip, startPos, len, repeats, span } = clipWindow(c, offset, buffer.duration, segment.durationMs / 1000);
-      if (len <= 0) continue;
+      if (c.stream.failed) continue;
+      const w = clipWindow(c, offset, this.lengthOf(c), segment.durationMs / 1000);
+      const { at, skip, len } = w;
+      if (!(len > 0)) continue;
       if (!v.layers.has(c.track)) {
         const gain = ctx.createGain(),
           heard = follow(c.track, gain);
@@ -227,11 +294,11 @@ export class Player {
         }
         v.layers.set(c.track, gain);
       }
-      const s = ctx.createBufferSource();
-      s.buffer = buffer;
-      let tail = s;
+      // The clip's envelopes shape one chain; each piece of it plays through.
       const when = start + at;
       const gains = [];
+      let head = null,
+        tail = null;
       for (const automation of c.envelopes) {
         const steps = envelope(automation, skip + (c.envelopeSkip ?? 0));
         if (!steps.length) continue;
@@ -240,32 +307,94 @@ export class Player {
           if (step.jump) shaped.gain.setValueAtTime(step.gain, when + step.at);
           else shaped.gain.linearRampToValueAtTime(step.gain, when + step.at);
         gains.push(shaped.gain);
-        tail = tail.connect(shaped);
+        if (tail) tail.connect(shaped);
+        else head = shaped;
+        tail = shaped;
       }
       if (!v.clipGains.has(c.track)) v.clipGains.set(c.track, []);
       v.clipGains.get(c.track).push({ start: when, end: when + len, gains });
-      tail.connect(v.layers.get(c.track));
-      if (repeats) {
-        s.loop = true;
-        s.loopEnd = span;
-      }
-      s.start(when, startPos, len);
-      v.sources.push(s);
+      tail?.connect(v.layers.get(c.track));
+      v.feeds.push({ stream: c.stream, w, when, cursor: 0, into: head ?? v.layers.get(c.track) });
     }
     this.voices.add(v);
+    this.feed(v);
+    if (!offline(ctx)) this.watch();
     return v;
+  }
+  // Gives a voice's clips the audio nodes for the pieces decoded so far that
+  // sound soon. A context that renders offline takes everything at once. A
+  // piece that was not decoded by its moment joins late, part-way in: other
+  // layers are not held back for it.
+  feed(v) {
+    const ctx = this.ctx,
+      live = !offline(ctx),
+      now = ctx.currentTime ?? 0,
+      rate = ctx.sampleRate;
+    for (const f of v.feeds ?? []) {
+      const r = f.stream.rate,
+        exact = rate > 0 && rate === r;
+      // A clip starts on one of the context's own frames.
+      f.frame ??= rate > 0 ? Math.round(f.when * rate) : null;
+      for (;;) {
+        const run = clipRun(f.w, r, f.cursor);
+        if (!run || (f.stream.total != null && run.from >= f.stream.total)) break;
+        const when = exact ? (f.frame + f.cursor) / rate : (f.frame == null ? f.when : f.frame / rate) + f.cursor / r;
+        if (live && when > now + AHEAD) break;
+        if (live && when < now) {
+          f.cursor += Math.max(1, Math.ceil((now + JOIN - when) * r));
+          continue;
+        }
+        const piece = f.stream.find(run.from);
+        if (!piece) break;
+        const inside = run.from - piece.start,
+          frames = Math.min(run.frames, piece.frames - inside);
+        const s = ctx.createBufferSource();
+        s.buffer = piece.buffer;
+        s.connect(f.into);
+        // To the piece's own end unless the clip stops short of it.
+        if (inside + frames < piece.frames) s.start(when, inside / r, frames / r);
+        else s.start(when, inside / r);
+        s.onended = () => {
+          const i = v.sources.indexOf(s);
+          if (i >= 0) v.sources.splice(i, 1);
+        };
+        v.sources.push(s);
+        f.cursor += frames;
+      }
+    }
+  }
+  feedAll() {
+    for (const v of this.voices) {
+      try {
+        this.feed(v);
+      } catch {}
+    }
+  }
+  // While anything plays: new pieces reach it as they are decoded, and those
+  // further on as their time comes, also in a page that is not shown.
+  watch() {
+    if (this.unwatch) return;
+    const off = this.audio.listen(() => this.feedAll()),
+      timer = setInterval(() => this.feedAll(), 1000);
+    timer.unref?.();
+    this.unwatch = () => {
+      off();
+      clearInterval(timer);
+    };
   }
   async play(segment, variants = {}, offset = 0, mix = {}) {
     this.stop();
-    const gen = this.generation;
+    const gen = this.generation,
+      current = () => gen === this.generation;
+    const prepared = this.cue(segment, variants, offset, true);
     await this.activate();
-    const key = JSON.stringify([segment.id, variants]);
-    const prepared =
-      this.last?.key === key
-        ? this.last.prepared
-        : await this.prepare(segment, variants);
-    if (gen === this.generation) this.last = { key, prepared };
-    if (gen === this.generation)
+    await this.audio.until(() => {
+      if (!current()) return true;
+      const error = this.failure(prepared);
+      if (error) throw error;
+      return this.primed(prepared, offset);
+    });
+    if (current())
       this.current = this.schedule(
         prepared,
         this.ctx.currentTime + 0.04,
@@ -284,9 +413,18 @@ export class Player {
       loopEnd = media.loopingInfo.end / media.sampleRate;
     if (!Number.isFinite(loopStart) || !Number.isFinite(loopEnd) || loopEnd <= loopStart)
       throw Error("Invalid loop range for this recording.");
+    // A loop plays one buffer round: the whole recording, decoded and joined.
+    const stream = this.audio.stream(media.audio, media.sampleRate);
+    this.audio.claim(this.owner, [{ stream }]);
     await this.activate();
-    const buffer = await this.buffer(media.audio);
+    await this.audio.until(() => {
+      if (gen !== this.generation) return true;
+      if (stream.failed) throw stream.failed;
+      return stream.covers();
+    });
     if (gen !== this.generation) return;
+    const buffer = this.audio.join(stream);
+    this.audio.release(this.owner);
     const s = this.ctx.createBufferSource(),
       master = this.ctx.createGain();
     s.buffer = buffer;
@@ -307,6 +445,7 @@ export class Player {
   }
   tick() {
     if (!this.ctx) return;
+    this.feedAll();
     const now = this.ctx.currentTime;
     for (const v of [...this.voices])
       if (now >= v.end) {

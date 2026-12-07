@@ -79,7 +79,9 @@ const defaultStorage = () => {
 };
 
 // handlers: onChoose(index, optionId), onPoint(option | null) as the pointer
-// or focus moves over a row, so the view can show which inputs it would set.
+// or focus moves over a row, so the view can show which inputs it would set;
+// onConsider({ index, id, when } | null) as it reaches a row's audition
+// button, and with null when the rows are rebuilt or the window closes.
 // storage: where "Keep open", the timing and the position are remembered.
 export function createOptionsWindow(handlers, { storage = defaultStorage() } = {}) {
   const store = prefs(storage);
@@ -248,6 +250,8 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     a.type = "button";
     a.setAttribute("aria-label", "Audition " + (o.music || o.label));
     a.onclick = () => handlers.onAudition?.(index, o.id, when());
+    // Pointing at it says it may be played next: its audio is got ready.
+    a.onpointerenter = a.onfocus = () => handlers.onConsider?.({ index, id: o.id, when: when() });
     const li = el("li", "", "where-next-row");
     li.append(b, a);
     return { node: li, b, a, id: o.id };
@@ -267,6 +271,8 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
       sig = key;
       // The row under the pointer is about to go, and takes its leave event with it.
       if (pointing) queueMicrotask(() => point(null));
+      // New options: what was got ready for the old ones is let go.
+      handlers.onConsider?.(null);
       const sections = optionSections(e?.options ?? [], query);
       const build = (list, quick) => list.map((o) => buildRow(o, index, quick));
       const quick = build(sections.own, true),
@@ -320,6 +326,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     root.hidden = true;
     pinned = null;
     point(null);
+    handlers.onConsider?.(null);
   }
 
   return {

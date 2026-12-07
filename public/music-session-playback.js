@@ -7,13 +7,12 @@
 // never changes the simulation, and only a stall before anything sounds
 // waits for it. Functions of the session `s`.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
-import { pickCommand } from "./music-session-schedule.js";
 import { FINISH } from "./music-session-record.js";
+import { comingUp } from "./music-session-view.js";
 import { hostSync } from "./music-session-sync.js";
 import { present } from "./music-session-voices.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
-  WARM = 12, // options whose first pieces are decoded ahead
   STEPS = 16; // run-loop steps per tick at most
 
 // The host's clock in samples since the session's base.
@@ -191,31 +190,19 @@ function lookahead(s) {
   s.host.want(want);
 }
 
-// The first pieces each option on offer would start, in the order shown.
+// What the music system says comes next is decoded ahead: the pieces a
+// preview starts on the way to the next track, where the log does not go on
+// already and no Finish ends the music. A change of plan takes the old
+// guess's audio with it, and what was decoded for options pointed at.
 function prewarm(s) {
-  const tl = s.timeline,
-    e = s.entries[s.at().index];
+  const e = s.entries[s.at().index];
   if (!e) return;
-  const held = s.schedule.pickFor(e.index),
-    key = JSON.stringify([e.id, tl.length, held, tl.engine.gameSync()]);
+  const ends = s.finishing || s.finished || (s.selectedOf(e) === FINISH && s.hasFinish(e)),
+    next = ends || s.entries[e.index + 1] ? null : comingUp(s, e),
+    key = next ? next.key : "";
   if (key === s.memo.prewarm) return;
+  const fresh = s.memo.prewarm !== undefined;
   s.memo.prewarm = key;
-  const items = [],
-    seen = new Set();
-  // A pick held back first, then the best-ranked few: every way on is listed.
-  const likely = [...new Set([held, ...e.shortlist.map((c) => c.id)])].filter(Boolean).slice(0, WARM);
-  for (const id of likely) {
-    const c = e.choices.get(id);
-    if (!c) continue;
-    const p = tl.engine.preview([pickCommand(e, id)], { until: tl.time + 1 });
-    const plan = p.notes.find((n) => n.kind === "transitionPlanned" && n.root === s.musicRoot);
-    for (const id of plan?.voices ?? []) {
-      const v = p.voices.find((x) => x.id === id);
-      const k = v && JSON.stringify([v.segment, v.takes]);
-      if (!v || v.silent || seen.has(k)) continue;
-      seen.add(k);
-      items.push({ segment: v.segment, takes: v.takes });
-    }
-  }
-  s.host.prewarm(items);
+  s.host.prewarm((next?.voices ?? []).map((v) => ({ segment: v.segment, takes: v.takes, offset: v.offset })));
+  if (fresh && s.considered?.length) s.consider(null);
 }

@@ -13,6 +13,7 @@ const SERVER_TYPES = {
   ".wav": "audio/wav",
   ".flac": "audio/flac",
   ".ogg": "audio/ogg",
+  ".wem": "application/octet-stream",
 };
 const APP_CSP =
   "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -22,8 +23,12 @@ const NOSNIFF = Object.freeze({ "X-Content-Type-Options": "nosniff" });
 const ENCODER_DIR = "node_modules/@ffmpeg/core/dist/umd";
 const ENCODER_FILES = Object.freeze(["ffmpeg-core.js", "ffmpeg-core.wasm"]);
 
+// The workers that run WebAssembly: the encoder's and the decoder's.
+const WASM_WORKERS = ["encode-worker.js", "wem-worker.js"];
+const DECODER_FILES = Object.freeze(["vgmstream-runtime.js", "vgmstream-cli.wasm"]);
+
 function cspFor(name) {
-  return String(name).toLowerCase() === "encode-worker.js" ? WORKER_CSP : APP_CSP;
+  return WASM_WORKERS.includes(String(name).toLowerCase()) ? WORKER_CSP : APP_CSP;
 }
 
 // Ranges apply to GET only; 416 carries just Content-Range, everything else adds Content-Length.
@@ -49,6 +54,7 @@ module.exports = {
   NOSNIFF,
   ENCODER_DIR,
   ENCODER_FILES,
+  DECODER_FILES,
   cspFor,
   rangeResponse,
 };

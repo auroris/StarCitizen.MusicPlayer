@@ -3,7 +3,14 @@ import { localRecordingReader, recordingBlob } from "./recording-source.js";
 // loops) and an Audio element for auditioning a raw recording. Owns the
 // position, the loading flag, the audition and the run counter that drops
 // stale async continuations; the selection is read through getSelection().
+//
+// Audio is decoded for the track selected and no other. Selecting one calls
+// off whatever was being decoded; once the listener has rested on it for a
+// moment (CUE_DELAY) its opening is decoded, so that Play starts at once, and
+// Play decodes the rest while it sounds.
 import { TransportPosition } from "./transport.js";
+
+export const CUE_DELAY = 250; // ms on a track before its opening is decoded
 
 // Where a looping voice is, `age` seconds after it started: once past the
 // loop end it wraps within [loopStart, loopEnd).
@@ -21,12 +28,15 @@ export function createLibraryPlayback({
   makeAudio = (url) => new Audio(url),
   onChange,
   onStatus,
+  setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
+  clearTimeout = (id) => globalThis.clearTimeout(id),
 }) {
   const cursor = new TransportPosition();
   let busy = false,
     audition = null,
     auditionUrl = null,
-    activeRun = 0;
+    activeRun = 0,
+    cueTimer = null;
 
   const looping = () => Boolean(getPlayer()?.loopVoice);
   const auditioning = () => Boolean(audition);
@@ -79,6 +89,30 @@ export function createLibraryPlayback({
     if (getSelection().selected) onChange();
   }
 
+  // The selection changed: what was being decoded for the old one stops and
+  // is dropped at once; the new one's opening follows after CUE_DELAY unless
+  // it is playing by then (Play decodes for itself).
+  function cue() {
+    clearTimeout(cueTimer);
+    getPlayer()?.uncue?.();
+    cueTimer = setTimeout(() => {
+      cueTimer = null;
+      const { segment, variants } = getSelection();
+      if (!segment || running()) return;
+      try {
+        getPlayer().cue?.(segment, variants, cursor.position);
+      } catch {} // a selection without audio says so when played
+    }, CUE_DELAY);
+  }
+
+  // Stops and lets go of the selection's audio (the Library is left).
+  function rest() {
+    stop();
+    clearTimeout(cueTimer);
+    cueTimer = null;
+    getPlayer()?.uncue?.();
+  }
+
   async function listen(path) {
     stop();
     const run = activeRun;
@@ -117,6 +151,8 @@ export function createLibraryPlayback({
 
   async function play(at = cursor.position) {
     stop();
+    clearTimeout(cueTimer);
+    cueTimer = null;
     cursor.position = at;
     busy = true;
     const run = activeRun;
@@ -184,6 +220,7 @@ export function createLibraryPlayback({
       play(elapsed()).catch((e) => onStatus(e.message));
       return true;
     }
+    if (changed) cue();
     getPlayer().mix(mix());
     return changed;
   }
@@ -236,6 +273,8 @@ export function createLibraryPlayback({
     duration,
     playhead,
     stop,
+    cue,
+    rest,
     listen,
     play,
     pause,

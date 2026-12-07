@@ -3,11 +3,24 @@
 // Player. It never decides musical timing: audio that is late starts late,
 // part-way in. Simulation time t lands on the audio clock at base + t / RATE.
 //
-//   new MusicHost({ player, nodes, segments, media, warmBytes, onError, onNote })
+//   new MusicHost({ player, nodes, segments, media, onError, onNote })
 //   sync(voices, simNow)   every UI tick, with the engine's full voice list
-//   want(voices)           start loading audio for voices (a fork's, say)
-//   prewarm(items)         decode ahead [{ segment, takes }] within warmBytes
+//   want(voices)           the voices about to come (a fork's, say): their
+//                          audio is decoded with that of the voices listed
+//   prewarm(items, owner)  a guess at what comes after: the opening of
+//                          [{ segment, takes, offset }] is decoded once
+//                          nothing playing waits for audio
 //   render({ voices, syncChanges, initialSync, ... })  offline stereo mix
+//
+// Audio is decoded in pieces by the player's store (public/recordings.js)
+// and kept only while claimed. The host claims in the order things are
+// needed, whatever the audio is read from and however slowly: what its
+// voices sound in the next seconds ("playing"), then the guesses, an option
+// the listener points at ("hover") and what the music would go on to by
+// itself ("next"), and only then the remainder of what plays ("rest"). So a
+// source that barely keeps up still has the next piece's opening before the
+// music gets there. A claim replaced or let go takes its decoding and its
+// audio with it.
 //   busy                   "Rendering the log…" while any render() runs, else
 //                          null (the latest render call clears it)
 //
@@ -18,7 +31,7 @@
 import { Player, refreshFaders } from "./engine.js";
 import { LEAD, MARGIN, toSeconds } from "./music-engine.js";
 import { silenceFrom, valueAt } from "./music-engine-envelope.js";
-import { evictions, placement, recordings, renderSpan, renderSteps, trimSilence, voiceSync, warmPlan } from "./music-host-policy.js";
+import { claimFrom, placement, renderSpan, renderSteps, trimSilence, voiceSync } from "./music-host-policy.js";
 import { segmentName } from "./music-session-names.js";
 import { copySync as clone, timedGlides } from "./music-session-sync.js";
 import { ancestors, syncAt, syncDb } from "./wwise.js";
@@ -26,7 +39,9 @@ import { ancestors, syncAt, syncDb } from "./wwise.js";
 const AHEAD = toSeconds(LEAD), // audio nodes are created this long before they sound
   SOONEST = toSeconds(MARGIN), // how soon after now a late voice starts
   AFTER = 0.1, // a finished voice is ended this long after its stop
-  SPARE = 16; // loads kept that no listed voice uses (want() look-ahead)
+  OPENING = 10, // seconds of a guessed piece that are decoded
+  NEAR = 20, // seconds of what plays that are decoded before any guess
+  RANK = { playing: 0, hover: 2, next: 3, rest: 4 }; // the Library's own track is 1
 const num = (x) => Number(x) || 0;
 const keyOf = (v) => v.segment + "|" + JSON.stringify(v.takes ?? {});
 const idOf = (segment) => (typeof segment === "object" ? segment?.id : segment);
@@ -47,7 +62,7 @@ function envelope(v) {
 }
 
 export class MusicHost {
-  constructor({ player, nodes = {}, segments = new Map(), media = {}, warmBytes = 0, onError = (e) => console.error(e), onNote = () => {} }) {
+  constructor({ player, nodes = {}, segments = new Map(), media = {}, onError = (e) => console.error(e), onNote = () => {} }) {
     Object.assign(this, { player, nodes, segments, media, onError, onNote });
     this.base = 0;
     this.loads = new Map(); // segment|takes → { done, prepared, failed }
@@ -57,10 +72,9 @@ export class MusicHost {
     this.noted = new Set();
     this.busy = null;
     this.renderToken = 0;
-    // Memory allowed for audio decoded ahead; 0 = off.
-    this.warmBytes = warmBytes;
-    this.warm = { key: null, queue: [], wanted: new Set(), pinned: new Map(), current: null };
-    if (player) player.pinned = this.warm.pinned;
+    this.listed = []; // the voices of the last sync()
+    this.ahead = new Map(); // load key → the voice last asked for with want()
+    this.claimed = {}; // owner → what was last claimed, as a string
   }
 
   // ── Transport ──────────────────────────────────────────────────────────
@@ -86,11 +100,63 @@ export class MusicHost {
 
   // ── Loading ────────────────────────────────────────────────────────────
   want(voices) {
-    for (const v of voices ?? []) if (v && !v.silent) this.load(v);
+    this.ahead = new Map();
+    for (const v of voices ?? [])
+      if (v && !v.silent) {
+        this.load(v);
+        this.ahead.set(keyOf(v), v);
+      }
+    this.claim();
   }
+  // True once a voice can start: the audio it sounds first is decoded. A
+  // voice whose audio cannot be had is ready too: it plays silently.
   ready(v) {
     if (!v) return false;
-    return !!v.silent || !!this.loads.get(keyOf(v))?.done;
+    if (v.silent) return true;
+    const load = this.loads.get(keyOf(v));
+    return !!load?.done && this.primed(load, v);
+  }
+  // Seconds into its piece that a voice is now, or starts.
+  position(v) {
+    return toSeconds(v.offset) + Math.max(0, this.now() - this.seconds(v.start));
+  }
+  primed(load, v) {
+    if (load.failed || !load.prepared) return true;
+    const error = this.player.failure?.(load.prepared);
+    if (error) {
+      load.failed = String(error?.message ?? error);
+      this.report(error, "load|" + keyOf(v), "Could not load the audio for " + this.segmentName(v.segment) + "; it plays silently");
+      return true;
+    }
+    return this.player.primed?.(load.prepared, this.position(v)) ?? true;
+  }
+  // What is playing and about to: all it has still to sound, the voices
+  // listed before those only asked for. The next NEAR seconds of each go
+  // first; what lies beyond waits until the guesses have their openings.
+  claim() {
+    const items = [],
+      seen = new Set();
+    const add = (v, at) => {
+      const load = this.loads.get(keyOf(v));
+      if (!load?.prepared || load.failed) return;
+      const item = claimFrom(v, at);
+      const key = keyOf(v) + "|" + item.at + "|" + item.until;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push({ ...item, prepared: load.prepared, ahead: true });
+    };
+    const playing = new Set(this.listed.map((v) => v.id));
+    for (const v of this.listed) add(v, this.position(v));
+    for (const v of this.ahead.values()) if (!playing.has(v.id)) add(v, toSeconds(v.offset));
+    const key = [...seen].join("\n");
+    this.stake("playing", items.map((i) => ({ ...i, until: Math.min(i.until, i.at + NEAR) })), key);
+    this.stake("rest", items.filter((i) => i.until > i.at + NEAR).map((i) => ({ ...i, at: i.at + NEAR })), key);
+  }
+  // Claims `items` under `owner` unless that is what it holds already.
+  stake(owner, items, key) {
+    if (this.claimed[owner] === key) return;
+    this.claimed[owner] = key;
+    this.player.claim?.(owner, items, RANK[owner]);
   }
   load(v) {
     const key = keyOf(v),
@@ -106,7 +172,6 @@ export class MusicHost {
       l.done = true;
       l.failed = String(e?.message ?? e);
       this.report(e, "load|" + key, "Could not load the audio for " + this.segmentName(v.segment) + "; it plays silently");
-      this.pump();
     };
     try {
       const segment = this.segments.get(v.segment);
@@ -116,7 +181,7 @@ export class MusicHost {
         r.then((p) => {
           l.prepared = p;
           l.done = true;
-          this.pump();
+          delete this.claimed.playing;
         }, fail);
       else {
         l.prepared = r;
@@ -126,11 +191,6 @@ export class MusicHost {
       fail(e);
     }
     return l;
-  }
-  // True while audio a voice needs is still loading: it goes before decoding ahead.
-  loading() {
-    for (const l of this.loads.values()) if (!l.done) return true;
-    return false;
   }
 
   // ── The schedule ───────────────────────────────────────────────────────
@@ -154,8 +214,10 @@ export class MusicHost {
     }
     for (const id of this.played) if (!listed.has(id) && !this.sounding.has(id)) this.played.delete(id);
     for (const id of this.broken) if (!listed.has(id)) this.broken.delete(id);
-    for (const key of evictions(this.loads, keys, SPARE)) this.loads.delete(key);
-    this.pump();
+    // Only what plays or was asked for is kept: the rest goes, audio and all.
+    for (const key of [...this.loads.keys()]) if (!keys.has(key) && !this.ahead.has(key)) this.loads.delete(key);
+    this.listed = [...listed.values()].filter((v) => !v.silent);
+    this.claim();
   }
   place(v, keys) {
     if (v.silent) return;
@@ -173,6 +235,7 @@ export class MusicHost {
     }
     if (!v.committed || v.held || v.planned || !load.done || load.failed) return;
     if (this.played.has(v.id) || this.broken.has(v.id)) return;
+    if (!this.primed(load, v) || load.failed) return;
     // The engine already starts new material MARGIN after it decides, so
     // only a start the clock has passed is moved.
     const at = placement({
@@ -212,6 +275,7 @@ export class MusicHost {
     for (const id of [...this.sounding.keys()]) this.release(id);
     this.played.clear();
     this.broken.clear();
+    this.listed = [];
     for (const [key, load] of this.loads) if (load.failed) this.loads.delete(key);
   }
 
@@ -247,58 +311,44 @@ export class MusicHost {
     };
   }
 
-  // ── Decoding ahead ─────────────────────────────────────────────────────
-  // The recordings a piece needs for the given takes, with their decoded size.
-  recordings(segment, takes) {
-    return recordings(segment, takes, this.media, this.player?.ctx?.sampleRate ?? 48000);
-  }
-  // Decodes the given pieces' recordings so they are heard at their moment
-  // instead of after a loading pause: one recording at a time, in the order
-  // given, only up to the memory allowance, never while a needed load runs.
-  prewarm(items = []) {
-    const warm = this.warm;
-    if (!this.warmBytes || typeof this.player?.buffer !== "function") return;
-    const key = JSON.stringify(items.map((i) => [idOf(i.segment), i.takes ?? null]));
-    if (warm.key !== key) {
-      const needs = items.map((item) =>
-        this.recordings(typeof item.segment === "object" ? item.segment : this.segments.get(item.segment), item.takes),
-      );
-      const plan = warmPlan(needs, this.warmBytes, warm);
-      warm.key = key;
-      warm.wanted = new Set(plan.wanted.keys());
-      warm.queue = plan.queue;
-      for (const path of plan.drop) warm.pinned.delete(path);
+  // ── Guesses ────────────────────────────────────────────────────────────
+  // Pieces that may come next, in order of likelihood: [{ segment, takes,
+  // offset }] (offset in samples, where the piece would be entered). Their
+  // opening is decoded after everything that plays; a new list under the same
+  // owner ("next" or "hover") drops the old one's audio, an empty one all of it.
+  prewarm(items = [], owner = "next") {
+    const wanted = [];
+    for (const item of items) {
+      const segment = typeof item.segment === "object" ? item.segment : this.segments.get(item.segment);
+      if (!segment) continue;
+      let prepared;
+      try {
+        prepared = this.player.prepare(segment, item.takes ?? {});
+      } catch {
+        continue; // nothing to decode: a piece without audio
+      }
+      const at = toSeconds(num(item.offset));
+      wanted.push({ key: idOf(segment) + "|" + JSON.stringify(item.takes ?? {}) + "|" + at, prepared, at, until: at + OPENING, ahead: true });
     }
-    this.pump();
-  }
-  pump() {
-    const warm = this.warm;
-    if (!this.warmBytes || warm.current != null || !warm.queue.length || this.loading()) return;
-    const path = warm.queue.shift();
-    warm.current = path;
-    let request;
-    try {
-      request = Promise.resolve(this.player.buffer(path));
-    } catch (e) {
-      request = Promise.reject(e);
-    }
-    request
-      .then(
-        (buffer) => {
-          if (warm.wanted.has(path)) warm.pinned.set(path, buffer);
-        },
+    const key = wanted.map((w) => w.key).join("\n");
+    if (this.claimed[owner] === key) return;
+    // A player that prepares in its own time is claimed for once it has.
+    if (wanted.some((w) => typeof w.prepared?.then === "function")) {
+      this.claimed[owner] = key;
+      Promise.all(wanted.map(async (w) => ({ ...w, prepared: await w.prepared }))).then(
+        (ready) => this.claimed[owner] === key && this.player.claim?.(owner, ready, RANK[owner]),
         () => {},
-      )
-      .then(() => {
-        if (warm.current === path) warm.current = null;
-        this.pump();
-      });
+      );
+    } else this.stake(owner, wanted, key);
   }
+  // Lets go of everything decoded: the guesses and what was playing.
   forget() {
-    this.warm.key = null;
-    this.warm.queue = [];
-    this.warm.wanted = new Set();
-    this.warm.pinned.clear();
+    this.ahead = new Map();
+    this.listed = [];
+    for (const owner of Object.keys(RANK)) {
+      delete this.claimed[owner];
+      this.player.release?.(owner);
+    }
   }
 
   // ── Offline render ─────────────────────────────────────────────────────
@@ -314,20 +364,19 @@ export class MusicHost {
   } = {}) {
     const token = ++this.renderToken;
     this.busy = "Rendering the log…";
+    let owner,
+      released = () => {};
     try {
       const { items, first, end } = renderSpan(voices),
         at = (t) => toSeconds(t - first);
       const ctx = new Context(2, Math.ceil(toSeconds(end) * rate) + 1, rate);
-      const r = new Renderer(this.media, this.nodes);
+      // The renderer shares the player's store: audio decoded for playback
+      // is not decoded again, and the rest is claimed for the render alone.
+      const r = new Renderer(this.media, this.nodes, this.player?.audio);
       r.settings = this.player?.settings ?? {};
       r.ctx = ctx;
-      // Audio already decoded for live playback is reused when its rate matches.
-      const own = r.buffer?.bind(r);
-      const cached = (path) => {
-        const b = this.player?.buffers?.get(path) ?? this.warm.pinned.get(path);
-        return b && (!b.sampleRate || b.sampleRate === rate) ? b : null;
-      };
-      r.buffer = async (path) => cached(path) ?? own(path);
+      owner = "render" + token;
+      released = () => r.release?.(owner);
       let running = timedGlides(initialSync ?? clone(), at);
       r.sync = running;
       const change = ({ at: t, sync }) => {
@@ -335,26 +384,36 @@ export class MusicHost {
         if (typeof r.gameSync === "function") r.gameSync(sync, at(t));
         else r.sync = sync;
       };
+      // Every piece the log plays is decoded whole before anything is placed.
       const prepared = new Map();
+      const failed = (v, cause) =>
+        Error("Could not render " + this.segmentName(v.segment) + " (" + v.segment + "): " + (cause?.message ?? cause), { cause });
+      for (const v of items) {
+        const segment = this.segments.get(v.segment);
+        if (!segment) throw Error("Missing recorded segment " + v.segment);
+        const key = keyOf(v);
+        if (prepared.has(key)) continue;
+        try {
+          prepared.set(key, await r.prepare(segment, v.takes ?? {}));
+        } catch (cause) {
+          throw failed(v, cause);
+        }
+      }
+      r.claim?.(owner, [...prepared.values()].map((p) => ({ prepared: p })), RANK.playing);
+      for (const v of items) {
+        try {
+          await r.complete?.(prepared.get(keyOf(v)));
+        } catch (cause) {
+          throw failed(v, cause);
+        }
+      }
       for (const step of renderSteps(items, syncChanges)) {
         if (step.change) {
           change(step.change);
           continue;
         }
-        const v = step.voice;
-        const segment = this.segments.get(v.segment);
-        if (!segment) throw Error("Missing recorded segment " + v.segment);
-        const key = keyOf(v);
-        if (!prepared.has(key)) {
-          try {
-            prepared.set(key, await r.prepare(segment, v.takes ?? {}));
-          } catch (cause) {
-            throw Error(
-              "Could not render " + this.segmentName(v.segment) + " (" + v.segment + "): " + (cause?.message ?? cause),
-              { cause },
-            );
-          }
-        }
+        const v = step.voice,
+          key = keyOf(v);
         r.sync = voiceSync(v, running);
         const voice = r.schedule(prepared.get(key), at(v.start), toSeconds(v.offset), 0, {});
         r.sync = running;
@@ -371,6 +430,7 @@ export class MusicHost {
       const { start, stop } = trimSilence(left, right);
       return [left.slice(start, stop).buffer, right.slice(start, stop).buffer];
     } finally {
+      released();
       if (token === this.renderToken) this.busy = null;
     }
   }

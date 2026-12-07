@@ -1,4 +1,3 @@
-const { createAudioCache } = require("./audio-cache.cjs");
 const fs = require("node:fs/promises");
 const { NOSNIFF, rangeResponse } = require("./http-policy.cjs");
 const os = require("node:os");
@@ -11,8 +10,11 @@ function createAudioService({
   let install, entries, closed = false;
   const waiting = [];
   const changed = "Install changed. Reopen the player to rebuild the index.";
+  // The whole recording served last stays for the byte ranges an audio
+  // element asks of it one after another. Nothing else is kept: pieces are
+  // decoded as they are asked for and belong to whoever asked.
+  let last = null;
   const pending = new Map(),
-    cache = createAudioCache(300 * 1024 * 1024),
     checks = new WeakMap(),
     pool = [];
   function spawnWorker() {
@@ -34,7 +36,9 @@ function createAudioService({
     pool.push(slot);
     return slot;
   }
-  async function decode(name, entry, source) {
+  // The whole recording as WAV (or its own bytes for .ogg); with `piece`
+  // ({ from, frames }), { wav, piece } for those frames when it can be cut.
+  async function decode(name, entry, source, piece) {
     let slot;
     for (;;) {
       if (closed) throw Error("Audio service closed");
@@ -48,14 +52,16 @@ function createAudioService({
     try {
       const worker = await slot.promise;
       if (closed) throw Error("Audio service closed");
-      const bytes = await worker.request({ archive: source.archive, entry, passthrough: name.endsWith(".ogg") });
-      return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const reply = await worker.request({ archive: source.archive, entry, passthrough: name.endsWith(".ogg"), piece });
+      const bytes = reply.wav ?? reply;
+      const wav = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return reply.piece ? { wav, piece: reply.piece } : wav;
     } finally {
       slot.active = 0;
       waiting.shift()?.resolve();
     }
   }
-  async function audio(req, name) {
+  async function audio(req, name, piece) {
     if (closed) throw Error("Audio service closed");
     const entry = entries?.get(name);
     if (!entry) return new Response(null, { status: 404 });
@@ -81,7 +87,22 @@ function createAudioService({
       await check;
     }
     const key = source.key + name;
-    let bytes = cache.get(key);
+    const type = name.endsWith(".ogg") ? "audio/ogg" : "audio/wav";
+    if (piece && last?.key !== key) {
+      const cut = await decode(name, entry, source, piece);
+      if (cut.piece)
+        return new Response(cut.wav, {
+          headers: {
+            "Content-Type": "audio/wav",
+            "Cache-Control": "no-store",
+            "X-Audio-Piece": [cut.piece.start, cut.piece.frames, cut.piece.total].join(" "),
+            ...NOSNIFF,
+          },
+        });
+      // It cannot be cut: the answer is the whole recording.
+      if (source === install) last = { key, bytes: cut };
+    }
+    let bytes = last?.key === key ? last.bytes : null;
     if (!bytes) {
       if (!pending.has(key))
         pending.set(
@@ -89,13 +110,13 @@ function createAudioService({
           decode(name, entry, source).finally(() => pending.delete(key)),
         );
       bytes = await pending.get(key);
-      if (source === install) cache.add(key, bytes);
+      if (source === install) last = { key, bytes };
     }
     const range = rangeResponse(req.method, req.headers.get("range"), bytes.length);
     if (range.status === 416)
       return new Response(null, { status: 416, headers: { ...range.headers, ...NOSNIFF } });
     const headers = {
-      "Content-Type": name.endsWith(".ogg") ? "audio/ogg" : "audio/wav",
+      "Content-Type": type,
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-store",
       ...NOSNIFF,
@@ -107,9 +128,9 @@ function createAudioService({
     );
   }
   return {
-    async audio(req, name) {
+    async audio(req, name, piece) {
       try {
-        return await audio(req, name);
+        return await audio(req, name, piece);
       } catch (error) {
         // Closing the pool cancels outstanding protocol requests.
         if (closed) return new Response(null, { status: 503 });
@@ -120,7 +141,7 @@ function createAudioService({
       for (const job of waiting.splice(0)) job.reject(Error("Installation changed"));
       install = next;
       entries = null;
-      cache.clear();
+      last = null;
     },
     mount(map) {
       entries = new Map(Object.entries(map));

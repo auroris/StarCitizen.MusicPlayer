@@ -6,6 +6,11 @@ import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
 
 const FILES = ["vgmstream-cli.js", "vgmstream-cli.wasm"];
+// The decoder's files as released (vgmstream r2168).
+export const DECODER_SHA256 = {
+  "vgmstream-cli.js": "df8602805deb323d0d36e884a3c3994cd0f1626cfb6cdec3fbf0f131bcecd961",
+  "vgmstream-cli.wasm": "c74403fb741adf4a14f0cdf6f321100f9245d4455d78ebd80302ff904ae3d67b",
+};
 const localCache = fileURLToPath(new URL("../.extract-tools/", import.meta.url));
 const fallbackCache = path.join(process.env.LOCALAPPDATA || process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "star-citizen-music-player-tools");
 let pending;
@@ -86,4 +91,31 @@ export function ensureDecoder() {
     pending = null;
     throw e;
   }));
+}
+
+// One of the installed decoder's files, checked against its release.
+export async function decoderFile(folder, name) {
+  const bytes = await fs.readFile(path.join(folder, name));
+  if (createHash("sha256").update(bytes).digest("hex") !== DECODER_SHA256[name])
+    throw Error("Audio decoder checksum mismatch: " + name);
+  return bytes;
+}
+
+// The decoder as a script for a browser worker. It defines
+// createVgmRuntime(module) → { FS, callMain }: a runtime of its own on each
+// call, from the compiled vgmstream-cli.wasm. One runtime decodes one
+// recording; it does not last through many.
+export async function browserRuntime(folder) {
+  const script = await decoderFile(folder, "vgmstream-cli.js");
+  return `function createVgmRuntime(module) {
+  var Module = { noInitialRun: true, print() {}, printErr() {},
+    instantiateWasm(imports, ready) {
+      const instance = new WebAssembly.Instance(module, imports);
+      ready(instance, module);
+      return instance.exports;
+    }
+  };
+  ${script}
+  return { FS, callMain };
+}`;
 }

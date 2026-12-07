@@ -12,8 +12,9 @@ import {
   rangeResponse,
 } from "../desktop/http-policy.cjs";
 
-test("cspFor gives the encode worker wasm-eval and everything else the app policy", () => {
+test("cspFor gives the workers that run WebAssembly wasm-eval and everything else the app policy", () => {
   assert.equal(cspFor("encode-worker.js"), WORKER_CSP);
+  assert.equal(cspFor("wem-worker.js"), WORKER_CSP);
   assert.equal(cspFor("Encode-Worker.JS"), WORKER_CSP);
   assert.match(WORKER_CSP, /'wasm-unsafe-eval'/);
   for (const name of ["index.html", "ui.js", "ui/encode-worker.js", "ffmpeg-core.js", "style.css"])
@@ -29,6 +30,7 @@ test("MIME tables and encoder constants", () => {
   assert.equal(SERVER_TYPES[".html"], "text/html");
   assert.equal(SERVER_TYPES[".flac"], "audio/flac");
   assert.equal(SERVER_TYPES[".ogg"], "audio/ogg");
+  assert.equal(SERVER_TYPES[".wem"], "application/octet-stream");
   assert.equal(ENCODER_DIR, "node_modules/@ffmpeg/core/dist/umd");
   assert.deepEqual([...ENCODER_FILES], ["ffmpeg-core.js", "ffmpeg-core.wasm"]);
   assert.deepEqual({ ...NOSNIFF }, { "X-Content-Type-Options": "nosniff" });

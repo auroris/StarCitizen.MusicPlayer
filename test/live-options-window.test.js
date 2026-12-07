@@ -111,3 +111,27 @@ test("dragging starts on the window's head but not on its buttons", () =>
     head.dispatch("pointerup", {});
     assert.equal(head.listeners.pointermove.length, 0, "released on pointerup");
   }));
+
+test("pointing at an audition says so; rebuilding the rows or closing lets go", () =>
+  withFakeDom(() => {
+    const considered = [];
+    const w = createOptionsWindow({ onChoose() {}, onConsider: (p) => considered.push(p) }, { storage: memoryStorage() });
+    w.update(snapshot);
+    w.show();
+    assert.deepEqual(considered, [null], "new rows: nothing is pointed at");
+    const audition = w.element.querySelector(".where-next-audition");
+    audition.onpointerenter();
+    assert.deepEqual(considered.at(-1), { index: 0, id: "G=B", when: "soon" });
+    audition.onfocus();
+    assert.equal(considered.length, 3);
+    w.update(snapshot);
+    assert.equal(considered.length, 3, "the same options: what was got ready stays");
+    w.update({ entries: [{ ...snapshot.entries[0], id: "e2", options: [...snapshot.entries[0].options, { id: "G=C", label: "Calm", music: "Rest", kind: "input" }] }] });
+    assert.equal(considered.at(-1), null, "the options were worked out anew");
+    const count = considered.length;
+    w.hide();
+    assert.equal(considered.length, count + 1);
+    assert.equal(considered.at(-1), null, "the window closed");
+    w.hide();
+    assert.equal(considered.length, count + 1, "already closed");
+  }));

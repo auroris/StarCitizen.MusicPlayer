@@ -2,6 +2,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { bundleEncoder } from "./bundle-encoder.js";
+import { bundleDecoder } from "./bundle-decoder.js";
 import { writeSongPages } from "./song-pages.js";
 
 const { values } = parseArgs({ options: { catalog: { type: "string" }, origin: { type: "string" } } });
@@ -26,8 +27,9 @@ const catalog = Object.fromEntries(await Promise.all(fields.map(async key =>
 const out = "dist/catalog-site";
 await mkdir(out, { recursive: true });
 await cp("public", out, { recursive: true,
-  filter: source => !["data", "encoder"].includes(path.relative("public", source)) });
+  filter: source => !["data", "encoder", "decoder"].includes(path.relative("public", source)) });
 await bundleEncoder(out);
+await bundleDecoder(out);
 const html = (await readFile("public/index.html", "utf8"))
   .replace("<html ", "<html data-static-build ")
   .replaceAll("https://scmusic.auroris.net/", () => site.origin + "/");

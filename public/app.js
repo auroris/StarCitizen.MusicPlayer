@@ -40,6 +40,7 @@ import { savedMixes, storeMix, deleteMix } from "./variations.js";
 import { createDownloads, downloadBlob, exportDialogElements } from "./downloads.js";
 import { buildLibrary, switchPathNames } from "./library.js";
 import { Player, authoredDb, peak } from "./engine.js";
+import { fetchPiece, setPieceReader } from "./recording-source.js";
 import { hostSync } from "./music-session-sync.js";
 import { parameterValue, syncAt, withParameterGlides } from "./wwise.js";
 import { gameSyncView } from "./game-sync-view.js";
@@ -352,10 +353,7 @@ function downloadSelection() {
     mix: structuredClone(currentMix()),
     settings: player.settings,
     sync: structuredClone(hostSync(player.sync, -exportTime)),
-    prepared:
-      player.last?.key === JSON.stringify([selection.segment?.id, selection.variants])
-        ? player.last.prepared
-        : null,
+    audio: player.audio,
   });
 }
 
@@ -737,8 +735,10 @@ function setupLive(catalog) {
       $("#mode-live").setAttribute("aria-pressed", String(on));
       $("#workspace").hidden = on;
       $("#live").hidden = !on;
+      // Back in the Library, the selection's opening is decoded again.
+      if (!on && audioAvailable) playback.cue();
     },
-    stopLibrary: () => playback.stop(),
+    stopLibrary: () => playback.rest(),
     mount,
     updateMediaSession,
   });
@@ -763,7 +763,8 @@ function setupLive(catalog) {
       paths = switchPathNames(nodes, player.settings.names);
     // The host mixes with the game's state transitions and parameter
     // defaults, read from its player's settings.
-    const livePlayer = new Player(media, nodes);
+    // On the Library player's store: one place holds the decoded audio.
+    const livePlayer = new Player(media, nodes, player.audio);
     livePlayer.settings = player.settings;
     const onError = (e) => console.error(e);
     const host = new MusicHost({
@@ -771,9 +772,6 @@ function setupLive(catalog) {
       nodes,
       segments,
       media,
-      // Decoded audio kept ready for the options on offer: 1.5 GB where the
-      // machine reports plenty of memory, a third of that otherwise.
-      warmBytes: (navigator.deviceMemory >= 8 ? 1536 : 512) * 1024 * 1024,
       // Audio that fails to load is a line in the listener's log (only ever
       // reported once the session below exists).
       onNote: (text) => session.note("segment", text),
@@ -815,6 +813,8 @@ function setupLive(catalog) {
       onChoose: act((index, id, when) => c.choose(index, id, when)),
       onPoint: act((option) => c.point(option)),
       onAudition: act((index, id, when) => c.audition(index, id, when)),
+      // Pointing at an audition gets its audio ready; nothing is redrawn.
+      onConsider: (p) => c.consider(p),
       // The other way from "Play in Music Logic": the piece, in the Library,
       // with the game state it had in the log.
       onOpenInLibrary: act((index) => {
@@ -940,11 +940,15 @@ async function init() {
         manifest.segments,
       ].map(get),
     );
+    // A catalog of .wem files is decoded here, from byte ranges of them.
+    if (manifest.recordings === "wem") (await import("./wem-source.js")).useWemRecordings(media);
     // Catalogs exported before game sync support simply have no controls.
     if (manifest.gameSync) gameSync = await get(manifest.gameSync);
   }
   $("#build").textContent = [channel, build].filter(value => value != null && value !== "").join(" / ") + (audioAvailable ? "" : " · Index only");
   segments = new Map(data.map((s) => [s.id, s]));
+  // The desktop app decodes recordings piece by piece, four at a time.
+  if (window.desktopMusic) setPieceReader(fetchPiece, 4);
   player = new Player(media, nodes);
   player.settings = gameSync ?? {};
   events = cues;

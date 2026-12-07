@@ -45,12 +45,19 @@ test("server routes map encoder files into the ffmpeg package", () => {
   assert.equal(route("/encoder/other.js").kind, "public");
 });
 
+test("server routes send the two decoder files to the handler, which makes them", () => {
+  assert.deepEqual(route("/decoder/vgmstream-runtime.js"), { kind: "decoder", name: "vgmstream-runtime.js" });
+  assert.deepEqual(route("/decoder/vgmstream-cli.wasm"), { kind: "decoder", name: "vgmstream-cli.wasm" });
+  assert.equal(route("/decoder/vgmstream-cli.js").kind, "public");
+});
+
 test("server routes allowlist catalog data", () => {
   for (const name of [
     "catalog.json",
     "CATALOG.JSON",
     "audio/abc-123.wav",
     "audio/abc.FLAC",
+    "audio/123456.wem",
     "sources/mods/JukeboxMusic/track_1.ogg",
     "sources/mods/jukeboxmusic/track.OGG",
   ])
@@ -73,7 +80,7 @@ test("server routes allowlist catalog data", () => {
   assert.equal(route("/data/../../x.json").kind, "public");
 });
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sc-server-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const appRoot = path.join(dir, "app"),
@@ -85,7 +92,9 @@ async function fixture(t) {
   await fs.writeFile(path.join(appRoot, "secret.json"), "{}");
   await fs.writeFile(path.join(data, "catalog.json"), "{\"a\":1}");
   await fs.writeFile(path.join(data, "audio", "a.wav"), "0123456789");
-  const server = createServer({ catalog: data, root: appRoot });
+  await fs.writeFile(path.join(data, "audio", "7.wem"), "RIFFabcdefWAVE");
+  await fs.writeFile(path.join(appRoot, "public", "wem-worker.js"), "");
+  const server = createServer({ catalog: data, root: appRoot, decoder: options.decoder });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const request = (p, { method = "GET", headers = {} } = {}) =>
@@ -151,4 +160,42 @@ test("server handler rejects foreign hosts, methods, escapes and missing files",
     return;
   }
   assert.equal((await request("/link.json")).status, 404);
+});
+
+test("the server answers byte ranges of a recording, as the page's decoder asks for them", async (t) => {
+  const { request } = await fixture(t);
+  const head = await request("/data/audio/7.wem", { headers: { Range: "bytes=0-3" } });
+  assert.equal(head.status, 206);
+  assert.equal(head.body, "RIFF");
+  assert.equal(head.headers["content-range"], "bytes 0-3/14");
+  assert.equal(head.headers["content-type"], "application/octet-stream");
+  const packets = await request("/data/audio/7.wem", { headers: { Range: "bytes=4-9" } });
+  assert.equal(packets.body, "abcdef");
+  assert.equal((await request("/data/audio/7.wem", { method: "HEAD" })).headers["content-length"], "14");
+  assert.match((await request("/wem-worker.js")).headers["content-security-policy"], /wasm-unsafe-eval/);
+});
+
+test("the server makes the decoder's files from the installed decoder, checked", async (t) => {
+  const { default: os } = await import("node:os");
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sc-decoder-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fs.writeFile(path.join(dir, "vgmstream-cli.js"), "tampered");
+  await fs.writeFile(path.join(dir, "vgmstream-cli.wasm"), "tampered");
+  const bad = await fixture(t, { decoder: async () => dir });
+  assert.equal((await bad.request("/decoder/vgmstream-runtime.js")).status, 404, "not the released decoder");
+  assert.equal((await bad.request("/decoder/vgmstream-cli.wasm")).status, 404);
+  const none = await fixture(t, { decoder: async () => undefined });
+  assert.equal((await none.request("/decoder/vgmstream-runtime.js")).status, 404, "not installed");
+  // With the decoder npm ci installs, where there is one.
+  const { installedDecoder } = await import("../extractor/decoder.js");
+  if (!(await installedDecoder())) return t.diagnostic("no decoder installed: the real files were not checked");
+  const { request } = await fixture(t);
+  const runtime = await request("/decoder/vgmstream-runtime.js");
+  assert.equal(runtime.status, 200);
+  assert.equal(runtime.headers["content-type"], "text/javascript");
+  assert.match(runtime.body, /^function createVgmRuntime\(module\) \{/);
+  assert.match(runtime.body, /return \{ FS, callMain \};\n\}$/);
+  const wasm = await request("/decoder/vgmstream-cli.wasm", { method: "HEAD" });
+  assert.equal(wasm.headers["content-type"], "application/wasm");
+  assert.ok(Number(wasm.headers["content-length"]) > 1e6);
 });

@@ -5,11 +5,32 @@ import { createReadStream, realpathSync } from "node:fs";
 import { stat, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { browserRuntime, decoderFile, installedDecoder } from "./extractor/decoder.js";
 
 const self = fileURLToPath(import.meta.url);
 const defaultRoot = path.dirname(self);
 
-export function createHandler({ catalog, root = defaultRoot }) {
+// The audio decoder for the page's worker (public/wem-worker.js), from the one
+// npm ci installed: the runtime script and the WebAssembly it runs, each
+// checked against its release and kept once made.
+function decoderFiles(folder = installedDecoder) {
+  const made = new Map();
+  return (name) => {
+    if (!made.has(name))
+      made.set(
+        name,
+        Promise.resolve(folder()).then((dir) => {
+          if (!dir) throw Error("The audio decoder is not installed (run npm ci).");
+          return name.endsWith(".js") ? browserRuntime(dir).then((text) => Buffer.from(text)) : decoderFile(dir, name);
+        }),
+      );
+    made.get(name).catch(() => made.delete(name));
+    return made.get(name);
+  };
+}
+
+export function createHandler({ catalog, root = defaultRoot, decoder }) {
+  const decoderAsset = decoderFiles(decoder);
   return async (req, res) => {
     try {
       const route = resolveServerRequest(
@@ -18,6 +39,17 @@ export function createHandler({ catalog, root = defaultRoot }) {
       );
       if (route.status) {
         res.writeHead(route.status).end();
+        return;
+      }
+      if (route.kind === "decoder") {
+        const bytes = await decoderAsset(route.name);
+        res.writeHead(200, {
+          "Content-Type": SERVER_TYPES[path.extname(route.name)],
+          "Content-Length": String(bytes.length),
+          ...NOSNIFF,
+          "Content-Security-Policy": cspFor(route.name),
+        });
+        res.end(req.method === "HEAD" ? undefined : bytes);
         return;
       }
       const base = await realpath(route.base);

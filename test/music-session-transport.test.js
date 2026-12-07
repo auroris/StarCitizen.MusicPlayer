@@ -42,15 +42,33 @@ test("Finish hides the preview and Continue previews the same name", async () =>
   assert.equal(c.snapshot().current.name, expected);
 });
 
-test("the first pieces of the options on offer are handed to the host to decode ahead, in order", async () => {
+test("what the music goes on to is handed to the host to decode ahead", async () => {
   const { c, host, run } = await setup();
   run(1);
-  const items = host.prewarms.at(-1).map((i) => i.segment);
-  const order = c.entries[0].options.map((o) => c.entries[0].choices.get(o.id)?.target).filter(Boolean);
-  assert.ok(items.includes("b1") && items.includes("c1") && items.includes("d1"));
-  assert.equal(items.indexOf("b1") < items.indexOf("c1"), order.indexOf("PB") < order.indexOf("PC"));
+  assert.ok(c.snapshot().nextTrackName, "a next track is predicted");
+  assert.deepEqual(host.prewarms.at(-1).map((i) => i.segment), ["a2"], "its pieces, and no other option's");
   run(7.4);
   assert.ok(host.wanted.has("a2"), "what comes next is wanted before it is committed");
+});
+
+test("pointing at auditions gets their audio ready until the options change", async () => {
+  const { c, host, run } = await setup();
+  run(1);
+  const options = c.entries[0].options.filter((o) => c.entries[0].choices.get(o.id)?.target);
+  const [first, second] = options;
+  c.consider({ index: 0, id: first.id, when: "soon" });
+  const one = host.hovers.at(-1).map((i) => i.segment);
+  assert.ok(one.length >= 1, "what the audition would play: " + one);
+  c.consider({ index: 0, id: second.id, when: "soon" });
+  const both = host.hovers.at(-1).map((i) => i.segment);
+  assert.ok(one.every((id) => both.includes(id)) && both.length > one.length, "the newest first, the earlier kept: " + both);
+  assert.equal(new Set(both).size, both.length, "each piece once");
+  c.consider(null);
+  assert.deepEqual(host.hovers.at(-1), [], "the window closed");
+  c.consider({ index: 0, id: first.id, when: "soon" });
+  c.choose(0, first.id, "soon");
+  run(1.2);
+  assert.deepEqual(host.hovers.at(-1), [], "a pick changes what comes next: the old guesses go");
 });
 
 // ── Finish ───────────────────────────────────────────────────────────────

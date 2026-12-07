@@ -220,16 +220,30 @@ function nextTrackName(s, e) {
   if (sel === FINISH && s.hasFinish(e)) return null;
   const next = s.entries[e.index + 1];
   if (next) return next.name;
+  return comingUp(s, e).name;
+}
+
+// What the music goes on to after entry `e`, the last of the log, with the
+// scheduled changes made: { key, name, voices }, the next track's name (null
+// when nothing follows within reach) and the voices that start on the way to
+// it, as a preview up to its entry has them. Worked out once per `key`.
+export function comingUp(s, e) {
   const tl = s.timeline,
     key = JSON.stringify([e.id, e.voice, s.musicLane()?.pending, tl.applied, tl.length, s.marks.length, s.schedule.preview()]);
   if (s.memo.next?.key !== key) {
     const v = s.record.voice(e.voice),
       until = Math.max(tl.time, v?.endAt ?? tl.time) + 30 * RATE,
       entering = (n) => n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
-    const n = tl.preview(s.schedule.preview(until, tl.time), { until, stop: entering }).notes.find(entering);
-    s.memo.next = { key, name: n ? s.trackName(n.target, n.segment) : null };
+    const p = tl.preview(s.schedule.preview(until, tl.time), { until, stop: entering }),
+      n = p.notes.find(entering);
+    s.memo.next = {
+      key,
+      name: n ? s.trackName(n.target, n.segment) : null,
+      // Not what the engine has planned beyond it already.
+      voices: n ? p.voices.filter((x) => !x.silent && x.id !== e.voice && x.start >= tl.time && x.start <= n.at) : [],
+    };
   }
-  return s.memo.next.name;
+  return s.memo.next;
 }
 
 // Where on its piece's bar a change takes effect: one already planned, one

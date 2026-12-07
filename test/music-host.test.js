@@ -6,11 +6,10 @@ import { Player } from "../public/engine.js";
 import { amplitude } from "../public/wwise.js";
 import { world } from "./helpers/music-fixtures.js";
 import {
-  DecodingPlayer,
   FakeOfflineContext,
   FakePlayer,
   Param,
-  ownRecordings,
+  fakeAudio,
 } from "./helpers/music-host-fakes.js";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ": " + a + " vs " + b);
@@ -242,62 +241,105 @@ test("ready() reflects loading, silence and failure", async () => {
   assert.equal(player.voices.length, 1);
 });
 
-test("decoding ahead: one recording at a time, in order, and a later voice uses it", async () => {
-  const w = ownRecordings();
-  const player = new DecodingPlayer(w.media);
-  const { host } = await setup({ player, w, warmBytes: 100 * MB });
-  assert.equal(player.pinned, host.warm.pinned);
-  host.prewarm([{ segment: "b1" }, { segment: "c1" }, { segment: "d1" }]);
-  host.prewarm([{ segment: "b1" }, { segment: "c1" }, { segment: "d1" }]);
-  assert.deepEqual(player.requests, ["b1.wav"], "one at a time");
-  await player.finish("b1.wav");
-  assert.deepEqual(player.requests, ["b1.wav", "c1.wav"]);
-  await player.finish("c1.wav");
-  await player.finish("d1.wav");
-  assert.deepEqual(player.requests, ["b1.wav", "c1.wav", "d1.wav"]);
-  assert.equal(host.warm.pinned.size, 3);
-  const v = rec({ segment: "b1", takes: {} });
-  host.sync([v], 0);
-  await tick();
-  host.sync([v], 0);
+// ── Claims: what is decoded, and for whom ─────────────────────────────────
+const claimsOf = (player, owner) => player.claims.filter((c) => c[0] === owner);
+
+test("what plays is claimed from where it is to its stop, and only anew when that changes", async () => {
+  const { host, player, sync } = await setup();
+  const v = rec({ stopAt: S(8), endAt: S(9.9) });
+  sync([v], 0);
+  assert.deepEqual(claimsOf(player, "playing"), [["playing", [{ segment: "a1", at: 0, until: 8, ahead: true }], 0]]);
+  sync([v], 2);
+  sync([v], 4.9);
+  assert.equal(claimsOf(player, "playing").length, 1, "the same claim is not made twice");
+  sync([v], 5.1);
+  assert.deepEqual(claimsOf(player, "playing").at(-1)[1], [{ segment: "a1", at: 5, until: 8, ahead: true }], "what lies behind is let go");
+  sync([], 9);
+  assert.deepEqual(claimsOf(player, "playing").at(-1)[1], [], "nothing plays: nothing is kept");
+  assert.equal(host.loads.size, 0);
+});
+
+test("the next seconds of what plays go before any guess, the remainder after them", async () => {
+  const { host, player, sync } = await setup();
+  const long = rec({ stopAt: S(90), endAt: S(90) });
+  sync([long], 0);
+  assert.deepEqual(claimsOf(player, "playing").at(-1), ["playing", [{ segment: "a1", at: 0, until: 20, ahead: true }], 0]);
+  assert.deepEqual(claimsOf(player, "rest").at(-1), ["rest", [{ segment: "a1", at: 20, until: 90, ahead: true }], 4]);
+  host.prewarm([{ segment: "b1" }]);
+  assert.ok(claimsOf(player, "next").at(-1)[2] < 4, "a guess's opening is decoded before the remainder");
+  sync([long], 62);
+  assert.deepEqual(claimsOf(player, "playing").at(-1)[1], [{ segment: "a1", at: 60, until: 80, ahead: true }], "the near stretch moves with the music");
+  assert.deepEqual(claimsOf(player, "rest").at(-1)[1], [{ segment: "a1", at: 80, until: 90, ahead: true }]);
+  sync([long], 71);
+  assert.deepEqual(claimsOf(player, "rest").at(-1)[1], [], "all that is left is near");
+});
+
+test("voices asked for ahead are claimed after those playing, until asked otherwise", async () => {
+  const { host, player, sync } = await setup();
+  const a = rec(),
+    b = rec({ id: "b", segment: "b1", takes: {}, origin: S(9), start: S(9), stopAt: S(17), endAt: S(17) });
+  sync([a], 0);
+  host.want([b]);
+  assert.deepEqual(claimsOf(player, "playing").at(-1)[1].map((i) => i.segment), ["a1", "b1"]);
+  sync([a], 1);
+  assert.ok(host.loads.has("b1|{}"), "kept though no listed voice uses it yet");
+  host.want([]);
+  sync([a], 1.1);
+  assert.deepEqual(claimsOf(player, "playing").at(-1)[1].map((i) => i.segment), ["a1"]);
+  assert.ok(!host.loads.has("b1|{}"));
+});
+
+test("a voice waits for its first audio and then joins part-way in", async () => {
+  const { host, player, sync } = await setup();
+  player.unprimed.add("a1");
+  const v = rec();
+  sync([v], 0);
+  assert.equal(host.ready(v), false);
+  sync([v], 1);
+  assert.equal(player.voices.length, 0, "nothing sounds before its audio is there");
+  player.unprimed.clear();
+  assert.equal(host.ready(v), true);
+  sync([v], 2);
   assert.equal(player.voices.length, 1);
-  assert.equal(player.requests.filter((r) => r === "b1.wav").length, 1, "decoded once");
+  near(player.voices[0].offset, 2.05, "late: it starts where the music is");
+});
+
+test("a recording that cannot be read is noted once and its piece plays silently", async () => {
+  const { host, player, sync, notes, errors } = await setup();
+  player.failure = (prepared) => (prepared.segment.id === "a1" ? Error("Missing audio: m.ogg") : null);
+  const v = rec();
+  sync([v], 0);
+  sync([v], 0.1);
+  assert.equal(host.ready(v), true, "not waited for");
+  assert.equal(player.voices.length, 0);
+  assert.deepEqual(notes, ["Could not load the audio for Part 1 of 2; it plays silently"]);
+  assert.equal(errors.length, 1);
+  assert.deepEqual(claimsOf(player, "playing").at(-1)[1], []);
+});
+
+test("guesses claim the opening of each piece, each owner for itself, and forget lets go of all", async () => {
+  const { host, player } = await setup();
+  host.prewarm([{ segment: "b1" }, { segment: "c1", offset: S(2) }, { segment: "nowhere" }]);
+  host.prewarm([{ segment: "b1" }, { segment: "c1", offset: S(2) }, { segment: "nowhere" }]);
+  assert.deepEqual(claimsOf(player, "next"), [
+    ["next", [{ segment: "b1", at: 0, until: 10, ahead: true }, { segment: "c1", at: 2, until: 12, ahead: true }], 3],
+  ], "once, in order, a piece that does not exist passed over");
+  host.prewarm([{ segment: "d1" }], "hover");
+  assert.deepEqual(claimsOf(player, "hover"), [["hover", [{ segment: "d1", at: 0, until: 10, ahead: true }], 2]], "pointed at goes before what is only expected");
   host.prewarm([{ segment: "d1" }]);
-  assert.deepEqual([...host.warm.pinned.keys()], ["d1.wav"], "a new list replaces the old");
+  assert.deepEqual(claimsOf(player, "next").at(-1)[1].map((i) => i.segment), ["d1"], "a new list replaces the old");
+  host.prewarm([], "hover");
+  assert.deepEqual(claimsOf(player, "hover").at(-1), ["hover", [], 2]);
   host.forget();
-  assert.equal(host.warm.pinned.size, 0);
+  assert.deepEqual(player.claims.slice(-4), [["playing"], ["hover"], ["next"], ["rest"]]);
+  host.prewarm([{ segment: "d1" }]);
+  assert.deepEqual(claimsOf(player, "next").at(-1)[1].map((i) => i.segment), ["d1"], "and it is claimed again when asked again");
 });
 
-test("decoding ahead stays within its memory allowance", async () => {
-  const w = ownRecordings();
-  const player = new DecodingPlayer(w.media);
-  const { host } = await setup({ player, w, warmBytes: 5 * MB });
+test("a piece without audio is left out of a guess", async () => {
+  const { host, player } = await setup({ tweak: (w) => (w.segments.get("b1").broken = true) });
   host.prewarm([{ segment: "b1" }, { segment: "c1" }]);
-  await player.finish("b1.wav");
-  host.prewarm([{ segment: "b1" }, { segment: "c1" }]);
-  assert.deepEqual(player.requests, ["b1.wav"], "only one 3.84 MB recording fits");
-});
-
-test("audio a voice needs is loaded before anything is decoded ahead", async () => {
-  const w = ownRecordings();
-  const player = new DecodingPlayer(w.media);
-  const { host } = await setup({ player, w, warmBytes: 100 * MB });
-  host.want([rec({ segment: "a2", takes: {} })]);
-  assert.deepEqual(player.requests, ["a2.wav"]);
-  host.prewarm([{ segment: "b1" }]);
-  assert.deepEqual(player.requests, ["a2.wav"], "a2 is still loading");
-  await player.finish("a2.wav");
-  await tick();
-  assert.deepEqual(player.requests, ["a2.wav", "b1.wav"]);
-});
-
-test("nothing is decoded ahead unless an allowance is given", async () => {
-  const w = ownRecordings();
-  const player = new DecodingPlayer(w.media);
-  const { host } = await setup({ player, w });
-  host.prewarm([{ segment: "b1" }]);
-  host.sync([], 0);
-  assert.equal(player.requests.length, 0);
+  assert.deepEqual(claimsOf(player, "next").at(-1)[1].map((i) => i.segment), ["c1"]);
 });
 
 test("halt ends everything; transport calls reach the player", async () => {
@@ -388,7 +430,7 @@ const rtpcVolume = (w) => {
 
 test("a gliding parameter moves a volume curve along the glide; a voice starting mid-glide joins it", async () => {
   const { host, player } = await setup({ tweak: rtpcVolume });
-  player.buffers = buffers();
+  player.audio = fakeAudio();
   const { made, Recorder } = renderer();
   const b = rec({ id: "b", segment: "b1", takes: {}, origin: S(1), start: S(1), stopAt: S(9), endAt: S(9), sync: { groups: {}, parameters: {} } }),
     late = rec({ id: "late", segment: "b1", takes: {}, origin: S(2.5), start: S(2.5), entryAt: S(2.5), sync: { groups: {}, parameters: { P: 100 } }, stopAt: S(9), endAt: S(9) });
@@ -442,7 +484,6 @@ function renderer() {
   }
   return { made, Recorder };
 }
-const buffers = () => new Map([["m.ogg", { sampleRate: 48000, duration: 100, path: "m.ogg" }]]);
 
 test("render places voices at their times with their envelopes, cuts and game sync changes", async () => {
   const { host, player } = await setup({
@@ -456,7 +497,7 @@ test("render places voices at their times with their envelopes, cuts and game sy
       };
     },
   });
-  player.buffers = buffers();
+  player.audio = fakeAudio();
   player.settings = { stateGroups: { H: { transitionMs: 0 } } };
   const { made, Recorder } = renderer();
   const a = rec({ id: "a", stopAt: S(5), points: [[0, 1, true], [S(4), 1, true], [S(5), 0, false]] }),
@@ -483,7 +524,7 @@ test("render places voices at their times with their envelopes, cuts and game sy
 
 test("render cuts a voice that stops before its end", async () => {
   const { host, player } = await setup();
-  player.buffers = buffers();
+  player.audio = fakeAudio();
   const { made, Recorder } = renderer();
   await host.render({ voices: [rec({ stopAt: S(3) }), rec({ id: "b", start: S(2), origin: S(2), stopAt: S(8) })], Context: FakeOfflineContext, Renderer: Recorder });
   const [cut] = [...made[0].voices];
@@ -492,7 +533,7 @@ test("render cuts a voice that stops before its end", async () => {
 
 test("a hard cut sounds at full gain up to the cut, live and rendered", async () => {
   const { host, player, sync } = await setup();
-  player.buffers = buffers();
+  player.audio = fakeAudio();
   const { made, Recorder } = renderer();
   // As the engine stores a cut without a fade (music-engine-envelope.js cut).
   const v = rec({ stopAt: S(3), points: [[0, 1, true], [S(3), 0, true]] });
@@ -512,32 +553,64 @@ test("render reports the piece whose audio can no longer be prepared", async () 
   assert.equal(host.busy, null);
 });
 
-test("render reuses decoded audio, skipping buffers with a different sample rate", async () => {
+test("render decodes on the player's store, whole pieces, and lets go of them afterwards", async () => {
   const { host, player } = await setup();
-  let decoded = 0;
-  player.buffers = new Map([["m.ogg", { sampleRate: 44100, duration: 10 }]]);
+  player.audio = {};
+  const calls = [];
   class FakeRenderer {
-    async buffer(path) {
-      decoded++;
-      return { sampleRate: 48000, duration: 10, path };
+    constructor(media, nodes, audio) {
+      calls.push(["store", audio === player.audio]);
     }
-    async prepare(segment) {
-      await this.buffer("m.ogg");
+    prepare(segment) {
       return { segment };
     }
-    schedule() {
+    claim(owner, items, rank) {
+      calls.push(["claim", /^render\d+$/.test(owner), items.map((i) => [i.prepared.segment.id, i.ahead]), rank]);
+    }
+    async complete(prepared) {
+      calls.push(["complete", prepared.segment.id]);
+    }
+    release(owner) {
+      calls.push(["release", /^render\d+$/.test(owner)]);
+    }
+    schedule(prepared) {
+      calls.push(["schedule", prepared.segment.id]);
       return { master: { gain: new Param() } };
     }
   }
-  await host.render({ voices: [rec()], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
-  assert.equal(decoded, 1);
-  player.buffers = new Map([["m.ogg", { sampleRate: 48000, duration: 10 }]]);
-  await host.render({ voices: [rec()], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
-  assert.equal(decoded, 1, "a matching buffer is reused");
-  player.buffers = new Map();
-  host.warm.pinned.set("m.ogg", { sampleRate: 48000, duration: 10 });
-  await host.render({ voices: [rec()], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
-  assert.equal(decoded, 1, "so is one decoded ahead");
+  await host.render({ voices: [rec(), rec({ id: "again", start: S(10), origin: S(10), stopAt: S(19) })], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
+  assert.deepEqual(calls, [
+    ["store", true],
+    ["claim", true, [["a1", undefined]], 0],
+    ["complete", "a1"],
+    ["complete", "a1"],
+    ["schedule", "a1"],
+    ["schedule", "a1"],
+    ["release", true],
+  ]);
+});
+
+test("render reports the piece whose audio cannot be decoded, and lets go of the rest", async () => {
+  const { host } = await setup();
+  let released = 0;
+  class FakeRenderer {
+    prepare(segment) {
+      return { segment };
+    }
+    claim() {}
+    async complete() {
+      throw Error("Missing audio: m.ogg");
+    }
+    release() {
+      released++;
+    }
+  }
+  await assert.rejects(
+    host.render({ voices: [rec()], Renderer: FakeRenderer, Context: FakeOfflineContext }),
+    /Could not render Part 1 of 2 \(a1\): Missing audio: m\.ogg/,
+  );
+  assert.equal(released, 1);
+  assert.equal(host.busy, null);
 });
 
 test("log export trims only shared digital silence at the edges", async () => {

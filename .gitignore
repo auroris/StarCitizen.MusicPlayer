@@ -17,5 +17,6 @@ catalog/
 *.wav
 *.ogg
 
-# Optional encoder files for hosting public/ directly
+# Optional encoder and decoder files for hosting public/ directly
 /public/encoder/
+/public/decoder/

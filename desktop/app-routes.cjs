@@ -10,8 +10,12 @@ const APP_FILE = /^(?:[\w-]+\.(?:html|js|css)|ui\/[\w-]+\.js|encoder\/ffmpeg-cor
 function resolveAppRequest(url, root) {
   const u = new URL(url);
   if (u.host !== APP_HOST) return { status: 404 };
-  if (u.pathname.startsWith("/data/"))
-    return { kind: "audio", name: decodeURIComponent(u.pathname.slice(6)) };
+  if (u.pathname.startsWith("/data/")) {
+    // ?from=F&frames=N asks for those frames of the recording only.
+    const piece = audioPiece(u.searchParams);
+    if (piece === false) return { status: 400 };
+    return { kind: "audio", name: decodeURIComponent(u.pathname.slice(6)), ...(piece && { piece }) };
+  }
   const file = u.pathname.slice(1) || "index.html";
   if (file !== "music-engine-defaults.json" && !APP_FILE.test(file)) return { status: 404 };
   const target = file.startsWith("encoder/")
@@ -24,6 +28,16 @@ function resolveAppRequest(url, root) {
     contentType: APP_TYPES[path.extname(file)],
     csp: cspFor(file),
   };
+}
+
+// The frames a recording request asks for: { from, frames }, null when it
+// asks for the whole recording, false when the numbers make no sense.
+function audioPiece(query) {
+  if (!query.has("from") && !query.has("frames")) return null;
+  const [from, frames] = ["from", "frames"].map((name) =>
+    /^\d{1,10}$/.test(query.get(name) ?? "") ? Number(query.get(name)) : NaN,
+  );
+  return Number.isFinite(from) && frames > 0 ? { from, frames } : false;
 }
 
 function statusForError(error) {

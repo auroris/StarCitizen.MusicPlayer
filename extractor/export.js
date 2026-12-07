@@ -3,9 +3,8 @@ import { scanBank } from "./bank.js";
 import { fileDifference, bankSignatures, diffSignatures } from "./bank-diff.js";
 import { isMusicSuiteBank } from "./music-suite.js";
 import { buildCatalog } from "./catalog.js";
-import { json, exportArtifacts } from "./artifacts.js";
+import { json, exportArtifacts, recordingFile } from "./artifacts.js";
 import { musicRecords } from "./datacore.js";
-import { convertRecordings } from "./convert-recordings.js";
 function signatures(archive, file) {
   return archive.files.has(file) ? bankSignatures(archive.read(file), scanBank) : new Map();
 }
@@ -38,6 +37,10 @@ function gameplay(archive, out) {
   json(out, "gameplay-references.json", hits);
   return gameLogic;
 }
+// Writes a catalog a web server can serve as it is: the index as JSON and
+// each recording as the game's own .wem file under audio/. The player decodes
+// those in the browser, a piece at a time, from byte ranges of the files
+// (public/wem-source.js), so nothing is decoded here.
 export async function exportCatalog(archive, other, out, report, keepResearch = false) {
   const { catalog, recordings, sourcePaths, standalone } = buildCatalog(
     archive,
@@ -63,8 +66,17 @@ export async function exportCatalog(archive, other, out, report, keepResearch = 
     report({ step: "game" });
     reports.gameLogic = gameplay(archive, out);
   }
-  report({ step: "finish_audio" });
-  await convertRecordings(out, recordings, media, difference, report, { keepResearch });
+  for (const [id, info] of recordings)
+    media[id] = {
+      ...media[id],
+      samples: info.samples,
+      bytes: info.bytes, // of the file, so that it can be read in ranges
+      encoding: info.encoding ?? "Custom Vorbis",
+      channelLayout: info.channelLayout,
+      source: info.file,
+      liveDiff: difference(info.file),
+      audio: recordingFile(id),
+    };
   for (const [file, data] of Object.entries({
     "nodes.json": objects,
     "cues.json": events,
@@ -82,6 +94,8 @@ export async function exportCatalog(archive, other, out, report, keepResearch = 
     objects: "nodes.json",
     media: "media.json",
     gameSync: "game-sync.json",
+    // How audio/ holds the recordings: the player reads them in pieces.
+    recordings: "wem",
     ...reports,
     standalone,
     counts: {

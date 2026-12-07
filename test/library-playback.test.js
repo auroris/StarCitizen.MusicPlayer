@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLibraryPlayback, loopPlayhead } from "../public/library-playback.js";
+import { CUE_DELAY, createLibraryPlayback, loopPlayhead } from "../public/library-playback.js";
 
 // Promise with its settle functions, for holding a play() open.
 function deferred() {
@@ -427,4 +427,75 @@ test("loopPlayhead", () => {
   ];
   for (const [age, start, end, want] of table)
     assert.equal(loopPlayhead(age, start, end), want, `${age} ${start} ${end}`);
+});
+
+// ── Decoding for the selection ───────────────────────────────────────────
+function cueing(selection = {}) {
+  const calls = [],
+    timers = [];
+  const player = new LocalPlayer();
+  player.cue = (segment, variants, at) => calls.push(["cue", segment.id, variants, at]);
+  player.uncue = () => calls.push(["uncue"]);
+  const sel = { selected: { id: "cue" }, segment: { id: "seg", durationMs: 10000 }, variants: { a: "take" }, ...selection };
+  const playback = createLibraryPlayback({
+    getPlayer: () => player,
+    getSelection: () => sel,
+    mix: () => ({}),
+    onChange() {},
+    onStatus() {},
+    setTimeout: (fn, ms) => timers.push({ fn, ms, live: true }) - 1,
+    clearTimeout: (id) => timers[id] && (timers[id].live = false),
+  });
+  const elapse = () => timers.filter((t) => t.live).forEach((t) => ((t.live = false), t.fn()));
+  return { playback, player, calls, timers, sel, elapse };
+}
+
+test("a selection's decoding is called off at once and its opening decoded after a pause", () => {
+  const { playback, calls, timers, sel, elapse } = cueing();
+  playback.cue();
+  assert.deepEqual(calls, [["uncue"]], "the old selection's audio goes now");
+  assert.equal(timers.at(-1).ms, CUE_DELAY);
+  assert.equal(CUE_DELAY, 250);
+  // Paging on before the pause is over: only the last one is decoded.
+  sel.segment = { id: "next", durationMs: 10000 };
+  playback.cue();
+  assert.equal(timers.filter((t) => t.live).length, 1);
+  playback.setPosition(3);
+  elapse();
+  assert.deepEqual(calls, [["uncue"], ["uncue"], ["cue", "next", { a: "take" }, 3]]);
+});
+
+test("Play decodes for itself: a pending cue is dropped, and none is made while it plays", async () => {
+  const { playback, player, calls, timers, elapse } = cueing();
+  playback.cue();
+  const playing = playback.play(0);
+  assert.equal(timers.some((t) => t.live), false);
+  player.pending[0].resolve();
+  await playing;
+  playback.cue();
+  elapse();
+  assert.deepEqual(calls.filter((c) => c[0] === "cue"), [], "it is playing: its audio is claimed already");
+});
+
+test("new takes cue again unless they restart what is playing; a selection without a piece cues nothing", () => {
+  const { playback, calls, elapse, sel } = cueing();
+  assert.equal(playback.applyMix(false), false);
+  assert.deepEqual(calls, []);
+  assert.equal(playback.applyMix(true), true);
+  elapse();
+  assert.deepEqual(calls, [["uncue"], ["cue", "seg", { a: "take" }, 0]]);
+  sel.segment = null;
+  playback.cue();
+  elapse();
+  assert.equal(calls.filter((c) => c[0] === "cue").length, 1);
+});
+
+test("leaving the Library stops it and lets go of the selection's audio", () => {
+  const { playback, player, calls, timers } = cueing();
+  playback.cue();
+  calls.length = 0;
+  playback.rest();
+  assert.deepEqual(calls, [["uncue"]]);
+  assert.equal(timers.some((t) => t.live), false);
+  assert.ok(player.calls.some((c) => c[0] === "stop"));
 });

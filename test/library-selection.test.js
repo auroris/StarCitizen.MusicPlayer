@@ -89,6 +89,7 @@ function setup({ playing = false, audioAvailable = true, implied = {} } = {}) {
     baseline,
     catalog,
     player,
+    playback,
     log,
     audios,
     resolves: () => resolves,
@@ -356,5 +357,17 @@ test("autoPlay false or no audio: choosing while playing just stops", () => {
     assert.equal(log[0][0], "stop");
     assert.equal(log.some((e) => e[0] === "play"), false);
     assert.equal(log.filter((e) => e[0] === "render").length, 1, "setSegment renders");
+  }
+});
+
+test("every piece opened is cued for decoding, where there is audio to decode", () => {
+  for (const audioAvailable of [true, false]) {
+    const { selection, cues, playback } = setup({ audioAvailable });
+    let cued = 0;
+    playback.cue = () => cued++;
+    selection.choose(cues[0]);
+    selection.setSegment("a2");
+    selection.choose(cues[3]); // a cue with nothing to play
+    assert.equal(cued, audioAvailable ? 2 : 0);
   }
 });

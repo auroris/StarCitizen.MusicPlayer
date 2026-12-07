@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { clipNeed, clipRun } from "../public/engine-policy.js";
 import {
-  ByteLRU,
   Player,
   authoredDb,
   clipWindow,
@@ -171,34 +171,32 @@ test("refreshFaders jumps faders to the sync in force, follows glides, and sits 
   refreshFaders({}, { nodes, sync, now: 0 });
 });
 
-// ── Decoded audio cache ───────────────────────────────────────────────────
-test("ByteLRU keeps the most recently used entries within its byte limit", () => {
-  const cache = new ByteLRU(10, (v) => v.size);
-  const item = (size) => ({ size });
-  cache.add("a", item(4));
-  cache.add("b", item(4));
-  assert.equal(cache.bytes, 8);
-  assert.ok(cache.touch("a"), "a is now the most recent");
-  cache.add("c", item(4));
-  assert.deepEqual([...cache.keys()], ["a", "c"], "b, least recently used, made room");
-  assert.equal(cache.bytes, 8);
-  cache.add("d", item(10));
-  assert.deepEqual([...cache.keys()], ["d"], "exactly the limit empties the rest");
-  const big = item(11);
-  assert.equal(cache.add("big", big), big, "an item over the limit is handed back");
-  assert.deepEqual([...cache.keys()], ["d"], "but not kept, and nothing is evicted for it");
-  cache.add("d", item(1));
-  assert.equal(cache.get("d").size, 10, "a held key is not replaced");
-  assert.equal(cache.touch("missing"), undefined);
-  assert.equal(cache.bytes, 10);
+// ── A clip's recording, piece by piece ────────────────────────────────────
+test("clipRun walks a clip through its recording, going round where it repeats", () => {
+  const straight = clipWindow({ at: 0, offset: 1, length: 4, source: 10 }, 0, 10, 20);
+  assert.deepEqual(clipRun(straight, 100, 0), { from: 100, frames: 400 });
+  assert.deepEqual(clipRun(straight, 100, 150), { from: 250, frames: 250 });
+  assert.equal(clipRun(straight, 100, 400), null, "played out");
+  // Two seconds of recording under five seconds of clip, entered half a second in.
+  const round = clipWindow({ at: 0, offset: 0.5, length: 5, source: 2 }, 0, 2, 20);
+  assert.equal(round.repeats, true);
+  assert.deepEqual(clipRun(round, 100, 0), { from: 50, frames: 150 }, "to where it goes round");
+  assert.deepEqual(clipRun(round, 100, 150), { from: 0, frames: 200 });
+  assert.deepEqual(clipRun(round, 100, 350), { from: 0, frames: 150 }, "the clip ends before the recording does");
+  assert.equal(clipRun(round, 100, 500), null);
+  assert.equal(clipRun(clipWindow({ at: 30, offset: 0, length: 4, source: 10 }, 0, 10, 20), 100, 0), null, "a clip past the piece plays nothing");
 });
 
-test("ByteLRU defaults to 300 MB of 32-bit float PCM", () => {
-  const cache = new ByteLRU();
-  assert.equal(cache.limit, 300 * 1024 * 1024);
-  cache.add("x", { length: 1000, numberOfChannels: 2 });
-  assert.equal(cache.bytes, 8000);
-  assert.ok(cache instanceof Map);
+test("clipNeed says what of its recording a clip takes, and what of it sounds first", () => {
+  const c = { at: 2, offset: 1, length: 8, source: 20 };
+  assert.deepEqual(clipNeed(c, 20, 30), { from: 1, to: 9, first: 1 }, "all of the clip, from its start");
+  assert.deepEqual(clipNeed(c, 20, 30, 5), { from: 1, to: 9, first: 4 }, "all of it, what sounds five seconds in first");
+  assert.deepEqual(clipNeed(c, 20, 30, 5, 30, true), { from: 4, to: 9, first: 4 }, "only what is still to come");
+  assert.deepEqual(clipNeed(c, 20, 30, 0, 5, true), { from: 1, to: 4, first: 1 }, "only the opening: the clip comes in two seconds on");
+  assert.equal(clipNeed(c, 20, 30, 0, 1.5, true), null, "it does not sound in the first second and a half");
+  assert.equal(clipNeed(c, 20, 30, 12, 30, true), null, "it is over by then");
+  assert.deepEqual(clipNeed({ at: 0, offset: 0, length: 5, source: 2 }, 2, 30, 3), { from: 0, to: 2, first: 1 }, "a clip that goes round takes all it goes round");
+  assert.deepEqual(clipNeed(c, Infinity, 30), { from: 1, to: 9, first: 1 }, "before the recording's length is known");
 });
 
 test("Custom inherits Original mixer gain even between clips and during game fades", () => {

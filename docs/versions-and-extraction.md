@@ -12,7 +12,7 @@ Open **Manage versions** (or click the build badge in the header, such as `PTU /
 
 1. Click **+ Add install…** and pick a folder directly containing `Data.p4k` (`LIVE`, `PTU`, etc.).
 2. Electron indexes the archive in a background worker thread, running fully offline once dependencies and the audio decoder are installed.
-3. Keep `Data.p4k` accessible for playback; recordings read and decode to PCM WAV on demand with an in-memory cache.
+3. Keep `Data.p4k` accessible for playback; the player reads and decodes each recording in five-second pieces as it is needed, starting with the part that plays first.
 
 The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the ZIP64 central directory. Matching builds load immediately from cache; updated builds re-index automatically while preserving the prior index as the comparison baseline.
 
@@ -85,20 +85,22 @@ npm run extract -- --install "$install" --output "$catalog"
 | `--install <path>` | Yes | Folder directly containing `Data.p4k`. |
 | `--output <path>` | Yes | Unused destination directory (or `.json` path with `--index-only`). |
 | `--compare <path>` | No | Second folder containing `Data.p4k` for asset and per-bank HIRC diffs (`live-diff.json`, `bank-object-diff.json`). |
-| `--keep-research` | No | Retains raw WEMs, soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
-| `--index-only` | No | Writes only the JSON catalog index and skips audio decoding and gameplay reference dumps. |
+| `--keep-research` | No | Retains soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
+| `--index-only` | No | Writes only the JSON catalog index and skips copying recordings and gameplay reference dumps. |
 
 ### Exported catalog contents
 
 - **Player data:** `catalog.json`, `cues.json`, `segments.json`, `nodes.json`, `media.json`, `game-sync.json`.
-- **Audio:** Decoded FLAC and multichannel WAV under `audio/`, and standalone jukebox `.ogg` files under `sources/mods/JukeboxMusic/`.
-- **With `--keep-research`:** Raw recordings under `original/`, Decoded DataCore music records (`datacore.json`), script/mission references (`gameplay-references.json`), original soundbanks under `sources/`, per-bank JSON hierarchies (chunks, HIRC offsets, embedded media, music fields), XML bindings, and optional build diffs.
+- **Audio:** Each recording as the game's own Wwise `.wem` file under `audio/`, and standalone jukebox `.ogg` files under `sources/mods/JukeboxMusic/`. `media.json` records each `.wem` file's length in bytes (`bytes`); `catalog.json` marks the format with `"recordings": "wem"`. The export copies recordings without decoding them, so it takes seconds.
+- **With `--keep-research`:** Decoded DataCore music records (`datacore.json`), script/mission references (`gameplay-references.json`), original soundbanks under `sources/`, per-bank JSON hierarchies (chunks, HIRC offsets, embedded media, music fields), XML bindings, and optional build diffs.
 
 The Wwise v154 reader targets the archive layout tested with Star Citizen 5.0 PTU; future archive or bank format changes may require extractor updates.
 
 ## Browser player from an exported catalog
 
-Point `SC_MUSIC_CATALOG` at an exported catalog directory and start the local HTTP server (binds `http://127.0.0.1:4173`; override port with `PORT`):
+The player decodes an exported catalog's recordings in the browser. For each five-second piece it sends the server an HTTP range request for that piece's bytes of the `.wem` file and decodes them with the `vgmstream` WebAssembly decoder, so the server only serves static files. Playback starts after one piece per layer.
+
+Point `SC_MUSIC_CATALOG` at an exported catalog directory and start the local HTTP server (binds `http://127.0.0.1:4173`; override port with `PORT`). The server takes the decoder from the one `npm ci` installed:
 
 ```powershell
 $env:SC_MUSIC_CATALOG = Read-Host 'Exported folder containing catalog.json'
@@ -109,8 +111,8 @@ npm start
 
 | Aspect | Desktop app (Electron) | Web player (`scmusic.auroris.net`) | Local catalog server (`npm start`) |
 | --- | --- | --- | --- |
-| **Audio source** | On-demand decode from remembered `Data.p4k` | On-demand decode in Web Worker from `Data.p4k` selected per visit | Pre-decoded FLAC, WAV, and Ogg from `SC_MUSIC_CATALOG` |
+| **Audio source** | On-demand decode from remembered `Data.p4k` | On-demand decode in Web Worker from `Data.p4k` selected per visit | On-demand decode in Web Workers from byte ranges of the `.wem` files in `SC_MUSIC_CATALOG` |
 | **Versions & diffs** | **Manage versions**, IndexedDB cache, snapshot import/export, auto re-index | **Manage versions**, IndexedDB cache, published snapshots, snapshot import/export | One exported catalog directory per server run |
 | **Build identity** | Path, `build_manifest.id`, file size, central-directory hash | Central-directory hash | Exported catalog metadata |
-| **Original recording export** | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) | Exported FLAC, WAV, or Ogg |
+| **Original recording export** | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) |
 | **Saved mixes** | Electron IndexedDB profile | Browser origin IndexedDB | Browser origin IndexedDB |

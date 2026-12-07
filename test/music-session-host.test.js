@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { MusicSession } from "../public/music-session.js";
 import { MusicHost } from "../public/music-host.js";
 import { world } from "./helpers/music-fixtures.js";
-import { FakeOfflineContext, FakePlayer } from "./helpers/music-host-fakes.js";
+import { FakeOfflineContext, FakePlayer, fakeAudio } from "./helpers/music-host-fakes.js";
 import { EVENTS, logged, near } from "./helpers/music-session-setup.js";
 
 async function setup({ tweak, before } = {}) {
@@ -63,8 +63,8 @@ test("pausing, seeking back and resuming replays the entry through the host", as
 test("a download goes through the host's offline render", async () => {
   const { c, player, run, errors } = await setup();
   run(12);
-  // Every recording counts as already decoded for live playback.
-  player.buffers = { get: (path) => ({ sampleRate: 48000, duration: 100, path }) };
+  // Every recording decodes at once.
+  player.audio = fakeAudio();
   FakeOfflineContext.made.length = 0;
   const [left, right] = await c.render({ Context: FakeOfflineContext });
   assert.ok(left instanceof ArrayBuffer && right instanceof ArrayBuffer);

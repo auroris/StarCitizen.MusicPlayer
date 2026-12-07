@@ -117,7 +117,7 @@ Mixed renders output a 48 kHz stereo pass reflecting the active mode (**Original
 
 | Format | Details |
 | --- | --- |
-| **Original WAV / OGG / FLAC** | Available for single recordings and unmodified single-file cues. Saves decoded PCM WAV (or standalone Ogg) when reading `Data.p4k` directly, and exported FLAC, WAV, or Ogg from the local catalog server. |
+| **Original WAV / OGG** | Available for single recordings and unmodified single-file cues. Saves decoded PCM WAV, or a standalone Ogg file as it is. |
 | **WAV mix · stereo** | 32-bit float PCM WAV at 48 kHz. |
 | **MP3 · 128 / 192 / 320 kbps** | Stereo MP3 encoded locally via the bundled FFmpeg WebAssembly worker. |
 | **Ogg Vorbis · quality 4 / 7** | Stereo Ogg Vorbis encoded locally. |

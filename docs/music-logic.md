@@ -88,7 +88,7 @@ Seeking into an earlier entry replays the recorded timeline deterministically â€
 
 Sessions autosave per game version in local storage (log and playhead) and restore paused on reload; **Reset** clears the saved session. Undo history does not persist across reloads.
 
-During playback, the player sequentially pre-decodes the first segment of any deferred pick and the top 12 ranked options so transitions fire immediately. The lookahead cache caps at 1.5 GB (0.5 GB when device memory reports under 8 GB).
+Audio decodes in five-second pieces, in the order it is needed: the next twenty seconds of what is playing, then the opening ten seconds of any option whose **â–¶** you point at in **Where next** and of the track the music system will move to next, then the remainder of the current piece. A slow disk or connection that only just keeps up with playback therefore still has the next track's opening ready. A change of plan drops the previous prediction's audio; closing **Where next**, or a new set of options, drops what was decoded for the options pointed at.
 
 ## Keyboard shortcuts
 

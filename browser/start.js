@@ -2,7 +2,7 @@ import { browserVersions } from "./browser-versions.js";
 import { identityKey } from "./index-snapshot.js";
 import { versionStore } from "./version-store.js";
 import { indexProgress } from "./index-progress.js";
-import { setLocalRecordingReader } from "./recording-source.js";
+import { setLocalRecordingReader, setPieceReader } from "./recording-source.js";
 
 const manage = document.querySelector("#manage-versions");
 const back = document.createElement("button");
@@ -146,6 +146,12 @@ input.onchange = async () => {
       } catch { status.textContent = "Index could not be saved for the next visit."; }
     }
     setLocalRecordingReader(path => client.call("read", path));
+    // One worker reads the archive: a second request would only queue behind
+    // the first, where it could no longer be called off.
+    setPieceReader(async (path, from, frames) => {
+      const { wav, piece } = await client.call("piece", { path, from, frames });
+      return { bytes: wav, piece };
+    }, 1);
     await launch(catalog, archive, true);
   } catch (error) {
     client?.close();

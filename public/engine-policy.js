@@ -1,5 +1,6 @@
 // Decisions the Web Audio Player (public/engine.js) makes, as plain functions
-// over plain data: where a clip plays within a voice, the gains objects take
+// over plain data: where a clip plays within a voice, what of its recording
+// that takes, the gains objects take
 // while game parameters glide, how a game sync change moves an object's
 // faders, and a layer's static gain. No audio nodes here.
 import {
@@ -49,6 +50,32 @@ export function clipWindow(c, offset, duration, pieceSeconds) {
     pieceSeconds - Math.max(offset, c.at),
   );
   return { at: Math.max(0, c.at - offset), skip, startPos, len, repeats, span };
+}
+
+// The stretch of its recording a clip window `w` (from clipWindow) plays in
+// one go from `cursor` frames into the window, at `rate` frames a second:
+// { from, frames }, up to where a repeating clip goes round again. Null once
+// the window is played out.
+export function clipRun(w, rate, cursor) {
+  const length = Math.round(w.len * rate);
+  if (!(cursor < length)) return null;
+  const start = Math.round(w.startPos * rate);
+  if (!w.repeats) return { from: start + cursor, frames: length - cursor };
+  const span = Math.max(1, Math.round(w.span * rate)),
+    from = (start + cursor) % span;
+  return { from, frames: Math.min(length - cursor, span - from) };
+}
+
+// What clip `c` needs of its recording (`duration` seconds long) in a piece
+// `pieceSeconds` long, as seconds of the recording: { from, to, first }, with
+// `first` what sounds at `at` seconds into the piece. With `ahead`, only
+// what sounds from `at` up to `until`; null when that is nothing.
+export function clipNeed(c, duration, pieceSeconds, at = 0, until = pieceSeconds, ahead = false) {
+  const here = clipWindow(c, at, duration, ahead ? Math.min(pieceSeconds, until) : pieceSeconds),
+    w = ahead ? here : clipWindow(c, 0, duration, pieceSeconds);
+  if (!(w.len > 0)) return null;
+  const first = here.len > 0 ? here.startPos : w.startPos;
+  return w.repeats ? { from: 0, to: w.span, first } : { from: w.startPos, to: w.startPos + w.len, first };
 }
 
 // The gain of object `id` from `now` while game parameters glide
