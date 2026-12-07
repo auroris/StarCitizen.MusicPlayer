@@ -694,6 +694,98 @@ test("a same-time destination the source has outrun is entered at its entry cue,
   assert.equal(s.e.stats()["same time past exit"], 1);
 });
 
+test("a sounding piece's switch track changes sub-track by its own rule", () => {
+  const fadeOf = (time, offset, curve = "Linear") => ({ transitionTime: String(time), iFadeOffset: String(offset), eFadeCurve: { label: curve } });
+  const switching = (sync, src = fadeOf(0, 0), dst = fadeOf(1000, -1000, "SineRecip")) => (w) => {
+    w.nodes.tb1 = {
+      SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] },
+      ...(sync && { TransParams: { srcFadeParams: src, eSyncType: { label: sync }, uCueFilterHash: "0", destFadeParams: dst } }),
+    };
+  };
+  const b1 = (s) => s.e.voices().find((v) => v.segment === "b1");
+  // b1 plays from 0.05; its second sub-track fades in over the second before the swap.
+  const s = setup(switching("Immediate"), { sync: { G: "B" } });
+  s.run(2);
+  assert.equal(b1(s).swaps, undefined);
+  game(s, "S", "s1");
+  let [swap] = b1(s).swaps;
+  assert.deepEqual([swap.track, swap.take, swap.at, swap.heard], ["tb1", "1", S(3.05), S(2.05)]);
+  assert.deepEqual([swap.in[0], swap.in.at(-1)], [[S(2.05), 0, true], [S(3.05), 1, false]]);
+  assert.deepEqual(swap.out, [[S(3.05), 1, true], [S(3.05), 0, true]], "no fade-out: the old one is cut there");
+  assert.deepEqual(b1(s).takes, { tb1: "0" }, "what it entered with");
+  assert.ok(s.log.some((n) => n.kind === "trackSwitched" && n.take === "1" && n.switchAt === S(3.05)));
+  // Not heard yet, a change of mind takes it back; once heard, the next swap follows it.
+  game(s, "S", "s0", 2.02);
+  assert.equal(b1(s).swaps, undefined);
+  game(s, "S", "s1", 2.02);
+  game(s, "H", "Y", 2.03);
+  assert.equal(b1(s).swaps.length, 1, "another group's change leaves it where it is");
+  assert.equal(b1(s).swaps[0].at, S(3.07));
+  game(s, "S", "s0", 2.5);
+  assert.deepEqual(b1(s).swaps.map((x) => [x.take, x.at]), [["1", S(3.07)], ["0", S(4.12)]], "after the first has faded in");
+  game(s, "S", "s1", 2.6);
+  assert.deepEqual(b1(s).swaps.map((x) => x.take), ["1"], "back to what the first swap brings");
+  // The next piece is entered with the value then in force.
+  s.run(8.5);
+  assert.deepEqual(voicesOf(s.seen, "b1").at(-1).takes, { tb1: "1" });
+
+  // On the beat, with a fade-out before it; without a rule, at once.
+  const beat = setup(switching("NextBeat", fadeOf(200, 0), fadeOf(0, 0)), { sync: { G: "B" } });
+  beat.run(2);
+  game(beat, "S", "s1");
+  [swap] = b1(beat).swaps;
+  assert.equal(swap.at, S(2.55), "the first beat a margin and the fade from now");
+  assert.deepEqual([swap.out[0], swap.out.at(-1)], [[S(2.35), 1, true], [S(2.55), 0, false]]);
+  assert.deepEqual(swap.in, [[S(2.55), 0, true], [S(2.55), 1, true]]);
+  const plain = setup(switching(null), { sync: { G: "B" } });
+  plain.run(2);
+  game(plain, "S", "s1");
+  assert.equal(b1(plain).swaps[0].at, S(2.05));
+  // Too late in the piece for its rule: it stays as it is.
+  const exit = setup(switching("EntryMarker"), { sync: { G: "B" } });
+  exit.run(2);
+  game(exit, "S", "s1");
+  assert.equal(b1(exit).swaps, undefined);
+  // Kept through a snapshot.
+  const copy = new MusicEngine({ ...s.w, seed: 1 }).restore(plain.e.snapshot());
+  assert.deepEqual(copy.voices().find((v) => v.segment === "b1").swaps, b1(plain).swaps);
+});
+
+test("a change is committed its tracks' authored look-ahead before it sounds, a second where none is authored", () => {
+  const commit = (lookAhead) => {
+    const s = setup((w) => {
+      if (lookAhead != null) w.nodes.tb1 = { iLookAheadTime: String(lookAhead) };
+    });
+    s.run(3.2);
+    game(s, "G", "B");
+    return { s, p: planned(s.log)[0] };
+  };
+  // b1 enters on the bar at 5.05.
+  assert.equal(commit().p.commitAt, S(4.05));
+  assert.equal(commit(400).p.commitAt, S(4.65));
+  assert.equal(commit(100).p.commitAt, S(4.95));
+  assert.equal(commit(0).p.commitAt, S(5), "never less than the margin");
+  assert.equal(commit(-250).p.commitAt, S(4.05), "not a look-ahead time");
+  // A change of mind half a second before the bar: given up while not yet
+  // committed, too late once it is.
+  const early = commit(400).s;
+  game(early, "G", "A", 4.5);
+  assert.ok(early.log.some((n) => n.kind === "transitionCancelled" && n.reason === "returned"));
+  early.run(6);
+  assert.deepEqual(entered(early.log), ["a1"]);
+  const late = commit().s;
+  game(late, "G", "A", 4.5);
+  assert.ok(!late.log.some((n) => n.kind === "transitionCancelled"));
+  late.run(6);
+  assert.deepEqual(entered(late.log).slice(0, 2), ["a1", "b1"]);
+  // The piece itself is committed that long before its start.
+  const s = commit(400).s;
+  s.run(4.6);
+  assert.equal(s.e.voices().find((v) => v.segment === "b1").committed, false);
+  s.run(4.7);
+  assert.equal(s.e.voices().find((v) => v.segment === "b1").committed, true);
+});
+
 test("a playlist left and entered again goes on from where it was", () => {
   // B's playlist steps through b1, c1, d1: one piece per visit.
   const stepping = (w) => {

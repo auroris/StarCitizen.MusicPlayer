@@ -31,7 +31,7 @@
 import { Player, refreshFaders } from "./engine.js";
 import { LEAD, MARGIN, toSeconds } from "./music-engine.js";
 import { silenceFrom, valueAt } from "./music-engine-envelope.js";
-import { claimFrom, placement, renderSpan, renderSteps, trimSilence, voiceSync } from "./music-host-policy.js";
+import { claimFrom, placement, renderSpan, renderSteps, trimSilence, voiceParts, voiceSync } from "./music-host-policy.js";
 import { segmentName } from "./music-session-names.js";
 import { copySync as clone, timedGlides } from "./music-session-sync.js";
 import { ancestors, syncAt, syncDb } from "./wwise.js";
@@ -66,7 +66,8 @@ export class MusicHost {
     Object.assign(this, { player, nodes, segments, media, onError, onNote });
     this.base = 0;
     this.loads = new Map(); // segment|takes → { done, prepared, failed }
-    this.sounding = new Map(); // voice id → { voice, segment, stopAt, stamp }
+    this.sounding = new Map(); // voice id → { voice, parts, segment, stopAt, stamp }
+    this.switchTracks = new Map(); // segment id → its switch tracks' ids
     this.played = new Set(); // voice ids already created (never twice)
     this.broken = new Set(); // voice ids whose audio could not be scheduled
     this.noted = new Set();
@@ -223,14 +224,17 @@ export class MusicHost {
     if (v.silent) return;
     keys.add(keyOf(v));
     const load = this.load(v),
-      s = this.sounding.get(v.id);
+      s = this.sounding.get(v.id),
+      switched = this.switched(v.segment);
     if (s) {
       const stamp = JSON.stringify([v.points, v.stopAt, v.endAt]);
       if (stamp !== s.stamp) {
         s.stamp = stamp;
         s.stopAt = v.stopAt;
-        automate(s.voice.master.gain, this.timed(envelope(v)), this.now());
+        for (const voice of [s.voice, ...[...s.parts.values()].map((p) => p.voice)])
+          automate(voice.master.gain, this.timed(envelope(v)), this.now());
       }
+      if (switched.length) this.placeParts(s, v, switched, keys);
       return;
     }
     if (!v.committed || v.held || v.planned || !load.done || load.failed) return;
@@ -249,14 +253,80 @@ export class MusicHost {
     if (!at) return;
     const { start, offset } = at;
     this.played.add(v.id);
-    const voice = this.player.schedule(load.prepared, start, offset, 0, {});
-    this.sounding.set(v.id, {
+    const voice = switched.length
+      ? this.player.schedule(load.prepared, start, offset, 0, {}, { except: switched })
+      : this.player.schedule(load.prepared, start, offset, 0, {});
+    const sounding = {
       voice,
+      parts: new Map(), // a switch track's sub-tracks: key → { voice, stamp }
       segment: v.segment,
       stopAt: v.stopAt,
       stamp: JSON.stringify([v.points, v.stopAt, v.endAt]),
-    });
+    };
+    this.sounding.set(v.id, sounding);
     automate(voice.master.gain, this.timed(envelope(v)), start);
+    if (switched.length) this.placeParts(sounding, v, switched, keys);
+  }
+  // The ids of a segment's switch tracks: each plays as a voice of its own,
+  // so its sub-track can change part-way (music-host-policy.js: voiceParts).
+  switched(segmentId) {
+    if (!this.switchTracks.has(segmentId))
+      this.switchTracks.set(segmentId, (this.segments.get(segmentId)?.tracks ?? []).filter((t) => this.nodes[t.id]?.SwitchParams).map((t) => t.id));
+    return this.switchTracks.get(segmentId);
+  }
+  // True when a track's sub-track has audio ("-1", or one without clips, is silence).
+  audible(segmentId, track, take) {
+    const t = this.segments.get(segmentId)?.tracks.find((x) => x.id === track);
+    return !!t?.clips.some((c) => c.trackID === take && (c.audio || this.media[c.sourceID]?.audio));
+  }
+  // Creates the switch-track parts due, follows their fades as swaps come
+  // and go, and ends those a change of mind took away.
+  placeParts(s, v, switched, keys) {
+    const now = this.now(),
+      wanted = new Set();
+    for (const p of voiceParts(v, switched)) {
+      if (!p.track) continue;
+      wanted.add(p.key);
+      if (!this.audible(v.segment, p.track, p.take)) continue;
+      const of = { ...v, takes: p.takes },
+        load = this.load(of),
+        had = s.parts.get(p.key),
+        stamp = JSON.stringify(p.gain);
+      keys.add(keyOf(of));
+      if (had) {
+        if (had.stamp !== stamp) {
+          had.stamp = stamp;
+          automate(had.voice.volume.gain, this.timed(p.gain ?? [[p.start, 1, true]]), now);
+        }
+        continue;
+      }
+      if (!load.done || load.failed || !this.primed(load, of)) continue;
+      const at = placement({
+        now,
+        start: this.seconds(p.start),
+        stop: this.seconds(Math.min(v.stopAt, p.until)),
+        offset: toSeconds(p.offset),
+        ahead: AHEAD,
+        soonest: SOONEST,
+      });
+      if (!at) continue;
+      const voice = this.player.schedule(load.prepared, at.start, at.offset, 0, {}, p.tracks);
+      automate(voice.master.gain, this.timed(envelope(v)), at.start);
+      if (p.gain) automate(voice.volume.gain, this.timed(p.gain), at.start);
+      s.parts.set(p.key, { voice, stamp });
+    }
+    for (const [key, part] of s.parts)
+      if (!wanted.has(key)) {
+        s.parts.delete(key);
+        this.end(part.voice);
+      }
+  }
+  end(voice) {
+    try {
+      this.player.end(voice);
+    } catch (e) {
+      this.onError?.(e);
+    }
   }
   timed(points) {
     return points.map(([t, g, j]) => [this.seconds(t), g, j]);
@@ -265,11 +335,7 @@ export class MusicHost {
     const s = this.sounding.get(id);
     this.sounding.delete(id);
     if (!s) return;
-    try {
-      this.player.end(s.voice);
-    } catch (e) {
-      this.onError?.(e);
-    }
+    for (const voice of [s.voice, ...[...s.parts.values()].map((p) => p.voice)]) this.end(voice);
   }
   halt() {
     for (const id of [...this.sounding.keys()]) this.release(id);
@@ -304,7 +370,7 @@ export class MusicHost {
       (sum, id) => sum + syncDb(id, this.nodes, sync, settings),
       0,
     );
-    const ids = [...(s.voice.layers?.keys() ?? [])];
+    const ids = [...new Set([s.voice, ...[...s.parts.values()].map((p) => p.voice)].flatMap((voice) => [...(voice.layers?.keys() ?? [])]))];
     return {
       total: ids.length,
       audible: ids.filter((id) => lineage + syncDb(id, this.nodes, sync, settings) > -60).length,
@@ -374,6 +440,7 @@ export class MusicHost {
       // is not decoded again, and the rest is claimed for the render alone.
       const r = new Renderer(this.media, this.nodes, this.player?.audio);
       r.settings = this.player?.settings ?? {};
+      r.filtering = !!this.player?.filtering;
       r.ctx = ctx;
       owner = "render" + token;
       released = () => r.release?.(owner);
@@ -388,21 +455,28 @@ export class MusicHost {
       const prepared = new Map();
       const failed = (v, cause) =>
         Error("Could not render " + this.segmentName(v.segment) + " (" + v.segment + "): " + (cause?.message ?? cause), { cause });
+      // A switch track's sub-tracks play as parts of their own (voiceParts).
+      const partsOf = (v) =>
+        voiceParts(v, this.switched(v.segment))
+          .filter((p) => !p.track || this.audible(v.segment, p.track, p.take))
+          .map((p) => ({ ...p, of: { ...v, takes: p.takes } }));
       for (const v of items) {
         const segment = this.segments.get(v.segment);
         if (!segment) throw Error("Missing recorded segment " + v.segment);
-        const key = keyOf(v);
-        if (prepared.has(key)) continue;
-        try {
-          prepared.set(key, await r.prepare(segment, v.takes ?? {}));
-        } catch (cause) {
-          throw failed(v, cause);
+        for (const p of partsOf(v)) {
+          const key = keyOf(p.of);
+          if (prepared.has(key)) continue;
+          try {
+            prepared.set(key, await r.prepare(segment, p.takes ?? {}));
+          } catch (cause) {
+            throw failed(v, cause);
+          }
         }
       }
       r.claim?.(owner, [...prepared.values()].map((p) => ({ prepared: p })), RANK.playing);
       for (const v of items) {
         try {
-          await r.complete?.(prepared.get(keyOf(v)));
+          for (const p of partsOf(v)) await r.complete?.(prepared.get(keyOf(p.of)));
         } catch (cause) {
           throw failed(v, cause);
         }
@@ -413,15 +487,16 @@ export class MusicHost {
           continue;
         }
         const v = step.voice,
-          key = keyOf(v);
+          timed = (points) => points.map(([t, g, j]) => [at(t), g, j]);
         r.sync = voiceSync(v, running);
-        const voice = r.schedule(prepared.get(key), at(v.start), toSeconds(v.offset), 0, {});
+        for (const p of partsOf(v)) {
+          const voice = p.tracks
+            ? r.schedule(prepared.get(keyOf(p.of)), at(p.start), toSeconds(p.offset), 0, {}, p.tracks)
+            : r.schedule(prepared.get(keyOf(p.of)), at(p.start), toSeconds(p.offset), 0, {});
+          automate(voice.master.gain, timed(envelope(v)), 0);
+          if (p.gain) automate(voice.volume.gain, timed(p.gain), 0);
+        }
         r.sync = running;
-        automate(
-          voice.master.gain,
-          envelope(v).map(([t, g, j]) => [at(t), g, j]),
-          0,
-        );
       }
       const buffer = await ctx.startRendering();
       const left = buffer.getChannelData(0);

@@ -2,7 +2,11 @@ import {
   Fader,
   amplitude,
   ancestors,
+  cutoffHz,
   envelope,
+  evaluate,
+  filterUse,
+  filterValue,
   hasGameSync,
   groupDb,
   mixedSync,
@@ -38,6 +42,13 @@ export function timing(clip) {
     length: length + Math.min(0, at),
     source: Number(clip.fSrcDuration) / 1000,
   };
+}
+const FILTERS = [["LPF", "lowpass"], ["HPF", "highpass"]],
+  SWEEP = 0.1, // seconds between the points of a moving cutoff
+  SWEEPS = 600; // at most this many
+// A clip's LPF or HPF automation: an offset to its track's filter over the clip.
+function filterAutomation(node, index, name) {
+  return list(node?.pItems?.AkClipAutomation).find((a) => Number(a.uClipIndex) === index && a.eAutoType?.label === name);
 }
 function clipAutomation(node, index) {
   return list(node?.pItems?.AkClipAutomation).filter(
@@ -85,6 +96,8 @@ export function peak(meter) {
 // in pieces: it claims what it is to play and the store decodes that, the
 // part heard first before the rest. Players may share a store; `owner` names
 // this one's own claim (the track cued or playing).
+// `filtering` (off unless set): voices play through the low-pass and
+// high-pass filters the game's data gives their tracks (see filter()).
 export class Player {
   constructor(media, nodes = {}, audio = new Recordings()) {
     this.nodes = nodes;
@@ -136,8 +149,10 @@ export class Player {
         const info = this.media[c.sourceID],
           path = c.audio || info?.audio;
         if (path) {
-          const envelopes = clipAutomation(this.nodes[t.id], t.clips.indexOf(c));
-          clips.push({ ...timing(c), path, track: t.id, envelopes, stream: this.audio.stream(path, info?.sampleRate) });
+          const index = t.clips.indexOf(c),
+            envelopes = clipAutomation(this.nodes[t.id], index),
+            sweeps = Object.fromEntries(FILTERS.map(([name]) => [name, filterAutomation(this.nodes[t.id], index, name)]));
+          clips.push({ ...timing(c), path, track: t.id, envelopes, sweeps, stream: this.audio.stream(path, info?.sampleRate) });
         }
       }
     }
@@ -220,7 +235,8 @@ export class Player {
     }
     return this.output;
   }
-  schedule(prepared, start, offset = 0, fade = 0, mix = {}) {
+  // `tracks`: { only } or { except } (track ids) plays part of the piece.
+  schedule(prepared, start, offset = 0, fade = 0, mix = {}, tracks = null) {
     const { segment, clips } = prepared,
       ctx = this.ctx,
       master = ctx.createGain();
@@ -273,6 +289,7 @@ export class Player {
       inherited,
       meters: new Map(),
       clipGains: new Map(),
+      filters: [],
       sources: [],
       feeds: [],
       layers: new Map(),
@@ -280,6 +297,7 @@ export class Player {
     };
     for (const c of clips) {
       if (c.stream.failed) continue;
+      if (tracks?.only ? !tracks.only.includes(c.track) : tracks?.except?.includes(c.track)) continue;
       const w = clipWindow(c, offset, this.lengthOf(c), segment.durationMs / 1000);
       const { at, skip, len } = w;
       if (!(len > 0)) continue;
@@ -315,13 +333,58 @@ export class Player {
       }
       if (!v.clipGains.has(c.track)) v.clipGains.set(c.track, []);
       v.clipGains.get(c.track).push({ start: when, end: when + len, gains });
-      tail?.connect(v.layers.get(c.track).input);
-      v.feeds.push({ stream: c.stream, w, when, cursor: 0, into: head ?? v.layers.get(c.track).input });
+      const into = this.filtering ? this.filter(v, c, when, skip + (c.envelopeSkip ?? 0), v.layers.get(c.track).input) : v.layers.get(c.track).input;
+      tail?.connect(into);
+      v.feeds.push({ stream: c.stream, w, when, cursor: 0, into: head ?? into });
     }
     this.voices.add(v);
     this.feed(v);
     if (!offline(ctx)) this.watch();
     return v;
+  }
+  // The low-pass and high-pass filters a clip plays through (`filtering`
+  // players only): what its track and the objects above it are set to, with
+  // the offsets of the game's states and parameters and of the clip's own
+  // automation. Returns the node the clip feeds: the first filter, or `out`
+  // when it has none.
+  filter(v, c, when, skip, out) {
+    const chain = [c.track, ...ancestors(v.segment.id, this.nodes)];
+    let first = out;
+    for (const [name, type] of [...FILTERS].reverse()) {
+      const uses = chain.map((id) => filterUse(id, this.nodes, name)),
+        automation = c.sweeps?.[name];
+      if (!automation && !uses.some((u) => u.set || u.moves)) continue;
+      const node = this.ctx.createBiquadFilter();
+      node.type = type;
+      node.Q.value = Math.SQRT1_2;
+      node.connect(first);
+      first = node;
+      const f = { name, param: node.frequency, chain, automation, when, skip, moves: uses.some((u) => u.moves) };
+      v.filters.push(f);
+      this.tune(f, this.sync, v.start);
+    }
+    return first;
+  }
+  // Sets a filter's cutoff from `from` on: where it stands, and along the
+  // clip's automation and the game parameters still gliding.
+  tune(f, sync, from) {
+    const points = f.automation?.pArrayGraphPoints?.AkRTPCGraphPoint,
+      hz = (t) => {
+        const at = syncAt(sync, t);
+        let value = f.chain.reduce((sum, id) => sum + filterValue(id, this.nodes, at, this.settings, f.name), 0);
+        if (points) value += evaluate(points, t - f.when + f.skip);
+        return cutoffHz(f.name, value);
+      };
+    const ends = Object.values(sync?.glides ?? {}).map((g) => g.end);
+    if (points) ends.push(f.when - f.skip + Number(list(points).at(-1)?.From ?? 0));
+    const until = Math.max(from, ...ends),
+      steps = Math.min(SWEEPS, Math.ceil((until - from) / SWEEP));
+    f.param.cancelScheduledValues(from);
+    f.param.setValueAtTime(hz(from), from);
+    for (let k = 1; k <= steps; k++) {
+      const t = from + ((until - from) * k) / steps;
+      f.param.linearRampToValueAtTime(hz(t), t);
+    }
   }
   // Gives a voice's clips the audio nodes for the pieces decoded so far that
   // sound soon. A context that renders offline takes everything at once. A
@@ -493,6 +556,7 @@ export class Player {
           else target.set(m.gain, now, m.start, m.seconds);
         }
       }
+      for (const f of v.filters ?? []) if (f.moves) this.tune(f, next, Math.max(now, v.start));
     }
   }
   // Layer gain before the user-controlled master. Overlapping clips share

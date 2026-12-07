@@ -28,26 +28,7 @@
         <div class="brand">
           <b class="logo" aria-hidden="true">◈</b> SC MUSIC
         </div>
-        <div class="seg-group mode-switch" role="group" aria-label="View">
-          <button
-            type="button"
-            class="seg-btn"
-            id="mode-library"
-            aria-pressed="true"
-            title="Browse the music library"
-          >
-            Library
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            id="mode-live"
-            aria-pressed="false"
-            title="Play the music as the game would"
-          >
-            Music Logic
-          </button>
-        </div>
+        <div id="view-switch"></div>
         <small id="build"></small>
       </div>
       <div class="header-right">
@@ -103,7 +84,7 @@
         inert
       ></aside>
     </main>
-    <section id="live" aria-label="Music Logic" hidden></section>
+    <section id="live" aria-label="Music Logic"></section>
     <dialog id="version-manager" aria-labelledby="version-heading">
       <div class="vm-head">
         <div class="vm-title-wrap">

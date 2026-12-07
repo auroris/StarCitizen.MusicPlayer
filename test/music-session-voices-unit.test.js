@@ -73,6 +73,12 @@ test("shift moves every time onto the epoch's clock and prefixes the id with it"
     ["3:v1", 110, 110, 210, 810, 910, 1010, 0],
   );
   assert.deepEqual(r.points, [[110, 1, true], [810, 1, true], [910, 0, false]]);
+  assert.ok(!("swaps" in r), "none to move");
+  // A switch track's swaps move with it.
+  const swap = { track: "t", take: "1", at: 400, heard: 300, in: [[300, 0, true], [400, 1, false]], out: [[400, 1, true], [400, 0, true]] };
+  assert.deepEqual(shift({ ...voice(), swaps: [swap] }, epoch()).swaps, [
+    { track: "t", take: "1", at: 410, heard: 310, in: [[310, 0, true], [410, 1, false]], out: [[410, 1, true], [410, 0, true]] },
+  ]);
 });
 
 test("present shifts voices that start within the epoch as they are", () => {

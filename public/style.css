@@ -78,6 +78,7 @@ header {
 }
 
 .windows-titlebar header button,
+.windows-titlebar header .mode-switch,
 .windows-titlebar #build.version-trigger {
   app-region: no-drag;
 }
@@ -2078,13 +2079,18 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-.mode-switch .seg-btn[aria-pressed="true"] {
+.segmented.mode-switch .seg-btn:has(:checked) {
   background: var(--cyan);
   color: #051621;
 }
 
-#workspace[hidden],
-#live[hidden],
+.mode-switch .seg-btn:has(:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+
+body:has(#mode-live:checked) > #workspace,
+body:not(:has(#mode-live:checked)) > #live,
 .live [hidden] {
   display: none !important;
 }

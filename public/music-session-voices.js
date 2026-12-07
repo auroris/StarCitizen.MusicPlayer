@@ -42,7 +42,8 @@ export function clip(v, from) {
 }
 
 export function shift(v, epoch) {
-  const k = epoch.offset;
+  const k = epoch.offset,
+    move = ([t, g, j]) => [t + k, g, j];
   return {
     ...v,
     id: epoch.n + ":" + v.id,
@@ -53,6 +54,7 @@ export function shift(v, epoch) {
     stopAt: v.stopAt + k,
     endAt: v.endAt + k,
     points: v.points.map(([t, g, j]) => [t + k, g, j]),
+    ...(v.swaps && { swaps: v.swaps.map((s) => ({ ...s, at: s.at + k, heard: s.heard + k, out: s.out.map(move), in: s.in.map(move) })) }),
   };
 }
 

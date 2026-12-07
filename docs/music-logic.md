@@ -104,8 +104,11 @@ Audio decodes in five-second pieces, in the order it is needed: the next twenty 
 
 Music Logic emulates Wwise switch containers, playlists, transition rules, entry/exit cues, in-music events, and silent logic controllers with these boundaries:
 
-- **Omitted audio features:** Wwise seek actions, non-music SFX, filters, pitch/speed modulation, bus processing, and effects.
-- **Switch tracks:** Lock their take from current game inputs ~1 s before segment start and hold it for the segment's duration.
+- **Filters:** Tracks play through the low-pass and high-pass filters set on them and on the objects above them, including game-parameter curves, state offsets, and clip LPF automation. The mapping from Wwise's 0–100 filter values to cutoff frequencies is an approximation, so filtered music can sound brighter or duller than in game.
+- **Omitted audio features:** Wwise seek actions, non-music SFX, pitch/speed modulation, bus processing, and effects.
+- **Switch tracks:** Follow the game inputs until their segment is committed, shortly before it starts (the tracks' authored look-ahead time, 100 or 400 ms in the game's data). After that, a change swaps the sub-track at the first sync point the track's own rule allows, with that rule's fades, while the rest of the segment plays on.
+- **Playlists:** A playlist left and entered again continues where it was: Step groups play their next item, and avoid-repeat history and shuffle rounds carry over.
+- **Transition lead time:** A transition waits for the first sync point that leaves time for what it plays beforehand (the outgoing fade-out, the incoming pre-entry and fade-in), so an "immediate" change can land a little later than the input that caused it.
 - **Missing playlist targets:** Jumping to a playlist item absent from the catalog restarts that playlist from the top.
 - **Exhausted playlists:** When the engine has no remaining audio or scheduled events, playback stops and logs the end instead of looping an exhausted playlist.
 - **Log format version:** **Load Log** requires format v2 logs and rejects logs from older versions.

@@ -2,10 +2,15 @@
 // (small steps), every notification, voice list and snapshot along the way
 // hashed. The hashes were recorded from the engine before its pure helpers
 // moved out (music-engine-sync/-envelope/-gamesync.js); any drift in RNG
-// draws, uid order, counts, rounding or state shape changes them. "bridges"
-// and "randomMarkers" were recorded again when a change began to wait for
-// what it plays before its sync point: their immediate changes to c1 now
-// play its pre-entry first.
+// draws, uid order, counts, rounding or state shape changes them.
+// Recorded again since, each time for the scenarios a change of behaviour
+// moved and no others:
+//   - a change waits for what it plays before its sync point ("bridges",
+//     "randomMarkers": their immediate changes to c1 play its pre-entry first);
+//   - curves are applied as Wwise does, falling as rising ("bridges",
+//     "bridgeFromNothing", "glideLinear": their fade-outs and falling glides;
+//     "stops", "glideSlew": the same values to the last bit of rounding);
+//   - a sounding piece's switch track changes sub-track ("busy").
 // GOLDEN_PRINT=1 prints the current hashes.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -287,24 +292,24 @@ const scenarios = {
 };
 
 const GOLDEN = {
-  busy: "01dafa5e86d59cdd8fc14cbfb0beae08",
+  busy: "97a1d0d7500e1f1ad3d27685f639ce54",
   random: "2e81dc27088b9a5283dfcb1b7f0fc9a5",
   playlistFade: "797adc40be97fb923cc7504e444c49ed",
   earlyFade: "ab759ddc0caa03164bf64c7e134171d7",
   gridFade: "6fde0d0af52bcb58a20a87e3569a6e9e",
   noPostExit: "e1663c4d0503d2890d7544fb05d3ab56",
-  stops: "acc354e08b28118c4841a308feee293b",
+  stops: "a6ef0e56b838c9fe59841a593e893d39",
   nothing: "0506d7c31ae260c537b49039ca187828",
-  bridges: "0052d19660d1b153d0de45ce54ff748c",
-  bridgeFromNothing: "78e2435146028a52a734d6f6d3bc34a8",
+  bridges: "82429a6a179c552c003bd75ff73ed76a",
+  bridgeFromNothing: "15790cd9af4d0898fd2769b60f2d59fa",
   syncTypes: "4f1c215acdca33f66b6268c9bd37438e",
   userMarkerFallback: "d289e18d3af4a69b0930ac67378ff7b6",
   sameTime: "d80bdd037772c80652abc0bda63d1081",
   lastExit: "e6b5569d39e92a6299703c9fc1f44006",
   randomMarkers: "01e307c3daffe17cff9152973912872e",
   stingers: "b4e56238cd30bcf2bc89c66ded7ae655",
-  glideLinear: "f9b0a17ef6af97b95f2ed2fda4b67d42",
-  glideSlew: "b398c00b4078eed1393c9840efea3dfd",
+  glideLinear: "2583f3e3b785a60467a79286b8f17037",
+  glideSlew: "81eb186cdfc8678f99584edf92e2256e",
   glideFilter: "1072f5a9a16dfb45bd2bf5609223c2ca",
   glideAction: "3807510e8b3efcbb00a5139a96d9e314",
 };

@@ -29,10 +29,16 @@
 //   source's fade-out, the new piece's pre-entry and fade-in) needs that
 //   much time ahead of it: the change is made at the first sync point of
 //   its rule that leaves it ("Immediate": that much later than now).
-//   LEAD = 48000 (1 s): a voice with audio is committed LEAD before its start
-//   (takes frozen; from then it is not dropped by a change); a pending
-//   transition with audio commits LEAD before its first new sound
-//   (commitAt); silent ones commit at their start.
+//   A voice with audio is committed its look-ahead before its start (takes
+//   frozen; from then it is not dropped by a change): the longest look-ahead
+//   time authored on its segment's tracks (iLookAheadTime; 100 or 400 ms in
+//   the game's data, never less than MARGIN), or LEAD = 48000 (1 s) where
+//   the catalog has none. A pending transition with audio commits the
+//   longest look-ahead of its new pieces before its first new sound
+//   (commitAt); silent ones commit at their start. Until then a change of
+//   mind is still heard: the transition is given up or made anew. (A host
+//   decodes audio further ahead than that: the schedule lists a voice long
+//   before it is committed.)
 //
 // ── Driving it ────────────────────────────────────────────────────────────
 //   advance(to)      processes every internal event (delayed actions, event
@@ -133,6 +139,13 @@
 //     a stinger's: when triggered). planned: part of a pending transition
 //     (may still be cancelled or moved). Only committed voices may sound; a
 //     queued piece a pending transition replaces is never committed.
+//     swaps (only on a voice that has any): a switch track changing its
+//     sub-track while the piece sounds, [{ track, take, at, heard, out, in }]
+//     in time order: at `at` (the first point the track's own rule allows,
+//     with the time its fades need before it) the track plays sub-track
+//     `take`, at the piece's position; the one before fades by `out`, the
+//     new one by `in` (gain breakpoints as points), `heard` is where the
+//     first of that starts. Until then a newer value takes its place.
 //     Ids are stable across advance, snapshot and restore. start, offset
 //     and takes may change until committed; points and stopAt until stopAt.
 //     A voice leaves the list when dropped or after its stopAt (a current
@@ -146,6 +159,8 @@
 //   laneStarted {lane, root}    laneStopped {lane, root, reason: "stop", until}
 //     until: when the last of its voices fades out (= at without a fade)
 //   laneIdle {lane, root}       nothingToPlay {lane, root, target}
+//   trackSwitched {lane, root, voice, track, take, switchAt}   a swap placed
+//     on a sounding piece's switch track (see voices(): swaps)
 //   pieceEntered {lane, root, voice, segment, voiceKind, role, target, steps,
 //     entryAt, transition, playlist}
 //   transitionPlanned {lane, root, from, target, sync, boundary, cue,
@@ -162,10 +177,10 @@
 //   stingerScheduled {lane, root, voice, trigger, segment, host}
 //   count {what, total}   the session's `stats` counters, also in stats()
 import { SWITCH, applyEffects, eventEffects, groupsOf, resolve } from "./music-logic.js";
-import { NONE, followSwitches, groupValue, syncAt } from "./wwise.js";
+import { NONE, followSwitches, groupValue, shape, switchTake, syncAt } from "./wwise.js";
 import { Catalog, MUSIC, PLAIN, PLAYLIST, RATE, destinationRule, fade, fromMs, keyed, sourceRule } from "./music-engine-catalog.js";
 import { entryPoint, syncPoint } from "./music-engine-sync.js";
-import { cut, fadeIn, tailFade } from "./music-engine-envelope.js";
+import { cut, fadeIn, fadePoints, tailFade } from "./music-engine-envelope.js";
 import { cloneSync, glide, glideSteps, nextSync, planChanges, sameEntries, stepGlides, syncChanged } from "./music-engine-gamesync.js";
 
 export {
@@ -374,6 +389,7 @@ export class MusicEngine {
         sync: copy(v.sync),
         planned: !!v.planned,
         committed: v.committed,
+        ...(v.swaps && { swaps: copy(v.swaps) }),
       });
     }
     return out;
@@ -634,7 +650,48 @@ export class MusicEngine {
     else delete lane.args;
     return again;
   }
-  // Switch tracks follow the game sync until their piece is committed.
+  // A committed piece's switch tracks change sub-track part-way, by their
+  // own rule (TransParams): a swap is placed for each whose switch no longer
+  // names what it plays (or will, by a swap already heard).
+  swapTakes(v, sync) {
+    const now = this.state.time,
+      before = v.swaps ?? [];
+    let swaps = before;
+    for (const track of this.catalog.segments.get(v.segment)?.tracks ?? []) {
+      const node = this.nodes[track.id],
+        wanted = switchTake(node, sync, this.settings);
+      if (wanted === undefined) continue;
+      const mine = swaps.filter((s) => s.track === track.id),
+        waiting = mine.find((s) => s.heard > now);
+      if (waiting?.take === wanted) continue;
+      if (waiting) swaps = swaps.filter((s) => s !== waiting);
+      const last = mine.findLast((s) => s !== waiting);
+      if ((last ? last.take : (v.takes?.[track.id] ?? track.clips[0]?.trackID)) === wanted) continue;
+      const swap = this.swap(v, track.id, wanted, node.TransParams, last ? last.in.at(-1)[0] : now);
+      if (swap) swaps = [...swaps, swap].sort((a, b) => a.at - b.at);
+    }
+    if (swaps === before) return;
+    if (swaps.length) v.swaps = swaps;
+    else delete v.swaps;
+  }
+  swap(v, track, take, params, after) {
+    const a = fade(params?.srcFadeParams),
+      b = fade(params?.destFadeParams),
+      sync = params?.eSyncType?.label ?? "Immediate",
+      way = { sync: SYNCS.has(sync) ? sync : "Immediate", filter: +params?.uCueFilterHash ? String(params.uCueFilterHash) : null };
+    const lead = Math.max(0, a.time > 0 ? a.time - a.offset : 0, b.time > 0 ? -b.offset : 0),
+      point = syncPoint(this.catalog, way, Math.max(this.state.time, after) + MARGIN + lead, [v]);
+    if (point.fallback || point.at >= v.stopAt) return null;
+    const B = point.at,
+      out = [],
+      into = [];
+    fadePoints(out, a.time > 0 ? B + a.offset - a.time : B, a.time, 1, 0, a.curve, shape);
+    fadePoints(into, b.time > 0 ? B + b.offset : B, b.time, 0, 1, b.curve, shape);
+    this.notify("trackSwitched", { lane: v.lane, root: v.root, voice: v.id, track, take, switchAt: B });
+    return { track, take, at: B, heard: Math.min(out[0][0], into[0][0]), out, in: into };
+  }
+  // Switch tracks follow the game sync until their piece is committed; from
+  // then they change by swaps.
   refreshTakes() {
     const sync = this.syncNow(),
       move = (id, takes) => {
@@ -646,6 +703,7 @@ export class MusicEngine {
       for (const id of lane.items) {
         const v = this.voice(id);
         if (!v.committed) v.takes = move(v.segment, v.takes);
+        else if (v.takes && v.stopAt > this.state.time) this.swapTakes(v, sync);
       }
       const p = lane.pending;
       if (p) {
@@ -931,8 +989,7 @@ export class MusicEngine {
     };
   }
   commitAt(p) {
-    const silent = p.items.every((id) => this.voice(id).silent);
-    return p.startAt - (silent ? 0 : LEAD);
+    return p.startAt - Math.max(0, ...p.items.map((id) => this.lead(this.voice(id))));
   }
   // The first point at or after `earliest` where the rule lets the music
   // leave: searched in the current piece, then in the one queued after it
@@ -1104,12 +1161,15 @@ export class MusicEngine {
     if (v.id !== lane.next || v.fresh) return false;
     return !!p && v.id !== p.boundary.item;
   }
+  // How long before its start a voice is committed.
   lead(v) {
-    return v.silent ? 0 : LEAD;
+    if (v.silent) return 0;
+    const authored = this.catalog.segment(v.segment).lookAhead;
+    return authored == null ? LEAD : Math.max(authored, MARGIN);
   }
   playlistFadeAt(v) {
     const a = v.playlistFade;
-    return Math.min(v.entryAt + a.offset - a.time, v.start) - LEAD;
+    return Math.min(v.entryAt + a.offset - a.time, v.start) - this.lead(v);
   }
   prunable(lane, v) {
     if (v.id === lane.next) return false;

@@ -69,14 +69,16 @@ export class FakePlayer {
   primed(prepared) {
     return !this.unprimed.has(prepared.segment.id);
   }
-  schedule(prepared, start, offset) {
+  schedule(prepared, start, offset, fade, mix, tracks) {
     if (prepared.segment.unplayable) throw Error("no nodes");
     const voice = {
       id: prepared.segment.id,
       takes: prepared.takes,
       start,
       offset,
+      ...(tracks && { tracks }),
       master: { gain: new Param() },
+      volume: { gain: new Param() },
       layers: new Map(),
       faders: new Map(),
     };
@@ -113,6 +115,9 @@ export class FakeOfflineContext {
   }
   createGain() {
     return new Node();
+  }
+  createBiquadFilter() {
+    return Object.assign(new Node(), { frequency: new Param(), Q: new Param() });
   }
   createBufferSource() {
     const source = new Node();

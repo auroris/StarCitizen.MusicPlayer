@@ -6,6 +6,7 @@ import {
   renderSpan,
   renderSteps,
   trimSilence,
+  voiceParts,
   voiceSync,
 } from "../public/music-host-policy.js";
 
@@ -68,6 +69,34 @@ test("voiceSync starts a voice under its own sync once past its entry, with the 
   assert.deepEqual(voiceSync({ sync: own, start: 10, entryAt: 10 }, running), { ...own, glides: running.glides });
   assert.equal(voiceSync({ sync: own, start: 5, entryAt: 10 }, running), running, "before its entry");
   assert.equal(voiceSync({ sync: null, start: 10, entryAt: 0 }, running), running, "no sync of its own");
+});
+
+test("voiceParts plays switch tracks apart, one part per sub-track in turn", () => {
+  const v = { start: 1000, offset: 200, stopAt: 9000, takes: { t1: "0", t2: "1" } };
+  assert.deepEqual(voiceParts(v), [{ key: "", takes: v.takes, tracks: null, start: 1000, offset: 200, gain: null, until: Infinity }]);
+  assert.deepEqual(voiceParts({ start: 0, offset: 0, stopAt: 10, takes: null })[0].takes, {});
+  const [rest, only] = voiceParts(v, ["t2"]);
+  assert.deepEqual(rest.tracks, { except: ["t2"] });
+  assert.deepEqual([only.key, only.tracks, only.take, only.start, only.offset, only.gain], ["t2", { only: ["t2"] }, "1", 1000, 200, null]);
+  // Two swaps: 1 → 0 at 4000 (fading in from 3000, the old one cut), 0 → 1 at 7000.
+  const swap = (take, at, lead) => ({
+    track: "t2", take, at, heard: at - lead,
+    in: [[at - lead, 0, true], [at, 1, false]],
+    out: [[at, 1, true], [at, 0, true]],
+  });
+  const parts = voiceParts({ ...v, swaps: [swap("0", 4000, 1000), swap("1", 7000, 500)] }, ["t2"]).slice(1);
+  assert.deepEqual(parts.map((p) => [p.key, p.take, p.start, p.offset, p.until]), [
+    ["t2", "1", 1000, 200, 4000],
+    ["t2@4000", "0", 3000, 2200, 7000],
+    ["t2@7000", "1", 6500, 5700, Infinity],
+  ]);
+  assert.deepEqual(parts[0].gain, [[4000, 1, true], [4000, 0, true]], "the first is only cut");
+  assert.deepEqual(parts[1].gain, [[3000, 0, true], [4000, 1, false], [7000, 1, true], [7000, 0, true]], "faded in, then cut");
+  assert.deepEqual(parts[2].gain, [[6500, 0, true], [7000, 1, false]]);
+  assert.deepEqual(parts[1].takes, { t1: "0", t2: "0" });
+  // A voice joined part-way (an epoch from 5000 on) leaves out what was over by then.
+  const late = voiceParts({ ...v, start: 5000, offset: 4200, swaps: [swap("0", 4000, 1000), swap("1", 7000, 500)] }, ["t2"]).slice(1);
+  assert.deepEqual(late.map((p) => [p.key, p.start, p.offset]), [["t2@4000", 5000, 4200], ["t2@7000", 6500, 5700]]);
 });
 
 test("trimSilence cuts digital silence shared by both channels at the edges", () => {

@@ -12,7 +12,7 @@ import {
   fakeAudio,
 } from "./helpers/music-host-fakes.js";
 
-const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ": " + a + " vs " + b);
+const near = (a, b, msg, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, msg + ": " + a + " vs " + b);
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const MB = 1024 * 1024;
 
@@ -114,6 +114,62 @@ test("held, planned, uncommitted and silent voices are not created", async () =>
   voices[2] = rec({ id: "u" });
   sync(voices, 0.6);
   assert.equal(player.voices.length, 1, "created once committed");
+});
+
+// b1's one track plays sub-track 0 or 1 by switch S.
+const switching = (w) => {
+  w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
+  const track = w.segments.get("b1").tracks[0];
+  track.clips.push({ ...track.clips[0], trackID: "1" });
+};
+const swapTo = (take, at, lead = 1) => ({
+  track: "tb1", take, at: S(at), heard: S(at - lead),
+  in: [[S(at - lead), 0, true], [S(at), 1, false]],
+  out: [[S(at), 1, true], [S(at), 0, true]],
+});
+
+test("a switch track plays as a voice of its own, and its sub-track changes while the piece goes on", async () => {
+  const { host, player, sync } = await setup({ tweak: switching });
+  const v = rec({ segment: "b1", takes: { tb1: "0" }, stopAt: S(8), endAt: S(8), exitAt: S(8) });
+  sync([v], 0);
+  assert.deepEqual(player.voices.map((x) => [x.tracks, x.takes, x.start]), [
+    [{ except: ["tb1"] }, { tb1: "0" }, 0],
+    [{ only: ["tb1"] }, { tb1: "0" }, 0],
+  ]);
+  assert.deepEqual(player.voices[1].volume.gain.events, [], "its sub-track at full level");
+  // The switch moves: sub-track 1 fades in over the second before 3 s, where 0 is cut.
+  const swapped = { ...v, swaps: [swapTo("1", 3)] };
+  sync([swapped], 1.6);
+  assert.equal(player.voices.length, 3);
+  const [, old, fresh] = player.voices;
+  assert.deepEqual([fresh.tracks, fresh.takes], [{ only: ["tb1"] }, { tb1: "1" }]);
+  near(fresh.start, 2, "where its fade-in starts");
+  near(fresh.offset, 2, "at the piece's position");
+  assert.deepEqual(fresh.volume.gain.events, [["set", 0, 2], ["ramp", 1, 3]]);
+  assert.deepEqual(old.volume.gain.events, [["set", 0, 3]], "cut where the new one is in");
+  assert.deepEqual(fresh.master.gain.events, [["set", 1, 2]], "under the piece's own envelope");
+  // The piece fades out: every part of it does.
+  const fading = { ...swapped, points: [[0, 1, true], [S(4), 1, true], [S(5), 0, false]], stopAt: S(5) };
+  sync([fading], 3.5);
+  for (const voice of player.voices) assert.deepEqual(voice.master.gain.events.slice(-3), [["set", 1, 4], ["ramp", 0, 5], ["set", 0, 5]]);
+  // A swap taken back before it is heard takes its part with it.
+  const more = { ...fading, swaps: [...fading.swaps, swapTo("0", 4.8, 0.5)] };
+  sync([more], 3.7);
+  assert.equal(player.voices.length, 4);
+  sync([fading], 3.8);
+  assert.deepEqual(player.ended, [player.voices[3]]);
+  assert.deepEqual(fresh.volume.gain.events.slice(-1), [["set", 1, 3.8]], "and the one before plays on");
+  assert.deepEqual(host.layers("v1"), { total: 0, audible: 0 });
+  sync([], 3.9);
+  assert.equal(player.ended.length, 4, "all of it ends with the voice");
+});
+
+test("a switch track on a sub-track without audio plays nothing for it", async () => {
+  const { player, sync } = await setup({ tweak: switching });
+  sync([rec({ segment: "b1", takes: { tb1: "-1" }, stopAt: S(8), endAt: S(8) })], 0);
+  await tick();
+  sync([rec({ segment: "b1", takes: { tb1: "-1" }, stopAt: S(8), endAt: S(8) })], 0.1);
+  assert.deepEqual(player.voices.map((x) => x.tracks), [{ except: ["tb1"] }]);
 });
 
 test("envelope and stop changes reach a sounding voice; removed and finished voices are ended", async () => {
@@ -520,6 +576,63 @@ test("render places voices at their times with their envelopes, cuts and game sy
   near(fader.at(6.9), 1, "before the change");
   near(fader.at(7), amplitude(-12), "after the change");
   assert.equal(host.busy, null);
+});
+
+test("render plays a switch track's sub-tracks in turn", async () => {
+  const { host, player } = await setup({ tweak: switching });
+  player.audio = fakeAudio();
+  const { made, Recorder } = renderer();
+  const v = rec({ segment: "b1", takes: { tb1: "0" }, stopAt: S(8), endAt: S(8), swaps: [swapTo("1", 3)] });
+  await host.render({ voices: [v], Context: FakeOfflineContext, Renderer: Recorder });
+  const voices = [...made[0].voices];
+  assert.equal(voices.length, 3);
+  const [rest, old, fresh] = voices;
+  assert.equal(rest.sources.length + rest.feeds.length, 0, "b1 has no other track");
+  near(fresh.start, 2, "the new sub-track from its fade-in");
+  near(fresh.offset, 2, "at the piece's position");
+  assert.deepEqual(old.volume.gain.events.slice(-1), [["set", 0, 3]], "cut where the new one is in");
+  assert.deepEqual(fresh.volume.gain.events.slice(-2), [["set", 0, 2], ["ramp", 1, 3]]);
+});
+
+test("a filtering player plays tracks through the game's low-pass and high-pass filters", async () => {
+  const prop = (label, pValue) => ({ pID: { label }, pValue: String(pValue) });
+  const filtered = (w) => {
+    // b1's track: LPF 50 of its own, opened by 30 while P is at 1; the
+    // segment adds HPF 20; its clip sweeps the LPF from 20 more to none over 4 s.
+    w.nodes.tb1 = {
+      pProps: { AkPropBundle: [prop("Volume", -3), prop("LPF", 50)] },
+      pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "1", To: "-30", Interp: { label: "Constant" } }] } } },
+      pItems: { AkClipAutomation: { uClipIndex: "0", eAutoType: { label: "LPF" }, pArrayGraphPoints: { AkRTPCGraphPoint: [{ From: "0", To: "20", Interp: { label: "Linear" } }, { From: "4", To: "0", Interp: { label: "Constant" } }] } } },
+    };
+    w.nodes.b1.pProps = { AkPropBundle: [prop("HPF", 20)] };
+  };
+  const v = rec({ segment: "b1", takes: {}, stopAt: S(8), endAt: S(8), sync: { groups: {}, parameters: {} } });
+  const render = async (filtering, syncChanges = []) => {
+    const { host, player } = await setup({ tweak: filtered });
+    player.audio = fakeAudio();
+    player.filtering = filtering;
+    const { made, Recorder } = renderer();
+    await host.render({ voices: [v, rec({ id: "plain", start: S(1), origin: S(1) })], syncChanges, initialSync: {}, Context: FakeOfflineContext, Renderer: Recorder });
+    return [...made[0].voices];
+  };
+  const [off] = await render(false);
+  assert.deepEqual(off.filters, [], "only where it is asked for");
+  const [on, plain] = await render(true);
+  assert.deepEqual(plain.filters, [], "a1 has no filter set");
+  const [high, low] = on.filters;
+  assert.deepEqual([high.name, low.name], ["HPF", "LPF"]);
+  assert.deepEqual(high.param.events, [["set", 80, 0]], "HPF 20, where it stays");
+  const at = (t) => low.param.events.find((e) => Math.abs(e[2] - t) < 1e-9)?.[1];
+  near(at(0), 1000, "LPF 50 and the clip's 20");
+  near(at(2), 1500, "half-way through its sweep: 60");
+  near(at(4), 2300, "the sweep over: 50");
+  assert.ok(low.param.events.at(-1)[2] <= 4 + 1e-9, "and it rests there");
+  // The game parameter moves at 2 s: the cutoff follows from then.
+  const [moved] = await render(true, [{ at: S(2), sync: { groups: {}, parameters: { P: 1 } } }]);
+  const lpf = moved.filters[1].param.events;
+  near(lpf.find((e) => Math.abs(e[2] - 1.9) < 1e-9)[1], 1469.9, "before it, as it was: 60.5", 0.1);
+  near(lpf.find((e) => e[0] === "set" && Math.abs(e[2] - 2) < 1e-9)[1], 5600, "60 less the parameter's 30");
+  near(lpf.at(-1)[1], 8000, "and 20 once the sweep is over");
 });
 
 test("render cuts a voice that stops before its end", async () => {

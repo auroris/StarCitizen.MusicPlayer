@@ -52,7 +52,7 @@ test("fadePoints: 16 sorted linear pieces between the two gains, along every cur
       assert.deepEqual(points[0], [1000, from, true]);
       const [t, g, jump] = points.at(-1);
       assert.deepEqual([t, jump], [5800, false], curve);
-      assert.ok(Math.abs(g - to) < 1e-12, curve + ": arrives (to rounding)");
+      assert.equal(g, to, curve + ": arrives exactly");
       assert.ok(sorted(points) && inRange(points), curve);
       const gains = points.map(([, g]) => g);
       assert.ok(gains.every((g, i) => i === 0 || (to > from ? g >= gains[i - 1] : g <= gains[i - 1])), curve + ": monotonic");

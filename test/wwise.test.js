@@ -1,4 +1,4 @@
-import { withParameterGlides } from "../public/wwise.js";
+import { cutoffHz, filterUse, filterValue, withParameterGlides } from "../public/wwise.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Player } from "../public/engine.js";
@@ -236,6 +236,46 @@ test("a state change waits for the group's sync point and uses its transition ti
   );
   assert.equal(nudged.wait, "Immediate");
   assert.equal(nudged.seconds, 0.05);
+});
+
+test("a filter value adds what an object is set to, its states and its parameter curves", () => {
+  const prop = (label, pValue) => ({ pID: { label }, pValue: String(pValue) });
+  const filtered = {
+    t: {
+      pProps: [{ AkPropBundle: [prop("Volume", -6), prop("LPF", 40)] }, { AkPropBundle: prop("HPF", null) }],
+      pStateChunks: { AkStateGroupChunk: { ulStateGroupID: "G", pStates: { AkState: { ulStateID: "muffled", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: [prop("Volume", -3), prop("LPF", 14)] } } } } } },
+      pRTPCMgr: { RTPC: [
+        { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "10", To: "20", Interp: { label: "Constant" } }] } },
+        { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "-1", Interp: { label: "Constant" } }] } },
+      ] },
+    },
+    plain: { pProps: { AkPropBundle: prop("Volume", -6) } },
+  };
+  const value = (sync, name = "LPF", id = "t") => filterValue(id, filtered, sync, {}, name);
+  assert.equal(value({}), 40);
+  assert.equal(value({ groups: { G: "muffled" }, parameters: { P: 5 } }), 40 + 14 + 10);
+  assert.equal(value({ groups: { G: "other" } }), 40);
+  assert.equal(value({}, "HPF"), 0, "a ranged property without a value is none");
+  assert.equal(value({}, "LPF", "plain"), 0);
+  assert.equal(value({}, "LPF", "missing"), 0);
+  assert.deepEqual(filterUse("t", filtered, "LPF"), { set: true, moves: true });
+  assert.deepEqual(filterUse("t", filtered, "HPF"), { set: false, moves: false });
+  assert.deepEqual(filterUse("plain", filtered, "LPF"), { set: false, moves: false });
+});
+
+test("filter values map onto cutoff frequencies: lower for a low-pass, higher for a high-pass", () => {
+  assert.equal(cutoffHz("LPF", 0), 20000);
+  assert.equal(cutoffHz("LPF", -30), 20000, "less than none is none");
+  assert.equal(cutoffHz("LPF", 50), 2300);
+  assert.equal(cutoffHz("LPF", 250), 100);
+  assert.ok(Math.abs(cutoffHz("LPF", 55) - Math.sqrt(2300 * 1500)) < 1e-9, "between points, geometrically");
+  assert.equal(cutoffHz("HPF", 0), 10);
+  assert.equal(cutoffHz("HPF", 20), 80);
+  assert.equal(cutoffHz("HPF", 100), 14000);
+  for (let x = 1; x <= 100; x++) {
+    assert.ok(cutoffHz("LPF", x) < cutoffHz("LPF", x - 1), "LPF " + x);
+    assert.ok(cutoffHz("HPF", x) > cutoffHz("HPF", x - 1), "HPF " + x);
+  }
 });
 
 test("bars and grid lines are counted from the entry cue in the inherited tempo", () => {

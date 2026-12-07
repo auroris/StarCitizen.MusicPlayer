@@ -42,6 +42,7 @@ import { MusicHost } from "./music-host.js";
 import { MusicSession } from "./music-session.js";
 import { createLiveView } from "./live-view.js";
 import { createCueLookup, createLiveController } from "./live-controller.js";
+import { segmented } from "./ui/choices.js";
 import { $, el, status, typingTarget } from "./ui.js";
 
 const { openDownload } = createDownloads(exportDialogElements());
@@ -590,7 +591,6 @@ function setupSidebar() {
 }
 
 function showEmptyDesktop(message) {
-  $("#mode-live").disabled = true;
   const wrap = el("div", "", "empty-state");
   wrap.append(
     el("h2", "No music library loaded"),
@@ -606,7 +606,7 @@ function showEmptyDesktop(message) {
 // Music Logic: the session plays through a host on a player of its own, so
 // neither mode can disturb the other's voices; switching modes stops the one
 // left.
-function setupLive(catalog, gameVersion) {
+function setupLive(catalog, gameVersion, viewSwitch) {
   const refresh = () => {
     if (!live?.view || !liveMode) return;
     live.session.tick();
@@ -626,10 +626,7 @@ function setupLive(catalog, gameVersion) {
       liveMode = on;
     },
     showMode: (on) => {
-      $("#mode-library").setAttribute("aria-pressed", String(!on));
-      $("#mode-live").setAttribute("aria-pressed", String(on));
-      $("#workspace").hidden = on;
-      $("#live").hidden = !on;
+      viewSwitch.set(on ? "live" : "library");
       // Back in the Library, the selection's opening is decoded again.
       if (!on && audioAvailable) playback.cue();
     },
@@ -661,6 +658,8 @@ function setupLive(catalog, gameVersion) {
     // On the Library player's store: one place holds the decoded audio.
     const livePlayer = new Player(media, nodes, player.audio);
     livePlayer.settings = player.settings;
+    // Music Logic plays the game's low-pass and high-pass filters.
+    livePlayer.filtering = true;
     const onError = (e) => console.error(e);
     const host = new MusicHost({
       player: livePlayer,
@@ -746,8 +745,6 @@ function setupLive(catalog, gameVersion) {
     $("#live").replaceChildren(view.element);
     restore(session);
   }
-  $("#mode-library").onclick = () => setMode(false);
-  $("#mode-live").onclick = () => setMode(true);
   // Inspection handle for the desktop checks; read-only use.
   window.scMusic = {
     get session() {
@@ -764,7 +761,7 @@ function setupLive(catalog, gameVersion) {
     },
   };
   mount();
-  return refresh;
+  return { refresh, setMode };
 }
 
 function setupShortcuts(toggleSidebar) {
@@ -801,6 +798,18 @@ function setupShortcuts(toggleSidebar) {
 }
 
 async function init() {
+  const viewSwitch = segmented("View", [
+    ["library", "Library", "Browse the music library"],
+    ["live", "Music Logic", "Play the music as the game would"],
+  ], value => controller.setMode(value === "live"));
+  viewSwitch.classList.add("mode-switch");
+  const [libraryInput, liveInput] = viewSwitch.querySelectorAll("input");
+  libraryInput.id = "mode-library";
+  liveInput.id = "mode-live";
+  liveInput.disabled = true;
+  viewSwitch.set("library");
+  $("#view-switch").replaceWith(viewSwitch);
+
   loadPanePrefs();
   const toggleSidebar = setupSidebar();
   setupShortcuts(toggleSidebar);
@@ -862,8 +871,8 @@ async function init() {
       browse();
     });
   }
-  $("#mode-live").disabled = !audioAvailable;
-  const refreshLive = audioAvailable ? setupLive([channel, build].join("/"), gameVersion) : null;
+  const controller = audioAvailable ? setupLive([channel, build].join("/"), gameVersion, viewSwitch) : null;
+  liveInput.disabled = !controller;
   $("#region").add(new Option("All locations", ""));
   const locations = new Set(cues.flatMap(q => [...q.locations]));
   for (const r of [...locations].sort())
@@ -880,7 +889,7 @@ async function init() {
         routes: document.documentElement.hasAttribute("data-static-build")
           ? (await import("/song-routes.js")).default : [],
         select(cue, variation) {
-          if (liveMode) $("#mode-library").click();
+          if (liveMode) controller.setMode(false);
           choose(cue, variation, { recordHistory: false, autoPlay: false });
         },
         reveal() {
@@ -900,7 +909,7 @@ async function init() {
   setInterval(() => {
     try {
       if (liveMode) {
-        if (live?.session?.sounding) refreshLive();
+        if (live?.session?.sounding) controller.refresh();
         return;
       }
       const gliding = Boolean(player.sync?.glides);

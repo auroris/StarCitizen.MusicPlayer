@@ -33,8 +33,9 @@ export function valueBefore(points, t) {
 export function fadePoints(points, start, duration, from, to, curve, shape) {
   points.push([start, from, true]);
   if (!(duration > 0)) return void points.push([start, to, true]);
+  // The last point is the gain asked for itself: a fade-out ends in silence.
   for (let k = 1; k <= 16; k++)
-    points.push([start + Math.round((duration * k) / 16), from + (to - from) * shape(curve, k / 16), false]);
+    points.push([start + Math.round((duration * k) / 16), k === 16 ? to : from + (to - from) * shape(curve, k / 16), false]);
 }
 
 // The points before `t`.

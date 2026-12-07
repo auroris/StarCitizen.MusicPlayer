@@ -108,6 +108,49 @@ function stateDb(state) {
     if (GAIN.includes(prop.pID?.label)) db += Number(prop.pValue) || 0;
   return db;
 }
+// A filter property of one object, "LPF" or "HPF" (0 to 100, and offsets to
+// it), as the game has it now: what it is set to, the offsets of the states
+// it is in and its game-parameter curves.
+export function filterValue(id, nodes, sync, settings, name) {
+  const node = nodes[id],
+    named = (bundles) => list(bundles).flatMap((b) => list(b.AkPropBundle)).filter((p) => p.pID?.label === name);
+  let value = 0;
+  for (const p of named(node?.pProps)) value += Number(p.pValue) || 0;
+  for (const chunk of stateChunks(node)) {
+    const current = sync?.groups?.[chunk.ulStateGroupID] ?? NONE;
+    for (const state of list(chunk.pStates?.AkState))
+      if (state.ulStateID === current) for (const p of named(state[BUNDLE]?.pProps)) value += Number(p.pValue) || 0;
+  }
+  for (const c of filterCurves(node, name)) value += evaluate(c.pRTPCMgr?.AkRTPCGraphPoint, parameterValue(c.RTPCID, sync, settings));
+  return value;
+}
+const filterCurves = (node, name) =>
+  list(node?.pRTPCMgr)
+    .flatMap((block) => list(block.RTPC))
+    .filter((c) => c.rtpcType?.label === "GameParameter" && c.ParamID?.label === name);
+// What of that an object has at all: { set, moves } (moves: with the game sync).
+export function filterUse(id, nodes, name) {
+  const node = nodes[id],
+    has = (bundles) => list(bundles).flatMap((b) => list(b.AkPropBundle)).some((p) => p.pID?.label === name && Number(p.pValue));
+  const moves =
+    filterCurves(node, name).length > 0 ||
+    stateChunks(node).some((chunk) => list(chunk.pStates?.AkState).some((state) => has(state[BUNDLE]?.pProps)));
+  return { set: has(node?.pProps), moves };
+}
+// The cutoff frequency (Hz) of a Wwise low-pass or high-pass filter value.
+// Wwise maps its 0 to 100 scale onto frequency by a curve of its own; these
+// points approximate it (they are not from Audiokinetic's table, which could
+// not be consulted) and are joined geometrically. 0 or less filters nothing.
+const CUTOFF = {
+  LPF: [20000, 12000, 8000, 5600, 3600, 2300, 1500, 1000, 640, 400, 100],
+  HPF: [10, 40, 80, 150, 250, 450, 900, 1800, 3550, 7100, 14000],
+};
+export function cutoffHz(name, value) {
+  const table = CUTOFF[name],
+    x = Math.min(100, Math.max(0, Number(value) || 0)) / 10,
+    i = Math.min(9, Math.floor(x));
+  return table[i] * (table[i + 1] / table[i]) ** (x - i);
+}
 export function parameterValue(id, sync, settings) {
   const value = sync?.parameters?.[id];
   if (value != null) return value;

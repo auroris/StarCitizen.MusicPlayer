@@ -126,12 +126,19 @@ export class Catalog {
         marks: c.custom.map((m) => ({ name: m.name, at: fromMs(m.atMs) })),
         events: eventCues(s).map((q) => ({ at: fromMs(q.atMs), event: q.eventId })),
         silent: silentTracks(s?.tracks ?? [], this.media),
+        lookAhead: this.lookAhead(s),
       });
     }
     return memo.get(id);
   }
   silent(id) {
     return this.segment(id).silent;
+  }
+  // The longest look-ahead time authored on a segment's tracks
+  // (iLookAheadTime, on the track's object), in samples; null where none is.
+  lookAhead(segment) {
+    const times = (segment?.tracks ?? []).map((t) => this.nodes[t.id]?.iLookAheadTime).filter((ms) => ms != null && Number(ms) >= 0);
+    return times.length ? fromMs(Math.max(...times.map(Number))) : null;
   }
   // The values of a game parameter at which a switch group it drives changes.
   thresholds(parameter) {
