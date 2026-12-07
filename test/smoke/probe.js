@@ -36,6 +36,7 @@ export function probe() {
     "choose", "pick", "choice", "arm", "latest", "lastPlan", "planOf", "branch", "derive", "setCondition", "setParameter", "edit",
     "change", "timing", "apply", "settle", "advanceTo", "reach", "position", "seek", "seekLog", "saveLog", "loadLog", "render",
     "point", "playPause", "pause", "stop", "reset", "feedHost", "prewarm", "lookahead", "parameterList",
+    "holdPick", "fire", "keepEntry", "undo", "redo", "audition", "libraryPiece",
   ];
   const RECORD = ["feed", "label", "shortlist", "alternatives", "points"];
   const TIMELINE = ["command", "preview", "advance", "seek"];
@@ -135,6 +136,11 @@ export function probe() {
   S.cur = () => S.snap().entries.find((e) => e.state === "current") ?? null;
   S.s = s;
   S.proto = proto;
+  // The pick the session is holding back, if any: { at, heard }.
+  S.heldPick = () => {
+    const h = s.schedule?.held;
+    return h?.kind === "pick" ? h : null;
+  };
 
   // ── Looking at the page ──
   const live = () => document.querySelector("#live");

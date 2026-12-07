@@ -83,6 +83,13 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
   // ── Set up and begin ───────────────────────────────────────────────────
   await report.step("Set up and begin", async () => {
     await page.click(() => document.querySelector("#mode-live"));
+    // The profile copy may carry a session kept from the user's last visit.
+    const kept = await snap();
+    if (kept.phase !== "setup") {
+      ok("A session kept from before is restored paused, with its log", kept.phase === "paused" && kept.entries.length > 0, kept.entries.length + " entries");
+      await page.click(() => __smoke.button("Reset"));
+      await page.until(() => __smoke.s.phase === "setup", { what: "reset of the restored session" });
+    }
     const s0 = await snap();
     ok("Music Logic opens in set-up", s0.phase === "setup" && (await look(() => !!__smoke.button("Begin"))));
     // The docs' example: TSG in Nyx, where the catalog has it.
@@ -191,17 +198,11 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     ok("Play after Stop starts again", true);
   });
 
-  // ── The row: Continue, Finish, Hold ────────────────────────────────────
-  await report.step("Continue, Finish and Hold", async () => {
+  // ── The row: Continue and Finish ───────────────────────────────────────
+  await report.step("Continue and Finish", async () => {
     const quick = () => look(() => [...__smoke.row().querySelectorAll(".live-quick button")].map((b) => ({ text: b.textContent, pressed: b.getAttribute("aria-pressed") })));
     const q = await quick();
     ok("The row offers Continue, preselected", /^1?Continue/.test(q[0]?.text ?? "") && q[0].pressed === "true", q.map((x) => x.text).join(", "));
-    await page.click(() => __smoke.button("Hold"));
-    await wait(300);
-    const held = await look(() => ({ mode: __smoke.snap().decisionMode, tag: !__smoke.row().querySelector(".live-tag.hold").hidden, selected: __smoke.cur().selected }));
-    ok("Hold: nothing preselected and the row shows holding", held.mode === "wait" && held.tag && held.selected == null, JSON.stringify(held));
-    await page.click(() => __smoke.button("Continue"));
-    ok("Back to Continue, preselected again", (await snap()).decisionMode === "auto" && (await cur()).selected === "continue");
     const e = await cur();
     const finish = e.options.some((o) => o.id === "finish");
     ok("Finish is offered exactly when the piece has an outro of a second or more", finish === (q.some((x) => /Finish/.test(x.text))) && finish === e.duration - e.exit >= 1);
@@ -381,7 +382,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     const before = await look(() => __smoke.s.sync.groups);
     await measure("held-back pick (last decision point)", () => page.click((id) => __smoke.rowButton(id), row.id));
     const held = await look(() => ({
-      armed: __smoke.s.armed && { at: __smoke.s.armed.at / 48000, boundary: __smoke.s.armed.boundary / 48000 },
+      armed: __smoke.heldPick() && { at: __smoke.heldPick().at / 48000, boundary: __smoke.heldPick().heard / 48000 },
       now: __smoke.s.timeline.time / 48000,
       sync: __smoke.s.sync.groups,
       cur: __smoke.cur(),
@@ -403,7 +404,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     ok("Keep open keeps the window open after the pick", held.open);
     // Wait for it to be made and for the music to move.
     const wait_s = held.armed.boundary - held.now + 10;
-    const landed = await page.until((n) => __smoke.s.entries.length > n && __smoke.s.index >= n && !__smoke.s.armed && {
+    const landed = await page.until((n) => __smoke.s.entries.length > n && __smoke.s.index >= n && !__smoke.heldPick() && {
       entered: __smoke.s.entries[n].enteredAt / 48000,
       made: __smoke.s.timeline.commands.filter((c) => c.by === "pick").at(-1)?.at / 48000,
       sync: __smoke.s.sync.groups,
@@ -427,6 +428,25 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     } else say("no earlier row with ways on");
     if (earlier) await page.click(() => __smoke.button("Follow playback", __smoke.ways()));
     ok("Follow playback returns to the piece playing", (await look(() => __smoke.ways().querySelector(".where-next-from").textContent)) === follows.from);
+    // Audition a row: it plays, the log and the playhead's piece stay as
+    // they are, and playback comes back when it is stopped.
+    const state = () => look(() => JSON.stringify([__smoke.s.timeline.commands, __smoke.s.marks, __smoke.s.entries.length]));
+    const log0 = await state();
+    await page.click(() => __smoke.ways().querySelector(".where-next-row .where-next-audition"));
+    const on = await page.until(() => __smoke.snap().audition && __smoke.ways().querySelector(".where-next-audition.playing") && { phase: __smoke.s.phase }, { timeout: 15000, what: "the audition to start" }).catch(() => null);
+    ok("The audition button plays a row while playback steps aside", !!on && on.phase === "paused" && (await look(() => __smoke.ctx())) === "running");
+    await wait(1500);
+    await page.click(() => __smoke.ways().querySelector(".where-next-audition.playing"));
+    await page.until(() => !__smoke.snap().audition && __smoke.s.phase === "playing", { timeout: 10000, what: "playback to come back" });
+    ok("Stopping it returns to playback with the log untouched", (await state()) === log0);
+    // Undo takes the last pick back; redo restores it.
+    const undoable = await look(() => ({ undo: !__smoke.button("↶ Undo").disabled, entries: __smoke.s.entries.length, commands: __smoke.s.timeline.length }));
+    await measure("undo", () => page.click(() => __smoke.button("↶ Undo")));
+    const undone = await look(() => ({ entries: __smoke.s.entries.length, commands: __smoke.s.timeline.length, phase: __smoke.s.phase, redo: !__smoke.button("↷ Redo").disabled }));
+    ok("Undo takes back the last change and keeps playing", undoable.undo && undone.commands < undoable.commands && undone.phase === "playing" && undone.redo, `${undoable.commands} → ${undone.commands} commands, ${undoable.entries} → ${undone.entries} entries`);
+    await measure("redo", () => page.click(() => __smoke.button("↷ Redo")));
+    const redone = await look(() => ({ entries: __smoke.s.entries.length, commands: __smoke.s.timeline.length }));
+    ok("Redo brings it back", redone.commands === undoable.commands && redone.entries === undoable.entries);
     await page.click(() => __smoke.ways().querySelector(".where-next-close"));
     ok("The close button closes it", await look(() => __smoke.ways().hidden));
   });
@@ -719,5 +739,5 @@ function printTimings(timings) {
   const line = (r) => r.map((c, i) => (i === 5 ? c : c.padEnd(w[i]))).join("  ");
   console.log(line(head));
   for (const r of rows) console.log(line(r));
-  console.log("\n(undo: the session has none)");
+
 }
