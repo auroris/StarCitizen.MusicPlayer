@@ -16,3 +16,6 @@ catalog/
 *.flac
 *.wav
 *.ogg
+
+# Optional encoder files for hosting public/ directly
+/public/encoder/

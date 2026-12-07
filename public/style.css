@@ -146,6 +146,11 @@ header > button {
   width: min(100%, 340px);
 }
 
+#desk > #detail:has(.archive-picker) {
+  align-items: center;
+  gap: 12px;
+}
+
 button.archive-picker,
 #index-card:not([hidden]) {
   min-height: 102px;
@@ -161,6 +166,26 @@ button.archive-picker {
   font-size: 20px;
   font-weight: 600;
   white-space: normal;
+}
+
+.archive-link {
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.archive-link:hover {
+  color: var(--cyan);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.archive-link:focus-visible {
+  color: var(--cyan);
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
 }
 
 #index-card:not([hidden]) {

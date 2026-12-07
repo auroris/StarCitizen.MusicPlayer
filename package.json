@@ -2,6 +2,7 @@
   "name": "star-citizen-music-player",
   "version": "1.2.0",
   "description": "Music player for Star Citizen",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +15,8 @@
     "postinstall": "node extractor/run.js --setup",
     "test": "node --test \"test/*.test.js\"",
     "smoke": "node test/smoke/desktop.js",
-    "build": "node browser/build.js"
+    "build": "node browser/build.js",
+    "build:catalog": "node browser/build-catalog.js"
   },
   "engines": {
     "node": ">=22.15.0"

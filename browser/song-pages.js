@@ -16,8 +16,8 @@ function escape(text) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-function shareHtml(html, route, title, description) {
-  const values = { description, "og:url": "https://scmusic.auroris.net" + route,
+function shareHtml(html, origin, route, title, description) {
+  const values = { description, "og:url": origin + route,
     "og:title": title, "og:description": description };
   return html.replace(/<title>.*?<\/title>/, () => "<title>" + escape(title) + " · Star Citizen Music Player</title>")
     .replace(/(<link rel="canonical" href=")[^"]+/, (_, prefix) => prefix + values["og:url"])
@@ -36,13 +36,13 @@ async function prune(dir, keep) {
   }
 }
 
-export async function writeSongPages(out, html, snapshot) {
+export async function writeSongPages(out, html, data, origin) {
   const routes = [], keep = new Set();
   const root = path.join(out, "song");
   await mkdir(root, { recursive: true });
-  if (snapshot) {
-    const cues = snapshotCues(snapshot);
-    const { media, objects: nodes, segments } = snapshot.catalog;
+  if (data) {
+    const cues = snapshotCues({ catalog: data });
+    const { media, objects: nodes, segments } = data;
     const catalog = { media, segments: new Map(segments.map(s => [s.id, s])) };
     const counts = new Map(), used = new Set();
     for (const cue of cues) {
@@ -65,7 +65,7 @@ export async function writeSongPages(out, html, snapshot) {
           item?.bpm && item.bpm + " BPM", item?.layers && item.layers + (item.layers === 1 ? " layer" : " layers")].filter(Boolean).join(" · ");
         const file = path.join(out, route, "index.html");
         await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, shareHtml(html, route, title, description));
+        await writeFile(file, shareHtml(html, origin, route, title, description));
         keep.add(file);
       }
     }

@@ -2,6 +2,7 @@
 
 Play and mix the music from your Star Citizen installation at [scmusic.auroris.net](https://scmusic.auroris.net) or in the desktop app. Browse cues by location, balance individual layers, emulate the game's interactive Wwise music rules, and compare game builds.
 
+![MIT license](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/license-mit.svg)
 ![Windows supported](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/windows.svg)
 ![Linux supported](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/linux.svg)
 

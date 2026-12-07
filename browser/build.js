@@ -1,7 +1,7 @@
 import { writeSongPages } from "./song-pages.js";
 import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { gzipSync } from "node:zlib";
+import { bundleEncoder } from "./bundle-encoder.js";
 import { createHash } from "node:crypto";
 import { ensureDecoder } from "../extractor/decoder.js";
 import { readSnapshot } from "../public/index-snapshot.js";
@@ -9,10 +9,10 @@ import { versionSummary } from "../public/version-store.js";
 import path from "node:path";
 
 const out = "dist/web";
-await mkdir(out + "/encoder", { recursive: true });
-await cp("public", out, { recursive: true });
+await cp("public", out, { recursive: true,
+  filter: source => !["data", "encoder"].includes(path.relative("public", source)) });
 const html = await readFile("public/index.html", "utf8");
-const playerHtml = html.replace('src="/app.js"', 'src="/browser-start.js"');
+const playerHtml = html.replace("<html ", "<html data-static-build ").replace('src="/app.js"', 'src="/browser-start.js"');
 await writeFile(out + "/index.html", playerHtml);
 await cp("browser/start.js", out + "/browser-start.js");
 await cp("browser/versions.js", out + "/browser-versions.js");
@@ -40,10 +40,7 @@ await build({ entryPoints: ["browser/archive-worker.js"], outfile: out + "/archi
   bundle: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" },
   banner: { js: runtime } });
 await cp("node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm", out + "/zstd.wasm");
-const encoder = "node_modules/@ffmpeg/core/dist/umd/ffmpeg-core";
-await cp(encoder + ".js", out + "/encoder/ffmpeg-core.js");
-// Store compressed bytes explicitly so the encoder fits Cloudflare's per-asset limit.
-await writeFile(out + "/encoder/ffmpeg-core.wasm.gz", gzipSync(await readFile(encoder + ".wasm")));
+await bundleEncoder(out);
 
 let latest;
 const registered = new Map();
@@ -66,4 +63,4 @@ for (const entry of await readdir(out + "/snapshots", { withFileTypes: true })) 
     await unlink(path.join(out, "snapshots", entry.name));
 }
 await writeFile(out + "/snapshot-list.json", JSON.stringify([...registered.values()]));
-await writeSongPages(out, playerHtml, latest?.snapshot);
+await writeSongPages(out, playerHtml, latest?.snapshot.catalog, "https://scmusic.auroris.net");

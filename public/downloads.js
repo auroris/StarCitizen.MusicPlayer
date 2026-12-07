@@ -173,8 +173,8 @@ export function createDownloads({
       }
       status.textContent = "Encoding…";
       const message = encodeJob(t, preset, channels);
+      if (globalThis.document?.documentElement?.hasAttribute("data-static-build")) message.compressedEncoder = true;
       if (localRecordingReader) {
-        message.compressedEncoder = true;
         if (t.path) message.input = await localRecordingReader(t.path);
         if (job !== generation) return;
       }

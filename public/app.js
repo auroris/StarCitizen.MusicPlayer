@@ -978,7 +978,8 @@ async function init() {
     else {
       links = libraryLinks({
         cues, defaultCue, status,
-        routes: window.browserMusic ? (await import("/song-routes.js")).default : [],
+        routes: document.documentElement.hasAttribute("data-static-build")
+          ? (await import("/song-routes.js")).default : [],
         select(cue, variation) {
           if (liveMode) $("#mode-library").click();
           choose(cue, variation, { recordHistory: false, autoPlay: false });
