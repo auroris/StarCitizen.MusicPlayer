@@ -100,6 +100,20 @@ test("held for the next beat, the same change lands a beat away", async () => {
   near(c.entries[1].enteredAt / 48000, 2.05, "on the beat");
 });
 
+for (const [mode, seconds] of [["beat", 3.55], ["bar", 4.05]]) {
+  test(`manual ${mode} timing follows the destination grid after a SameTime entry`, async () => {
+    const { c, run } = await setup(w => {
+      w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "Immediate", { entry: "SameTime" });
+    });
+    run(3.2);
+    c.setCondition("G", "B");
+    run(3.4);
+    assert.deepEqual(ids(c), ["a1", "b1"]);
+    const timing = inputTiming(c.timeline, c.musicRoot, c.catalog, mode, { type: "setGameSync", groups: { G: "B" } });
+    assert.equal(timing.heard, S(seconds));
+  });
+}
+
 test("held for the last decision point, a change is made in time for the exit cue", async () => {
   const { c, run } = await setup(immediate);
   c.setInputTiming("last");

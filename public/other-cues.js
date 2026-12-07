@@ -1,3 +1,4 @@
+import { displayBpm } from "./wwise.js";
 function sourceIds(segment) {
   const ids = new Set();
   for (const track of segment?.tracks || [])
@@ -25,9 +26,7 @@ function getSourceIndex(cues, resolve, nodes) {
       if (!segment) continue;
       const sources = sourceIds(segment);
       if (!sources.size) continue;
-      const rawTempo = Number(nodes?.[id]?.AkMeterInfo?.fTempo || 0);
-      const bpm =
-        Number.isFinite(rawTempo) && rawTempo > 0 ? Math.round(rawTempo) : 0;
+      const bpm = displayBpm(id, nodes);
       owners.set(id, {
         cue,
         id,

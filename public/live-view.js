@@ -13,8 +13,8 @@ import { createOptionsWindow } from "./live-options.js";
 // When a change made under Game Inputs takes effect.
 const TIMINGS = [
   ["now", "At once", "The input changes now; the music moves when its transition allows"],
-  ["beat", "Next beat", "The change is timed to be heard at the next beat of the piece playing"],
-  ["bar", "Next bar", "The change is timed to be heard at the next bar of the piece playing"],
+  ["beat", "Next beat", "Target the next beat (the next count in 1-2-3-4 in 4/4). The game's transition rule can make the music change later."],
+  ["bar", "Next bar", "Target beat 1 of the next measure. The game's transition rule can make the music change later."],
   ["last", "Last decision point", "The piece plays on; the change is made in time for its last decision point"],
 ];
 

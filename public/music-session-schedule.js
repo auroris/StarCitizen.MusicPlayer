@@ -193,8 +193,11 @@ export function inputTiming(tl, root, catalog, when, command) {
   if (when === "now" || v?.kind !== "segment") return null;
   const limit = Math.min(v.exitAt, v.stopAt);
   let point = limit;
-  if (when !== "last")
-    point = Math.min(limit, catalog.gridPoint(v.segment, when === "beat" ? "NextBeat" : "NextBar", v.entryAt, Math.max(now + MARGIN, v.entryAt)));
+  if (when !== "last") {
+    const barAt = v.origin + catalog.segment(v.segment).entry;
+    const earliest = Math.max(now + MARGIN, v.entryAt);
+    point = Math.min(limit, catalog.gridPoint(v.segment, when === "beat" ? "NextBeat" : "NextBar", barAt, earliest));
+  }
   if (point <= now) return null;
   const planAt = probes(tl, root, command);
   const plan = planAt(now);

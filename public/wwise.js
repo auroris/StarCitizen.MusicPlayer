@@ -244,6 +244,11 @@ export function meterOf(id, nodes) {
   return nodes[own ?? (flagged ? chain.at(-1) : chain[0])]?.AkMeterInfo;
 }
 
+export function displayBpm(id, nodes) {
+  const tempo = Number(meterOf(id, nodes ?? {})?.fTempo);
+  return Number.isFinite(tempo) && tempo > 0 ? Math.round(tempo) : 0;
+}
+
 // Next musical boundary at or after `now`. `origin` is the audio-clock time
 // of the segment's entry cue, where its bars, beats and grid start.
 export function syncTime(wait, origin, meter, now) {

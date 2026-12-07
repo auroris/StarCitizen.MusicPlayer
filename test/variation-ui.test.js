@@ -84,7 +84,10 @@ test("describeVariations and filterVariations handle large variation sets cleanl
       },
     ]),
   );
-  const nodes = { "seg-42": { AkMeterInfo: { fTempo: "128.0" } } };
+  const nodes = {
+    "seg-42": { parent: ["music"], AkMeterInfo: { fTempo: "90", bMeterInfoFlag: "0" } },
+    music: { AkMeterInfo: { fTempo: "128", bMeterInfoFlag: "1" } },
+  };
   const media = { m1: { audio: "a.wav" }, m2: { audio: "b.wav" } };
   const records = [{ id: "r1", cue: "global7", base: "seg-42", name: "Night Mix" }];
   const items = describeVariations(choices, {
@@ -242,7 +245,10 @@ test("matchingCues attributes segments to narrowest cue, marks exact matches, an
       },
     ],
   ]);
-  const nodes = { s2: { AkMeterInfo: { fTempo: "120" } } };
+  const nodes = {
+    "s2": { parent: ["music"], AkMeterInfo: { fTempo: "90", bMeterInfoFlag: "0" } },
+    music: { AkMeterInfo: { fTempo: "120", bMeterInfoFlag: "1" } },
+  };
   const cues = [
     { id: "global", name: "Global Music", locations: new Set(), choices: ["s1", "s2", "s3"] },
     { id: "nyx-exact", name: "Nyx · Exact Cue", locations: new Set(["Nyx"]), choices: ["s2"] },

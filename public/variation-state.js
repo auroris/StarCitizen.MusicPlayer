@@ -1,3 +1,4 @@
+import { displayBpm } from "./wwise.js";
 import { availableTakes } from "./mix-state.js";
 
 const toList = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
@@ -21,8 +22,7 @@ export function describeVariations(
     const altTakeLayers = tracks.filter(
       (t) => availableTakes(t, media).length > 1,
     ).length;
-    const rawTempo = Number(node?.AkMeterInfo?.fTempo || 0);
-    const bpm = Number.isFinite(rawTempo) && rawTempo > 0 ? Math.round(rawTempo) : 0;
+    const bpm = displayBpm(id, nodes);
     const markers = toList(seg?.markers?.AkMusicMarkerWwise)
       .map((m) => (m?.pMarkerName || "").trim())
       .filter((name) => name && !/^(entry|exit)\b/i.test(name));
