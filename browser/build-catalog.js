@@ -1,4 +1,5 @@
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copySiteAssets } from "./site-assets.js";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { bundleEncoder } from "./bundle-encoder.js";
@@ -26,8 +27,7 @@ const catalog = Object.fromEntries(await Promise.all(fields.map(async key =>
 
 const out = "dist/catalog-site";
 await mkdir(out, { recursive: true });
-await cp("public", out, { recursive: true,
-  filter: source => !["data", "encoder", "decoder"].includes(path.relative("public", source)) });
+await copySiteAssets(out);
 await bundleEncoder(out);
 await bundleDecoder(out);
 const html = (await readFile("public/index.html", "utf8"))

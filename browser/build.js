@@ -1,4 +1,5 @@
 import { writeSongPages } from "./song-pages.js";
+import { copySiteAssets, copySiteScript } from "./site-assets.js";
 import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { bundleEncoder } from "./bundle-encoder.js";
@@ -8,18 +9,17 @@ import { versionSummary } from "../public/version-store.js";
 import path from "node:path";
 
 const out = "dist/web";
-await cp("public", out, { recursive: true,
-  filter: source => !["data", "encoder", "decoder"].includes(path.relative("public", source)) });
+await copySiteAssets(out);
 const html = await readFile("public/index.html", "utf8");
 const playerHtml = html.replace("<html ", "<html data-static-build ").replace('src="/app.js"', 'src="/browser-start.js"');
 await writeFile(out + "/index.html", playerHtml);
-await cp("browser/start.js", out + "/browser-start.js");
-await cp("browser/versions.js", out + "/browser-versions.js");
+await copySiteScript("browser/start.js", out + "/browser-start.js");
+await copySiteScript("browser/versions.js", out + "/browser-versions.js");
 const decoder = await ensureDecoder();
 await writeFile(out + "/vgmstream-cli.wasm", await decoderFile(decoder, "vgmstream-cli.wasm"));
 const runtime = await browserRuntime(decoder);
 await build({ entryPoints: ["browser/archive-worker.js"], outfile: out + "/archive-worker.js",
-  bundle: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" },
+  bundle: true, minify: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" },
   banner: { js: runtime } });
 await cp("node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm", out + "/zstd.wasm");
 await bundleEncoder(out);
