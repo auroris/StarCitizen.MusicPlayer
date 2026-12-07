@@ -46,11 +46,12 @@ class Reader {
     return floating(v);
   }
   vari() {
-    let v = 0,
+    let count = 0, v = 0,
       b;
     do {
       b = this.u8();
       v = v * 128 + (b & 127);
+      if (++count > 5 || v > 0xffffffff) throw Error("Invalid variable-length bank integer");
     } while (b & 128);
     return v;
   }
@@ -336,12 +337,13 @@ function transitions(r, n) {
     }),
   );
 }
-function playlist(r, n, count) {
+function playlist(r, n, count, depth = 0) {
+  if (depth > 128) throw Error("Unsupported playlist depth");
   const items = r.list(count, () => {
     const o = r.fields(
       "SegmentID:id playlistItemID:id NumChildren eRSType:id:RSType Loop:s16 LoopMin:s16 LoopMax:s16 Weight wAvoidRepeatCount:u16 bIsUsingWeight:u8 bIsShuffle:u8",
     );
-    playlist(r, o, +o.NumChildren);
+    playlist(r, o, +o.NumChildren, depth + 1);
     return o;
   });
   group(n, "pPlayList", "AkMusicRanSeqPlaylistItem", items);
@@ -623,7 +625,7 @@ export function scanBank(
       end = start + bytes.readUInt32LE(p + 4);
     if (end > bytes.length) throw Error("Invalid soundbank chunk");
     onChunk?.({ tag, offset: start, length: end - start });
-    if (tag === "BKHD" && parseHierarchy) {
+    if (tag === "BKHD" && (parseHierarchy || onSettings)) {
       if (end - start < 4) throw Error("Invalid soundbank header");
       if (bytes.readUInt32LE(start) !== 154)
         throw Error(

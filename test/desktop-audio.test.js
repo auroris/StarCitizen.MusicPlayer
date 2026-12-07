@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAudioService } from "../desktop/audio-service.cjs";
+import { readRecording } from "../extractor/archive.js";
 import { entryDigest } from "../desktop/entry-digest.cjs";
 
 test("only the locally indexed recording map matches for this installation", async (t) => {
@@ -59,13 +60,13 @@ test("the desktop audio service parallelizes concurrent WEM decodes across worke
     startWorker: () => {
       spawned++;
       return {
-        request: ({ bytes }) =>
+        request: ({ archive, entry }) =>
           new Promise((resolve) => {
             inFlight++;
             maxInFlight = Math.max(maxInFlight, inFlight);
             resolvers.push(() => {
               inFlight--;
-              resolve(Buffer.from("WAV:" + bytes.toString("ascii")));
+              resolve(Buffer.from("WAV:" + readRecording(archive, entry).toString("ascii")));
             });
           }),
         close() {},
@@ -89,7 +90,7 @@ test("the desktop audio service parallelizes concurrent WEM decodes across worke
   assert.equal(await resB.text(), "WAV:BBBB");
 });
 
-test("an embedded WEM reaches the worker as its own transferred bytes, not the whole bank", async (t) => {
+test("an embedded WEM is read and sliced by the worker using its archive descriptor", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-embed-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const archive = path.join(dir, "Data.p4k");
@@ -99,9 +100,9 @@ test("an embedded WEM reaches the worker as its own transferred bytes, not the w
   let received;
   const service = createAudioService({
     startWorker: () => ({
-      request(job, transfer) {
-        received = { length: job.bytes.byteLength, backing: job.bytes.buffer.byteLength, transfer };
-        return Promise.resolve(new Uint8Array(Buffer.from("WAV:" + Buffer.from(job.bytes).toString("ascii"))));
+      async request(job) {
+        received = job;
+        return Buffer.from("WAV:" + readRecording(job.archive, job.entry).toString("ascii"));
       },
       close() {},
     }),
@@ -113,10 +114,10 @@ test("an embedded WEM reaches the worker as its own transferred bytes, not the w
   });
   const response = await service.audio(new Request("https://player/data/bank/clip.wem"), "bank/clip.wem");
   assert.equal(await response.text(), "WAV:CLIP");
-  assert.equal(received.length, 4);
-  assert.equal(received.backing, 4);
-  assert.equal(received.transfer.length, 1);
-  assert.equal(received.transfer[0].byteLength, 4);
+  assert.equal(received.archive, archive);
+  assert.equal(received.entry.start, 10);
+  assert.equal(received.entry.length, 4);
+  assert.equal(received.bytes, undefined);
 });
 
 test("concurrent requests after Data.p4k is touched share one install check", async (t) => {
@@ -157,8 +158,39 @@ test("concurrent requests after Data.p4k is touched share one install check", as
     ["a.ogg", "b.ogg"].map((name) => service.audio(new Request("https://player/data/" + name), name)),
   );
   assert.equal(calls, 2);
+  await assert.rejects(service.audio(new Request("https://player/data/a.ogg"), "a.ogg"), /Install changed/);
+  assert.equal(calls, 2);
   for (const result of failed) {
     assert.equal(result.status, "rejected");
     assert.match(result.reason.message, /^Install changed/);
   }
+});
+
+test("shutdown rejects waiting reads without opening another worker", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-audio-close-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const archive = path.join(dir, "Data.p4k");
+  fs.writeFileSync(archive, "abcd");
+  const stat = fs.statSync(archive);
+  let started, finish, calls = 0;
+  const running = new Promise(resolve => { started = resolve; });
+  const service = createAudioService({ maxWorkers: 1, startWorker: () => ({
+    request() {
+      calls++;
+      started();
+      return new Promise(resolve => { finish = resolve; });
+    },
+    close() { finish(Buffer.from("data")); },
+  }) });
+  t.after(() => service.close());
+  service.select({ archive, key: "a", size: 4, mtime: stat.mtimeMs });
+  const entry = { offset: 0, size: 4, packed: 4, method: 0 };
+  service.mount({ a: entry, b: entry });
+  const req = new Request("https://player/");
+  const first = service.audio(req, "a");
+  await running;
+  const second = assert.rejects(service.audio(req, "b"), /closed/);
+  service.close();
+  await Promise.all([first, second]);
+  assert.equal(calls, 1);
 });

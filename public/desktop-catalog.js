@@ -4,16 +4,16 @@ import { renderVersionManager, sortVersions } from "./version-manager-view.js";
 import { download } from "./downloads.js";
 import { $ } from "./ui.js";
 
-async function indexInstall(api, source, status) {
+async function indexInstall(api, source) {
   const steps = {
     dump: "Reading soundbanks",
     scan: "Finding music references",
     catalog: "Linking cues and layers",
     desktop_media: "Indexing recordings",
   };
-  const bar = document.createElement("progress");
-  bar.id = "index-progress";
-  bar.setAttribute("aria-label", "Indexing music library");
+  const card = $("#index-card");
+  const stageLabel = $("#index-stage");
+  const bar = $("#index-progress");
   // Approximate seconds give slower stages more space on the bar.
   const weights = {
     prepare: 1,
@@ -57,22 +57,23 @@ async function indexInstall(api, source, status) {
   const offProgress = api.progress(({ step, done, total }) => {
     if (!Object.hasOwn(steps, step)) return;
     advance(step, done, total);
-    status(steps[step]);
+    stageLabel.textContent = steps[step];
   });
   try {
-    status("Building the " + source.channel + " music index…");
-    $(".header-right")?.prepend(bar);
+    $("#index-heading").textContent = "Indexing " + source.channel + " music library";
+    stageLabel.textContent = "Preparing index…";
+    card.hidden = false;
     started = previous = performance.now();
     frame = requestAnimationFrame(animate);
     return snapshot(source, await api.index(source.key));
   } finally {
     offProgress();
     cancelAnimationFrame(frame);
-    bar.remove();
+    card.hidden = true;
   }
 }
 
-export async function desktopCatalog(status) {
+export async function desktopCatalog() {
   const api = window.desktopMusic;
   const db = await versionStore();
   const dialog = $("#version-manager");
@@ -108,9 +109,12 @@ export async function desktopCatalog(status) {
     statusMessage = "",
     statusTone = "";
 
+  function preference(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
   const defaultBase = (id) => {
     if (!id) return "";
-    const stored = localStorage.getItem(comparisonKey(id));
+    const stored = preference(comparisonKey(id));
     if (stored !== null) return stored;
     return installs.find((item) => item.id === id && item.previous)?.previous ?? "";
   };
@@ -181,7 +185,7 @@ export async function desktopCatalog(status) {
             await db.remove(id);
             localStorage.removeItem(comparisonKey(id));
             for (const item of versions) {
-              if (localStorage.getItem(comparisonKey(item.id)) === id) {
+              if (preference(comparisonKey(item.id)) === id) {
                 localStorage.removeItem(comparisonKey(item.id));
               }
             }
@@ -292,6 +296,14 @@ export async function desktopCatalog(status) {
   if (buildBadge) {
     buildBadge.classList.add("version-trigger");
     buildBadge.title = "Manage versions";
+    buildBadge.tabIndex = 0;
+    buildBadge.setAttribute("role", "button");
+    buildBadge.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        buildBadge.click();
+      }
+    };
     buildBadge.onclick = () => {
       if (!manage.disabled) openManager();
     };
@@ -361,7 +373,10 @@ export async function desktopCatalog(status) {
         active = { id: candidate.id };
         for (const install of installs.filter(item => item.id === candidate.id)) {
           const found = await api.install(install.folder).catch(() => null);
-          if (found && identityKey(archiveIdentity(found.key)) === candidate.id) {
+          const identity = found && archiveIdentity(found.key);
+          // A newer index layout still belongs to the same archive. Re-index
+          // that install while retaining the old snapshot for comparisons.
+          if (identity && identityKey({ ...identity, layout: current.archive.layout }) === candidate.id) {
             source = found;
             break;
           }
@@ -375,7 +390,7 @@ export async function desktopCatalog(status) {
       current = await db.get(id);
       const mounted = current?.origin === "local" && await api.mount(source.key, current.catalog.entries);
       if (!mounted) {
-        current = await indexInstall(api, source, status);
+        current = await indexInstall(api, source);
         if (!(await api.mount(source.key, current.catalog.entries)))
           throw Error("Could not verify the local recording index.");
       }
@@ -389,7 +404,7 @@ export async function desktopCatalog(status) {
       openManager();
       throw Error("Add an installation or import a music index to open the Library.");
     }
-    localStorage.setItem(activeKey, JSON.stringify(active));
+    try { localStorage.setItem(activeKey, JSON.stringify(active)); } catch {}
     return {
       ...current.catalog, channel: current.channel, audioAvailable: Boolean(source),
       async setupComparison(change) { onCompare = change; await applyComparison(); },

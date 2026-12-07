@@ -216,11 +216,11 @@ const scopeSelectors = new Set([
   "MUS_SC_Ingame_Mission", "SC_Music_PU_Missions", "MUS_PU_Nyx_Missions",
 ]);
 
-export function choices(rootId, nodes, sync, settings, { audible, bundles, local = false } = {}) {
+export function choices(rootId, nodes, sync, settings, { audible, bundles, local = false, classify = false } = {}) {
   const current = resolve(rootId, nodes, sync, settings),
     found = [],
     seen = new Set();
-  const scopeDepth = local ? current.steps.findLastIndex(step => step.values.some(
+  const scopeDepth = local || classify ? current.steps.findLastIndex(step => step.values.some(
     ([group, value]) => value !== "0" && scopeSelectors.has(settings?.names?.[group]),
   )) : -1;
   const activeGroups = new Set(current.steps.flatMap(step => step.values.map(([g]) => g)));
@@ -246,9 +246,10 @@ export function choices(rootId, nodes, sync, settings, { audible, bundles, local
         const target = dest.target;
         if (!target || target === current.target) continue;
         if (audible && !audible(target)) continue;
-        if (scopeDepth >= 0 && current.steps.slice(0, scopeDepth + 1).some(
+        const elsewhere = scopeDepth >= 0 && current.steps.slice(0, scopeDepth + 1).some(
           (step, i) => dest.steps[i]?.child !== step.child,
-        )) continue;
+        );
+        if (local && elsewhere) continue;
         if (bundle && Object.entries(bundle).some(([g, v]) => next.groups[g] !== v)) continue;
         const overlap = new Set(dest.steps.flatMap(step =>
           step.values.map(([g]) => g).filter(g => activeGroups.has(g)))).size;
@@ -257,6 +258,7 @@ export function choices(rootId, nodes, sync, settings, { audible, bundles, local
           .filter((g) => g !== group && (Object.hasOwn(bundle ?? {}, g) || next.groups[g] !== sync?.groups?.[g]))
           .map((g) => [g, next.groups[g]]);
         found.push({
+          ...(classify && { elsewhere }),
           id,
           group,
           value,

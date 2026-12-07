@@ -16,9 +16,11 @@ function signatures(archive, file) {
 }
 function gameplay(archive, out) {
   const hits = [];
+  let gameLogic;
   for (const p of archive.files.keys()) {
     if (/game2\.dcb$/i.test(p)) {
-      json(out, "datacore.json", musicRecords(archive.read(p)));
+      gameLogic = "datacore.json";
+      json(out, gameLogic, musicRecords(archive.read(p)));
       continue;
     }
     if (
@@ -39,6 +41,7 @@ function gameplay(archive, out) {
     if (strings.size) hits.push({ source: p, strings: [...strings] });
   }
   json(out, "gameplay-references.json", hits);
+  return gameLogic;
 }
 export async function exportCatalog(archive, other, out, report) {
   const { catalog, recordings, sourcePaths, standalone } = buildCatalog(
@@ -60,7 +63,7 @@ export async function exportCatalog(archive, other, out, report) {
     objectDiff = {};
   for (const file of sourcePaths) {
     diffs[file] = difference(file);
-    if (other && /\/(?:MUS_|ENVP_Music|ENVA_Music).*\.bnk$/.test(file)) {
+    if (other && /\/(?:MUS_|MXGS_|ENVP_Music|ENVA_Music).*\.bnk$/i.test(file)) {
       const a = signatures(archive, file),
         b = signatures(other, file);
       objectDiff[file] = {
@@ -75,7 +78,7 @@ export async function exportCatalog(archive, other, out, report) {
   json(out, "live-diff.json", diffs);
   json(out, "bank-object-diff.json", objectDiff);
   report({ step: "game" });
-  gameplay(archive, out);
+  const gameLogic = gameplay(archive, out);
   report({ step: "finish_audio" });
   await convertRecordings(out, recordings, media, difference, report);
   for (const [file, data] of Object.entries({
@@ -95,7 +98,7 @@ export async function exportCatalog(archive, other, out, report) {
     objects: "nodes.json",
     media: "media.json",
     gameSync: "game-sync.json",
-    gameLogic: "datacore.json",
+    gameLogic,
     assetDiff: "live-diff.json",
     objectDiff: "bank-object-diff.json",
     standalone,

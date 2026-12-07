@@ -1,3 +1,4 @@
+import { byteRange } from "./desktop/byte-range.cjs";
 import http from "node:http";
 import { createReadStream } from "node:fs";
 import { stat, realpath } from "node:fs/promises";
@@ -28,6 +29,10 @@ const types = {
 };
 const server = http.createServer(async (req, res) => {
   try {
+    if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(req.headers.host ?? "")) {
+      res.writeHead(403).end();
+      return;
+    }
     if (!["GET", "HEAD"].includes(req.method)) {
       res.writeHead(405).end();
       return;
@@ -60,7 +65,8 @@ const server = http.createServer(async (req, res) => {
     )
       throw Error();
     const file = await realpath(path.resolve(base, name));
-    if (!file.startsWith(base + path.sep)) throw Error();
+    const relative = path.relative(base, file);
+    if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw Error();
     const info = await stat(file);
     if (!info.isFile()) throw Error();
     let start = 0,
@@ -70,32 +76,20 @@ const server = http.createServer(async (req, res) => {
       "Content-Type":
         types[path.extname(file).toLowerCase()] || "application/octet-stream",
       "Accept-Ranges": "bytes",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
     };
     if (!data) {
       headers["Content-Security-Policy"] =
-        name === "encode-worker.js"
+        name.toLowerCase() === "encode-worker.js"
           ? "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
           : "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
     }
-    if (req.headers.range) {
-      const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
-      if (match && (match[1] || match[2])) {
-        start = match[1]
-          ? Number(match[1])
-          : Math.max(0, info.size - Number(match[2]));
-        end = match[1] && match[2] ? Math.min(end, Number(match[2])) : end;
-      }
-      if (
-        !match ||
-        !(match[1] || match[2]) ||
-        start > end ||
-        start >= info.size
-      ) {
-        res.writeHead(416, { "Content-Range": "bytes */" + info.size }).end();
-        return;
-      }
-      status = 206;
-      headers["Content-Range"] = `bytes ${start}-${end}/${info.size}`;
+    const range = req.method === "GET" && byteRange(req.headers.range, info.size);
+    if (range) {
+      Object.assign(headers, range.headers);
+      if (range.status === 416) return res.writeHead(416, headers).end();
+      ({ start, end, status } = range);
     }
     res.writeHead(status, { ...headers, "Content-Length": end - start + 1 });
     if (req.method === "HEAD" || !info.size) res.end();
@@ -109,7 +103,9 @@ const server = http.createServer(async (req, res) => {
     res.end();
   }
 });
-server.listen(Number(process.env.PORT || 4173), "127.0.0.1", () =>
+const port = Number(process.env.PORT || 4173);
+if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error("Invalid PORT");
+server.listen(port, "127.0.0.1", () =>
   console.log(
     "Music player: http://127.0.0.1:" +
       server.address().port +

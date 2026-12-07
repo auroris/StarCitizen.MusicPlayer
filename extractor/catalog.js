@@ -20,7 +20,7 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
     names: sources.names ?? {},
   };
   sources.embedded = new Map();
-  for (const file of sources.bankFiles) {
+  for (const file of sources.bankFiles.sort()) {
     try {
       const bytes = archive.read(file);
       const onMedia = (id, start, length) =>
@@ -44,7 +44,7 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
     bindings,
     [...banks].map((file) => results.get(file)),
   );
-  standalone.sort((a, b) => a.source.localeCompare(b.source));
+  standalone.sort((a, b) => a.source < b.source ? -1 : a.source > b.source ? 1 : 0);
   events.push(...standalone);
   const { entries, media, recordings } = indexRecordings(
     archive,

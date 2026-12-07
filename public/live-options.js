@@ -192,6 +192,8 @@ export function createOptionsWindow(handlers) {
     };
     const done = () => {
       head.removeEventListener("pointermove", move);
+      head.removeEventListener("pointercancel", done);
+      head.removeEventListener("pointerup", done);
       remember();
     };
     head.addEventListener("pointermove", move);

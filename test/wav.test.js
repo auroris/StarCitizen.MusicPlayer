@@ -8,7 +8,7 @@ test("encodeFloat32Wav writes a valid stereo IEEE float WAV with interleaved sam
   const right = new Float32Array([-0.25, 0.5, -0.75]);
   const wav = encodeFloat32Wav(left, right, 48000);
   const buf = Buffer.from(wav.buffer, wav.byteOffset, wav.byteLength);
-  assert.equal(buf.length, 44 + 3 * 2 * 4);
+  assert.equal(buf.length, 58 + 3 * 2 * 4);
   assert.deepEqual(inspectWem(buf), {
     silent: false,
     sampleRate: 48000,
@@ -18,7 +18,9 @@ test("encodeFloat32Wav writes a valid stereo IEEE float WAV with interleaved sam
     loopingInfo: null,
     durationSeconds: 3 / 48000,
   });
-  const view = new DataView(wav.buffer, wav.byteOffset + 44);
+  assert.equal(buf.toString("ascii", 38, 42), "fact");
+  assert.equal(buf.readUInt32LE(46), 3);
+  const view = new DataView(wav.buffer, wav.byteOffset + 58);
   assert.equal(view.getFloat32(0, true), 0.25);
   assert.equal(view.getFloat32(4, true), -0.25);
   assert.equal(view.getFloat32(8, true), -0.5);

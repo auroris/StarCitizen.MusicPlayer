@@ -179,7 +179,7 @@ export {
 } from "./music-engine-catalog.js";
 export const MARGIN = fromMs(50),
   LEAD = RATE;
-const SYNCS = new Set(["Immediate", "NextBeat", "NextBar", "NextGrid", "NextMarker", "NextUserMarker", "ExitMarker"]);
+const SYNCS = new Set(["Immediate", "NextBeat", "NextBar", "NextGrid", "NextMarker", "NextUserMarker", "EntryMarker", "ExitMarker"]);
 const PASSES = 1000;
 const PREVIEW = 60 * RATE;
 
@@ -369,6 +369,7 @@ export class MusicEngine {
         stopAt: v.stopAt,
         endAt: v.endAt,
         points: copy(v.points),
+        fadeOutAt: v.fadeOutAt,
         sync: copy(v.sync),
         planned: !!v.planned,
         committed: v.committed,
@@ -436,6 +437,7 @@ export class MusicEngine {
     if (!c || c.count !== cursor.count) {
       c = { it: this.catalog.playlist(cursor.spec, (k) => this.rng(k)), count: 0 };
       for (; c.count < cursor.count; c.count++) c.it.next();
+      if (this.iterators.size >= 128) this.iterators.delete(this.iterators.keys().next().value);
       this.iterators.set(key, c);
     }
     c.count++;
@@ -518,7 +520,7 @@ export class MusicEngine {
     for (const [p, v] of Object.entries(parameters ?? {}))
       if (v == null) delete next.parameters[p];
       else next.parameters[p] = Number(v);
-    if (sameSync(next, this.state.sync)) return;
+    if (sameSync(next, this.state.sync) && !Object.keys(how).some(id => this.state.glides[id])) return;
     this.changeSync(next, { type: "command" }, how);
   }
   // The game sync the music follows now: parameters still moving count at
@@ -573,7 +575,7 @@ export class MusicEngine {
     const applied = applyEffects(s.sync, values, this.settings),
       next = { groups: applied.groups, parameters: applied.parameters },
       how = Object.fromEntries(values.filter((e) => e.kind === "parameter").map((e) => [e.id, e]));
-    if (!sameSync(next, s.sync)) this.changeSync(next, source, how);
+    if (!sameSync(next, s.sync) || Object.keys(how).some(id => s.glides[id])) this.changeSync(next, source, how);
     // A lane started (perhaps in place of one stopped) resolves at once.
     else if (s.lanes.some((l) => l.unresolved)) this.reresolve();
   }
@@ -583,7 +585,7 @@ export class MusicEngine {
       changes = [];
     for (const [type, key] of [["group", "groups"], ["parameter", "parameters"]])
       for (const id of new Set([...Object.keys(before[key]), ...Object.keys(next[key])]))
-        if (before[key][id] !== next[key][id]) {
+        if (before[key][id] !== next[key][id] || (type === "parameter" && glides[id] && Object.hasOwn(how, id))) {
           const change = { type, id, before: before[key][id] ?? null, after: next[key][id] ?? null };
           if (type === "parameter") {
             const g = this.glide(id, parameterValue(id, next, this.settings), how[id]);
@@ -988,7 +990,7 @@ export class MusicEngine {
       if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
     } else if (type === "SameTime") {
       const position = source ? boundary - source.origin : null;
-      if (position != null && position < s.exit) ((at = position), (pre = false));
+      if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false));
       else if (position != null) this.count("same time past exit");
     } else if (type === "RandomMarker" || type === "RandomUserMarker") {
       const named = b.matchCue && cue ? custom.filter((m) => m.name === cue.name) : [];
@@ -1014,10 +1016,10 @@ export class MusicEngine {
     if (!(T > 0)) return;
     const from = anchor + params.offset;
     if (from + T <= item.start) return;
-    const s = Math.max(from, item.start),
-      g = (s - from) / T;
-    item.points = [[item.start, 0, true]];
-    fadePoints(item.points, s, from + T - s, g, 1, params.curve, shape);
+    const points = [];
+    fadePoints(points, from, T, 0, 1, params.curve, shape);
+    item.points = from >= item.start ? [[item.start, 0, true], ...points] :
+      [[item.start, valueAt(points, item.start), true], ...points.filter(([t]) => t > item.start)];
   }
   // Ends an item at `B` the way the rule's source side says: a fade, a cut at
   // the sync point, or the rest of the piece after its exit cue.
@@ -1034,7 +1036,8 @@ export class MusicEngine {
       item.fadeOutAt = from;
       const points = keep(from);
       fadePoints(points, from, T, valueAt(item.points, from), 0, params.curve, shape);
-      item.points = points;
+      item.points = from >= item.start ? points :
+        [[item.start, valueAt(points, item.start), true], ...points.filter(([t]) => t > item.start)];
     } else {
       stop = params.postExit && atExit ? item.endAt : B;
       if (stop >= item.stopAt) return;

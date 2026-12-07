@@ -46,7 +46,7 @@ function parseWem(b) {
   }
   if ((formatTag === 1 || formatTag === 3) && data && blockAlign > 0)
     samples = Math.floor((data.end - data.start) / blockAlign);
-  if (!sampleRate || !samples) throw Error("Missing recording metadata");
+  if (!channels || !sampleRate || !samples) throw Error("Missing recording metadata");
   // Digital silence encodes as nothing but one-byte Vorbis packets, while any
   // sound needs far larger ones. Wwise projects use silent recordings as
   // timing filler, so the catalog marks them.
@@ -148,6 +148,8 @@ export function indexRecordings(
     }
   }
   report({ step: "desktop_media", done: ids.size, total: ids.size });
+  if (groups.size && !recordings.size && !Object.keys(media).length && !standalone.length)
+    throw Error("None of the indexed recordings could be read.");
   for (const q of standalone) entries[q.audio] = archive.descriptor(q.source);
   return { entries, media, recordings };
 }

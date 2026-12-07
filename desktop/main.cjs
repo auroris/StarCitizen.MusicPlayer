@@ -80,7 +80,7 @@ const installService = createInstallService({
   localEntries,
   audioService,
   onProgress(progress) {
-    if (!window.isDestroyed()) window.webContents.send("progress", progress);
+    if (window && !window.isDestroyed()) window.webContents.send("progress", progress);
   },
 });
 handle("install", installService.install);
@@ -95,7 +95,7 @@ app.whenReady().then(async () => {
       const u = new URL(req.url);
       if (u.host !== "player") return new Response(null, { status: 404 });
       if (u.pathname.startsWith("/data/"))
-        return await audioService.audio(req, u.pathname.slice(6));
+        return await audioService.audio(req, decodeURIComponent(u.pathname.slice(6)));
       const file = u.pathname.slice(1) || "index.html";
       if (
         !/^(?:[\w-]+\.(?:html|js|css)|encoder\/ffmpeg-core\.(?:wasm|js))$/.test(
@@ -150,10 +150,10 @@ app.whenReady().then(async () => {
   });
   let saveTimer;
   const persistWindow = () => {
-    if (!window || window.isDestroyed()) return;
+    if (!window || window.isDestroyed() || window.isMinimized()) return;
     const maximized = window.isMaximized();
     const bounds = maximized ? window.getNormalBounds() : window.getBounds();
-    saveWindowState(windowStatePath(), { ...bounds, maximized }).catch(() => {});
+    try { saveWindowState(windowStatePath(), { ...bounds, maximized }); } catch {}
   };
   const schedulePersist = () => {
     clearTimeout(saveTimer);
@@ -174,7 +174,16 @@ app.whenReady().then(async () => {
   window.webContents.on("will-navigate", (event, url) => {
     if (!url.startsWith(origin + "/")) event.preventDefault();
   });
-  window.loadURL(origin + "/");
+  window.webContents.on("will-redirect", (event, url) => {
+    if (!url.startsWith(origin + "/")) event.preventDefault();
+  });
+  window.webContents.on("will-attach-webview", event => event.preventDefault());
+  await window.loadURL(origin + "/").catch(error => {
+    if (error.code !== "ERR_ABORTED" && error.errno !== -3) throw error;
+  });
+}).catch(error => {
+  console.error("Could not open the music player", error);
+  app.quit();
 });
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => {

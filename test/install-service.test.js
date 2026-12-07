@@ -155,10 +155,7 @@ test("a worker that fails to stop neither fails the index nor blocks the next on
   calls.workers[1].emit("message", { catalog });
   assert.equal(await again, catalog);
   service.close();
-  await assert.rejects(service.index(A.key), /Invalid index request/, "B is still the install");
-  const third = service.index(B.key);
-  calls.workers[2].emit("message", { catalog });
-  assert.equal(await third, catalog);
+  await assert.rejects(service.index(B.key), /Invalid index request/);
 });
 
 test("an install picked while another is being indexed does not replace it", async (t) => {
@@ -200,4 +197,17 @@ test("a crashed index worker fails the index and leaves the service usable", asy
   const again = service.index(A.key);
   calls.workers[1].emit("message", { catalog });
   assert.equal(await again, catalog);
+});
+
+test("reset invalidates a pending picker and rejects missing keys", async t => {
+  const picked = deferred();
+  const { service, calls } = await setup(t, { select: () => picked.promise });
+  await assert.rejects(service.index(undefined), /Invalid index request/);
+  await assert.rejects(service.mount(undefined, {}), /Archive changed/);
+  const pending = service.install(A);
+  await assert.rejects(service.install(B), /selection unavailable/);
+  await service.mount(null);
+  picked.resolve(A);
+  assert.equal(await pending, null);
+  assert.deepEqual(calls.select, [null]);
 });

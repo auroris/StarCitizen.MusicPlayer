@@ -104,7 +104,17 @@ export function mixerStrip(
     }
   };
   slider.ondblclick = resetToBase;
-  value.onclick = resetToBase;
+  if (custom || master) {
+    value.tabIndex = 0;
+    value.setAttribute("role", "button");
+    value.onclick = resetToBase;
+    value.onkeydown = event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        resetToBase();
+      }
+    };
+  } else value.title = "Effective layer gain";
 
   card.append(head, bay, value);
 

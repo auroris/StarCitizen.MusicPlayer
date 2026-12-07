@@ -23,6 +23,7 @@ export function renderTimeline({
     () => onToggleOpen(!open),
     "timeline-toggle",
   );
+  toggleBtn.setAttribute("aria-expanded", String(open));
   head.append(toggleBtn);
   section.append(head);
 

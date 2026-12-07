@@ -347,7 +347,7 @@ test("the archive build reads a manifest without Data as unknown, like install i
     assert.equal(archive.build, build);
   }
   fs.writeFileSync(manifest, "not json");
-  assert.throws(() => archive.build, SyntaxError);
+  assert.equal(archive.build, null);
   archive.close();
   archive.close();
 });

@@ -72,6 +72,7 @@ export function startPlan(start, seed, commands, mine) {
   return { keeps: [{ kind: "keep", at: until, command }], hidden: heard ? until : null };
 }
 
+// The audio start and entry notification can occur in either order.
 // Where a start is first heard: the piece `target` (a Library handoff's), or
 // the first piece after a hidden start-up. { at, entered, first } or null.
 export function arrival(start, seed, commands, plan, target = null) {

@@ -85,6 +85,7 @@ export class MusicTimeline {
     return notes;
   }
   seek(t) {
+    t = Math.max(0, t);
     if (t < this.engine.time || this.applied > this.log.length) this.engine = this.restore(t);
     this.advance(Math.max(t, this.engine.time));
     this.engine.take();
@@ -130,6 +131,10 @@ export class MusicTimeline {
     if (last.time === this.engine.time && last.applied === this.applied) return;
     this.snaps.push({ time: this.engine.time, applied: this.applied, state: this.engine.snapshot() });
     this.snaps.sort((a, b) => a.time - b.time || a.applied - b.applied);
+    // Keep the starting state and thin older checkpoints. The command log
+    // replays exactly between the surviving checkpoints.
+    if (this.snaps.length > 512)
+      this.snaps = this.snaps.filter((_, index) => index >= 256 || index % 2 === 0);
   }
   keep() {
     const last = this.snaps.at(-1);

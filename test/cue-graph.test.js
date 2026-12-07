@@ -152,3 +152,12 @@ test("the indexing entry point accepts an in-memory archive without creating exp
   );
   assert.equal(catalog.events[0].name, "sample");
 });
+
+test("the catalog retains a stinger outside the suite and its audio tracks", () => {
+  const { objects, ids } = assembleCues(new Map(), [
+    { file: "MUS_Theme.bnk", objects: [["root", { pStingers: { CAkStinger: { TriggerID: "t", SegmentID: "s" } } }]] },
+    { file: "FX.bnk", objects: [["s", { type: "CAkMusicSegment", children: ["track"] }], ["track", { media: ["wem"] }]] },
+  ]);
+  assert.ok(objects.s && objects.track);
+  assert.ok(ids.has("wem"));
+});

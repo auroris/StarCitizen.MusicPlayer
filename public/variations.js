@@ -25,7 +25,13 @@ export async function savedMixes() {
   const store = (await openDb()).transaction("mixes").objectStore("mixes");
   return new Promise((resolve, reject) => {
     const r = store.getAll();
-    r.onsuccess = () => resolve(r.result);
+    r.onsuccess = () => resolve(r.result.filter(record => {
+      const mix = record?.mix;
+      return mix && typeof mix === "object" && !Array.isArray(mix) &&
+        [mix.levels, mix.takes].every(v => v == null || typeof v === "object" && !Array.isArray(v)) &&
+        (mix.mutes == null || Array.isArray(mix.mutes)) &&
+        (record.tracks == null || Array.isArray(record.tracks));
+    }));
     r.onerror = () => reject(r.error);
   });
 }

@@ -19,6 +19,19 @@ function readAt(fd, offset, length) {
   return bytes;
 }
 
+export function readRecording(archive, entry) {
+  const fd = fs.openSync(archive, "r");
+  try {
+    if (!Number.isSafeInteger(entry.offset) || entry.offset < 0 ||
+        !Number.isSafeInteger(entry.packed) || entry.packed <= 0 || entry.packed > MAX_BYTES ||
+        entry.offset > fs.fstatSync(fd).size - entry.packed)
+      throw Error("Invalid archive offset");
+    return unpack(readAt(fd, entry.offset, entry.packed), entry);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function unpack(bytes, entry) {
   if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_BYTES || bytes.length > MAX_BYTES)
     throw Error("Unsupported archive entry size");
@@ -177,9 +190,12 @@ export class Archive {
   }
   get build() {
     const manifest = path.join(this.folder, "build_manifest.id");
-    return fs.existsSync(manifest)
-      ? (JSON.parse(fs.readFileSync(manifest)).Data?.Version ?? null)
-      : null;
+    try {
+      return JSON.parse(fs.readFileSync(manifest))?.Data?.Version ?? null;
+    } catch (error) {
+      if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
+      throw error;
+    }
   }
   descriptor(name) {
     const { header, packed, size, method, encrypted } = this.files.get(name);

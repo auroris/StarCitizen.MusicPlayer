@@ -38,7 +38,7 @@ import { spaced } from "./library.js";
 import { CONTINUE, FINISH, Record } from "./music-session-record.js";
 import { readLog, writeLog } from "./music-session-log.js";
 import { natural, shift } from "./music-session-voices.js";
-import { copySync, diffSync, hostSync, sameSync } from "./music-session-sync.js";
+import { copySync, diffSync, hostSync, noChange, sameSync } from "./music-session-sync.js";
 import { Schedule, inputTiming, latest, pickCommand, planOf } from "./music-session-schedule.js";
 import { libraryRoute } from "./music-session-start.js";
 import * as transport from "./music-session-transport.js";
@@ -219,6 +219,7 @@ export class MusicSession {
     const was = this.schedule.held;
     ids = [...new Set([...(was?.kind === "input" ? was.ids : []), ...ids])];
     this.schedule.release();
+    if (noChange(diff)) return this.settle();
     this.schedule.giveWay(ids);
     const lead = this.entries[index];
     this.branch(this.timeline.time);
@@ -401,7 +402,7 @@ export class MusicSession {
       if (t == null) break;
       const command = tl.log[tl.applied]?.at === t;
       if (command ? t > to : t >= to) break;
-      if (bounded && (++steps > 100000 || tl.snaps.length >= 2048 || performance.now() > deadline)) throw Error("Music log exceeds the replay limit.");
+      if (bounded && (++steps > 100000 || performance.now() > deadline)) throw Error("Music log exceeds the replay limit.");
       const r = tl.step();
       record.feed(r, tl.engine);
       if (r.notes.some((n) => n.kind === "pieceEntered" && n.root === music)) tl.mark();
@@ -544,14 +545,14 @@ export class MusicSession {
       const from = { n: 0, offset: -this.floor };
       const voices = d.record
         .sounded(this.head)
-        .filter((v) => !v.silent && v.start >= this.floor)
+        .filter((v) => !v.silent && v.start >= this.floor && (!finished || v.id === finished || v.entryAt < this.finished.exitAt))
         .map((v) => shift(v.id === finished ? natural(v) : v, from));
       const changes = d.record.syncChanges;
       const initial = changes.findLast((c) => c.at <= this.floor)?.sync ?? { groups: {}, parameters: {} };
       return await this.host.render({
         voices,
         syncChanges: changes.filter((c) => c.at > this.floor).map((c) => ({ at: c.at - this.floor, sync: hostSync(c.sync, -this.floor) })),
-        initialSync: initial,
+        initialSync: hostSync(initial, -this.floor),
         Context,
         Renderer,
         rate,

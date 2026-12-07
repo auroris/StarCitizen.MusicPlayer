@@ -23,7 +23,8 @@ export const optionIndex = (key, count) =>
 
 // True when a keypress belongs to a form control, not to the choice keys.
 export const typingTarget = (t) =>
-  !!t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable);
+  !!t && (t.isContentEditable || /^(SELECT|TEXTAREA)$/.test(t.tagName) ||
+    (t.tagName === "INPUT" && !["radio", "checkbox", "range"].includes(t.type))) || false;
 
 // Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. "" for any other key.
 export const historyKey = (ev) => {
@@ -154,7 +155,11 @@ function seekBar(label, commit, onDrag) {
     commit(Number(input.value));
   };
   const release = () => delete input.dataset.drag;
-  input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
+  input.addEventListener("lostpointercapture", release);
+  input.addEventListener("pointerdown", event => {
+    input.setPointerCapture?.(event.pointerId);
+    input.dataset.drag = "yes";
+  });
   input.addEventListener("pointerup", release);
   input.addEventListener("pointercancel", release);
   input.addEventListener("blur", release);
@@ -373,15 +378,23 @@ export function createLiveView(handlers) {
     input.max = p.max;
     input.step = "any";
     input.setAttribute("aria-label", p.name);
-    let gesture;
+    let gesture, drag;
     const release = () => {
+      drag?.abort();
+      drag = undefined;
       delete input.dataset.drag;
       gesture = undefined;
     };
-    input.addEventListener("pointerdown", () => (input.dataset.drag = "yes"));
-    input.addEventListener("pointerup", release);
-    input.addEventListener("pointercancel", release);
-    input.addEventListener("change", release);
+    input.addEventListener("pointerdown", () => {
+      release();
+      drag = new AbortController();
+      input.dataset.drag = "yes";
+      const options = { signal: drag.signal, capture: true };
+      window.addEventListener("pointerup", release, options);
+      window.addEventListener("pointercancel", release, options);
+      window.addEventListener("blur", release, options);
+    });
+    input.addEventListener("change", () => { if (!drag) release(); });
     input.oninput = () => {
       value.textContent = trim(input.value);
       handlers.onParameter(p.id, Number(input.value), gesture ??= {});

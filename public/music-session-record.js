@@ -32,6 +32,7 @@ export class Record {
     this.line = null;
     this.gestures = new Map();
     this.memo = null;
+    this.switchParameters = new Set(Object.values(s.settings?.switchGroups ?? {}).map(group => String(group.parameter)));
   }
   current() {
     return this.entries.at(-1) ?? null;
@@ -165,7 +166,7 @@ export class Record {
     // the piece re-ranks them. Every way ever offered stays a valid pick,
     // and the one taken stays listed (first) so the row can still show it.
     const sync = copySync(engine.gameSync()),
-      key = JSON.stringify(sync);
+      key = this.optionKey(sync);
     if (e.rankedFor !== key) {
       e.rankedFor = key;
       e.shortlist = this.shortlist(e.index, e.segmentId, sync);
@@ -286,7 +287,7 @@ export class Record {
     if (b === a) return;
     const prefix = source + " · " + groupName(id, settings) + " " + b + " → ";
     const held = gesture != null && this.gestures.get(gesture + "|" + id);
-    if (held && held.entry === e) return void (held.line.text = held.prefix + a);
+    if (held) return void (held.line.text = held.prefix + a);
     const line = { at: seconds, text: prefix + a };
     e.history.push(line);
     if (gesture != null) this.gestures.set(gesture + "|" + id, { line, prefix, entry: e });
@@ -317,15 +318,18 @@ export class Record {
         }
     return labels;
   }
+  optionKey(sync) {
+    // Only parameters driving switches can change the destinations on offer.
+    return JSON.stringify([sync.groups, Object.entries(sync.parameters).filter(([id]) => this.switchParameters.has(id))]);
+  }
   alternatives(sync) {
     const s = this.s,
-      key = JSON.stringify([s.musicRoot, sync]);
+      key = this.optionKey(sync);
     if (this.memo?.key !== key) {
-      const find = (local) => choices(s.musicRoot, s.nodes, sync, s.settings, { audible: (t) => s.catalog.audible(t), bundles: s.bundles, local });
-      // Every change that leads somewhere; those that leave the current
-      // game mode, place or mission are "elsewhere".
-      const near = new Set(s.musicRoot ? find(true).map((c) => c.id) : []);
-      this.memo = { key, list: s.musicRoot ? find(false).map((c) => ({ ...c, elsewhere: !near.has(c.id) })) : [] };
+      const list = s.musicRoot ? choices(s.musicRoot, s.nodes, sync, s.settings, {
+        audible: t => s.catalog.audible(t), bundles: s.bundles, classify: true,
+      }) : [];
+      this.memo = { key, list };
     }
     return this.memo.list;
   }

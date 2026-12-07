@@ -14,13 +14,14 @@ function summary(data) {
   };
 }
 
-export async function versionStore() {
+function openDatabase() {
   const request = indexedDB.open("star-citizen-music", 2);
   request.onupgradeneeded = () => {
     const db = request.result;
-    const snapshots = db.createObjectStore("snapshots");
-    const versions = db.createObjectStore("versions", { keyPath: "id" });
-    const installs = db.createObjectStore("installs", { keyPath: "folder" });
+    const store = (name, options) => db.objectStoreNames.contains(name) ? request.transaction.objectStore(name) : db.createObjectStore(name, options);
+    const snapshots = store("snapshots");
+    const versions = store("versions", { keyPath: "id" });
+    const installs = store("installs", { keyPath: "folder" });
     if (!db.objectStoreNames.contains("catalog")) return;
     const cursor = request.transaction.objectStore("catalog").openCursor();
     cursor.onsuccess = () => {
@@ -39,7 +40,7 @@ export async function versionStore() {
         } else if (["import", "previous"].includes(row.key[0])) {
           data = row.value;
         }
-        if (data?.archive?.layout === 5) {
+        if ([5, 6, 7].includes(data?.archive?.layout)) {
           const info = summary(data);
           snapshots.put({ ...data, origin: install ? "local" : "import" }, info.id);
           versions.put(info);
@@ -52,33 +53,54 @@ export async function versionStore() {
       row.continue();
     };
   };
+  return new Promise((resolve, reject) => {
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(Error("Close other player windows to upgrade the music index."));
+    };
+    request.onsuccess = () => blocked ? request.result.close() : resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function versionStore() {
   function result(req) {
     return new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
   }
-  const db = await result(request);
-  db.onversionchange = () => db.close();
-  const store = name => db.transaction(name).objectStore(name);
+  let connection;
+  function database() {
+    return connection ??= openDatabase().then(db => {
+      db.onversionchange = () => { db.close(); connection = null; };
+      return db;
+    }).catch(error => { connection = null; throw error; });
+  }
+  await database();
+  async function fetch(name, key) {
+    const store = (await database()).transaction(name).objectStore(name);
+    return result(key === undefined ? store.getAll() : store.get(key));
+  }
   return {
-    versions: () => result(store("versions").getAll()),
-    installs: () => result(store("installs").getAll()),
-    get: id => result(store("snapshots").get(id)),
+    versions: () => fetch("versions"),
+    installs: () => fetch("installs"),
+    get: id => fetch("snapshots", id),
     async save(data, install) {
       const info = summary(data);
-      const tx = db.transaction(["snapshots", "versions", "installs"], "readwrite");
+      const tx = (await database()).transaction(["snapshots", "versions", "installs"], "readwrite");
       tx.objectStore("snapshots").put({ ...data, origin: install ? "local" : "import" }, info.id);
       tx.objectStore("versions").put(info);
       if (install) tx.objectStore("installs").put(install);
       await new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
+        tx.onerror = tx.onabort = () => reject(tx.error);
       });
       return info;
     },
     async remove(id) {
-      const tx = db.transaction(["snapshots", "versions", "installs"], "readwrite");
+      const tx = (await database()).transaction(["snapshots", "versions", "installs"], "readwrite");
       tx.objectStore("snapshots").delete(id);
       tx.objectStore("versions").delete(id);
       const installStore = tx.objectStore("installs");
@@ -93,7 +115,7 @@ export async function versionStore() {
       };
       await new Promise((resolve, reject) => {
         tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
+        tx.onerror = tx.onabort = () => reject(tx.error);
       });
     },
   };

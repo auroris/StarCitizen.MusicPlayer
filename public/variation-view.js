@@ -242,6 +242,14 @@ export function renderVersionsPane(pane, {
     const b = button("", () => onSelectTab(id), "seg-btn" + (active ? " on" : ""));
     b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(active));
+    b.tabIndex = active ? 0 : -1;
+    b.onkeydown = event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? "cue" : event.key === "End" ? "shared" : id === "cue" ? "shared" : "cue";
+      onSelectTab(next);
+      pane.querySelector('[role="tab"][aria-selected="true"]')?.focus();
+    };
     b.append(el("span", label), el("span", String(count), "vp-tab-count"));
     tabs.append(b);
   }
@@ -945,7 +953,7 @@ export function renderRepairBanner({
     }))
     .filter(
       ({ track, subs }) =>
-        track.id in draft.takes && !subs.includes(draft.takes[track.id]),
+        Object.hasOwn(draft.takes, track.id) && !subs.includes(draft.takes[track.id]),
     );
 
   if (!repair && !missingLayers.length && !missingTakes.length) return null;

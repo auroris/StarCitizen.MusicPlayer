@@ -72,7 +72,7 @@ export function switchPathNames(nodes, names) {
         if (values.has("0") && !full) return;
         values.delete("0");
         if (!values.size || values.size === used(rows, i).size) return;
-        if (![...values].every((v) => names[v])) return;
+        if (![...values].every((v) => Object.hasOwn(names, v) && typeof names[v] === "string")) return;
         const found = [
           ...new Set(
             [...values].map((v) => valueLabel(names[v], names[group] ?? "")),
@@ -123,7 +123,7 @@ export function buildLibrary(events, segments, nodes, media, names) {
   const cache = new Map();
   // Silent recordings are timing filler: a segment or sound made only of them
   // drives game logic and is not something to listen to.
-  const audible = (id) => media[id] && !media[id].silent;
+  const audible = (id) => Object.hasOwn(media, id) && media[id] && !media[id].silent;
   function parts(id, visiting = new Set()) {
     if (cache.has(id)) return cache.get(id);
     if (visiting.has(id)) return [];

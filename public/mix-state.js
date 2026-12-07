@@ -48,7 +48,7 @@ export function setTake(draft, track, id) {
 }
 export function reassignLayer(draft, id, dest) {
   for (const field of ["levels", "takes"])
-    if (id in draft[field]) {
+    if (Object.hasOwn(draft[field], id)) {
       draft[field][dest] = draft[field][id];
       delete draft[field][id];
     }

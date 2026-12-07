@@ -638,7 +638,10 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       await fs.writeFile(file, saved.text);
       await look(() => __smoke.arm("Load Log"));
       await page.setFiles("#live input[type=file]", [file]);
-      await page.until(() => __smoke.s.phase === "paused" && /^Loaded/.test(document.querySelector("#status").textContent), { timeout: 30000, what: "the log to load" });
+      await page.until(() => __smoke.s.phase === "paused" && /^Loaded/.test(document.querySelector("#status").textContent), { timeout: 30000, what: "the log to load" }).catch(async error => {
+        const detail = await look(() => document.querySelector("#status").textContent);
+        throw Error(error.message + " (" + detail + ")");
+      });
       const a = await look(() => __smoke.take());
       record("Load Log", NaN, a);
       only("loadLog", "Load Log: loadLog()");

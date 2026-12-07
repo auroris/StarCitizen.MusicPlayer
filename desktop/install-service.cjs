@@ -9,7 +9,7 @@ function createInstallService({
   onProgress,
 }) {
   let install = null,
-    indexing = null;
+    indexing = null, picker = null, closed = false, resetting = 0;
   // A worker that fails to stop must not fail or stall whoever stopped it.
   const stop = async (worker) => {
     try {
@@ -19,7 +19,15 @@ function createInstallService({
   return {
     async install(choose) {
       if (indexing) throw Error("Indexing is already running.");
-      const next = await select(choose);
+      if (closed || resetting || picker) throw Error("Installation selection unavailable");
+      const selection = picker = {};
+      let next;
+      try {
+        next = await select(choose);
+        if (picker !== selection) return null;
+      } finally {
+        if (picker === selection) picker = null;
+      }
       if (!next) return null;
       if (indexing) throw Error("Indexing is already running.");
       install = next;
@@ -33,7 +41,7 @@ function createInstallService({
     },
     async index(key) {
       const target = install;
-      if (indexing || key !== target?.key) throw Error("Invalid index request");
+      if (closed || resetting || !target || indexing || key !== target.key) throw Error("Invalid index request");
       let finish;
       const job = (indexing = {
         worker: null,
@@ -66,7 +74,10 @@ function createInstallService({
       }
     },
     async mount(key, map) {
+      if (closed) throw Error("Install service closed");
       if (key === null) {
+        picker = null;
+        resetting++;
         // The renderer sends this only on startup, so a running index belongs to
         // a page that reloaded and can no longer receive its catalog.
         if (indexing) {
@@ -76,15 +87,20 @@ function createInstallService({
         }
         install = null;
         audioService.select(null);
+        resetting--;
         return true;
       }
-      if (key !== install?.key) throw Error("Archive changed");
+      const target = install;
+      if (resetting || !target || key !== target.key) throw Error("Archive changed");
       if (!(await localEntries(key).matches(map))) return false;
-      if (key !== install?.key) throw Error("Archive changed");
+      if (closed || resetting || install !== target) throw Error("Archive changed");
       audioService.mount(map);
       return true;
     },
     close() {
+      closed = true;
+      picker = null;
+      if (indexing) indexing.cancelled = true;
       stop(indexing?.worker);
     },
   };

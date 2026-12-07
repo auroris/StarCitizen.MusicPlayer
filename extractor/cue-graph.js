@@ -1,6 +1,13 @@
 import path from "node:path";
 const suite = (name) => /^(MUS_|ENVP_Music|ENVA_Music|MXGS_)/i.test(name);
 const list = (value) => (value == null ? [] : [].concat(value));
+function treeTargets(tree, visit) {
+  for (const node of list(tree?.Node)) {
+    if (node.audioNodeId) visit(node.audioNodeId);
+    if (node.pNodes) treeTargets(node.pNodes, visit);
+  }
+}
+
 function collectBranches(branches, id, n) {
   if (!n.AkDecisionTree) return;
   const groups = list(n.pArguments?.AkGameSync).map((x) => x.ulGroup);
@@ -56,6 +63,16 @@ function indexNodes(results) {
           },
         };
       }
+      if (known) {
+        const other = isMusicSuite ? known : n;
+        for (const [field, item] of [["pStingers", "CAkStinger"], ["pRules", "AkMusicTransitionRule"]]) {
+          if (!other[field]) continue;
+          const rows = list(kept[field]?.[item]);
+          const keys = new Set(rows.map(row => JSON.stringify(row)));
+          const extra = list(other[field][item]).filter(row => !keys.has(JSON.stringify(row)));
+          if (extra.length) kept = { ...kept, [field]: { ...kept[field], [item]: [...rows, ...extra] } };
+        }
+      }
       nodes.set(id, kept);
     }
   }
@@ -110,6 +127,28 @@ export function assembleCues(bindings, results) {
       directMedia: [...direct].sort(),
       conditionalBranches,
     });
+  }
+  // Some banks reference bridge, stinger and switch-branch segments only
+  // through their rules. Keep those objects and their tracks for playback.
+  const pending = [];
+  const expanded = new Set();
+  const retain = id => {
+    if (!nodes.has(id) || expanded.has(id)) return;
+    expanded.add(id);
+    keep.add(id);
+    pending.push(id);
+  };
+  function references(node) {
+    if (!node) return;
+    for (const row of list(node.pStingers?.CAkStinger)) retain(row.SegmentID);
+    for (const row of list(node.pRules?.AkMusicTransitionRule)) retain(row.AkMusicTransitionObject?.segmentID);
+    treeTargets(node.AkDecisionTree?.pNodes, retain);
+  }
+  for (const id of keep) references(nodes.get(id));
+  while (pending.length) {
+    const node = nodes.get(pending.pop());
+    for (const child of node.children ?? []) retain(child);
+    references(node);
   }
   const selected = [...nodes].filter(([id]) => keep.has(id)),
     objects = Object.fromEntries(selected),

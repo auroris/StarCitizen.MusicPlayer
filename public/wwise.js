@@ -74,7 +74,7 @@ export function envelope(automation, skip = 0, pieces = 16) {
     const from = Math.max(a.x, skip),
       count = a.shape === "Linear" ? 1 : pieces;
     for (let k = 1; k <= count; k++) {
-      const x = from + ((b.x - from) * k) / count;
+      const x = k === count ? b.x : from + ((b.x - from) * k) / count;
       steps.push({ at: x - skip, gain: valueAt(points, x), jump: false });
     }
   }
@@ -83,7 +83,7 @@ export function envelope(automation, skip = 0, pieces = 16) {
 
 export function ancestors(id, nodes) {
   const result = [];
-  while (id && nodes[id] && !result.includes(id)) {
+  while (id && Object.hasOwn(nodes, id) && nodes[id] && !result.includes(id)) {
     result.push(id);
     id = nodes[id].parent?.[0];
   }

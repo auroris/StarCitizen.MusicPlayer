@@ -1,4 +1,4 @@
-const fs = require("node:fs/promises");
+const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 
@@ -29,13 +29,13 @@ function visibleOn(bounds, displays) {
     const overlapY =
       Math.min(bounds.y + bounds.height, area.y + area.height) -
       Math.max(bounds.y, area.y);
-    return overlapX >= 100 && overlapY >= 60;
+    return overlapX >= 100 && overlapY >= 60 && bounds.y >= area.y - 20;
   });
 }
 
 async function loadWindowState(file, displays = []) {
   try {
-    const raw = JSON.parse(await fs.readFile(file, "utf8"));
+    const raw = JSON.parse(await fs.promises.readFile(file, "utf8"));
     if (!validRect(raw)) return { ...DEFAULTS, maximized: false };
     const state = {
       width: Math.round(raw.width),
@@ -52,7 +52,7 @@ async function loadWindowState(file, displays = []) {
   }
 }
 
-async function saveWindowState(file, state) {
+function saveWindowState(file, state) {
   if (!validRect(state)) return;
   const payload = {
     width: Math.round(state.width),
@@ -62,13 +62,13 @@ async function saveWindowState(file, state) {
       ? { x: Math.round(state.x), y: Math.round(state.y) }
       : {}),
   };
-  await fs.mkdir(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = file + "." + crypto.randomUUID() + ".tmp";
   try {
-    await fs.writeFile(tmp, JSON.stringify(payload));
-    await fs.rename(tmp, file);
+    fs.writeFileSync(tmp, JSON.stringify(payload));
+    fs.renameSync(tmp, file);
   } finally {
-    await fs.rm(tmp, { force: true }).catch(() => {});
+    try { fs.rmSync(tmp, { force: true }); } catch {}
   }
 }
 

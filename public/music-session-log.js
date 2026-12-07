@@ -25,7 +25,11 @@ function check(condition) {
 }
 
 export function writeLog(s) {
-  return JSON.stringify({
+  return JSON.stringify(logData(s));
+}
+
+export function logData(s) {
+  return {
     version: 2,
     seed: s.seed,
     startEvent: s.startEvent,
@@ -35,7 +39,7 @@ export function writeLog(s) {
     commands: s.timeline.commands,
     marks: s.marks,
     layers: s.entries.filter((e) => e.layers).map((e) => [e.index, e.layers.total, e.layers.audible]),
-  });
+  };
 }
 
 export function readLog(text, s) {
@@ -66,12 +70,12 @@ export function readLog(text, s) {
     postEvent: ["event"],
     setState: ["group", "value"],
     setSwitch: ["group", "value"],
-    setParameter: ["parameter", "value"],
-    resetParameter: ["parameter"],
+    setParameter: ["parameter", "value", "transitionMs", "curve", "bypass"],
+    resetParameter: ["parameter", "transitionMs", "curve", "bypass"],
     setGameSync: ["groups", "parameters"],
     postTrigger: ["trigger"],
-    stopLane: ["root"],
-    stopAll: [],
+    stopLane: ["root", "transitionMs", "curve"],
+    stopAll: ["transitionMs", "curve"],
   };
   const meta = ["type", "at", "by", "input", "gesture", "entry", "option"];
   const command = (c) =>
@@ -80,6 +84,7 @@ export function readLog(text, s) {
     Object.keys(c).every((k) => meta.includes(k) || keys[c.type].includes(k)) &&
     time(c.at) &&
     commands[c.type](c) &&
+    opt(c.transitionMs, v => finite(v) && v >= 0) && opt(c.curve, string) && opt(c.bypass, bool) &&
     opt(c.by, (b) => ["start", "keep", "input", "pick", "game"].includes(b)) &&
     opt(c.input, (v) => every(v, string)) &&
     opt(c.gesture, count) &&
@@ -93,7 +98,7 @@ export function readLog(text, s) {
       s.starts.some((e) => e.id === data.startEvent) &&
       sync(data.chosen) &&
       (data.handoff === null || (object(data.handoff) && time(data.handoff.at) && time(data.handoff.entered) &&
-        data.handoff.at <= data.handoff.entered && data.handoff.entered <= data.head)) &&
+        data.handoff.at <= data.head && data.handoff.entered <= data.head)) &&
       time(data.head) &&
       Array.isArray(data.commands) &&
       data.commands.length > 0 &&

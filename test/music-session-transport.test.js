@@ -490,3 +490,14 @@ test("a second audition click during activation returns to playing", async () =>
   assert.equal(c.phase, "playing");
   assert.equal(c.transitioning, false);
 });
+
+test("a saved startup can enter a piece before its audio starts", async () => {
+  const { c, run } = await setup();
+  run(2);
+  const log = JSON.parse(c.saveLog());
+  log.handoff = { entered: 0, at: S(0.05) };
+  c.loadLog(JSON.stringify(log));
+  assert.deepEqual(c.handoff, log.handoff);
+  log.handoff.at = log.head + 1;
+  assert.throws(() => c.loadLog(JSON.stringify(log)), /Invalid/);
+});

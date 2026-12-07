@@ -41,7 +41,14 @@ async function prepare() {
   );
   if (!response.ok)
     throw Error("Could not download the audio decoder: " + response.status);
-  const bytes = Buffer.from(await response.arrayBuffer());
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    if (length > 32 * 1024 * 1024) throw Error("Audio decoder download exceeds the expected size");
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks, length);
   if (
     createHash("sha256").update(bytes).digest("hex") !==
     "93dad8bcedcd5bbad040128b84812ddb5afa1493751252823fb9aa7e1e268ef9"

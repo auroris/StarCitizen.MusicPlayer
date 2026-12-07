@@ -4,15 +4,16 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 let ffmpeg;
 async function encoder() {
-  if (!ffmpeg) {
+  ffmpeg ??= (async () => {
     const script = createRequire(import.meta.url).resolve("@ffmpeg/core");
-    ffmpeg = {
+    return {
       script: new vm.Script(fs.readFileSync(script, "utf8")),
       module: await WebAssembly.compile(
         fs.readFileSync(path.join(path.dirname(script), "ffmpeg-core.wasm")),
       ),
     };
-  }
+  })().catch(error => { ffmpeg = null; throw error; });
+  const compiled = await ffmpeg;
   const runtime = vm.createContext({
     self: { location: { href: "file:///ffmpeg-core.js" } },
     performance,
@@ -22,11 +23,11 @@ async function encoder() {
     setTimeout,
     clearTimeout,
   });
-  ffmpeg.script.runInContext(runtime);
+  compiled.script.runInContext(runtime);
   return runtime.createFFmpegCore({
     instantiateWasm(imports, ready) {
-      const instance = new WebAssembly.Instance(ffmpeg.module, imports);
-      ready(instance, ffmpeg.module);
+      const instance = new WebAssembly.Instance(compiled.module, imports);
+      ready(instance, compiled.module);
       return instance.exports;
     },
   });
@@ -55,7 +56,7 @@ export async function encodeFlac(wav) {
     complete = true;
     return result;
   } finally {
-    core.FS.unlink("source.wav");
+    if (core.FS.analyzePath("source.wav").exists) core.FS.unlink("source.wav");
     if (core.FS.analyzePath("out.flac").exists) core.FS.unlink("out.flac");
     const uses = (lease?.uses ?? 0) + 1;
     if (complete && uses < 8) {

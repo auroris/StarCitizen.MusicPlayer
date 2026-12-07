@@ -26,8 +26,8 @@ export function present(voices, epoch, { cut = null, floor = 0 } = {}) {
 
 // The piece as it sounds when nothing follows: no cut or fade at its exit.
 export function natural(v) {
-  if (v.stopAt >= v.endAt) return v;
-  const points = v.points.filter(([t]) => t < v.exitAt);
+  if (v.stopAt >= v.endAt && v.fadeOutAt == null) return v;
+  const points = v.points.filter(([t]) => t < (v.fadeOutAt ?? v.exitAt));
   return { ...v, points: points.length ? points : [[v.start, 1, true]], stopAt: v.endAt };
 }
 
@@ -59,6 +59,6 @@ export function shift(v, epoch) {
 // Where an envelope starts fading out to silence, or null.
 export function fadeStart(points) {
   if (!points.length || points.at(-1)[1] !== 0 || points.at(-1)[2]) return null;
-  for (let i = points.length - 1; i > 0; i--) if (points[i][2]) return points[i][0];
+  for (let i = points.length - 1; i >= 0; i--) if (points[i][2]) return points[i][0];
   return null;
 }

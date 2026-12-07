@@ -26,7 +26,7 @@ export function snapshotCues({ catalog }) {
 export function parseSnapshot(text) {
   const data = JSON.parse(text);
   const { archive, catalog } = data ?? {};
-  if (data?.format !== "sc-music-index" || data.version !== 1 || archive?.layout !== 5 ||
+  if (data?.format !== "sc-music-index" || data.version !== 1 || ![5, 6, 7].includes(archive?.layout) ||
       !natural(archive.size) || !/^[a-f0-9]{64}$/.test(archive.hash) ||
       !(archive.build === null || typeof archive.build === "string" || natural(archive.build)) ||
       typeof data.channel !== "string" || !object(catalog) ||

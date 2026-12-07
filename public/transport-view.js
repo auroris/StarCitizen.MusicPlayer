@@ -73,6 +73,8 @@ export function transportView(
     const endDrag = () => {
       delete seek.dataset.drag;
     };
+    seek.addEventListener("pointerdown", event => seek.setPointerCapture?.(event.pointerId));
+    seek.addEventListener("lostpointercapture", endDrag);
     seek.addEventListener("pointerup", endDrag);
     seek.addEventListener("pointercancel", endDrag);
     seek.addEventListener("blur", endDrag);

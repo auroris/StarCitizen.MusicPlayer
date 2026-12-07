@@ -181,6 +181,7 @@ export class MusicHost {
     for (const id of this.broken) if (!listed.has(id)) this.broken.delete(id);
     // Oldest first: loads no listed voice uses beyond the SPARE most recent.
     const unused = [...this.loads.keys()].filter((k) => !keys.has(k));
+    for (const key of unused) if (this.loads.get(key)?.failed) this.loads.delete(key);
     for (const key of unused.slice(0, Math.max(0, unused.length - SPARE))) this.loads.delete(key);
     this.pump();
   }
@@ -385,7 +386,7 @@ export class MusicHost {
       };
       r.buffer = async (path) => cached(path) ?? own(path);
       const changes = [...syncChanges].sort((a, b) => a.at - b.at);
-      let running = clone(initialSync),
+      let running = timedGlides(initialSync ?? clone(), at),
         k = 0;
       r.sync = running;
       const change = ({ at: t, sync }) => {
@@ -409,7 +410,7 @@ export class MusicHost {
             );
           }
         }
-        r.sync = v.sync ?? running;
+        r.sync = v.start < v.entryAt ? running : v.sync ? timedGlides(v.sync, at) : running;
         const voice = r.schedule(prepared.get(key), at(v.start), toSeconds(v.offset), 0, {});
         r.sync = running;
         automate(

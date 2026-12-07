@@ -93,9 +93,6 @@ header {
     display: none;
   }
 
-  .windows-titlebar #index-progress {
-    width: 36px;
-  }
 }
 
 .brand {
@@ -138,9 +135,32 @@ header > button {
   flex: none;
 }
 
+#desk:has(> #index-card:not([hidden])) {
+  display: grid;
+  place-items: center;
+}
+
+#index-card:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 340px);
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+#index-card:not([hidden]) + #detail {
+  display: none;
+}
+
+#index-stage {
+  color: var(--muted);
+}
+
 #index-progress {
-  width: 110px;
-  height: 5px;
+  width: 100%;
+  height: 8px;
   accent-color: #a38aff;
 }
 

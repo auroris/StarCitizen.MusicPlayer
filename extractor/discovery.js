@@ -110,7 +110,7 @@ export function discover(archive, artifacts) {
         if (e.tag === "WwiseFile")
           extraBanks.add(e.attrs.wwise_name?.toLowerCase());
   }
-  initialBindings.sort((a, b) => a.file.localeCompare(b.file)).forEach(bind);
+  initialBindings.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0).forEach(bind);
   extra.filter((e) => !e.file.toLowerCase().includes("dxhm")).forEach(bind);
   artifacts?.triggers(extra);
   for (const file of bankFiles)

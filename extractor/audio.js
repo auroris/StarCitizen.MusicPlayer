@@ -1,8 +1,8 @@
 import { Worker } from "node:worker_threads";
 import { ensureDecoder } from "./decoder.js";
-export async function audioWorker(onExit) {
+export async function audioWorker(onExit, { lazyDecoder = false } = {}) {
   const worker = new Worker(new URL("./audio-worker.js", import.meta.url), {
-    workerData: await ensureDecoder(),
+    workerData: lazyDecoder ? null : await ensureDecoder(),
   });
   const requests = new Map();
   let next = 0,

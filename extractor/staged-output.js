@@ -12,6 +12,10 @@ export async function writeStaged(dest, write) {
       throw Error("Destination was created during extraction: " + dest);
     fs.renameSync(stage, dest);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch (error) {
+      console.warn("Could not remove extraction staging directory", tmp, error.message);
+    }
   }
 }

@@ -268,7 +268,7 @@ function choose(
         const id = "file:" + q.audio;
         segments.set(id, directPart(id, q.audio, audio.duration));
         segments.get(id).id = id;
-        choices = [id];
+        choices = q.choices = [id];
         setSegment(id);
         ready(true);
       };
@@ -563,9 +563,11 @@ function saveMixAsNew() {
 }
 
 async function updateLoadedMix(record) {
+  const target = selected, base = segment;
   const updated = buildRecord(record.name, record.id, selected, segment);
   await storeMix(updated);
   records = await savedMixes();
+  if (selected !== target || segment !== base || loadedId !== record.id) return;
   repair = null;
   loadedId = updated.id;
   browse();
@@ -624,7 +626,10 @@ function loadRecord(r) {
   const at = !switchedCue && segment.id === r.base ? elapsed() : 0;
   stop();
   setSegment(r.base, { renderNow: false });
-  Object.assign(draft, structuredClone(r.mix));
+  Object.assign(draft, {
+    levels: { ...r.mix.levels }, takes: { ...r.mix.takes },
+    mutes: [...(r.mix.mutes ?? [])], master: Number(r.mix.master) || 0,
+  });
   draft.sourceTracks = [...(r.tracks || [])];
   draft.custom = true;
   loadedId = r.id;
@@ -637,6 +642,7 @@ function loadRecord(r) {
 }
 
 async function rebase(r) {
+  const target = selected, base = segment;
   const record = {
     ...r,
     cue: selected.id,
@@ -645,6 +651,7 @@ async function rebase(r) {
   };
   await storeMix(record);
   records = await savedMixes();
+  if (repair !== r || selected !== target || segment !== base) return;
   repair = null;
   browse();
   loadRecord(record);
@@ -655,6 +662,7 @@ function downloadSelection() {
     ? media[segment.id.slice(5)]
     : null;
   const rawPath = draft.custom ? null : selected.audio || part?.audio;
+  if (!rawPath && !segment) return status("Select a variation with audio to download.");
   openDownload({
     name:
       records.find((r) => r.id === loadedId)?.name ||
@@ -1163,7 +1171,9 @@ function setupLive(catalog) {
   // The session is kept across reloads: saved shortly after each thing the
   // listener does (once for a run of them, such as a slider drag), every few
   // seconds while it plays, and when the page is left.
-  const autosave = createAutosave(localStorage, catalog),
+  let storage;
+  try { storage = window.localStorage; } catch {}
+  const autosave = createAutosave(storage, catalog),
     keep = () => live?.session && autosave.save(live.session);
   let restored = false,
     soon;
@@ -1410,7 +1420,7 @@ async function init() {
       setupComparison,
       audioAvailable,
       build,
-    } = await desktopCatalog(status));
+    } = await desktopCatalog());
   } else {
     const manifest = await get("catalog.json");
     build = manifest.build;
@@ -1475,8 +1485,8 @@ async function init() {
       const loop = player.loopVoice;
       const active = Boolean(v || loop || audition);
       if (!active && !wasActive) return;
-      wasActive = active;
       if (document.hidden) return;
+      wasActive = active;
       refreshLayerLevels();
       let dt = audition ? audition.currentTime : elapsed();
       if (loop) {

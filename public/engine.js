@@ -26,6 +26,7 @@ export function timing(clip) {
     1000;
   return {
     at: Math.max(0, at),
+    envelopeSkip: Math.max(0, -at),
     offset: offset + Math.max(0, -at),
     length: length + Math.min(0, at),
     source: Number(clip.fSrcDuration) / 1000,
@@ -258,7 +259,7 @@ export class Player {
       const when = start + Math.max(0, c.at - offset);
       const gains = [];
       for (const automation of c.envelopes) {
-        const steps = envelope(automation, skip);
+        const steps = envelope(automation, skip + (c.envelopeSkip ?? 0));
         if (!steps.length) continue;
         const shaped = ctx.createGain();
         for (const step of steps)
@@ -397,7 +398,7 @@ export class Player {
     const voice = this.current;
     let loudest = 0;
     if (voice?.segment === segment) {
-      const now = this.ctx.currentTime;
+      const now = Math.max(this.ctx.currentTime, voice.start);
       for (const clip of voice.clipGains.get(id) ?? []) {
         if (now >= clip.start && now < clip.end)
           loudest = Math.max(loudest, clip.gains.reduce((g, p) => g * p.value, 1));
@@ -410,11 +411,11 @@ export class Player {
     for (const [index, clip] of track.clips.entries()) {
       if (clip.trackID !== (take ?? track.clips[0]?.trackID) ||
           !(clip.audio || this.media[clip.sourceID]?.audio)) continue;
-      const { at, length } = timing(clip);
+      const { at, length, envelopeSkip } = timing(clip);
       if (position < at || position >= at + length) continue;
       let gain = 1;
       for (const a of clipAutomation(this.nodes[id], index))
-        gain *= envelope(a, position - at)[0]?.gain ?? 1;
+        gain *= envelope(a, position - at + envelopeSkip)[0]?.gain ?? 1;
       loudest = Math.max(loudest, gain);
     }
     const inherited = chain.reduce((db, key) => db + authoredDb(key, this.nodes), 0);
