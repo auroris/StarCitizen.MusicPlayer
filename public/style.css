@@ -151,6 +151,17 @@ header > button {
   gap: 12px;
 }
 
+#desk:has(.archive-picker)::after {
+  content: "";
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 80px;
+  height: 80px;
+  background: url("./icons/made-by-the-community.png") center / contain no-repeat;
+  pointer-events: none;
+}
+
 button.archive-picker,
 #index-card:not([hidden]) {
   min-height: 102px;
