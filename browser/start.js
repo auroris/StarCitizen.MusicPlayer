@@ -3,24 +3,22 @@ import { versionStore } from "./version-store.js";
 import { indexProgress } from "./index-progress.js";
 import { setLocalRecordingReader } from "./recording-source.js";
 
-const button = document.querySelector("#manage-versions");
+const back = document.querySelector("#manage-versions");
+const button = document.createElement("button");
+button.className = "archive-picker";
 const detail = document.querySelector("#detail");
 const status = document.querySelector("#status");
 const input = document.createElement("input");
 input.type = "file";
 input.accept = ".p4k";
 input.hidden = true;
-detail.append(input);
-button.hidden = false;
-button.textContent = "Open Data.p4k";
+detail.append(input, button);
+button.textContent = "Open a Star Citizen Data.p4k";
 button.onclick = () => input.click();
-const prompt = document.createElement("p");
-prompt.textContent = "Open your installation’s Data.p4k to play its music. The file stays on your device.";
-detail.append(prompt);
 const browse = document.createElement("button");
 browse.hidden = true;
 browse.textContent = "Browse saved index";
-detail.append(browse);
+back.after(browse);
 
 let db, cachedId;
 try {
@@ -32,8 +30,10 @@ try {
 }
 
 function launch(catalog, identity, available) {
-  button.textContent = "Back to file picker";
-  button.onclick = () => location.reload();
+  browse.hidden = true;
+  back.hidden = false;
+  back.textContent = "Back to file picker";
+  back.onclick = () => location.reload();
   detail.replaceChildren();
   window.browserMusic = { ...catalog, channel: "Data.p4k · " + identity.hash.slice(0, 8), audioAvailable: available };
   return import("./app.js");

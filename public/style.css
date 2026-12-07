@@ -135,9 +135,24 @@ header > button {
   flex: none;
 }
 
-#desk:has(> #index-card:not([hidden])) {
+#desk:has(> #index-card:not([hidden])),
+#desk:has(.archive-picker) {
   display: grid;
   place-items: center;
+}
+
+button.archive-picker {
+  width: min(220px, 65vw);
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px solid var(--cyan);
+  padding: 24px;
+  color: var(--cyan);
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: normal;
 }
 
 #index-card:not([hidden]) {
