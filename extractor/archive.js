@@ -3,7 +3,7 @@ import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
 import {
-  MAX_BYTES, RECORDINGS, gatherEntries, peekEntry, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+  MAX_BYTES, RECORDINGS, gatherEntries, peekEntry, prefetchEntries, readEntry, recordingDescriptor, recordingReader, unpackEntry,
 } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
 export { entryMetadata };
@@ -25,6 +25,19 @@ function readAt(fd, offset, length) {
     const n = fs.readSync(fd, bytes, pos, length - pos, offset + pos);
     if (!n) throw Error("Unexpected end of Data.p4k");
     pos += n;
+  }
+  return bytes;
+}
+
+// The same, without waiting for it: a promise of the bytes.
+async function readAsync(fd, offset, length) {
+  const bytes = Buffer.allocUnsafe(length);
+  let pos = 0;
+  while (pos < length) {
+    const { bytesRead } = await new Promise((resolve, reject) =>
+      fs.read(fd, bytes, pos, length - pos, offset + pos, (error, bytesRead) => (error ? reject(error) : resolve({ bytesRead }))));
+    if (!bytesRead) throw Error("Unexpected end of Data.p4k");
+    pos += bytesRead;
   }
   return bytes;
 }
@@ -64,6 +77,7 @@ export class Archive {
     this.fd = fs.openSync(path.join(folder, "Data.p4k"), "r");
     const read = (offset, n) => readAt(this.fd, offset, n);
     this.readAt = profile ? profile.count("read", read) : read;
+    this.countAsync = profile && ((fn) => profile.count("read", fn));
     if (profile) {
       const counted = [profile.count("decrypt", decrypt), profile.count("inflate", inflate)];
       this.unpack = (bytes, entry) => unpackEntry(bytes, entry, ...counted);
@@ -102,26 +116,39 @@ export class Archive {
     return crypto.createHash("sha256").update(readAt(this.fd, start, length)).digest("hex");
   }
   descriptor(name) {
-    return recordingDescriptor(this.files.get(name), this.size, this.readAt);
+    return recordingDescriptor(this.files.get(name), this.size, this.gathered ?? this.readAt);
   }
   // All of an entry, unpacked.
   read(name) {
     return readEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
   }
-  // Has the entries named, when they are read, read in as few reads as their
-  // places in the archive allow (gatherEntries), until the function this
-  // answers with is called. For a run of many small entries, which a build
-  // mostly writes next to one another.
-  gather(names) {
-    const entries = names.map((name) => this.files.get(name)).filter(Boolean);
-    const gathered = (this.gathered = gatherEntries(entries, this.size, this.readAt));
+  // A round of reads (rounds.js): the entries `whole` names, when they are
+  // read whole, and the heads of those `heads` names, when they are peeked
+  // at, read in as few reads as their places in the archive allow
+  // (gatherEntries), until the function this answers with is called.
+  gather({ whole = [], heads = [] }) {
+    const gathered = (this.gathered = gatherEntries(this.entries(whole), this.size, this.readAt, this.entries(heads)));
     return () => {
       if (this.gathered === gathered) this.gathered = null;
     };
   }
+  // The same, the reads made now, several at once: a promise of that
+  // function.
+  async prefetch({ whole = [], heads = [] }) {
+    const fd = this.fd,
+      read = (offset, n) => readAsync(fd, offset, n);
+    const gathered = (this.gathered = await prefetchEntries(this.entries(whole), this.size, this.readAt,
+      this.countAsync ? this.countAsync(read) : read, this.entries(heads)));
+    return () => {
+      if (this.gathered === gathered) this.gathered = null;
+    };
+  }
+  entries(names) {
+    return names.map((name) => this.files.get(name)).filter(Boolean);
+  }
   // An entry to read in part: { descriptor, recording() } (peekEntry).
   peek(name) {
-    return peekEntry(this.files.get(name), this.size, this.readAt, this.unpack);
+    return peekEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
   }
   close() {
     if (this.fd == null) return;

@@ -54,13 +54,48 @@ function plan(spans, gap, limit) {
   return { runs, total };
 }
 
-export function gatherReads(spans, readAt, { gap = GAP, limit = LIMIT, budget = BUDGET } = {}) {
+// The runs for `spans` within the budget, or null when none fit it.
+function runsFor(spans, { gap = GAP, limit = LIMIT, budget = BUDGET } = {}) {
   const sorted = spans
     .filter(([start, end]) => Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start)
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let { runs, total } = plan(sorted, gap, limit);
   if (total > budget) ({ runs, total } = plan(sorted, 0, limit));
-  if (total > budget) return readAt;
+  return total > budget ? null : runs;
+}
+
+export function gatherReads(spans, readAt, options) {
+  const runs = runsFor(spans, options);
+  return runs ? servedFrom(runs, readAt) : readAt;
+}
+
+// The same, with every run read now, `readAsync(offset, length)` (a promise
+// of the bytes) making up to `inFlight` reads at once: a promise of the
+// readAt. A run that cannot be read this way is left to be read when asked
+// for, as gatherReads would, so whatever fails fails there and then, with
+// what readAt says, never here.
+export async function prefetchReads(spans, readAt, readAsync, { inFlight = 8, ...options } = {}) {
+  const runs = runsFor(spans, options);
+  if (!runs) return readAt;
+  let next = 0;
+  const reader = async () => {
+    while (next < runs.length) {
+      const run = runs[next++];
+      try {
+        const bytes = await readAsync(run.start, run.end - run.start);
+        if (bytes.length === run.end - run.start) run.bytes ??= bytes;
+      } catch {
+        // Left to the read that asks for it.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(inFlight, runs.length) }, reader));
+  return servedFrom(runs, readAt);
+}
+
+// A readAt answering from `runs`, each read when first wanted if it has not
+// been already.
+function servedFrom(runs, readAt) {
   return (offset, length) => {
     // The last run starting at or before the offset.
     let low = 0,

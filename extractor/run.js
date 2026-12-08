@@ -2,7 +2,7 @@ import { writeStaged } from "./staged-output.js";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { Archive } from "./archive.js";
-import { buildCatalog } from "./catalog.js";
+import { buildCatalogAsync } from "./catalog.js";
 import { exportCatalog } from "./export.js";
 import { ensureDecoder } from "./decoder.js";
 import { archiveSnapshot } from "./snapshot.js";
@@ -27,7 +27,7 @@ async function main() {
       const report = profile ? staged(profile, print) : print;
       let result;
       if (indexOnly || snapshot) {
-        result = buildCatalog(archive, { report, note: profile?.note });
+        result = await buildCatalogAsync(archive, { report, note: profile?.note });
         profile?.stage("write");
         const json = JSON.stringify(snapshot ? archiveSnapshot(archive, result.catalog) : result.catalog);
         fs.writeFileSync(stage, snapshot && /\.gz$/i.test(dest) ? zlib.gzipSync(json) : json);

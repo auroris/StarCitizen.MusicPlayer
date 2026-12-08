@@ -1,14 +1,23 @@
 import { scanBank } from "./bank.js";
-import { discover } from "./discovery.js";
+import { discoverSteps } from "./discovery.js";
 import { parseSoundbank } from "./soundbanks.js";
 import { assembleCues } from "./cue-graph.js";
-import { indexRecordings } from "./recordings.js";
+import { recordingSteps } from "./recordings.js";
+import { runRounds, runRoundsAsync } from "./rounds.js";
 
 // `report(progress)` hears of each step; `note(name, value)` of what a run
 // did that its result does not say (extractor/profile.js prints both).
-export function buildCatalog(archive, { artifacts, report = () => {}, note = () => {} } = {}) {
+//
+// buildCatalog reads as it goes; buildCatalogAsync has each round of reads
+// made before the round's work, several reads at once where the archive can
+// (`prefetch`, rounds.js). The two build the same catalog and fail the same
+// way: they run the same steps.
+export const buildCatalog = (archive, options) => runRounds(catalogSteps(archive, options), archive);
+export const buildCatalogAsync = (archive, options) => runRoundsAsync(catalogSteps(archive, options), archive);
+
+function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {} } = {}) {
   report({ step: "scan" });
-  const sources = discover(archive, artifacts);
+  const sources = yield* discoverSteps(archive, artifacts);
   const { sourcePaths, standalone, banks, bindings, wem } = sources;
   let done = 0;
   report({ step: "dump", done, total: banks.size });
@@ -42,8 +51,10 @@ export function buildCatalog(archive, { artifacts, report = () => {}, note = () 
     played.add(id);
     if (mayBeBanked) banked.add(id);
   };
-  const others = [];
-  for (const file of sources.bankFiles.sort()) {
+  const others = [],
+    ordered = sources.bankFiles.sort();
+  yield { whole: ordered.filter((file) => banks.has(file)) };
+  for (const file of ordered) {
     if (!banks.has(file)) {
       others.push(file);
       continue;
@@ -74,6 +85,7 @@ export function buildCatalog(archive, { artifacts, report = () => {}, note = () 
   // profile which recordings sent the index through them.
   const sought = [...ids].filter((id) => !wem.has(id) && (!played.has(id) || banked.has(id)));
   if (sought.length) {
+    yield { whole: others };
     // Still this step, which now counts: progress never steps back to an
     // earlier one.
     let read = 0;
@@ -91,7 +103,7 @@ export function buildCatalog(archive, { artifacts, report = () => {}, note = () 
   });
   standalone.sort((a, b) => a.source < b.source ? -1 : a.source > b.source ? 1 : 0);
   events.push(...standalone);
-  const { entries, media, recordings, skipped } = indexRecordings(
+  const { entries, media, recordings, skipped } = yield* recordingSteps(
     archive,
     ids,
     sources,

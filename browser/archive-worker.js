@@ -44,6 +44,8 @@ const session = archiveSession({
   // A read is a round trip to the browser's own process, about as long for
   // thirty bytes as for sixty thousand, so the session asks for few.
   read: (file, offset, length) => Buffer.from(reader.readAsArrayBuffer(file.slice(offset, offset + length))),
+  // For the reads of a round, made ahead of it several at once (rounds.js).
+  readAsync: async (file, offset, length) => Buffer.from(await file.slice(offset, offset + length).arrayBuffer()),
   digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
   // The directory, read and hashed by the helper the page started beside
   // this worker (hash-worker.js), or here when there is none.

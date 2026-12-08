@@ -30,18 +30,31 @@ export function profiler(now = () => performance.now()) {
   }
   return {
     // `fn`, with each call, the bytes it answers with and its time counted
-    // under `name`. A call that throws is counted too.
+    // under `name`. A call that throws is counted too, and one that answers
+    // with a promise when the promise settles. Reads made at once each count
+    // their own wait, so the time can add up to more than the stage's.
     count(name, fn) {
       const c = (counts[name] ??= { calls: 0, bytes: 0, ms: 0 });
+      const counted = (result) => (c.bytes += result?.length ?? result?.byteLength ?? 0, result);
       return (...args) => {
         const started = now();
+        let waiting = false;
         try {
           const result = fn(...args);
-          c.bytes += result?.length ?? result?.byteLength ?? 0;
-          return result;
+          // A promise is counted when it settles, its time being the wait.
+          if (typeof result?.then === "function") {
+            waiting = true;
+            return result.then(counted).finally(() => {
+              c.calls++;
+              c.ms += now() - started;
+            });
+          }
+          return counted(result);
         } finally {
-          c.calls++;
-          c.ms += now() - started;
+          if (!waiting) {
+            c.calls++;
+            c.ms += now() - started;
+          }
         }
       };
     },
@@ -58,6 +71,11 @@ export function profiler(now = () => performance.now()) {
         }
       }
       open = name ? { stage: name, started: time, before: copy() } : null;
+    },
+    // Ends the stage under way if it is `name`: for a caller whose stage
+    // another may have ended and followed with its own.
+    end(name) {
+      if (open?.stage === name) this.stage();
     },
     // Something a run did that its stages do not say.
     note(name, value) {

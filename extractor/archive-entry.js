@@ -1,5 +1,5 @@
 import { ZSTD_MAGIC, zstdFramesEnd } from "./zstd-frames.js";
-import { gatherReads } from "./gathered-reads.js";
+import { gatherReads, prefetchReads } from "./gathered-reads.js";
 import { nameTest } from "./name-test.js";
 
 export const MAX_BYTES = 512 * 1024 * 1024;
@@ -99,15 +99,23 @@ export function readEntry(entry, archiveSize, readAt, unpack) {
   return unpack(near(descriptor.offset, descriptor.packed), descriptor);
 }
 
-// A readAt for reading `entries` whole (readEntry): the first read of each is
-// planned from where the directory puts it, and those that lie together in
-// the archive are made as one (gathered-reads.js). Entries read some other
-// way, or not named here, are read as ever.
-export const gatherEntries = (entries, archiveSize, readAt) =>
-  gatherReads(
-    entries.map((entry) => [entry.header, entry.header + firstRead(entry.header, together(entry), archiveSize)]),
-    readAt,
-  );
+// A readAt for reading `whole` entries whole (readEntry) and the heads of
+// `heads` (peekEntry): the first read of each is planned from where the
+// directory puts it, and those that lie together in the archive are made as
+// one (gathered-reads.js). Entries read some other way, or not named here,
+// are read as ever.
+const spansOf = (whole, heads, archiveSize) => [
+  ...whole.map((entry) => [entry.header, entry.header + firstRead(entry.header, together(entry), archiveSize)]),
+  ...heads.map((entry) => [entry.header, entry.header + firstRead(entry.header, HEADER_ROOM + RECORDING_HEAD, archiveSize)]),
+];
+export const gatherEntries = (whole, archiveSize, readAt, heads = []) =>
+  gatherReads(spansOf(whole, heads, archiveSize), readAt);
+
+// The same with those reads made now, several at once, by `readAsync`
+// (offset, length → a promise of the bytes): a promise of the readAt. What
+// could not be read so is read when asked for, and fails then if it fails.
+export const prefetchEntries = (whole, archiveSize, readAt, readAsync, heads = []) =>
+  prefetchReads(spansOf(whole, heads, archiveSize), readAt, readAsync);
 
 // How much of a recording is read along with its local header: its headers
 // and, for most of the music, its first audio packet, which the seek table

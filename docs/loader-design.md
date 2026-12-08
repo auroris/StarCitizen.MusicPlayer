@@ -171,8 +171,8 @@ Timing-only differences, such as when `open` answers or how reads are grouped, a
 ## Migration, in steps that each keep parity
 
 1. **Profile a real archive first** (continuation.md, "First things to do"). The priorities below assume `hash` and `desktop_media` dominate. The real `decrypt` bytes, read counts and directory size decide whether steps 8 and 9 are worth doing.
-2. **Byte source.** Wrap each host's reads in `{ size, readSync, read }`. No behaviour change.
-3. **Async `buildCatalog` in rounds, with prefetch and fallback.** It runs today's code between awaits. Test: the async and synchronous builds give identical catalogs and identical failures on every fixture and on fuzzed broken archives. Then switch the CLI, desktop worker and web worker to it.
+2. **Byte source** (done: each host's archive has `readAt` and, for rounds, an async read: `file.slice().arrayBuffer()` in the web worker, `fs.read` under Node).
+3. **Async `buildCatalog` in rounds, with prefetch and fallback** (done, below). It runs today's code between awaits. Test: the async and synchronous builds give identical catalogs and identical failures on every fixture and on fuzzed broken archives. Then switch the CLI, desktop worker and web worker to it.
 4. **Start the index on size in the web worker** (done: the page asks for `index` at once when nothing has the size, and a helper worker hashes). Test with `test/archive-session.test.js` cases for each order of calls, and that a matching size changes nothing.
 5. **Entry views and the merged name reader**, each entry made once and only when asked.
 6. **Streamed directory into the module's memory**, parsed as it lands. The window copy goes. Node reads into the same memory.
@@ -234,3 +234,25 @@ Chromium 158, `first-visit.js`, six rounds, each round being one build's first v
 The catalog hash was the same in every run. On a first visit the helper's hash is now the critical path: the archive worker finishes its index (parse, which now includes the directory read, 386–465 ms; then the rest) before the hash arrives.
 
 Prototype 1 decided whether the time a redesign can win is there. If the digest and parsing cannot overlap, steps 3 and 4 still keep the principle and cost nothing. The larger gain then has to come from reads, through prototypes 2 and 3.
+
+### Steps 2 and 3, done
+
+The steps that read are generators of rounds (`extractor/rounds.js`). `discoverSteps` yields the XML files it will look into, `catalogSteps` the music banks and then, when it needs them, the other banks, and `recordingSteps` the recordings' heads (and the standalone tracks', for their descriptors) with any file read whole. A round names entries and nothing else; the step then reads them as it always did. Two drivers run the same generator:
+
+- `buildCatalog` (`runRounds`): each round is `archive.gather`ed. Its reads are planned as `gathered-reads.js` plans them and made when first asked for: before this change, only the XML round was gathered.
+- `buildCatalogAsync` (`runRoundsAsync`): each round is `archive.prefetch`ed. Its runs are read now, up to eight at once (`prefetchReads`), then served as `gatherReads` serves them. A run that cannot be read ahead is read when asked for, so a failure is thrown where it always was, with the same message.
+
+The web worker, the desktop index worker and the CLI's `--index-only` run `buildCatalogAsync`. The export path still runs `buildCatalog`. What a round holds is the bytes of its runs until the next round starts: for the recordings' heads, about 69 KB each (a local header's room and `RECORDING_HEAD`), about 117 MB for the game's 1,700, inside the 256 MB budget.
+
+Tests (`test/rounds.test.js`): both drivers give the same catalog. In the async build, every read the steps ask for is answered from what was read ahead. 50 archives with a header or data spoiled somewhere fail (or not) identically under both. An archive whose reads all fail ahead indexes as it would have.
+
+Measured, interleaved:
+
+| | Before (`6b05a97`) | After |
+| --- | --- | --- |
+| Chromium 158, `desktop_media` (300 recordings) | 104–153 ms | 73–87 ms |
+| Chromium 158, first visit total | 869–917 ms | 808–987 ms |
+| Chromium 158, saved visit total | 718–796 ms | 690–798 ms |
+| CLI `--index-only`, sum of stages | 549–602 ms | 555–587 ms |
+
+The first visit's total does not move because the helper's hash is its critical path (747–789 ms here), and the index finishes before it. The recording reads are what grows on a real archive, with about 1,700 recordings to the fixture's 300: there, at the same rate, the rounds would save about 0.15–0.35 s. Node's reads were never round trips, so the CLI is unchanged. The catalog hash was the same in every run, and the CLI's file is still byte for byte `2ffd75e`'s.

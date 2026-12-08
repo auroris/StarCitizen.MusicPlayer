@@ -1,4 +1,5 @@
 import { skipLog } from "./skipped.js";
+import { runRounds } from "./rounds.js";
 import { archiveUnread } from "./archive-entry.js";
 
 // A recording is megabytes of audio behind a few dozen bytes that say what
@@ -155,7 +156,10 @@ function parseWem(recording) {
 export const inspectWem = (b) => parseWem(whole(b)).info;
 // Whether an entry's bytes can be read where they lie in the archive.
 const inPlace = ({ method, encrypted, packed }) => method === 0 && !encrypted && packed > 0;
-export function indexRecordings(
+// The music's recordings as the catalog holds them: a generator of rounds
+// (rounds.js), whose one round is the heads of the recordings that are
+// files of their own and the whole of every other file read.
+export function* recordingSteps(
   archive,
   ids,
   { wem, embedded, standalone },
@@ -177,6 +181,14 @@ export function indexRecordings(
     groups.get(e.file).push([id, e]);
     entries["audio/" + id + ".wav"] = null;
   }
+  // Peeked, below, when it can be: a recording in a file of its own.
+  const peeks = (group) => !artifacts && archive.peek && group.length === 1 && group[0][1].start === undefined;
+  const files = [...groups];
+  // And the standalone tracks, whose descriptors (below) read their heads.
+  yield {
+    heads: [...files.filter(([, group]) => peeks(group)).map(([file]) => file), ...standalone.map((q) => q.source)],
+    whole: files.filter(([, group]) => !peeks(group)).map(([file]) => file),
+  };
   for (const [file, group] of groups) {
     // A recording in a file of its own is known from its head, so that is
     // all an archive that can read part of an entry (`peek`) is asked for:
@@ -186,9 +198,7 @@ export function indexRecordings(
     // recordings that are to be copied out, come from the whole file. Either
     // way, an archive that cannot be read fails the index here, and a
     // recording that makes no sense is skipped below.
-    const peeked = !artifacts && archive.peek && group.length === 1 && group[0][1].start === undefined
-      ? archive.peek(file)
-      : null;
+    const peeked = peeks(group) ? archive.peek(file) : null;
     const head = peeked && inPlace(peeked.descriptor) ? peeked.recording() : null;
     const raw = head ? null : archive.read(file),
       descriptor = peeked ? peeked.descriptor : archive.descriptor(file);
@@ -242,3 +252,6 @@ export function indexRecordings(
   for (const q of standalone) entries[q.audio] = archive.descriptor(q.source);
   return { entries, media, recordings, skipped: skipped.rows() };
 }
+
+export const indexRecordings = (archive, ids, sources, report, artifacts) =>
+  runRounds(recordingSteps(archive, ids, sources, report, artifacts), archive);

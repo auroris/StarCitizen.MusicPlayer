@@ -2,10 +2,10 @@ import { locateDirectory } from "../extractor/zip64-directory.cjs";
 import { INDEX_LAYOUT } from "../extractor/index-layout.cjs";
 import { parseCentralDirectory } from "../extractor/central-directory.js";
 import {
-  MAX_BYTES, RECORDINGS, gatherEntries, musicPath, peekEntry, readEntry, recordingDescriptor, recordingReader,
+  MAX_BYTES, RECORDINGS, gatherEntries, musicPath, peekEntry, prefetchEntries, readEntry, recordingDescriptor, recordingReader,
   unpackEntry,
 } from "../extractor/archive-entry.js";
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalogAsync } from "../extractor/catalog.js";
 import { profiler, staged } from "../extractor/profile.js";
 
 // What the archive worker does with the file it is handed, apart from being a
@@ -13,6 +13,8 @@ import { profiler, staged } from "../extractor/profile.js";
 // passed in, so the same steps run under Node in tests:
 //
 //   read(file, offset, length)   those bytes of the file, at once
+//   readAsync(file, offset, length)  optional: a promise of them, for reads
+//                                made ahead of a round, several at once
 //   digest(bytes)                a promise of their SHA-256
 //   hashRange(file, offset, length)  optional: a promise of { hash, times }:
 //                                the SHA-256 of those bytes, read and
@@ -45,19 +47,19 @@ import { profiler, staged } from "../extractor/profile.js";
 // The directory is parsed and the decompressor loaded only for `index`: a
 // mounted index holds where every recording is, and the music is stored as
 // it is.
-export function archiveSession({ read, digest, hashRange, decrypt, inflater, decoder, report = () => {} }) {
+export function archiveSession({ read, readAsync, digest, hashRange, decrypt, inflater, decoder, report = () => {} }) {
   const profile = profiler();
   const counted = {
     decrypt: profile.count("decrypt", decrypt),
     inflate: profile.count("inflate", (bytes, size) => inflate(bytes, size)),
   };
-  let file, readAt, bounds, directory, archive, entries, inflate;
+  let file, readAt, readingAsync, bounds, directory, archive, entries, inflate;
   const unpack = (bytes, entry) => unpackEntry(bytes, entry, counted.decrypt, counted.inflate);
 
   async function open(value) {
     // Nothing of an archive opened before outlasts this, whether or not the
     // new one opens: one that does not leaves no archive open.
-    file = readAt = bounds = directory = archive = entries = undefined;
+    file = readAt = readingAsync = bounds = directory = archive = entries = undefined;
     const fits = (offset, length) => {
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
           length < 0 || length > MAX_BYTES || offset > value.size - length)
@@ -69,36 +71,46 @@ export function archiveSession({ read, digest, hashRange, decrypt, inflater, dec
       if (bytes.length !== length) throw Error("Incomplete archive read");
       return bytes;
     });
+    const readsAsync = readAsync && profile.count("read", async (offset, length) => {
+      fits(offset, length);
+      const bytes = await readAsync(value, offset, length);
+      if (bytes.length !== length) throw Error("Incomplete archive read");
+      return bytes;
+    });
     // What an index and the first recording played will want is fetched while
     // the directory is read. A failure waits for whoever asks in earnest.
     inflater().catch(() => {});
     decoder().catch(() => {});
+    // The stage this has under way; an index started meanwhile ends it and
+    // starts its own, which this then leaves alone.
+    let mine;
+    const stage = (name) => profile.stage((mine = name));
     try {
-      profile.stage("locate");
+      stage("locate");
       const found = locateDirectory(value.size, reading);
       let hash;
       if (hashRange) {
         fits(found.start, found.length);
         // Open from here: `index` may run while the hash is made.
-        [file, readAt, bounds] = [value, reading, found];
-        profile.stage("hash");
+        [file, readAt, readingAsync, bounds] = [value, reading, readsAsync, found];
+        stage("hash");
         const from = performance.now();
         const answer = await hashRange(value, found.start, found.length);
         hash = answer.hash;
         profile.note("hash", { ms: performance.now() - from, bytes: found.length, ...answer.times });
       } else {
-        profile.stage("directory");
+        stage("directory");
         const bytes = reading(found.start, found.length);
-        profile.stage("hash");
+        stage("hash");
         hash = await digest(bytes);
-        [file, readAt, bounds, directory] = [value, reading, found, bytes];
+        [file, readAt, readingAsync, bounds, directory] = [value, reading, readsAsync, found, bytes];
       }
       return { layout: INDEX_LAYOUT, build: null, size: value.size, hash: Buffer.from(hash).toString("hex") };
     } catch (error) {
-      if (file === value) file = readAt = bounds = directory = archive = entries = undefined;
+      if (file === value) file = readAt = readingAsync = bounds = directory = archive = entries = undefined;
       throw error;
     } finally {
-      profile.stage();
+      profile.end(mine);
     }
   }
 
@@ -112,20 +124,30 @@ export function archiveSession({ read, digest, hashRange, decrypt, inflater, dec
     directory = null;
     profile.stage();
     let gathered;
+    const entriesOf = (names) => names.map((name) => files.get(name)).filter(Boolean);
     return (archive = {
       build: null,
       files,
-      descriptor: (name) => recordingDescriptor(files.get(name), file.size, readAt),
+      descriptor: (name) => recordingDescriptor(files.get(name), file.size, gathered ?? readAt),
       read: (name) => readEntry(files.get(name), file.size, gathered ?? readAt, unpack),
-      peek: (name) => peekEntry(files.get(name), file.size, readAt, unpack),
-      // Entries that lie together are read together (gatherEntries) until
-      // the function this answers with is called.
-      gather(names) {
-        const mine = (gathered = gatherEntries(names.map((name) => files.get(name)).filter(Boolean), file.size, readAt));
+      peek: (name) => peekEntry(files.get(name), file.size, gathered ?? readAt, unpack),
+      // A round of reads (rounds.js): entries that lie together are read
+      // together (gatherEntries), now with `readAsync`, until the function
+      // this answers with is called.
+      gather({ whole = [], heads = [] }) {
+        const mine = (gathered = gatherEntries(entriesOf(whole), file.size, readAt, entriesOf(heads)));
         return () => {
           if (gathered === mine) gathered = undefined;
         };
       },
+      ...(readingAsync && {
+        async prefetch({ whole = [], heads = [] }) {
+          const mine = (gathered = await prefetchEntries(entriesOf(whole), file.size, readAt, readingAsync, entriesOf(heads)));
+          return () => {
+            if (gathered === mine) gathered = undefined;
+          };
+        },
+      }),
     });
   }
 
@@ -168,7 +190,8 @@ export function archiveSession({ read, digest, hashRange, decrypt, inflater, dec
       const mine = file;
       inflate = await inflater();
       if (file !== mine) throw Error("No archive is open");
-      const { catalog } = buildCatalog(indexable(), { report: staged(profile, report), note: profile.note });
+      // Each round's reads made at once where the host can (rounds.js).
+      const { catalog } = await buildCatalogAsync(indexable(), { report: staged(profile, report), note: profile.note });
       profile.stage();
       entries = catalog.entries;
       return catalog;

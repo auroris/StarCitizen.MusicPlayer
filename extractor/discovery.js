@@ -5,6 +5,7 @@ import { xml, serialize } from "./xml.js";
 import { musicPath } from "./archive-entry.js";
 import { wwiseId as hash } from "./fnv.js";
 import { skipLog } from "./skipped.js";
+import { runRounds } from "./rounds.js";
 const stem = (p) => path.posix.parse(p).name;
 // Banks, XML and OGG files with a music path, or named "init", are export sources.
 export const isSelectedSource = (file) =>
@@ -38,24 +39,23 @@ function recordingFiles(found, numbered) {
   return { has: (id) => file(id) !== undefined, get: file };
 }
 
-export function discover(archive, artifacts) {
+// What the index reads to find the music: a generator of rounds
+// (rounds.js), the first and only one being the XML files it looks into.
+export function* discoverSteps(archive, artifacts) {
   // An archive may keep its recordings by number, their names not made
   // (central-directory.js `numbered`): `named` is then every other name, and
   // a recording's file is asked for by its id.
   const { named = archive.files, numbered } = archive.files;
   const paths = [...named.keys()].filter(musicPath);
   // Those files are small and many, and a build mostly writes them next to
-  // one another. An archive that reads neighbours in one read (`gather`) is
-  // told which ones are coming; a "." four from the end marks the few worth
-  // asking about among hundreds of thousands of recordings.
-  const release = archive.gather?.(
-    paths.filter((file) => file.charCodeAt(file.length - 4) === 46 && lookedInto(file)));
-  try {
-    return find(archive, artifacts, paths, numbered);
-  } finally {
-    release?.();
-  }
+  // one another, so they make a round of their own: a "." four from the end
+  // marks the few worth asking about among hundreds of thousands of
+  // recordings.
+  yield { whole: paths.filter((file) => file.charCodeAt(file.length - 4) === 46 && lookedInto(file)) };
+  return find(archive, artifacts, paths, numbered);
 }
+
+export const discover = (archive, artifacts) => runRounds(discoverSteps(archive, artifacts), archive);
 
 function find(archive, artifacts, paths, numbered) {
   const sourcePaths = new Set(),
