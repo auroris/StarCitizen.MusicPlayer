@@ -65,7 +65,7 @@ Requires Node.js 22.15+:
 npm ci
 ```
 
-`postinstall` downloads and SHA-256-verifies the pinned `vgmstream` r2168 WebAssembly decoder into `.extract-tools/vgm-wasm-r2168` (run `npm run extract:setup` if install scripts were skipped).
+`postinstall` downloads and SHA-256-verifies the pinned `vgmstream` WebAssembly decoder (the release `DECODER_VERSION` in `extractor/decoder.js` names) into `.extract-tools/vgm-wasm-<version>` (run `npm run extract:setup` if install scripts were skipped).
 
 Allow room for decoded audio and temporary WEM files during conversion. The measured 5.0 PTU catalog contains about 9.4 GiB of decoded audio and 3.3 GiB of raw WEMs. Output writes to a sibling staging directory and moves into place atomically, so pass an unused destination path.
 

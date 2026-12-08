@@ -1,6 +1,7 @@
 // Soundbank chunk walker: hands STMG, HIRC objects and embedded media to
 // the caller's callbacks.
 import { parseSettings } from "./bank-settings.js";
+import { BANK_VERSION } from "./bank-layout.js";
 
 export function scanBank(
   bytes,
@@ -16,7 +17,7 @@ export function scanBank(
     onChunk?.({ tag, offset: start, length: end - start });
     if (tag === "BKHD" && (parseHierarchy || onSettings)) {
       if (end - start < 4) throw Error("Invalid soundbank header");
-      if (bytes.readUInt32LE(start) !== 154)
+      if (bytes.readUInt32LE(start) !== BANK_VERSION)
         throw Error(
           "Unsupported Wwise bank version " + bytes.readUInt32LE(start),
         );

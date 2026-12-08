@@ -146,10 +146,13 @@ export function apply(st, command) {
     notes = tl.command(command);
   st.record.feed({ at: tl.time, command: tl.log.at(-1), index: tl.length - 1, notes }, tl.engine);
 }
+// A pick at the playhead. The record checks it first (and throws, changing
+// nothing, for one its entry does not offer): a mark in the log that does not
+// fit would fail every later re-simulation, save and undo of it.
 export function mark(st, m) {
   const full = { at: st.timeline.time, ...m };
-  st.marks.push(full);
   st.record.mark(full);
+  st.marks.push(full);
 }
 // At the end of the log, what falls due now happens now.
 export function catchUp(x, st) {

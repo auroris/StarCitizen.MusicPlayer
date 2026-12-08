@@ -54,6 +54,23 @@ test("game input changes are undone one by one, a slider drag as one", async () 
   assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["C", "X"]);
 });
 
+test("an input edit undone takes back the inputs set with it, which a reset goes back to", async () => {
+  const { c, run } = await setup();
+  run(1);
+  c.setCondition("H", "X");
+  const drag = {};
+  for (const v of [1, 2]) c.setParameter("level", v, drag);
+  assert.deepEqual([c.chosen.groups.H, c.chosen.parameters.level], ["X", 2]);
+  c.undo();
+  assert.deepEqual([c.chosen.groups.H, c.chosen.parameters.level], ["X", undefined], "the drag's value with the drag");
+  c.undo();
+  assert.equal(c.chosen.groups.H, undefined, "and the edit's with the edit");
+  c.redo();
+  assert.equal(c.chosen.groups.H, "X");
+  c.reset();
+  assert.equal(c.sync.groups.H, "X", "a reset goes back to the inputs as they stand");
+});
+
 test("a new change after an undo drops what could have been redone", async () => {
   const { c, run } = await setup();
   run(1);

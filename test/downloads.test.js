@@ -187,6 +187,20 @@ test("a WAV mix is encoded on the page from the rendered channels", async (t) =>
   assert.equal(FakeWorker.all.length, 0);
 });
 
+test("a WAV mix too long for a WAV file is refused in the status", async (t) => {
+  // Two channels of 3.2 hours, as their lengths alone: nothing that size is made.
+  const huge = { byteLength: 4 * Math.ceil(3.2 * 3600 * 48000) };
+  const d = setup(t, { renderMix: async () => [huge, huge] });
+  d.openDownload({ name: "Mix" });
+  d.format.value = "wav";
+  await d.save.onclick();
+  assert.match(d.status.textContent, /too long for a WAV file/);
+  assert.deepEqual(d.saved, []);
+  assert.equal(d.dialog.open, true);
+  assert.equal(d.save.disabled, false);
+  assert.equal(FakeWorker.all.length, 0);
+});
+
 test("encoded saves post the ffmpeg job and download the worker's result", async (t) => {
   const d = setup(t);
   d.openDownload({ name: "Part", path: "audio/1.wav", channels: 6 });

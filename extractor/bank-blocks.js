@@ -2,6 +2,7 @@
 // RTPC curves, state chunks, node base parameters, children and sources.
 import enums from "./bank-enums.json" with { type: "json" };
 import { append, group, singleton } from "./bank-reader.js";
+import { BASE, HAS_AUX, SOURCE_TAIL } from "./bank-layout.js";
 
 export function graph(r, count) {
   return r.list(count, () =>
@@ -81,7 +82,7 @@ export function rtpc(r, n) {
 export function states(r, n) {
   r.list(r.vari(), () => {
     r.vari();
-    r.skip(2);
+    r.skip(BASE.stateProperty);
   });
   const groups = r.list(r.vari(), () => {
     const g = r.fields(
@@ -103,30 +104,35 @@ export function states(r, n) {
   });
   group(n, "pStateChunks", "AkStateGroupChunk", groups);
 }
+// NodeBaseParams: of it the catalog keeps the parent, the property bundles,
+// the virtual voice behaviour, the state chunks and the RTPC curves. The
+// sizes stepped over are named in bank-layout.js.
 export function base(r, n) {
-  r.skip(1);
+  r.skip(BASE.fxOverride);
   const fx = r.u8();
-  if (fx) r.skip(1 + 6 * fx);
-  r.skip(1);
-  r.skip(r.u8() * 6);
-  r.skip(4);
+  if (fx) r.skip(BASE.fxBypass + BASE.fxSlot * fx);
+  r.skip(BASE.metadataOverride);
+  r.skip(r.u8() * BASE.metadataSlot);
+  r.skip(BASE.overrideBus);
   n.parent = [r.id()];
-  r.skip(1);
+  r.skip(BASE.priorityBits);
   props(r, n);
   props(r, n, true);
+  // uBitsPositioning: bit 0 overrides the parent's positioning, bit 1 has
+  // 3D; bits 5-6, e3DPositionType, are non-zero when it follows a path.
   const position = r.u8();
   if ((position & 3) === 3) {
-    r.skip(1);
+    r.skip(BASE.bits3d);
     if ((position >> 5) & 3) {
-      r.skip(5);
-      r.skip(r.u32() * 16);
-      r.skip(r.u32() * 20);
+      r.skip(BASE.pathMode);
+      r.skip(r.u32() * BASE.pathVertex);
+      r.skip(r.u32() * BASE.pathItem);
     }
   }
-  if (r.u8() & 8) r.skip(16);
-  r.skip(5);
+  if (r.u8() & HAS_AUX) r.skip(BASE.auxBuses);
+  r.skip(BASE.beforeVirtualQueue);
   Object.assign(n, r.fields("eVirtualQueueBehavior:u8:AkVirtualQueueBehavior"));
-  r.skip(4);
+  r.skip(BASE.afterVirtualQueue);
   states(r, n);
   rtpc(r, n);
 }
@@ -138,10 +144,13 @@ export function children(r, n) {
     n.Children.ulChildID = singleton(n.children);
   }
 }
+// AkBankSourceData: ulPluginID u32, StreamType u8, the source id, the rest
+// of its media information, then a source plugin's (type 2 in the plugin
+// id's low nibble) sized parameter block.
 export function source(r, n) {
   const plugin = r.u32();
   r.skip(1);
   (n.media ??= []).push(r.id());
-  r.skip(9);
+  r.skip(SOURCE_TAIL);
   if ((plugin & 15) === 2) r.skip(r.u32());
 }

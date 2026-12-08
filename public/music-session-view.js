@@ -7,10 +7,11 @@ import { RATE, toSeconds as sec } from "./music-engine.js";
 import { SEGMENT, createPlaylist, resolve } from "./music-logic.js";
 import { conditions, groupName, silenceAt, silenceNote, valueName } from "./music-advisor.js";
 import { groupValue, parameterValue, syncAt, syncControls } from "./wwise.js";
-import { spaced } from "./library.js";
+import { spaced } from "./value-names.js";
 import { FINISH } from "./music-session-record.js";
 import { fadeStart } from "./music-session-voices.js";
 import { lastPlan, pickCommand, planOf } from "./music-session-schedule.js";
+import { starting } from "./music-session-state.js";
 
 const SHOWN = 3 * RATE; // how long the mark of a change just made stays
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -114,7 +115,7 @@ export function snapshot(s) {
   const activeConditions = conditions(roots, s.nodes, sync, s.settings);
   return {
     phase: s.phase,
-    starting: s.transitioning === "starting" || (s.phase === "playing" && s.stalled),
+    starting: starting(s),
     startEvents: s.starts.map((e) => ({ id: e.id, name: spaced(e.name) })),
     startEvent: s.startEvent,
     inputTiming: s.inputWhen,

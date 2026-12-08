@@ -1,8 +1,7 @@
 import { list } from "./wwise.js";
-export const spaced = (s) =>
-  s.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
-// Words that open most switch value names without saying anything.
-const FILLER = new Set(["mus", "pu", "sc", "music", "shared", "musiclogic"]);
+import { spaced, valueLabel } from "./value-names.js";
+// Re-exported for the modules that still import them from here.
+export { spaced, valueLabel };
 // Values nearly every path passes through, so they tell entries apart poorly.
 const ROUTINE = new Set([
   "pu",
@@ -12,19 +11,6 @@ const ROUTINE = new Set([
   "mission inactive",
   "local player alive",
 ]);
-export function valueLabel(value, group) {
-  const words = value.split("_").filter(Boolean),
-    context = group.toLowerCase().split("_").filter(Boolean);
-  let start = 0;
-  while (
-    start < words.length - 1 &&
-    words[start].toLowerCase() === context[start]
-  )
-    start++;
-  while (start < words.length - 1 && FILLER.has(words[start].toLowerCase()))
-    start++;
-  return spaced(words.slice(start).join("_"));
-}
 // Wwise picks music by walking switch containers from the top of the
 // hierarchy. The switch values that lead to an object describe it better than
 // the event that last set one of them: "Nyx System · Prelude · Combat".

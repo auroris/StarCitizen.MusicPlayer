@@ -1,4 +1,5 @@
 import { browserVersions } from "./versions.js";
+import { archiveClient } from "./archive-client.js";
 import { identityKey } from "../public/index-snapshot.js";
 import { versionStore } from "../public/version-store.js";
 import { indexProgress } from "../public/index-progress.js";
@@ -60,33 +61,7 @@ async function launch(catalog, identity, available, channel = "Data.p4k") {
 }
 
 function connect(report) {
-  const worker = new Worker(new URL("./archive-worker.js", import.meta.url));
-  const pending = new Map();
-  let sequence = 0, failed;
-  worker.onmessage = ({ data }) => {
-    if (data.progress) return report(data.progress);
-    const request = pending.get(data.id);
-    pending.delete(data.id);
-    if (data.error) request.reject(Error(data.error));
-    else request.resolve(data.result);
-  };
-  worker.onerror = worker.onmessageerror = () => {
-    failed = Error("The archive worker stopped. Reopen the archive to try again.");
-    for (const request of pending.values()) request.reject(failed);
-    pending.clear();
-    worker.terminate();
-  };
-  return {
-    close: () => worker.terminate(),
-    call(method, value) {
-      if (failed) return Promise.reject(failed);
-      const id = ++sequence;
-      return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        worker.postMessage({ id, method, value });
-      });
-    },
-  };
+  return archiveClient(new Worker(new URL("./archive-worker.js", import.meta.url)), report);
 }
 
 input.onchange = async () => {

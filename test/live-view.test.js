@@ -135,6 +135,8 @@ test("a game-parameter slider survives a range change mid-drag", () =>
     const view = createLiveView({
       onParameter: (id, value, gesture) => calls.push({ id, value, gesture }),
     });
+    // In the page: the end of a drag is heard on the window.
+    document.body.append(view.element);
     const snapshot = (p) => ({
       phase: "playing",
       entries: [],
@@ -206,7 +208,9 @@ test("a condition set to a value its container does not test still shows that va
     // A focused select keeps what the listener is choosing, but cannot keep
     // showing an option that has just been taken away.
     view.update(snapshot("X", "Escort"));
-    document.activeElement = input;
+    document.body.append(view.element);
+    input.focus();
+    assert.equal(document.activeElement, input);
     view.update(snapshot("A", "Combat"));
     assert.deepEqual([input.children.length, input.value], [2, "A"]);
     view.update(snapshot("", ""));
@@ -365,6 +369,8 @@ function removalView(trial = { substantial: false, note: "The music stays the sa
     onRemove: (line) => calls.removes.push(line),
     onCancelHeld: (id) => calls.cancels.push(id),
   }, clock);
+  // In the page, as it is: the document's keys reach only a view shown there.
+  document.body.append(view.element);
   view.update(pickSnapshot());
   const rows = () => view.element.querySelectorAll("li.live-line");
   const x = (row) => row.querySelector(".live-line-x");
@@ -765,3 +771,54 @@ test("a history line says where it lands before its closing remarks", () => {
   assert.equal(lineText(line), "Transition to B · Exit Marker at 5:04.5 (bridge segment missing) (cancelled)");
   assert.equal(lineText({ at: 1, text: "Stinger · Alert (Big)", when: 2 }), "Stinger · Alert (Big) at 0:02.0", "a name's own brackets stay with the name");
 });
+
+test("a × pointed at, then reused for another line or taken away, tries nothing", () =>
+  withFakeDom(() => {
+    const { view, calls, clock, rows, x } = removalView({ substantial: true, note: "Changes.", dropped: 0 });
+    const pick = rows()[2];
+    x(pick).dispatch("mouseenter");
+    const s = pickSnapshot();
+    s.entries[1].history[2] = { at: 6, text: "You set · Mission C → D", kind: "input", input: "M", commands: [5] };
+    view.update(s);
+    assert.equal(rows()[2], pick, "the row is reused");
+    assert.equal(clock.pending(150), 0);
+    clock.fire(150);
+    assert.deepEqual(calls.trials, [], "nobody pointed at the line it shows now");
+    // Pointed at again, then the line goes from the list.
+    x(pick).dispatch("mouseenter");
+    s.entries[1].history.pop();
+    view.update(s);
+    clock.fire(150);
+    assert.deepEqual(calls.trials, []);
+    // An update that keeps the line keeps the pointing.
+    view.update(pickSnapshot());
+    x(rows()[2]).dispatch("mouseenter");
+    view.update(pickSnapshot());
+    clock.fire(150);
+    assert.equal(calls.trials.length, 1);
+  }));
+
+test("destroy takes the view's keys off the document and cancels its timers", () =>
+  withFakeDom(() => {
+    const plays = [];
+    const clock = timers();
+    const trials = [];
+    const view = createLiveView({
+      onPlayPause: () => plays.push("play"),
+      onTrial: (line) => (trials.push(line), { substantial: true, note: "Changes.", dropped: 0 }),
+    }, { storage: memory(), ...clock });
+    document.body.append(view.element);
+    view.update(pickSnapshot());
+    const space = () => document.dispatch("keydown", { key: " ", code: "Space", target: document.body });
+    space();
+    assert.deepEqual(plays, ["play"]);
+    const [, , pick, mine] = view.element.querySelectorAll("li.live-line");
+    pick.querySelector(".live-line-x").dispatch("mouseenter");
+    mine.querySelector(".live-line-x").click();
+    assert.equal(trials.length, 1, "armed");
+    assert.equal(clock.pending(150) + clock.pending(4000), 2);
+    view.destroy();
+    assert.equal(clock.pending(150) + clock.pending(4000), 0);
+    space();
+    assert.deepEqual(plays, ["play"], "the document's keys no longer reach it");
+  }));

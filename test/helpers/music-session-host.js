@@ -2,6 +2,7 @@
 // records it is given, "starts" a committed one when it falls due and its
 // audio is ready (part-way if that is late), and records every call.
 import { RATE } from "../../public/music-engine.js";
+import { Holds } from "./music-host-fakes.js";
 
 export class FakeHost {
   constructor() {
@@ -17,6 +18,12 @@ export class FakeHost {
     this.notReady = new Set();
     this.live = new Map();
     this.calls = { activate: 0, suspend: 0, resume: 0, halt: 0, forget: 0 };
+    this.state = "running"; // the audio context's, as suspend() and resume() settle
+    this.holds = new Holds();
+  }
+  // Holds suspend() or resume() open until the gate is released: see Holds.
+  hold(name) {
+    return this.holds.hold(name);
   }
   now() {
     return this.t;
@@ -24,11 +31,13 @@ export class FakeHost {
   async activate() {
     this.calls.activate++;
   }
-  async suspend() {
+  suspend() {
     this.calls.suspend++;
+    return this.holds.run("suspend", () => (this.state = "suspended")) ?? Promise.resolve();
   }
-  async resume() {
+  resume() {
     this.calls.resume++;
+    return this.holds.run("resume", () => (this.state = "running")) ?? Promise.resolve();
   }
   setBase(seconds) {
     this.base = seconds;

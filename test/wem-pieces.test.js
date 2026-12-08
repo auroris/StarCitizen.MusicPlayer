@@ -152,6 +152,23 @@ test("layouts are remembered per recording, the oldest forgotten", async () => {
   assert.equal(fails, 2);
 });
 
+test("a layout in use is kept, however long ago it was first read", async () => {
+  const bytes = recording(),
+    reads = [],
+    source = reader(bytes, reads),
+    layoutOf = layoutMemo(2);
+  const a = layoutOf("a", source);
+  layoutOf("b", source);
+  assert.equal(layoutOf("a", source), a, "a piece of a, after b");
+  layoutOf("c", source); // b, used least lately, goes
+  assert.equal(layoutOf("a", source), a, "a stays: it was used after b");
+  await a;
+  assert.equal(reads.length, 3, "a, b and c each read once");
+  const b = layoutOf("b", source);
+  await b;
+  assert.equal(reads.length, 4, "b read again");
+});
+
 // ── Reading a recording part by part ─────────────────────────────────────
 test("a recording the archive stores as it is is read in place, part by part", () => {
   const archive = Buffer.from("....HEADER:0123456789:TRAILER"),

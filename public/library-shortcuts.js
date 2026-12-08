@@ -39,3 +39,55 @@ export function libraryKeyAction(e, state) {
   }
   return null;
 }
+
+// The Library's window keydown listener: gathers the state from the
+// Library's parts, asks libraryKeyAction and carries the action out.
+// `isLive()`: Music Logic is shown; `linksActive()`: the page links handle
+// Alt+Left/Right as browser history; `panes`: the Versions pane state;
+// `audioAvailable()`: there is audio to play.
+export function libraryKeyHandler({
+  isLive,
+  linksActive,
+  selection,
+  playback,
+  panes,
+  audioAvailable,
+  toggleSidebar,
+  closeVersionsPane,
+  selectVariation,
+  adjacentVariation,
+  typingTarget,
+  onStatus,
+  doc = document,
+}) {
+  return (e) => {
+    if (isLive()) return;
+    if (linksActive() && e.altKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const active = doc.activeElement;
+    const action = libraryKeyAction(e, {
+      liveMode: isLive(),
+      dialogOpen: Boolean(doc.querySelector("dialog[open]")),
+      typing: typingTarget(active),
+      activeTag: active?.tagName,
+      paneOpen: panes.open,
+      canBack: selection.history.canBack(),
+      canForward: selection.history.canForward(),
+      selected: Boolean(selection.selected),
+      audioAvailable: audioAvailable(),
+      hasVariations: selection.choices.length > 1 && Boolean(selection.segment),
+      looping: playback.looping(),
+      auditioning: playback.auditioning(),
+      playing: playback.playing(),
+    });
+    if (!action) return;
+    e.preventDefault();
+    if (action.type === "sidebar") toggleSidebar();
+    else if (action.type === "history") selection.navigateHistory(action.step);
+    else if (action.type === "closePane") closeVersionsPane();
+    else if (action.type === "stop") playback.stop();
+    else if (action.type === "pause") playback.pause();
+    else if (action.type === "play") playback.play().catch((err) => onStatus(err.message));
+    else if (action.type === "variation")
+      selectVariation(adjacentVariation(selection.choices, selection.segment.id, action.step));
+  };
+}

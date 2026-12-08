@@ -8,7 +8,7 @@ import { RATE, toSeconds as sec } from "./music-engine.js";
 import { groupValue, list, parameterValue } from "./wwise.js";
 import { choices, groupName, valueName } from "./music-advisor.js";
 import { playlistPieces } from "./music-logic.js";
-import { spaced } from "./library.js";
+import { spaced } from "./value-names.js";
 import { SYNC_LABEL, decisionPoints, leaveBy } from "./music-session-points.js";
 import { copySync } from "./music-session-sync.js";
 import { Needs } from "./music-session-needs.js";

@@ -149,3 +149,182 @@ test("withFakeDom waits for an async callback before restoring the globals", asy
   assert.throws(() => withFakeDom(() => { throw new Error("boom"); }), /boom/);
   assert.equal(globalThis.document, undefined, "restored after a throw");
 });
+
+test("events capture from the window down, bubble back up, and stop where told", () =>
+  withFakeDom(() => {
+    const { root, item, button } = tree();
+    const win = document.defaultView;
+    const seen = [];
+    const spy = (name) => (e) => seen.push([name, e.eventPhase, e.currentTarget === e.target]);
+    win.addEventListener("keydown", spy("window capture"), true);
+    win.addEventListener("keydown", spy("window"));
+    document.addEventListener("keydown", spy("document"));
+    root.addEventListener("keydown", spy("root capture"), { capture: true });
+    item.addEventListener("keydown", spy("item"));
+    button.addEventListener("keydown", spy("button"));
+    button.onkeydown = spy("onkeydown");
+    const ev = button.dispatch("keydown", { key: "a" });
+    assert.equal(ev.target, button);
+    assert.equal(ev.type, "keydown");
+    assert.deepEqual(seen.map((s) => s[0]), ["window capture", "root capture", "onkeydown", "button", "item", "document", "window"]);
+    assert.deepEqual(seen.map((s) => s[1]), [1, 1, 2, 2, 3, 3, 3]);
+    assert.equal(ev.currentTarget, null, "only set while it is dispatched");
+
+    seen.length = 0;
+    item.addEventListener("keydown", (e) => e.stopPropagation());
+    button.dispatch("keydown", { key: "b" });
+    assert.deepEqual(seen.map((s) => s[0]), ["window capture", "root capture", "onkeydown", "button", "item"], "stopped at the item");
+
+    seen.length = 0;
+    button.dispatch("focus", {});
+    button.dispatch("keydown", { key: "c", bubbles: false });
+    assert.deepEqual(seen.map((s) => s[0]), ["window capture", "root capture", "onkeydown", "button"], "focus and bubbles: false stay put");
+
+    seen.length = 0;
+    const detached = document.createElement("div");
+    detached.append(button);
+    button.dispatch("keydown", { key: "d" });
+    assert.deepEqual(seen.map((s) => s[0]), ["onkeydown", "button"], "out of the document, no document or window");
+  }));
+
+test("listeners: stopImmediatePropagation, abort signals, one registration per phase", () =>
+  withFakeDom(() => {
+    const node = document.createElement("div");
+    document.body.append(node);
+    const seen = [];
+    const fn = () => seen.push("fn");
+    node.addEventListener("click", fn);
+    node.addEventListener("click", fn);
+    node.addEventListener("click", fn, true);
+    node.click();
+    assert.deepEqual(seen, ["fn", "fn"], "once for capture, once for bubble");
+    node.removeEventListener("click", fn, true);
+    node.removeEventListener("click", fn);
+
+    seen.length = 0;
+    const abort = new AbortController();
+    node.addEventListener("click", () => seen.push("signal"), { signal: abort.signal });
+    node.addEventListener("click", (e) => (seen.push("first"), e.stopImmediatePropagation()));
+    node.addEventListener("click", () => seen.push("never"));
+    document.addEventListener("click", () => seen.push("document"));
+    node.click();
+    abort.abort();
+    node.click();
+    assert.deepEqual(seen, ["signal", "first", "first"]);
+  }));
+
+test("click() bubbles, returns what onclick returned and skips disabled controls", () =>
+  withFakeDom(async () => {
+    const { item, button } = tree();
+    const seen = [];
+    item.addEventListener("click", (e) => seen.push(e.target));
+    button.onclick = async () => "done";
+    assert.equal(await button.click(), "done");
+    assert.deepEqual(seen, [button]);
+    button.disabled = true;
+    assert.equal(button.click(), undefined);
+    assert.equal(seen.length, 1);
+  }));
+
+test("focus: only what can take it, and never inside inert, hidden or closed parts", () =>
+  withFakeDom(() => {
+    const { root, list, item, input, button } = tree();
+    const focuses = (node) => (document.body.focus(), node.focus(), document.activeElement === node);
+    assert.equal(focuses(button), true);
+    assert.equal(focuses(input), true);
+    assert.equal(focuses(item), false, "an li without tabindex");
+    item.tabIndex = 0;
+    assert.equal(item.getAttribute("tabindex"), "0");
+    assert.equal(root.querySelector("[tabindex]"), item, "tabIndex reflects to the attribute");
+    assert.equal(focuses(item), true);
+    assert.equal(button.tabIndex, 0);
+    assert.equal(list.tabIndex, -1);
+
+    button.disabled = true;
+    assert.equal(focuses(button), false, "disabled");
+    button.disabled = false;
+    root.inert = true;
+    assert.equal(document.querySelector("[inert]"), root);
+    assert.equal(focuses(button), false, "inside an inert element");
+    root.inert = false;
+    list.hidden = true;
+    assert.equal(focuses(button), false, "inside a hidden element");
+    list.hidden = false;
+    const dialog = document.createElement("dialog");
+    const inDialog = document.createElement("button");
+    dialog.append(inDialog);
+    document.body.append(dialog);
+    assert.equal(focuses(inDialog), false, "in a closed dialog");
+    dialog.showModal();
+    assert.equal(focuses(inDialog), true);
+    const loose = document.createElement("button");
+    assert.equal(focuses(loose), false, "out of the document");
+    assert.equal(loose.isConnected, false);
+    assert.equal(loose.offsetParent, null);
+  }));
+
+test("focus: events in order, and focus lost to <body> when what had it goes or is made inert", () =>
+  withFakeDom(() => {
+    const { root, list, input, button } = tree();
+    const seen = [];
+    for (const type of ["focus", "blur", "focusin", "focusout"])
+      root.addEventListener(type, (e) => seen.push(type + ":" + e.target.tagName + ":" + document.activeElement.tagName), true);
+    input.focus();
+    button.focus();
+    assert.deepEqual(seen, [
+      "focus:INPUT:INPUT", "focusin:INPUT:INPUT",
+      "blur:INPUT:BODY", "focusout:INPUT:BODY", "focus:BUTTON:BUTTON", "focusin:BUTTON:BUTTON",
+    ]);
+
+    seen.length = 0;
+    const blurred = [];
+    button.addEventListener("blur", () => blurred.push(button.isConnected));
+    list.replaceChildren();
+    assert.equal(document.activeElement, document.body, "a removed subtree takes focus with it");
+    assert.deepEqual(blurred, [false], "blur fires once it is out");
+
+    const again = document.createElement("button");
+    root.append(again);
+    again.focus();
+    again.remove();
+    assert.equal(document.activeElement, document.body);
+    root.append(again);
+    again.focus();
+    root.inert = true;
+    assert.equal(document.activeElement, document.body, "made inert: no longer focused");
+    root.inert = false;
+
+    // A test may still set activeElement directly, as before.
+    document.activeElement = again;
+    assert.equal(document.activeElement, again);
+  }));
+
+test("range inputs clamp to min and max and step from min", () =>
+  withFakeDom(() => {
+    const range = (attrs, value) => {
+      const input = document.createElement("input");
+      input.type = "range";
+      Object.assign(input, attrs);
+      if (value !== undefined) input.value = value;
+      return input;
+    };
+    assert.equal(range({}).value, "50", "the midpoint of 0..100 by default");
+    assert.equal(range({}, "150").value, "100");
+    assert.equal(range({}, "abc").value, "50");
+    assert.equal(range({}, "2.4").value, "2");
+    assert.equal(range({}, "2.5").value, "3", "a tie steps up");
+    assert.equal(range({ min: -96, max: 12, step: 0.5 }, "0.3").value, "0.5");
+    assert.equal(range({ min: -96, max: 12, step: 0.5 }, "-200").value, "-96");
+    assert.equal(range({ min: -100.25, max: 12, step: 0.5 }, "0").value, "0.25", "steps count from min");
+    assert.equal(range({ min: -100.25, max: 12, step: 0.5 }, "50").value, "11.75", "max only on a step");
+    assert.equal(range({ min: 0, max: 1, step: "any" }, "0.123").value, "0.123");
+    assert.equal(range({ min: 0, max: 1, step: 0.1 }, "0.7").value, "0.7", "no binary noise");
+    const later = range({ min: 0, max: 10 }, "8");
+    later.max = 5;
+    assert.equal(later.value, "5", "changing max moves the value");
+    assert.equal(later.valueAsNumber, 5);
+    assert.equal(later.min, "0", "min and max are strings");
+    const text = document.createElement("input");
+    text.value = 7;
+    assert.equal(text.value, "7");
+  }));

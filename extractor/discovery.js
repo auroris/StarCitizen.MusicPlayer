@@ -4,6 +4,7 @@ import path from "node:path";
 import { xml, serialize } from "./xml.js";
 import { musicPath } from "./archive-entry.js";
 import { wwiseId as hash } from "./fnv.js";
+import { skipLog } from "./skipped.js";
 const stem = (p) => path.posix.parse(p).name;
 // Banks, XML and OGG files with a music path, or named "init", are export sources.
 export const isSelectedSource = (file) =>
@@ -29,7 +30,8 @@ export function discover(archive, artifacts) {
     extra = [],
     extraBanks = new Set(),
     names = {},
-    initialBindings = [];
+    initialBindings = [],
+    skipped = skipLog();
   function bind({ file, trigger, event }) {
     const name = event.wwise_name;
     if (!name) return;
@@ -74,6 +76,9 @@ export function discover(archive, artifacts) {
       root = xml(bytes);
     } catch (e) {
       if (selected) throw e;
+      // Only a music source's own XML is required; another one that cannot
+      // be parsed costs its names and triggers, which the run reports.
+      skipped.add("xml", file, e);
       continue;
     }
     if (named)
@@ -116,5 +121,8 @@ export function discover(archive, artifacts) {
     for (const file of sourcePaths)
       if (!/\.(xml|bnk)$/i.test(file))
         artifacts.source(file, archive.read(file));
-  return { banks, bindings, sourcePaths, standalone, wem, bankFiles, externalRecordings, names };
+  return {
+    banks, bindings, sourcePaths, standalone, wem, bankFiles, externalRecordings, names,
+    skipped: skipped.rows(),
+  };
 }

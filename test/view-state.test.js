@@ -125,7 +125,8 @@ test("view state: a focused control in the panel keeps focus through a rebuild",
     after.take.focus();
     const again = captureViewState({ panel, activeElement: document.activeElement });
     const rebuilt = controls(panel, { selected: 1 });
-    again.restore(); // still on the removed node, as when focus is not yet moved
+    assert.equal(document.activeElement, document.body, "dropped without being told");
+    again.restore();
     assert.equal(document.activeElement, rebuilt.take);
   }));
 
@@ -157,4 +158,38 @@ test("view state: focus outside the panel, or moved on since, is left alone", ()
     document.body.focus();
     changed.restore();
     assert.equal(document.activeElement, document.body);
+  }));
+
+test("view state: a rebuild drops focus to <body> with a blur, and restore brings it back", () =>
+  withFakeDom(() => {
+    const { desk, panel, versionsPane } = page();
+    const before = controls(panel);
+    const events = [];
+    before.take.addEventListener("blur", () => events.push("blur old"));
+    before.take.focus();
+    const view = captureViewState({ panel, desk, versionsPane, activeElement: document.activeElement });
+    const after = controls(panel);
+    assert.equal(document.activeElement, document.body, "the focused select went with the rebuild");
+    assert.deepEqual(events, ["blur old"]);
+    after.take.addEventListener("focus", () => events.push("focus new"));
+    view.restore();
+    assert.equal(document.activeElement, after.take);
+    assert.deepEqual(events, ["blur old", "focus new"]);
+  }));
+
+test("view state: restore cannot focus a control the rebuild disabled or made inert", () =>
+  withFakeDom(() => {
+    const { panel } = page();
+    controls(panel).play.focus();
+    const view = captureViewState({ panel, activeElement: document.activeElement });
+    controls(panel).play.disabled = true;
+    view.restore();
+    assert.equal(document.activeElement, document.body, "a disabled Play takes no focus");
+
+    controls(panel).play.focus();
+    const again = captureViewState({ panel, activeElement: document.activeElement });
+    controls(panel);
+    panel.inert = true;
+    again.restore();
+    assert.equal(document.activeElement, document.body, "nor does anything in an inert panel");
   }));

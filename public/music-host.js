@@ -43,6 +43,7 @@
 // glides (parameters moving over time, MusicEngine.gameSync()) reach the
 // player with their times on the audio clock, as Player.gameSync expects.
 import { Player, automate, refreshFaders } from "./engine.js";
+import { LIVE, RANK } from "./engine-ranks.js";
 import { MARGIN, toSeconds } from "./music-engine.js";
 import { silenceFrom } from "./music-engine-envelope.js";
 import { claimFrom, placement, renderSpan, renderSteps, swapStretches, timedSwap, trimSilence, voiceSync } from "./music-host-policy.js";
@@ -51,18 +52,18 @@ import { segmentName } from "./music-session-names.js";
 import { copySync as clone, timedGlides } from "./music-session-sync.js";
 import { ancestors, syncAt, syncDb } from "./wwise.js";
 
-// The host's own horizon, not the engine's commit look-ahead: a voice is
+// The host's own horizon, not the engine's commit look-ahead nor how far
+// ahead a voice's pieces are fed (engine-feed.js: FEED_AHEAD): a voice is
 // created once it is committed, which may be nearer its start than this.
-const AHEAD = 1, // audio nodes are created at most this long before they sound
+const PLACE_AHEAD = 1, // a voice's audio graph is made at most this long before it sounds
   SOONEST = toSeconds(MARGIN), // how soon after now a late voice starts
   AFTER = 0.1, // a finished voice is ended this long after its stop
   OPENING = 10, // seconds of a guessed piece that are decoded
   NEAR = 20, // seconds of what plays that are decoded before any guess
-  STANDBY = 10, // seconds of a switch track's other sub-tracks kept decoded from where its piece is
-  RANK = { playing: 0, standby: 0.5, hover: 2, next: 3, rest: 4 }, // the Library's own track is 1
-  // An export's audio decodes after all of live playback's: claimed whole,
-  // at a rank of its own, it never gets ahead of what is about to sound.
-  RENDERING = 5;
+  STANDBY = 10; // seconds of a switch track's other sub-tracks kept decoded from where its piece is
+// The owners the host claims under and their ranks are in engine-ranks.js,
+// with every other claimant's: what plays ranks level with the Library's own
+// track, and an export's audio decodes after all of live playback's.
 const num = (x) => Number(x) || 0;
 const keyOf = (v) => v.segment + "|" + JSON.stringify(v.takes ?? {});
 const idOf = (segment) => (typeof segment === "object" ? segment?.id : segment);
@@ -139,7 +140,8 @@ export class MusicHost {
       this.report(error, "load|" + keyOf(v), "Could not load the audio for " + this.segmentName(v.segment) + "; it plays silently");
       return true;
     }
-    return this.player.primed?.(load.prepared, this.position(v)) ?? true;
+    // Up to the voice's stop, as claim() claims it: what lies past is not decoded.
+    return this.player.primed?.(load.prepared, this.position(v), claimFrom(v, 0).until) ?? true;
   }
   // The audio a switch track of voice `v` changes to: sub-track `take` of
   // `track`, as `player` prepares it from the voice's piece; null when that
@@ -164,7 +166,7 @@ export class MusicHost {
     for (const { swap, from, until } of swapStretches(v)) {
       if (waiting.has(swap.track)) continue;
       const sub = this.seconds(until) > this.now() && this.subTrack(v, prepared, swap.track, swap.take);
-      if (sub && !this.subPrimed(v, sub, from)) {
+      if (sub && !this.subPrimed(v, sub, from, until)) {
         waiting.add(swap.track);
         continue;
       }
@@ -172,13 +174,14 @@ export class MusicHost {
     }
     return given;
   }
-  subPrimed(v, sub, from) {
+  // `until`: where the stretch ends (samples), as claim() claims it.
+  subPrimed(v, sub, from, until = Infinity) {
     const error = this.player.failure?.(sub);
     if (error) {
       this.report(error, "load|" + keyOf(v) + "|" + sub.clips?.[0]?.path, "Could not load the audio for " + this.segmentName(v.segment) + "; it plays silently");
       return true;
     }
-    return this.player.primed?.(sub, this.from(v, from)) ?? true;
+    return this.player.primed?.(sub, this.from(v, from), claimFrom({ ...v, stopAt: Math.min(v.stopAt, until) }, 0).until) ?? true;
   }
   // What is playing and about to: all it has still to sound, the voices
   // listed before those only asked for. The next NEAR seconds of each go
@@ -342,7 +345,7 @@ export class MusicHost {
       start: this.seconds(v.start),
       stop: this.seconds(v.stopAt),
       offset: toSeconds(v.offset),
-      ahead: AHEAD,
+      ahead: PLACE_AHEAD,
       soonest: SOONEST,
     });
     if (!at) return;
@@ -452,7 +455,7 @@ export class MusicHost {
   forget() {
     this.ahead = new Map();
     this.listed = [];
-    for (const owner of Object.keys(RANK)) {
+    for (const owner of LIVE) {
       delete this.claimed[owner];
       this.player.release?.(owner);
     }
@@ -479,10 +482,12 @@ export class MusicHost {
       const ctx = new Context(2, Math.ceil(toSeconds(end) * rate) + 1, rate);
       // The renderer shares the player's store: audio decoded for playback
       // is not decoded again, and the rest is claimed for the render alone.
-      const r = new Renderer(this.media, this.nodes, this.player?.audio);
+      // Its claim has an owner of its own: another render, or what plays,
+      // letting go of theirs leaves it be.
+      owner = "render" + token;
+      const r = new Renderer(this.media, this.nodes, this.player?.audio, owner);
       r.settings = this.player?.settings ?? {};
       r.ctx = ctx;
-      owner = "render" + token;
       released = () => r.release?.(owner);
       let running = timedGlides(initialSync ?? clone(), at);
       r.sync = running;
@@ -510,7 +515,7 @@ export class MusicHost {
         const own = swapStretches(v).map(({ swap }) => this.subTrack(v, prepared.get(key), swap.track, swap.take, r));
         subs.set(v, [...new Set(own.filter(Boolean))]);
       }
-      r.claim?.(owner, [...new Set([...prepared.values(), ...[...subs.values()].flat()])].map((p) => ({ prepared: p })), RENDERING);
+      r.claim?.(owner, [...new Set([...prepared.values(), ...[...subs.values()].flat()])].map((p) => ({ prepared: p })), RANK.rendering);
       for (const v of items) {
         try {
           for (const p of [prepared.get(keyOf(v)), ...subs.get(v)]) await r.complete?.(p);

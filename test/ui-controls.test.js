@@ -65,7 +65,7 @@ test("gain fader distinguishes pointer snapping, keyboard steps, unity and autho
     update(-Infinity, false, -6);
     assert.equal(input.getAttribute("aria-valuetext"), "−∞ dB");
     update(-12, true, 18);
-    assert.equal(input.max, 18);
+    assert.equal(input.max, "18", "an input's max is a string");
     assert.equal(value.textContent, "+18.0 dB");
     assert.equal(value.title, "Applied gain before master volume: -12.0 dB\nClick to reset to -6.0 dB");
     update(18, true, 18);
@@ -211,4 +211,40 @@ test("each layer shows R for an explicit gain override, including at unity", () 
     assert.equal(releases, 1);
     update(-12, false, 0);
     assert.equal(release.hidden, true);
+  }));
+
+// A range input steps from its min: value = min + n·step (fake-dom models
+// this). The fader's min is min(-96, base) and its step 0.5.
+const unitySnap = (base) => {
+  const levels = [];
+  const { input } = gainFader("Bass", { level: base, base, resettable: true, onLevel: (db) => levels.push(db) });
+  input.onpointerdown();
+  input.value = "0.4"; // a drag ending next to unity
+  input.oninput();
+  return { input, levels };
+};
+
+test("gain fader: a drag near unity snaps to exactly 0 dB when the base is on the 0.5 dB grid", () =>
+  withFakeDom(() => {
+    for (const base of [-6, -96, -100]) {
+      const { input, levels } = unitySnap(base);
+      assert.deepEqual([input.value, levels], ["0", [0]], "base " + base);
+    }
+  }));
+
+test("gain fader: a drag near unity snaps to exactly 0 dB when the base is below -96 dB off the grid", { todo: "public/ui/gain-fader.js: min = min(-96, base) puts the steps off 0 (bug)" }, () =>
+  withFakeDom(() => {
+    // -96.3 dB: min becomes -96.3, so the steps run ..., -0.3, +0.2, ...
+    const { input, levels } = unitySnap(-96.3);
+    assert.deepEqual(levels, [0], "onLevel gets 0 dB, not the step next to it");
+    assert.equal(input.value, "0", "the thumb sits on 0 dB");
+  }));
+
+test("gain fader: right-click puts the thumb on 0 dB too when the base is below -96 dB off the grid", { todo: "public/ui/gain-fader.js: 0 dB is not a step when min is off the 0.5 dB grid (bug)" }, () =>
+  withFakeDom(() => {
+    const levels = [];
+    const { input, value } = gainFader("Bass", { level: -96.3, base: -96.3, resettable: true, onLevel: (db) => levels.push(db) });
+    input.oncontextmenu({ preventDefault() {} });
+    assert.deepEqual([levels, value.textContent], [[0], "0.0 dB"], "the level and its readout say 0 dB");
+    assert.equal(input.value, "0", "and the thumb sits on 0 dB (it sits at +0.2)");
   }));

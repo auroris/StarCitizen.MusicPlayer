@@ -1,6 +1,7 @@
 import { localRecordingReader, recordingBlob } from "./recording-source.js";
 import { Player } from "./engine.js";
-import { encodeFloat32Wav } from "./wav.js";
+import { RANK } from "./engine-ranks.js";
+import { encodeFloat32Wav, wavFits, wavTooLong } from "./wav.js";
 import { ffmpegArgs } from "./encode-args.js";
 
 // What a recording is saved as: its own format, or WAV for the game's .wem
@@ -71,8 +72,9 @@ export function downloadBlob(blob, name, save = download) {
 let mixes = 0;
 async function mix(t) {
   // On the listener's own store: what is decoded for playback is not decoded
-  // again, and the rest is claimed for this mix alone.
-  const renderer = new Player(t.media, t.nodes, t.audio);
+  // again, and the rest is claimed for this mix alone, under its own owner.
+  const owner = "mix" + ++mixes,
+    renderer = new Player(t.media, t.nodes, t.audio, owner);
   // Render with the game state the listener is hearing.
   renderer.settings = t.settings ?? {};
   renderer.sync = t.sync ?? renderer.sync;
@@ -81,10 +83,9 @@ async function mix(t) {
     Math.max(1, Math.round(t.segment.durationMs * 48)),
     48000,
   );
-  const owner = "mix" + ++mixes,
-    prepared = renderer.prepare(t.segment, t.variants);
+  const prepared = renderer.prepare(t.segment, t.variants);
   try {
-    renderer.claim(owner, [{ prepared }]);
+    renderer.claim(owner, [{ prepared }], RANK.mix);
     await renderer.complete(prepared);
     renderer.schedule(prepared, 0, 0, 0, t.mix);
     const buffer = await renderer.ctx.startRendering();
@@ -179,6 +180,9 @@ export function createDownloads({
       const channels = t.path ? null : t.render ? await t.render() : await renderMix(t);
       if (job !== generation) return;
       if (preset === "wav" && channels) {
+        // Refused before the file is built: RIFF sizes are 32-bit.
+        const frames = Math.min(...channels.map((b) => b.byteLength / 4));
+        if (!wavFits(frames)) throw wavTooLong(frames, 48000);
         const [left, right] = channels.map((b) => new Float32Array(b));
         const bytes = encodeFloat32Wav(left, right, 48000);
         downloadBlob(new Blob([bytes], { type: "audio/wav" }), exportTitle(t.name, preset) + ".wav", saveUrl);

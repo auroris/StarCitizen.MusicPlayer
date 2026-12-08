@@ -6,24 +6,85 @@
 // session, is kept as its start event and inputs, so a reset undone can be
 // redone. Functions of the session `s`, whose `undos` and `redos` hold the
 // states.
+//
+// Every path that changes the log goes through step() before it changes
+// anything, naming itself; STEPS says, in this one place, which paths are an
+// undo step of their own.
 import { INVALID } from "./music-session-record.js";
-import { readLog, writeLog } from "./music-session-log.js";
+import { logData, readLog } from "./music-session-log.js";
 import { Schedule } from "./music-session-schedule.js";
 import { copySync } from "./music-session-sync.js";
 import { TOO_LONG } from "./music-session-run.js";
 import { endingFinish, restart, standFinished } from "./music-session-playback.js";
 import { toSetup } from "./music-session-transport.js";
 import { endAudition } from "./music-session-audition.js";
+import { supersede } from "./music-session-state.js";
 
 const UNDOS = 100; // changes that can be taken back
 
+// The paths that change the log, and whether each is an undo step:
+//   true       a step of its own
+//   "gesture"  a step, but for the further commands of one slider drag
+//              (`gesture`), which go with its first
+//   false      no step: the change belongs to another, and undo takes it
+//              back with that one
+const STEPS = {
+  // A Game Input edit (music-session-inputs.js), its inputs as set
+  // (s.chosen) with it.
+  input: "gesture",
+  // A way on picked (music-session-picks.js); one held back for the last
+  // decision point that turns out not to be is still the one step.
+  pick: true,
+  // A change held back cancelled, wholly or one input of it (cancelHeld).
+  cancel: true,
+  // One of the listener's events taken out of the log (music-session-remove.js).
+  remove: true,
+  // The log cleared back to setup (music-session-transport.js).
+  reset: true,
+  // A saved log loaded: kept as the state before it (`before`), as that is
+  // only known to be a step once the log has loaded.
+  load: true,
+  // What is held back timed again by the Changes apply setting
+  // (setInputTiming): it stays the step that held it back.
+  retime: false,
+  // A scheduled change made as time passes (music-session-picks.js fire()):
+  // part of the step that scheduled it, or of the start for a kept setting.
+  fire: false,
+  // The game's own command at the playhead (inject): not the listener's
+  // doing; undo takes it back with their step before it.
+  game: false,
+};
+
+// Before the log changes by `path` (STEPS): keeps the state to return to when
+// that is an undo step. Any step but a slider drag going on ends the drag, so
+// a drag after it is a step of its own.
+export function step(s, path, { gesture = null, before } = {}) {
+  const rule = STEPS[path];
+  if (rule === undefined) throw Error("Not a change to the log: " + path);
+  if (!rule) return;
+  if (rule === "gesture") {
+    if (gesture == null || gesture !== s.lastGesture) checkpoint(s, before);
+    s.lastGesture = gesture;
+    return;
+  }
+  checkpoint(s, before);
+  s.lastGesture = null;
+}
+
+// The state kept for undo. The log is kept as a saved log without what the
+// music depends on (derived again on loading, and the costly part to work
+// out), serialised once: the key is that text but for the end of the log and
+// the layer counts, which grow as it plays, with the changes scheduled.
 function state(s) {
   if (!s.timeline) {
     const setup = { startEvent: s.startEvent, chosen: copySync(s.chosen) };
     return { setup, key: JSON.stringify(["setup", setup]) };
   }
-  const changes = s.schedule.saved();
-  return { log: writeLog(s), key: JSON.stringify([s.timeline.log, s.marks, changes]), at: s.timeline.time, changes, finished: !!s.finished };
+  const changes = s.schedule.saved(),
+    { head, layers, ...rest } = logData(s, s.timeline.log, { required: false }),
+    body = JSON.stringify(rest),
+    log = body.slice(0, -1) + ',"head":' + JSON.stringify(head) + ',"layers":' + JSON.stringify(layers) + "}";
+  return { log, key: body + JSON.stringify(changes), at: s.timeline.time, changes, finished: !!s.finished };
 }
 
 // The state to keep before a change: the log as it stands, or null before
@@ -69,7 +130,6 @@ export function revert(s, from, to) {
   if (f) return void standFinished(s, f);
   if (!playing) return;
   s.phase = "playing";
-  s.moved = false;
   restart(s);
 }
 
@@ -107,8 +167,7 @@ export function adopt(s, data, bounded = false) {
     if (cause?.message === TOO_LONG) throw cause;
     throw Error(INVALID, { cause });
   }
-  s.transportGen++;
-  s.transitioning = false;
+  supersede(s);
   s.host.halt();
   s.clear();
   Object.assign(s, {

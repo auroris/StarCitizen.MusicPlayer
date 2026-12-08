@@ -143,3 +143,21 @@ test("sidebar: storage failures only mean nothing is remembered", () =>
     assert.doesNotThrow(() => api.setCollapsed(true));
     assert.equal(sidebar.inert, true);
   }));
+
+test("sidebar: collapsed, it is inert: nothing in it keeps or takes focus", () =>
+  withFakeDom(() => {
+    const s = setup();
+    const item = document.createElement("button");
+    s.sidebar.append(item);
+    s.workspace.append(s.sidebar, s.divider, s.versions);
+    document.body.append(s.workspace, s.collapseBtn);
+    item.focus();
+    assert.equal(document.activeElement, item);
+    s.api.setCollapsed(true);
+    assert.equal(document.activeElement, document.body, "focus inside falls out");
+    item.focus();
+    assert.equal(document.activeElement, document.body, "and cannot come back");
+    s.api.setCollapsed(false);
+    item.focus();
+    assert.equal(document.activeElement, item);
+  }));

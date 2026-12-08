@@ -35,7 +35,7 @@ function stub(o = {}) {
     trial: null,
     phase: "paused",
     transportGen: 0,
-    transitioning: false,
+    awaiting: null,
     epochs: 0,
     base: 0,
     timeline: fakeTimeline(START, 500),
@@ -91,8 +91,10 @@ test("checkpoint keeps the log, the playhead and the changes scheduled, and drop
   assert.equal(x.at, 500);
   assert.deepEqual(x.changes, s.schedule.changes);
   assert.notEqual(x.changes, s.schedule.changes, "a copy");
-  assert.equal(x.key, JSON.stringify([s.timeline.log, s.marks, s.schedule.changes]));
   const data = readLog(x.log, s);
+  const { head, layers, ...rest } = JSON.parse(x.log);
+  assert.equal(x.key, JSON.stringify(rest) + JSON.stringify(s.schedule.changes), "the saved log but for its end and layers, with the changes");
+  assert.equal(x.log.includes('"required"'), false, "without what the music depends on, derived again on loading");
   assert.deepEqual([data.seed, data.startEvent, data.head, data.commands, data.marks], [1, "START", 1000, START, s.marks]);
 });
 
@@ -185,7 +187,7 @@ test("revert from a session without a log keeps its setup, to be returned to", (
 });
 
 test("adopt re-simulates a saved log and takes it on, paused", () => {
-  const s = stub({ phase: "playing", transportGen: 4, transitioning: "starting", library: { segmentId: "a1" } });
+  const s = stub({ phase: "playing", transportGen: 4, awaiting: "start", library: { segmentId: "a1" } });
   const data = {
     version: 2,
     seed: 77,
@@ -204,7 +206,7 @@ test("adopt re-simulates a saved log and takes it on, paused", () => {
   assert.deepEqual(s.calls.filter((c) => typeof c === "string"), ["halt", "clear"], "halted, then cleared");
   assert.deepEqual(s.calls[0], ["setupRoots", "SET_B"], "roots for the log's start event first");
   assert.equal(s.transportGen, 5, "a transport action still waiting is superseded");
-  assert.equal(s.transitioning, false);
+  assert.equal(s.awaiting, null);
   assert.deepEqual(
     [s.seed, s.startEvent, s.handoff, s.floor, s.head, s.library, s.phase, s.moved],
     [77, "SET_B", data.handoff, 300, 900, null, "paused", true],

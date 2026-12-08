@@ -8,7 +8,7 @@ import { rampOut } from "./music-engine-envelope.js";
 import { SOON, present } from "./music-session-voices.js";
 import { hostSync } from "./music-session-sync.js";
 import { latest, pickCommand } from "./music-session-schedule.js";
-import { clock, epochAt, newEpoch } from "./music-session-playback.js";
+import { clock, epochAt, stretch } from "./music-session-playback.js";
 
 const BEFORE = 2 * RATE, // of the piece being left
   AFTER = 8 * RATE, // of the piece arrived at
@@ -70,7 +70,7 @@ function records(t) {
 
 // Starts an audition, or stops the one playing when asked for it again.
 export async function startAudition(s, index, id, when) {
-  if (s.transitioning) return;
+  if (s.awaiting) return;
   const again = s.trial?.index === index && s.trial.id === id;
   endAudition(s);
   if (again) return;
@@ -140,8 +140,6 @@ export function endAudition(s) {
   s.told = null;
   if (t.resume) {
     s.phase = "playing";
-    s.epoch = newEpoch(s);
-    s.stalled = true;
-    s.moved = false;
+    stretch(s);
   } else Promise.resolve(s.host.suspend()).catch(() => {});
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { snapshot, encodeSnapshot, readSnapshot, parseSnapshot, snapshotCues, libraryDiff, identityKey } from "../public/index-snapshot.js";
+import { snapshot, encodeSnapshot, readSnapshot, parseSnapshot, snapshotCues, storedSnapshotCues, libraryDiff, identityKey } from "../public/index-snapshot.js";
+import { versionSummary } from "../public/version-store.js";
 
 function fixture(folder = "LIVE") {
   const source = { channel: "LIVE", key: JSON.stringify([5, folder, "build-id", 4096, "a".repeat(64)]) };
@@ -61,4 +62,13 @@ test("import validates recording paths and channel counts", () => {
   rec.audio = "sources/mods/JukeboxMusic/Track 1.ogg";
   data.catalog.entries[rec.audio] = data.catalog.entries["audio/12.wav"];
   assert.doesNotThrow(() => parseSnapshot(JSON.stringify(data)));
+});
+
+test("a stored snapshot's library is built once and shared by its readers", () => {
+  const data = parseSnapshot(JSON.stringify(fixture()));
+  const cues = storedSnapshotCues(data);
+  assert.equal(storedSnapshotCues({ ...data }), cues, "keyed by the catalog, not the wrapper");
+  assert.deepEqual(cues, snapshotCues(data));
+  assert.notEqual(snapshotCues(data), cues, "snapshotCues still builds afresh");
+  assert.equal(versionSummary(data).cues, cues.length);
 });

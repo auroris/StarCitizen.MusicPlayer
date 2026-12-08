@@ -72,6 +72,35 @@ test("a voice is primed only once every piece of its first seconds is decoded, n
 });
 
 // b1's track tb1 is a switch track: sub-track 0 plays m.ogg, 1 plays m2.ogg.
+test("a voice that stops inside its first seconds waits only for what it will still sound", (t) => {
+  const w = world(),
+    { store } = pieceStore(),
+    player = new Player(w.media, w.nodes, store);
+  t.after(() => player.stop());
+  const prepared = player.prepare(w.segments.get("a2")), // twenty seconds of m.ogg
+    at = SECONDS - 0.5;
+  decode(store, "m.ogg", 20, [0]);
+  assert.equal(player.primed(prepared, at), false, "playing on, it needs the second piece");
+  // A claim made ahead ends at the voice's stop, so the piece past it is
+  // never decoded: waiting for it would never end.
+  assert.equal(player.primed(prepared, at, SECONDS - 0.2), true, "it stops before the second piece");
+  assert.equal(player.primed(prepared, at, SECONDS), true, "it stops on the boundary itself");
+  assert.equal(player.primed(prepared, at, SECONDS + 0.1), false, "a stop past the boundary still needs the second piece");
+  assert.equal(player.primed(prepared, at, at), true, "nothing left to sound");
+  // What it waits for is within what a claim to that stop asks of the store.
+  for (const until of [SECONDS - 0.2, SECONDS, SECONDS + 0.1, 2 * SECONDS, 7.3]) {
+    const asked = [];
+    const probe = new Player(w.media, w.nodes, { ...store, stream: (...a) => store.stream(...a), claim: (_owner, wants) => asked.push(...wants) });
+    const piece = probe.prepare(w.segments.get("a2")),
+      stream = piece.clips[0].stream;
+    probe.claim("playing", [{ prepared: piece, at: Math.floor(at / 5) * 5, until, ahead: true }]);
+    const claimed = new Set(asked.flatMap((x) => x.stream.indexes(x.from, x.to)));
+    const before = new Map(stream.pieces);
+    stream.pieces = new Map([...claimed].map((i) => [i, new FakeBuffer(2, PIECE, RATE)]));
+    assert.equal(probe.primed(piece, at, until), true, "everything claimed to " + until + " s is enough to start");
+    stream.pieces = before;
+  }
+});
 function switching() {
   const w = world();
   w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };

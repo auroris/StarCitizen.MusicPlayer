@@ -1,8 +1,12 @@
 // Request/response correlation over a worker-like port ({ postMessage, on }).
-// Replies are { id, wav } or { id, error }; a request resolves with the WAV,
-// or with { wav, piece } when the reply says which piece of the recording it
-// is. The first error or exit rejects every pending and later request.
-export function workerRpc(port, onExit) {
+// Replies are { id, ... } or { id, error }; a request resolves with
+// answer(reply). By default that is the audio worker's: the WAV, or
+// { wav, piece } when the reply says which piece of the recording it is.
+// Messages without a pending id are ignored. The first error or exit rejects
+// every pending and later request. No Node or DOM APIs: the browser's archive
+// client (browser/archive-client.js) shares it.
+const audioAnswer = ({ wav, piece }) => (piece ? { wav, piece } : wav);
+export function workerRpc(port, onExit, answer = audioAnswer) {
   const requests = new Map();
   let next = 0,
     failure;
@@ -17,12 +21,12 @@ export function workerRpc(port, onExit) {
   port.on("exit", (code) => {
     fail(Error("Audio worker exited (" + code + ")"));
   });
-  port.on("message", ({ id, wav, error, piece }) => {
-    const request = requests.get(id);
+  port.on("message", (reply) => {
+    const request = requests.get(reply?.id);
     if (!request) return;
-    requests.delete(id);
-    if (error) request.reject(Error(error));
-    else request.resolve(piece ? { wav, piece } : wav);
+    requests.delete(reply.id);
+    if (reply.error) request.reject(Error(reply.error));
+    else request.resolve(answer(reply));
   });
   return {
     request(job, transfer) {

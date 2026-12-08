@@ -101,3 +101,42 @@ test("selectLibraryCue checks the cue's row, or clears the old one", () =>
     selectLibraryCue(cue("gone", "Filtered out"));
     assert.deepEqual(checked(), []);
   }));
+
+test("renderLibrary reuses rows while typing and leaves an unchanged list alone", () =>
+  withFakeDom(() => {
+    const dom = libraryDom();
+    const choose = () => {};
+    const changes = new Map();
+    renderLibrary(cues, cues[0], choose, changes);
+    const [nyx, pyro] = dom.results.querySelectorAll("label.result");
+    dom.search.value = "pyro";
+    renderLibrary(cues, cues[0], choose, changes);
+    assert.deepEqual(dom.results.querySelectorAll("label.result"), [pyro], "narrowed, with the same row");
+    assert.equal(dom.count.textContent, "1");
+    dom.search.value = "";
+    renderLibrary(cues, cues[0], choose, changes);
+    const rows = dom.results.querySelectorAll("label.result");
+    assert.equal(rows[0], nyx);
+    assert.equal(dom.results.querySelector("input:checked").value, "nyx");
+    // The same query and results: nothing is rebuilt, but the check follows the selection.
+    rows[1].querySelector("input").checked = true;
+    rows[0].querySelector("input").checked = false;
+    dom.count.textContent = "untouched";
+    renderLibrary(cues, cues[0], choose, changes);
+    assert.equal(dom.count.textContent, "untouched");
+    assert.deepEqual(dom.results.querySelectorAll("input:checked").map((i) => i.value), ["nyx"]);
+    // Another selection, comparison or choice count renders again.
+    renderLibrary(cues, cues[1], choose, changes);
+    assert.equal(dom.count.textContent, "3");
+    assert.deepEqual(dom.results.querySelectorAll("input:checked").map((i) => i.value), ["pyro"]);
+    renderLibrary(cues, cues[1], choose, new Map([["nyx", { newCue: true, recordings: [] }]]));
+    const rebuilt = dom.results.querySelectorAll("label.result");
+    assert.notEqual(rebuilt[0], nyx, "a new comparison rebuilds the row it marks");
+    assert.equal(rebuilt[1], pyro);
+    assert.deepEqual(rebuilt[0].querySelectorAll(".badge").map((b) => b.textContent), ["New cue"]);
+    const global = cue("g", "Grown", [], []);
+    renderLibrary([global], null, choose);
+    global.choices = ["a", "b"];
+    renderLibrary([global], null, choose);
+    assert.equal(dom.results.querySelector(".badge").textContent, "2v", "a cue given versions shows them");
+  }));

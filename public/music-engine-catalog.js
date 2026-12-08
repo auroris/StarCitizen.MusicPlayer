@@ -3,7 +3,7 @@
 // keyed random sources (gain envelopes: music-engine-envelope.js, re-exported
 // here). Nothing here holds runtime state.
 import { SEGMENT, createPlaylist, cues, eventCues, silentTracks, transition } from "./music-logic.js";
-import { ancestors, glideValue, list, meterOf } from "./wwise.js";
+import { ancestors, glideValue, list, meterOf, meterUnit } from "./wwise.js";
 
 export const RATE = 48000; // samples per second of engine time
 export const fromMs = (ms) => Math.round((Number(ms) || 0) * (RATE / 1000));
@@ -36,8 +36,9 @@ export function keyed(seed, key) {
   };
 }
 
-// The first grid point at or after `lo`; points sit at first + round(k * unit)
-// so every comparison is between integers.
+// The first grid point at or after `lo`, in samples; points sit at
+// first + round(k * unit) so every comparison is between integers (wwise.js
+// syncTime is the same search in seconds on the audio clock, unrounded).
 export function nextGrid(unit, first, lo) {
   if (!(unit > 0) || !Number.isFinite(unit)) return lo;
   const at = (k) => first + Math.round(k * unit);
@@ -166,19 +167,13 @@ export class Catalog {
     }
     return memo.get(target);
   }
-  // The next beat, bar or grid point of a segment at or after `lo`.
+  // The next beat, bar or grid point of a segment at or after `lo`, all in
+  // samples (`barAt`: where its entry cue lands); the grid offset is rounded
+  // to a sample like every authored time.
   gridPoint(id, sync, barAt, lo) {
     const meter = meterOf(id, this.nodes),
-      beat = (((60 / Number(meter?.fTempo)) * 4) / Number(meter?.uTimeSigBeatValue)) * RATE;
-    let unit = 0,
-      first = barAt;
-    if (sync === "NextBeat") unit = beat;
-    if (sync === "NextBar") unit = beat * Number(meter?.uTimeSigNumBeatsBar);
-    if (sync === "NextGrid") {
-      unit = (Number(meter?.fGridPeriod) * RATE) / 1000;
-      first += fromMs(meter?.fGridOffset);
-    }
-    return nextGrid(unit, first, lo);
+      first = sync === "NextGrid" ? barAt + fromMs(meter?.fGridOffset) : barAt;
+    return nextGrid(meterUnit(sync, meter, RATE), first, lo);
   }
   rule(from, to, owner) {
     return transition(from, to, this.nodes, owner);

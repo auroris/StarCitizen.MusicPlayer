@@ -597,6 +597,29 @@ test("jumping to a playlist item starts the destination there", () => {
   assert.equal(start.e.stats()["jump to item"], undefined);
 });
 
+test("a jump counts when its change commits, however often it is planned", () => {
+  const s = setup((w) => {
+    const items = w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
+    items.forEach((item, i) => (item.playlistItemID = String(100 + i)));
+    const r = rule("PA", "ExitMarker");
+    r.AkMusicTransDstRule.uJumpToID = "101";
+    r.AkMusicTransDstRule.eJumpToType = { label: "SpecificItem" };
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
+  }, { sync: { G: "B" } });
+  s.run(2);
+  const counts = () => s.log.filter((n) => n.kind === "count" && /jump/.test(n.what)).map((n) => n.what);
+  const before = counts();
+  assert.deepEqual(before, ["jump to item"], "the lane's start, taken at once");
+  // Planned, given up, planned again and replaced: none of it is taken yet.
+  for (const value of ["A", "B", "A", "C", "A"]) game(s, "G", value);
+  assert.equal(planned(s.log).length, 4);
+  assert.deepEqual(counts(), before, "planning counts nothing");
+  s.run(12);
+  assert.ok(s.log.some((n) => n.kind === "transitionCommitted" && n.target === "PA"));
+  assert.deepEqual(counts(), [...before, "jump to item"], "the committed change counts once");
+  assert.equal(s.e.stats()["jump to item"], 2);
+});
+
 test("play, stop and seek actions; non-music plays are counted", () => {
   const s = setup((w) => {
     w.nodes.STOPCTRL = { type: "CAkEvent", actions: ["st", "sk", "pn"] };

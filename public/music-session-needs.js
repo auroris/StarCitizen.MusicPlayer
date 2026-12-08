@@ -21,8 +21,10 @@
 // kept start setting and the game's own commands end it.
 //
 // Finish and Continue log no command: a Finish is required while it stands
-// as its entry's pick (it ends the music), and so is a Continue that gave one
-// up while nothing has been picked for its entry since. Both "open".
+// as its entry's pick (it ends the music), and so is a Continue picked in
+// place of one while nothing has been picked for its entry since. Both
+// "open". A Continue an input change carried (music-session-record.js) has no
+// line of its own: what it did is the change's.
 //
 // Keys: "i:<command>:<input>", an input command's write of one input (one
 // command can set several inputs, each its own line); "p:<command>", a pick's.
@@ -203,14 +205,16 @@ export class Needs {
     else delete line.required;
   }
   // An entry's Continue and Finish lines, after a mark for it (`marks`, the
-  // entry's marks in order).
+  // entry's marks in order). Only the last mark stands; a Continue gave up a
+  // Finish when that was the pick it replaced, the mark before it: an order
+  // that is the rule itself, not a guess at it.
   marked(e, marks) {
     const last = marks.at(-1),
-      before = marks.at(-2);
+      gaveUp = last.id === CONTINUE && marks.at(-2)?.id === FINISH,
+      required = !last.carried && (last.id === FINISH || gaveUp);
     for (const line of e.history) {
       if (line.mark == null) continue;
-      const stands = line.mark === last.at && line.option === last.id;
-      if (stands && (line.option === FINISH || (line.option === CONTINUE && before?.id === FINISH))) line.required = "open";
+      if (required && line.mark === last.at && line.option === last.id) line.required = "open";
       else delete line.required;
     }
   }

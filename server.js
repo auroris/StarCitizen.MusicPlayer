@@ -1,11 +1,12 @@
 import { DATA_CSP, NOSNIFF, SERVER_TYPES, cspFor, rangeResponse } from "./desktop/http-policy.cjs";
 import { resolveServerRequest } from "./server-routes.js";
 import http from "node:http";
-import { createReadStream, realpathSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { stat, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { browserRuntime, decoderFile, installedDecoder } from "./extractor/decoder.js";
+import { isEntryPoint } from "./extractor/entry-point.js";
 
 const self = fileURLToPath(import.meta.url);
 const defaultRoot = path.dirname(self);
@@ -86,16 +87,7 @@ export function createServer(options) {
   return http.createServer(createHandler(options));
 }
 
-function isEntryPoint() {
-  if (!process.argv[1]) return false;
-  try {
-    return realpathSync(process.argv[1]) === realpathSync(self);
-  } catch {
-    return path.resolve(process.argv[1]) === self;
-  }
-}
-
-if (isEntryPoint()) {
+if (isEntryPoint(import.meta.url)) {
   if (!process.env.SC_MUSIC_CATALOG?.trim()) {
     console.error("Set SC_MUSIC_CATALOG to the exported folder containing catalog.json.");
     process.exit(1);

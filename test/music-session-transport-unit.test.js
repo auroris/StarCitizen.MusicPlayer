@@ -15,7 +15,7 @@ function stub(o = {}) {
   const s = {
     calls,
     phase: "paused",
-    transitioning: false,
+    awaiting: null,
     transportGen: 0,
     active: true,
     trial: null,
@@ -44,7 +44,7 @@ function stub(o = {}) {
       this.timeline.time = t;
     },
     safely: (fn) => fn(),
-    checkpoint: () => calls.push("checkpoint"),
+    step: (path) => calls.push(["step", path]),
     clear: () => calls.push("clear"),
     setupSync: () => ({ groups: { G: "set" }, parameters: {} }),
     selectedOf: () => "continue",
@@ -113,11 +113,11 @@ test("seekLog finds the entry under a time on the whole log's bar", () => {
 });
 
 test("stop parks at the start of the entry playing", () => {
-  const s = stub({ phase: "playing", transitioning: "starting", transportGen: 2 });
+  const s = stub({ phase: "playing", awaiting: "start", transportGen: 2 });
   stop(s);
   assert.equal(s.phase, "stopped");
   assert.deepEqual(s.parked, { index: 1, seconds: 0 });
-  assert.deepEqual([s.transportGen, s.transitioning], [3, false]);
+  assert.deepEqual([s.transportGen, s.awaiting], [3, null]);
   assert.deepEqual(s.calls, ["halt", "resume", ["position", 10 * RATE]], "the host resumes, so it can play again");
 });
 
@@ -132,19 +132,19 @@ test("stop keeps a parked entry, and with no entry only stops", () => {
 });
 
 test("stop before the start only cancels a start still activating", () => {
-  const starting = stub({ phase: "setup", transitioning: "starting", transportGen: 5 });
+  const starting = stub({ phase: "setup", awaiting: "start", transportGen: 5 });
   stop(starting);
-  assert.deepEqual([starting.transportGen, starting.transitioning, starting.calls], [6, false, []]);
+  assert.deepEqual([starting.transportGen, starting.awaiting, starting.calls], [6, null, []]);
   const idle = stub({ phase: "setup" });
   stop(idle);
   assert.deepEqual([idle.transportGen, idle.calls], [0, []]);
 });
 
 test("reset goes back to the set-up, as an undo step", () => {
-  const s = stub({ phase: "playing", transitioning: true });
+  const s = stub({ phase: "playing", awaiting: "pause" });
   reset(s);
-  assert.deepEqual(s.calls, ["checkpoint", "halt", "resume", "clear"]);
-  assert.deepEqual([s.phase, s.library, s.transitioning, s.transportGen], ["setup", null, false, 1]);
+  assert.deepEqual(s.calls, [["step", "reset"], "halt", "resume", "clear"]);
+  assert.deepEqual([s.phase, s.library, s.awaiting, s.transportGen], ["setup", null, null, 1]);
   assert.deepEqual(s.setupState, { groups: { G: "set" }, parameters: {} });
   const setup = stub({ phase: "setup" });
   reset(setup);
@@ -156,14 +156,14 @@ test("pause suspends the host; a newer action supersedes its end", async () => {
   const d = deferred();
   s.host.suspend = () => d.promise;
   const p = pause(s);
-  assert.deepEqual([s.phase, s.transitioning, s.transportGen], ["paused", true, 1]);
+  assert.deepEqual([s.phase, s.awaiting, s.transportGen], ["paused", "pause", 1]);
   s.transportGen++;
   d.resolve();
   await p;
-  assert.equal(s.transitioning, true, "left to the newer action");
+  assert.equal(s.awaiting, "pause", "left to the newer action");
   const t = stub({ phase: "playing" });
   await pause(t);
-  assert.deepEqual([t.phase, t.transitioning, t.calls], ["paused", false, ["suspend"]]);
+  assert.deepEqual([t.phase, t.awaiting, t.calls], ["paused", null, ["suspend"]]);
 });
 
 test("pause does nothing when neither playing nor starting", async () => {
@@ -172,9 +172,9 @@ test("pause does nothing when neither playing nor starting", async () => {
     await pause(s);
     assert.deepEqual([s.calls, s.transportGen], [[], 0], phase);
   }
-  const starting = stub({ phase: "setup", transitioning: "starting" });
+  const starting = stub({ phase: "setup", awaiting: "start" });
   await pause(starting);
-  assert.deepEqual([starting.calls, starting.transitioning], [["suspend"], false], "a start still activating is suspended");
+  assert.deepEqual([starting.calls, starting.awaiting], [["suspend"], null], "a start still activating is suspended");
 });
 
 test("pause during an audition keeps the session paused when it ends", async () => {
@@ -188,7 +188,7 @@ test("pause during an audition keeps the session paused when it ends", async () 
 test("play from paused resumes the host and plays on where it was", async () => {
   const s = stub({ safely: (fn) => (s.phase === "playing" ? s.calls.push("tick") : fn()) });
   await playPause(s);
-  assert.deepEqual([s.phase, s.transitioning, s.active], ["playing", false, true]);
+  assert.deepEqual([s.phase, s.awaiting, s.active], ["playing", null, true]);
   assert.deepEqual(s.calls, ["resume", "tick"]);
   assert.equal(s.epoch, undefined, "not moved: the same epoch");
 });
@@ -211,10 +211,24 @@ test("play from stopped starts again from where it was parked, activating a host
   assert.deepEqual([s.phase, s.parked, s.moved], ["playing", null, false]);
 });
 
-test("play while a transport action is under way does nothing", async () => {
-  const s = stub({ transitioning: true });
+test("play while a start is under way does nothing", async () => {
+  const s = stub({ awaiting: "start" });
   await playPause(s);
   assert.deepEqual([s.calls, s.phase], [[], "paused"]);
+});
+
+test("play while a pause is still taking effect supersedes it", async () => {
+  const s = stub({ phase: "playing", safely: (fn) => (s.phase === "playing" ? s.calls.push("tick") : fn()) });
+  const d = deferred();
+  s.host.suspend = () => (s.calls.push("suspend"), d.promise);
+  const paused = pause(s);
+  assert.deepEqual([s.phase, s.awaiting], ["paused", "pause"]);
+  await playPause(s);
+  assert.deepEqual([s.phase, s.awaiting, s.transportGen], ["playing", null, 2], "played, not dropped");
+  assert.deepEqual(s.calls, ["suspend", "resume", "tick"], "the host resumed after the suspend");
+  d.resolve();
+  await paused;
+  assert.deepEqual([s.phase, s.awaiting], ["playing", null], "the pause, settling late, changes nothing");
 });
 
 test("play superseded while activating does not start", async () => {
@@ -222,12 +236,12 @@ test("play superseded while activating does not start", async () => {
   const d = deferred();
   s.host.resume = () => d.promise;
   const p = playPause(s);
-  assert.equal(s.transitioning, "starting");
+  assert.equal(s.awaiting, "start");
   s.phase = "stopped"; // e.g. a stop came in meanwhile
   d.resolve();
   await p;
   assert.equal(s.phase, "stopped");
-  assert.equal(s.transitioning, false, "its own generation: cleared");
+  assert.equal(s.awaiting, null, "its own generation: cleared");
 });
 
 test("play while playing pauses; during an audition that resumes, it only ends the audition", async () => {
@@ -241,7 +255,7 @@ test("play while playing pauses; during an audition that resumes, it only ends t
 });
 
 test("begin does nothing unless in set-up with a start event and no start under way", async () => {
-  for (const o of [{ phase: "paused" }, { phase: "setup", startEvent: null }, { phase: "setup", transitioning: "starting" }]) {
+  for (const o of [{ phase: "paused" }, { phase: "setup", startEvent: null }, { phase: "setup", awaiting: "start" }]) {
     const s = stub(o);
     await begin(s);
     assert.deepEqual(s.calls, [], JSON.stringify(o));
@@ -253,9 +267,9 @@ test("begin superseded while the host activates opens no log", async () => {
   const d = deferred();
   s.host.activate = () => d.promise;
   const p = begin(s);
-  assert.deepEqual([s.transitioning, s.transportGen], ["starting", 1]);
+  assert.deepEqual([s.awaiting, s.transportGen], ["start", 1]);
   stop(s); // cancels the start
   d.resolve();
   await p;
-  assert.deepEqual([s.phase, s.active, s.transitioning, s.transportGen], ["setup", false, false, 2]);
+  assert.deepEqual([s.phase, s.active, s.awaiting, s.transportGen], ["setup", false, null, 2]);
 });

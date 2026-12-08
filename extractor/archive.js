@@ -21,19 +21,6 @@ function readAt(fd, offset, length) {
   return bytes;
 }
 
-export function readRecording(archive, entry) {
-  const fd = fs.openSync(archive, "r");
-  try {
-    if (!Number.isSafeInteger(entry.offset) || entry.offset < 0 ||
-        !Number.isSafeInteger(entry.packed) || entry.packed <= 0 || entry.packed > MAX_BYTES ||
-        entry.offset > fs.fstatSync(fd).size - entry.packed)
-      throw Error("Invalid archive offset");
-    return unpack(readAt(fd, entry.offset, entry.packed), entry);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 // A recording in the archive, to read ({ size, read }, see recordingReader);
 // close() when done.
 export function openRecording(archive, entry) {

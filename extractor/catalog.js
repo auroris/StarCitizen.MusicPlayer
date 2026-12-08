@@ -46,7 +46,7 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
   );
   standalone.sort((a, b) => a.source < b.source ? -1 : a.source > b.source ? 1 : 0);
   events.push(...standalone);
-  const { entries, media, recordings } = indexRecordings(
+  const { entries, media, recordings, skipped } = indexRecordings(
     archive,
     ids,
     sources,
@@ -71,5 +71,7 @@ export function buildCatalog(archive, { artifacts, report = () => {} } = {}) {
     sourcePaths,
     recordings,
     standalone,
+    // What was left out without failing ({ kind, reason, count, first }).
+    skipped: [...sources.skipped, ...skipped],
   };
 }

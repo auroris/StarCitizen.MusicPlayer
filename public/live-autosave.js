@@ -26,7 +26,8 @@ export function createAutosave(storage, catalog) {
           return;
         }
         spared = false;
-        // A stopped session comes back where Play starts it again; one a
+        // A stopped session comes back where Play starts it again (its
+        // parked seconds, not where it shows: music-session-state.js); one a
         // Finish stopped, shown at its end, so that it comes back finished.
         const p = session.phase === "stopped" && !session.finished ? session.parked : null;
         const { index, seconds } = p ?? session.at();

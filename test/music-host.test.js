@@ -941,3 +941,26 @@ test("render plays a switch track's sub-tracks as live playback does", async () 
   live.sync([v], -0.4);
   assert.deepEqual(heard([...live.player.voices][0], live.player.ctx), expected, "live, the same");
 });
+
+test("a held suspend: the host's resume made meanwhile settles after it, as an AudioContext's", async () => {
+  const { host, player } = await setup();
+  const gate = player.hold("suspend");
+  const settled = [];
+  const suspending = host.suspend().then(() => settled.push(["suspend", player.ctx.state]));
+  const resuming = host.resume().then(() => settled.push(["resume", player.ctx.state]));
+  await tick();
+  assert.deepEqual(settled, [], "the resume waits for the suspend");
+  assert.equal(gate.pending, 1);
+  gate.release();
+  await Promise.all([suspending, resuming]);
+  assert.deepEqual(settled, [["suspend", "suspended"], ["resume", "running"]]);
+  assert.deepEqual(player.calls, ["activate", "suspend", "resume"]);
+  await host.suspend();
+  assert.equal(player.ctx.state, "suspended", "the hold ended with the release");
+
+  const failing = player.hold("resume");
+  const rejected = assert.rejects(host.resume(), /device lost/);
+  failing.fail(Error("device lost"));
+  await rejected;
+  assert.equal(player.ctx.state, "suspended");
+});

@@ -17,8 +17,10 @@ import {
   syncChange,
   syncControls,
   syncDb,
+  meterUnit,
   syncTime,
 } from "../public/wwise.js";
+import { Catalog, RATE } from "../public/music-engine-catalog.js";
 
 test("distance from center uses the player default until explicitly set", () => {
   const settings = {
@@ -362,6 +364,21 @@ test("bars and grid lines are counted from the entry cue in the inherited tempo"
   assert.equal(syncTime("NextGrid", 10, meter, 10.5), 14);
   assert.equal(syncTime("Immediate", 10, meter, 10.5), 10.5);
   assert.equal(syncTime("NextBar", 10, undefined, 10.5), 10.5);
+});
+
+test("the engine's sample grid and syncTime's seconds share the meter's units", () => {
+  const meter = { fTempo: "120", uTimeSigBeatValue: "4", uTimeSigNumBeatsBar: "3", fGridPeriod: "1500", fGridOffset: "250" };
+  assert.equal(meterUnit("NextBeat", meter), 0.5);
+  assert.equal(meterUnit("NextBar", meter), 1.5);
+  assert.equal(meterUnit("NextGrid", meter), 1.5);
+  assert.equal(meterUnit("NextBar", meter, RATE), 72000);
+  assert.equal(meterUnit("Immediate", meter, RATE), 0);
+  // Where every point is a whole sample the two clocks find the same points.
+  const catalog = new Catalog({ nodes: { s: { type: "CAkMusicSegment", AkMeterInfo: meter } }, segments: new Map() });
+  const barAt = 2 * RATE;
+  for (const wait of ["NextBeat", "NextBar", "NextGrid"])
+    for (const lo of [barAt, barAt + 1, 3 * RATE + 7, 5 * RATE, 9 * RATE - 1])
+      assert.equal(catalog.gridPoint("s", wait, barAt, lo), syncTime(wait, barAt / RATE, meter, lo / RATE) * RATE, wait + " " + lo);
 });
 
 test("a zero, negative or missing tempo or grid falls back to now", () => {

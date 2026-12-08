@@ -1,4 +1,5 @@
 import { Reader } from "./bank-reader.js";
+import { SETTINGS_HEADER } from "./bank-layout.js";
 
 // Init.bnk STMG: the project-wide defaults that drive runtime mixing.
 export function parseSettings(bytes) {
@@ -6,7 +7,7 @@ export function parseSettings(bytes) {
     stateGroups = {},
     switchGroups = {},
     parameters = {};
-  r.skip(10);
+  r.skip(SETTINGS_HEADER);
   r.list(r.u32(), () => {
     const id = r.id(),
       transitionMs = r.u32();

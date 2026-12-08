@@ -5,6 +5,7 @@ import { isMusicSuiteBank } from "./music-suite.js";
 import { buildCatalog } from "./catalog.js";
 import { json, exportArtifacts, recordingFile } from "./artifacts.js";
 import { musicRecords } from "./datacore.js";
+import { isDataCore, isGameplayScript } from "./research.js";
 function signatures(archive, file) {
   return archive.files.has(file) ? bankSignatures(archive.read(file), scanBank) : new Map();
 }
@@ -12,17 +13,12 @@ function gameplay(archive, out) {
   const hits = [];
   let gameLogic;
   for (const p of archive.files.keys()) {
-    if (/game2\.dcb$/i.test(p)) {
+    if (isDataCore(p)) {
       gameLogic = "datacore.json";
       json(out, gameLogic, musicRecords(archive.read(p)));
       continue;
     }
-    if (
-      !/\.(xml|lua|soc)$/i.test(p) ||
-      p.includes("/GameAudio/") ||
-      !/\/subsumption\/|\/mission|\/music|\/scripts\//i.test(p)
-    )
-      continue;
+    if (!isGameplayScript(p)) continue;
     const data = archive.read(p).toString("latin1"),
       strings = new Set();
     for (const match of data.matchAll(/[ -~]{5,}/g))
@@ -40,9 +36,10 @@ function gameplay(archive, out) {
 // Writes a catalog a web server can serve as it is: the index as JSON and
 // each recording as the game's own .wem file under audio/. The player decodes
 // those in the browser, a piece at a time, from byte ranges of the files
-// (public/wem-source.js), so nothing is decoded here.
+// (public/wem-source.js), so nothing is decoded here. Answers with what the
+// index skipped without failing (catalog.js).
 export async function exportCatalog(archive, other, out, report, keepResearch = false) {
-  const { catalog, recordings, sourcePaths, standalone } = buildCatalog(
+  const { catalog, recordings, sourcePaths, standalone, skipped } = buildCatalog(
     archive,
     { artifacts: exportArtifacts(out, keepResearch), report },
   );
@@ -105,4 +102,5 @@ export async function exportCatalog(archive, other, out, report, keepResearch = 
       standalone: standalone.length,
     },
   });
+  return { skipped };
 }

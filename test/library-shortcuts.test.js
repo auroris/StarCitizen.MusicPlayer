@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { libraryKeyAction } from "../public/library-shortcuts.js";
+import { libraryKeyAction, libraryKeyHandler } from "../public/library-shortcuts.js";
+import { adjacentVariation } from "../public/variation-state.js";
+import { typingTarget } from "../public/ui.js";
+import { withFakeDom } from "./helpers/fake-dom.js";
 
 const base = {
   liveMode: false,
@@ -103,3 +106,131 @@ test("library keys: a key a focused control already handled is left to it", () =
   assert.equal(act(key("b", { ctrlKey: true, defaultPrevented: true })), null);
   assert.deepEqual(act(space(), { activeTag: "OUTPUT" }), { type: "play" });
 });
+
+// The Library's parts, as libraryKeyHandler reads and drives them.
+function keyHarness({ live = false, links = false, playing = false, dialog = false } = {}) {
+  const done = [];
+  const selection = {
+    selected: {},
+    segment: { id: "b" },
+    choices: ["a", "b", "c"],
+    history: { canBack: () => true, canForward: () => false },
+    navigateHistory: (step) => done.push(["history", step]),
+  };
+  const playback = {
+    looping: () => false,
+    auditioning: () => false,
+    playing: () => playing,
+    stop: () => done.push(["stop"]),
+    pause: () => done.push(["pause"]),
+    play: () => (done.push(["play"]), Promise.reject(Error("no audio"))),
+  };
+  const handler = libraryKeyHandler({
+    isLive: () => live,
+    linksActive: () => links,
+    selection,
+    playback,
+    panes: { open: true },
+    audioAvailable: () => true,
+    toggleSidebar: () => done.push(["sidebar"]),
+    closeVersionsPane: () => done.push(["closePane"]),
+    selectVariation: (id) => done.push(["variation", id]),
+    adjacentVariation,
+    typingTarget: (node) => node?.tagName === "INPUT",
+    onStatus: (text) => done.push(["status", text]),
+    doc: { activeElement: { tagName: "BODY" }, querySelector: () => (dialog ? {} : null) },
+  });
+  const press = (key, extra = {}) => {
+    const e = { key, code: key === " " ? "Space" : "", defaultPrevented: false, ...extra };
+    e.preventDefault = () => (e.defaultPrevented = true);
+    handler(e);
+    return e;
+  };
+  return { press, done };
+}
+
+test("the Library's keydown carries out the action its state gives", async () => {
+  const { press, done } = keyHarness();
+  assert.equal(press("b", { ctrlKey: true }).defaultPrevented, true);
+  press("ArrowLeft", { altKey: true });
+  press("Escape");
+  press("]");
+  press("[");
+  press(" ");
+  await Promise.resolve();
+  assert.equal(press("x").defaultPrevented, false);
+  assert.deepEqual(done, [
+    ["sidebar"], ["history", -1], ["closePane"], ["variation", "c"], ["variation", "a"], ["play"], ["status", "no audio"],
+  ]);
+  const playing = keyHarness({ playing: true });
+  playing.press(" ");
+  assert.deepEqual(playing.done, [["pause"]]);
+});
+
+test("the Library's keys stand aside for Music Logic, page links' Alt+arrows and dialogs", () => {
+  const live = keyHarness({ live: true });
+  assert.equal(live.press("b", { ctrlKey: true }).defaultPrevented, false);
+  const links = keyHarness({ links: true });
+  assert.equal(links.press("ArrowLeft", { altKey: true }).defaultPrevented, false);
+  links.press("Escape");
+  assert.deepEqual(links.done, [["closePane"]]);
+  const dialog = keyHarness({ dialog: true });
+  dialog.press("Escape");
+  dialog.press(" ");
+  assert.deepEqual(dialog.done, []);
+});
+
+test("the Library's window listener hears keys bubbling from the focused control", () =>
+  withFakeDom(() => {
+    const done = [];
+    const handler = libraryKeyHandler({
+      isLive: () => false,
+      linksActive: () => false,
+      selection: {
+        selected: {},
+        segment: { id: "b" },
+        choices: ["a", "b", "c"],
+        history: { canBack: () => false, canForward: () => false },
+      },
+      playback: { looping: () => false, auditioning: () => false, playing: () => false, play: () => (done.push(["play"]), Promise.resolve()) },
+      panes: { open: true },
+      audioAvailable: () => true,
+      toggleSidebar: () => done.push(["sidebar"]),
+      closeVersionsPane: () => done.push(["closePane"]),
+      selectVariation: (id) => done.push(["variation", id]),
+      adjacentVariation,
+      typingTarget,
+      onStatus: () => {},
+      doc: document,
+    });
+    // As app.js wires it, on the window.
+    document.defaultView.addEventListener("keydown", handler);
+    const panel = document.createElement("section");
+    const play = document.createElement("button");
+    const search = document.createElement("input");
+    search.type = "search";
+    const fader = document.createElement("input");
+    fader.type = "range";
+    panel.append(play, search, fader);
+    document.body.append(panel);
+    const press = (node, key, extra = {}) =>
+      node.dispatch("keydown", { key, code: key === " " ? "Space" : "", ...extra });
+
+    play.focus();
+    assert.equal(press(play, " ").defaultPrevented, undefined, "Space on a focused button is the button's");
+    assert.equal(press(play, "]").defaultPrevented, true);
+    search.focus();
+    press(search, "[");
+    press(search, " ");
+    assert.equal(press(search, "b", { ctrlKey: true }).defaultPrevented, true, "Ctrl+B works while typing");
+    fader.focus();
+    press(fader, "]");
+    document.body.focus();
+    press(document.body, " ");
+    // A control that stops the key keeps it from the window.
+    play.addEventListener("keydown", (e) => e.stopPropagation());
+    play.focus();
+    press(play, "Escape");
+    press(document.body, "Escape");
+    assert.deepEqual(done, [["variation", "c"], ["sidebar"], ["variation", "c"], ["play"], ["closePane"]]);
+  }));

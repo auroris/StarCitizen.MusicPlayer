@@ -4,7 +4,7 @@
 // controllers, setup events, scope selectors and the global start event.
 // None of this is something Wwise itself does; that lives in music-logic.js.
 import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "./wwise.js";
-import { valueLabel } from "./library.js";
+import { valueLabel } from "./value-names.js";
 import {
   MUSIC,
   PLAYLIST,

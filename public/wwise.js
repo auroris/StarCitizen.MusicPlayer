@@ -48,7 +48,9 @@ function graph(points) {
     shape: p.Interp?.label ?? "Linear",
   }));
 }
-function valueAt(points, x) {
+// A graph's value at parameter value `x` (not engine gain breakpoints:
+// those are music-engine-envelope.js's valueAt).
+function graphValue(points, x) {
   if (!points.length) return 0;
   if (x <= points[0].x) return points[0].y;
   for (let i = 1; i < points.length; i++) {
@@ -60,7 +62,7 @@ function valueAt(points, x) {
   }
   return points.at(-1).y;
 }
-export const evaluate = (points, x) => valueAt(graph(points), x);
+export const evaluate = (points, x) => graphValue(graph(points), x);
 
 // What a game-parameter curve gives its property at parameter value `x`, in
 // the property's own unit. A "dB" scaled curve stores gain - 1, so -1 is
@@ -82,7 +84,7 @@ export function envelope(automation, skip = 0, pieces = 16) {
     (p) => ({ ...p, y: Math.max(0, p.y + offset) }),
   );
   if (!points.length) return [];
-  const steps = [[0, valueAt(points, skip), true]];
+  const steps = [[0, graphValue(points, skip), true]];
   if (points[0].x > skip) steps.push([points[0].x - skip, points[0].y, true]);
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1],
@@ -96,7 +98,7 @@ export function envelope(automation, skip = 0, pieces = 16) {
       count = a.shape === "Linear" ? 1 : pieces;
     for (let k = 1; k <= count; k++) {
       const x = k === count ? b.x : from + ((b.x - from) * k) / count;
-      steps.push([x - skip, valueAt(points, x), false]);
+      steps.push([x - skip, graphValue(points, x), false]);
     }
   }
   return steps;
@@ -318,19 +320,29 @@ export function displayBpm(id, nodes) {
   return Number.isFinite(tempo) && tempo > 0 ? Math.round(tempo) : 0;
 }
 
-// Next musical boundary at or after `now`. `origin` is the audio-clock time
-// of the segment's entry cue, where its bars, beats and grid start.
+// The length of one beat, bar or grid period of `meter` for a wait
+// ("NextBeat", "NextBar", "NextGrid"; 0 for any other, NaN or Infinity
+// where the meter has no usable value), in units of `perSecond` a second:
+// seconds by default, samples with the engine's rate. The grid's offset is
+// left to the caller, who rounds it to its own clock. Shared by syncTime
+// below and the engine's Catalog.gridPoint (music-engine-catalog.js).
+export function meterUnit(wait, meter, perSecond = 1) {
+  const beat = (((60 / Number(meter?.fTempo)) * 4) / Number(meter?.uTimeSigBeatValue)) * perSecond;
+  if (wait === "NextBeat") return beat;
+  if (wait === "NextBar") return beat * Number(meter?.uTimeSigNumBeatsBar);
+  if (wait === "NextGrid") return (Number(meter?.fGridPeriod) * perSecond) / 1000;
+  return 0;
+}
+// Next musical boundary at or after `now`, in seconds on the audio clock
+// (the player's state-volume changes). `origin` is the audio-clock time of
+// the segment's entry cue, where its bars, beats and grid start. Points are
+// exact multiples of the unit, rounded up: the engine's own sync points are
+// integer samples instead (Catalog.gridPoint and nextGrid, which round each
+// point to the nearest sample), so the two can differ by under a sample.
 export function syncTime(wait, origin, meter, now) {
-  const beat =
-    ((60 / Number(meter?.fTempo)) * 4) / Number(meter?.uTimeSigBeatValue);
-  let unit = 0,
-    first = origin;
-  if (wait === "NextBeat") unit = beat;
-  if (wait === "NextBar") unit = beat * Number(meter?.uTimeSigNumBeatsBar);
-  if (wait === "NextGrid") {
-    unit = Number(meter?.fGridPeriod) / 1000;
-    first += Number(meter?.fGridOffset) / 1000 || 0;
-  }
+  const unit = meterUnit(wait, meter);
+  let first = origin;
+  if (wait === "NextGrid") first += Number(meter?.fGridOffset) / 1000 || 0;
   if (!(unit > 0) || !Number.isFinite(unit) || !Number.isFinite(first))
     return now;
   return Math.max(now, first + Math.ceil((now - first) / unit) * unit);

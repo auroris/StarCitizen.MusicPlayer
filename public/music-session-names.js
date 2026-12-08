@@ -1,6 +1,6 @@
 // Names the session gives what it plays: game events, a segment's place in
 // its container, a voice's track.
-import { spaced } from "./library.js";
+import { spaced } from "./value-names.js";
 
 // `names`: event id → event name.
 export function eventLabel(names, id) {

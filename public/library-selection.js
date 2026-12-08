@@ -6,7 +6,7 @@ import { localRecordingReader, recordingBlob } from "./recording-source.js";
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
 import { createNavHistory, emptyVariationFilter } from "./variation-state.js";
-import { matchingCues } from "./other-cues.js";
+import { forgetCues, matchingCues } from "./other-cues.js";
 import { directPart } from "./library-resolve.js";
 
 export function createLibrarySelection({
@@ -102,6 +102,8 @@ export function createLibrarySelection({
           catalog.segments.set(id, directPart(id, q.audio, audio.duration));
           catalog.segments.get(id).id = id;
           choices = q.choices = [id];
+          // The cue now plays a segment the shared-audio index has not seen.
+          forgetCues(catalog.cues);
           setSegment(id);
           ready(true);
         };

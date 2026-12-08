@@ -66,3 +66,48 @@ export function createMediaSession({ mediaSession, MediaMetadata, handlers = {} 
     },
   };
 }
+
+// The handlers the app registers: in Music Logic they drive its transport
+// (`getLive()`: { session, transport } once mounted), in the Library its
+// playback and versions. `audioAvailable()`: there is audio to play.
+export function mediaSessionHandlers({
+  isLive,
+  getLive,
+  audioAvailable,
+  selection,
+  playback,
+  selectVariation,
+  adjacentVariation,
+  onStatus,
+}) {
+  const step = (delta) => {
+    if (!isLive() && selection.choices.length > 1 && selection.segment)
+      selectVariation(adjacentVariation(selection.choices, selection.segment.id, delta));
+  };
+  return {
+    play: () => {
+      if (!audioAvailable()) return;
+      const live = getLive();
+      if (isLive()) {
+        if (live?.session?.phase !== "playing") live?.transport?.playPause();
+      } else if (selection.selected && !playback.running()) {
+        playback.play().catch((e) => onStatus(e.message));
+      }
+    },
+    pause: () => {
+      if (isLive()) {
+        getLive()?.transport?.pause();
+      } else if (playback.looping() || playback.auditioning()) {
+        playback.stop();
+      } else if (playback.playing()) {
+        playback.pause();
+      }
+    },
+    stop: () => {
+      if (isLive()) getLive()?.transport?.stop();
+      else playback.stop();
+    },
+    previoustrack: () => step(-1),
+    nexttrack: () => step(1),
+  };
+}

@@ -4,8 +4,18 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAudioService } from "../desktop/audio-service.cjs";
-import { readRecording } from "../extractor/archive.js";
+import { openRecording } from "../extractor/archive.js";
 import { entryDigest } from "../desktop/entry-digest.cjs";
+
+// The bytes a fake worker answers with: the whole recording the entry names.
+function readRecording(archive, entry) {
+  const recording = openRecording(archive, entry);
+  try {
+    return recording.read(0, recording.size);
+  } finally {
+    recording.close();
+  }
+}
 
 test("only the locally indexed recording map matches for this installation", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-index-"));

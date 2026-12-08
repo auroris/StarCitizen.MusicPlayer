@@ -29,7 +29,7 @@ function stub(o = {}) {
     base: 0,
     epochs: 0,
     phase: "paused",
-    transitioning: false,
+    awaiting: null,
     transportGen: 0,
     active: true,
     trial: null,
@@ -150,7 +150,7 @@ test("the host hears the change when the audition reaches it, and the audition e
 });
 
 test("startAudition does nothing while a transport action is under way, or with nothing to audition", async () => {
-  const busy = stub({ transitioning: true, trial: trial() });
+  const busy = stub({ awaiting: "start", trial: trial() });
   await startAudition(busy, 0, "G=B");
   assert.ok(busy.trial, "the one playing goes on");
   const none = stub();

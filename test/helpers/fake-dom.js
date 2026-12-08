@@ -67,7 +67,10 @@ function parseCompound(text) {
   return parts;
 }
 
-const BOOLEAN_PROPS = new Set(["hidden", "checked", "open", "disabled", "selected"]);
+// Form controls that `disabled` takes out of focus and clicks.
+const DISABLEABLE = new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "OPTGROUP", "OPTION", "FIELDSET"]);
+
+const BOOLEAN_PROPS = new Set(["hidden", "checked", "open", "disabled", "selected", "inert"]);
 
 function attrOf(node, name) {
   if (Object.hasOwn(node.attrs ?? {}, name)) return node.attrs[name];
@@ -110,23 +113,269 @@ export function matches(node, selector) {
   );
 }
 
+// ── Events ──
+
+// Event types that bubble when the test does not say (event.bubbles).
+const BUBBLES = new Set([
+  "keydown", "keyup", "keypress", "beforeinput", "input", "change", "submit",
+  "click", "dblclick", "contextmenu", "auxclick", "wheel",
+  "mousedown", "mouseup", "mousemove", "mouseover", "mouseout",
+  "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerover", "pointerout",
+  "gotpointercapture", "lostpointercapture", "focusin", "focusout",
+  "dragstart", "drag", "dragenter", "dragover", "dragleave", "drop", "dragend",
+  "copy", "cut", "paste", "selectionchange",
+]);
+
+const captures = (options) => (typeof options === "boolean" ? options : !!options?.capture);
+
+// Listeners as addEventListener keeps them: once, capture and signal, and the
+// same function and phase added twice counts once. The window is one of these.
+class FakeEventTarget {
+  constructor() {
+    this.listeners = {};
+  }
+  addEventListener(type, fn, options) {
+    if (!fn || options?.signal?.aborted) return;
+    const capture = captures(options);
+    const list = (this.listeners[type] ??= []);
+    if (list.some((l) => l.fn === fn && l.capture === capture)) return;
+    list.push({ fn, capture, once: !!options?.once });
+    options?.signal?.addEventListener?.("abort", () => this.removeEventListener(type, fn, options), { once: true });
+  }
+  removeEventListener(type, fn, options) {
+    const list = this.listeners[type];
+    const i = list?.findIndex((l) => l.fn === fn && l.capture === captures(options)) ?? -1;
+    if (i >= 0) list.splice(i, 1);
+  }
+  // Runs the listeners of one phase: "capture", "bubble", or "target" (all,
+  // capture ones first, as Chromium does). Returns what on<type> returned.
+  invoke(type, event, phase, state) {
+    let result;
+    const handler = this["on" + type];
+    if (phase !== "capture" && typeof handler === "function") {
+      result = handler.call(this, event);
+      if (state.immediate) return result;
+    }
+    const all = [...(this.listeners[type] ?? [])];
+    const order =
+      phase === "target"
+        ? [...all.filter((l) => l.capture), ...all.filter((l) => !l.capture)]
+        : all.filter((l) => l.capture === (phase === "capture"));
+    for (const l of order) {
+      if (!this.listeners[type]?.includes(l)) continue; // removed meanwhile
+      if (l.once) this.removeEventListener(type, l.fn, l);
+      l.fn.call(this, event);
+      if (state.immediate) break;
+    }
+    return result;
+  }
+  // Dispatches a plain object as an event: capture from the window down,
+  // then the target (its on<type> property too), then, if it bubbles, back up
+  // to the window. A node out of the document has only its own ancestors.
+  // Fills in what the test leaves out (type, target, preventDefault,
+  // stopPropagation, stopImmediatePropagation); currentTarget and eventPhase
+  // follow the dispatch. The stop flags last for this dispatch only.
+  dispatch(type, event = {}) {
+    return this.dispatchWithResult(type, event).event;
+  }
+  dispatchWithResult(type, event = {}) {
+    if (!event || typeof event !== "object") {
+      return { event, result: this.invoke(type, event, "target", {}) };
+    }
+    event.type ??= type;
+    if (!("target" in event)) event.target = this;
+    event.preventDefault ??= () => {
+      event.defaultPrevented = true;
+    };
+    const ownStop = event.stopPropagation;
+    const ownImmediate = event.stopImmediatePropagation;
+    const state = { stopped: false, immediate: false };
+    event.stopPropagation = function () {
+      state.stopped = true;
+      ownStop?.call(this);
+    };
+    event.stopImmediatePropagation = function () {
+      state.stopped = state.immediate = true;
+      ownImmediate?.call(this);
+    };
+    const path = [];
+    for (let n = this; n; n = n.parentNode ?? null) path.push(n);
+    if (doc && path.at(-1) === doc && doc.defaultView) path.push(doc.defaultView);
+    const bubbles = typeof event.bubbles === "boolean" ? event.bubbles : BUBBLES.has(type);
+    let result;
+    const at = (node, phase, eventPhase) => {
+      event.currentTarget = node;
+      event.eventPhase = eventPhase;
+      const r = node.invoke(type, event, phase, state);
+      if (node === this) result = r;
+    };
+    for (let i = path.length - 1; i > 0 && !state.stopped; i--) at(path[i], "capture", 1);
+    if (!state.stopped) at(this, "target", 2);
+    if (bubbles) for (let i = 1; i < path.length && !state.stopped; i++) at(path[i], "bubble", 3);
+    event.currentTarget = null;
+    event.eventPhase = 0;
+    event.stopPropagation = ownStop ?? (() => {});
+    event.stopImmediatePropagation = ownImmediate ?? (() => {});
+    return { event, result };
+  }
+}
+
+// ── Rendering and focus ──
+
+// Rendered: in the document, with no hidden ancestor and no closed <dialog>
+// around it (both display: none). Styles are not modelled, so CSS that hides
+// an element goes unnoticed.
+function rendered(node) {
+  if (!node.isConnected) return false;
+  for (let n = node; n && n !== doc; n = n.parentNode) {
+    if (attrOf(n, "hidden") != null) return false;
+    if (n.tagName === "DIALOG" && !n.open) return false;
+  }
+  return true;
+}
+
+function nativelyFocusable(node) {
+  switch (node.tagName) {
+    case "BUTTON": case "SELECT": case "TEXTAREA": case "IFRAME": case "SUMMARY":
+      return true;
+    case "INPUT":
+      return node.type !== "hidden";
+    case "A":
+      return attrOf(node, "href") != null;
+    default:
+      return false;
+  }
+}
+
+// What focus() accepts: a rendered element, not inside an inert one, not a
+// disabled control, and focusable by nature, by a tabindex (attribute or
+// tabIndex) or by being editable. <body> always is. A modal dialog does not
+// make the rest of the page inert here.
+function focusable(node) {
+  if (!(node instanceof FakeNode) || !doc) return false;
+  if (node === doc.body) return true;
+  if (!rendered(node) || node.closest("[inert]")) return false;
+  if (DISABLEABLE.has(node.tagName) && attrOf(node, "disabled") != null) return false;
+  return (
+    nativelyFocusable(node) ||
+    node.hasAttribute("tabindex") ||
+    node.isContentEditable === true ||
+    (node.getAttribute("contenteditable") ?? "false") !== "false"
+  );
+}
+
+// Moves focus as the browser does: blur and focusout on the element left
+// (activeElement is already <body> while they run), then focus and focusin.
+function moveFocus(next) {
+  const prev = doc.activeElement;
+  if (prev === next) return;
+  doc.focused = doc.body;
+  if (prev instanceof FakeNode && prev !== doc.body) {
+    prev.dispatch("blur", { relatedTarget: next === doc.body ? null : next });
+    prev.dispatch("focusout", { relatedTarget: next === doc.body ? null : next });
+  }
+  if (next === doc.body) return;
+  doc.focused = next;
+  next.dispatch("focus", { relatedTarget: prev === doc.body ? null : prev });
+  next.dispatch("focusin", { relatedTarget: prev === doc.body ? null : prev });
+}
+
+// After `node` leaves the document: focus inside it falls back to <body>,
+// with blur and focusout fired on the element that had it (as Chromium does,
+// synchronously; they run once the node is out).
+function lostFocus(node) {
+  const active = doc?.focused;
+  if (!(active instanceof FakeNode) || active === doc.body || !node.contains(active)) return;
+  doc.focused = doc.body;
+  active.dispatch("blur", { relatedTarget: null });
+  active.dispatch("focusout", { relatedTarget: null });
+}
+
+// ── Range inputs ──
+
+// A valid floating-point number as HTML defines it (no spaces, no "+").
+const FLOAT = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const parseFloatAttr = (text, fallback) => (FLOAT.test(text ?? "") ? Number(text) : fallback);
+const decimals = (text) => {
+  const m = /\.(\d+)/.exec(String(text ?? ""));
+  return m ? m[1].length : 0;
+};
+
+// The value a range input holds, as browsers sanitize it: min defaults to 0,
+// max to 100 (never below min), step to 1 ("any": no stepping). An invalid
+// value becomes the midpoint. Steps count from min: the value is
+// min + n·step for the nearest n (a tie goes up), clamped into [min, max],
+// and max itself is reachable only when it falls on a step. Rounded to the
+// decimals of min and step, standing in for the browsers' decimal arithmetic.
+function sanitizeRange(input, raw) {
+  const min = parseFloatAttr(input.min, 0);
+  const max = Math.max(min, parseFloatAttr(input.max, 100));
+  const any = String(input.step).toLowerCase() === "any";
+  const stepped = parseFloatAttr(input.step, 1);
+  const step = stepped > 0 ? stepped : 1;
+  let v = parseFloatAttr(raw, NaN);
+  if (Number.isNaN(v)) v = min + (max - min) / 2;
+  v = Math.min(max, Math.max(min, v));
+  if (!any) {
+    const digits = Math.min(15, Math.max(decimals(input.min), decimals(stepped > 0 ? input.step : "1")));
+    const at = (n) => Number((min + n * step).toFixed(digits));
+    v = at(Math.floor((v - min) / step + 0.5));
+    if (v > max) v = at(Math.floor((max - min) / step));
+  }
+  return String(v);
+}
+
+const isRange = (node) => node.tagName === "INPUT" && node.type === "range";
+
 // ── Nodes ──
 
-class FakeNode {
+class FakeNode extends FakeEventTarget {
   constructor(tag) {
+    super();
     this.tagName = tag.toUpperCase();
     this.children = [];
     this.parentNode = null;
     this.dataset = {};
     this.style = {};
     this.attrs = {};
-    this.listeners = {};
     this.className = "";
     this.ownText = "";
     this.value = "";
   }
+  // An input's (or textarea's) value is a string; a range input's is
+  // sanitized on every read, so changing min, max or step moves it too.
+  get value() {
+    return isRange(this) ? sanitizeRange(this, this._value) : this._value;
+  }
+  set value(v) {
+    const text = ["INPUT", "TEXTAREA"].includes(this.tagName) ? (v == null ? "" : String(v)) : v;
+    this._value = isRange(this) ? sanitizeRange(this, text) : text;
+  }
   get valueAsNumber() {
     return Number(this.value);
+  }
+  // On an <input> these reflect their attributes, as strings; elsewhere
+  // (<meter>, <progress>) they are plain values.
+  get min() {
+    return this.tagName === "INPUT" ? (this.attrs.min ?? "") : this._min;
+  }
+  set min(v) {
+    if (this.tagName === "INPUT") this.attrs.min = String(v);
+    else this._min = v;
+  }
+  get max() {
+    return this.tagName === "INPUT" ? (this.attrs.max ?? "") : this._max;
+  }
+  set max(v) {
+    if (this.tagName === "INPUT") this.attrs.max = String(v);
+    else this._max = v;
+  }
+  get step() {
+    return this.tagName === "INPUT" ? (this.attrs.step ?? "") : this._step;
+  }
+  set step(v) {
+    if (this.tagName === "INPUT") this.attrs.step = String(v);
+    else this._step = v;
   }
   // Checking a radio unchecks the others of its name under the same root.
   get checked() {
@@ -159,8 +408,10 @@ class FakeNode {
   }
   set textContent(text) {
     this.ownText = String(text);
+    const gone = this.isConnected ? this.children : [];
     for (const c of this.children) c.parentNode = null;
     this.children = [];
+    for (const c of gone) lostFocus(c);
   }
   get childNodes() {
     return this.children;
@@ -174,12 +425,28 @@ class FakeNode {
   get parentElement() {
     return this.parentNode;
   }
+  // In the fake document (whose root is the document node itself).
   get isConnected() {
-    return true;
+    let n = this;
+    while (n.parentNode) n = n.parentNode;
+    return !!doc && n === doc;
   }
-  // Null while it or an ancestor is hidden, as for an element not rendered.
+  get ownerDocument() {
+    return doc;
+  }
+  // Null when not rendered (out of the document, hidden, in a closed dialog).
+  // Otherwise the parent: there is no layout, so no positioned ancestor.
   get offsetParent() {
-    return this.closest("[hidden]") ? null : (this.parentNode ?? doc?.body ?? null);
+    return rendered(this) && this !== doc?.body ? this.parentNode : null;
+  }
+  // Reflects the tabindex attribute; without one, 0 for what is focusable
+  // by nature and -1 for the rest.
+  get tabIndex() {
+    const n = Number.parseInt(this.attrs.tabindex, 10);
+    return Number.isNaN(n) ? (nativelyFocusable(this) ? 0 : -1) : n;
+  }
+  set tabIndex(v) {
+    this.attrs.tabindex = String(Math.trunc(Number(v)) || 0);
   }
   setAttribute(name, value) {
     this.attrs[name] = String(value);
@@ -192,30 +459,6 @@ class FakeNode {
   }
   removeAttribute(name) {
     delete this.attrs[name];
-  }
-  addEventListener(type, fn, options) {
-    (this.listeners[type] ??= []).push({ fn, once: !!options?.once });
-  }
-  removeEventListener(type, fn) {
-    const list = this.listeners[type];
-    const i = list?.findIndex((l) => l.fn === fn) ?? -1;
-    if (i >= 0) list.splice(i, 1);
-  }
-  // Calls the listeners for `type` (not the on<type> property). Missing
-  // target, preventDefault and stopPropagation are filled in on the event.
-  dispatch(type, event = {}) {
-    if (event && typeof event === "object") {
-      if (!("target" in event)) event.target = this;
-      event.preventDefault ??= () => {
-        event.defaultPrevented = true;
-      };
-      event.stopPropagation ??= () => {};
-    }
-    for (const l of [...(this.listeners[type] ?? [])]) {
-      if (l.once) this.removeEventListener(type, l.fn);
-      l.fn(event);
-    }
-    return event;
   }
   insertBefore(node, ref) {
     if (node.isFragment) {
@@ -244,9 +487,11 @@ class FakeNode {
   }
   remove() {
     if (!this.parentNode) return;
+    const wasConnected = this.isConnected;
     const siblings = this.parentNode.children;
     siblings.splice(siblings.indexOf(this), 1);
     this.parentNode = null;
+    if (wasConnected) lostFocus(this);
   }
   contains(node) {
     for (let n = node; n; n = n.parentNode) if (n === this) return true;
@@ -283,17 +528,22 @@ class FakeNode {
     }
     return out;
   }
+  // Ignored unless focusable (see focusable()). <body>.focus() stands for
+  // "drop focus": a real <body> without tabindex would ignore it.
   focus() {
-    if (doc) doc.activeElement = this;
+    if (focusable(this)) moveFocus(this);
   }
   blur() {
-    if (doc?.activeElement === this) doc.activeElement = doc.body;
+    if (doc?.activeElement === this && this !== doc.body) moveFocus(doc.body);
   }
+  // A bubbling click through the listeners; returns what onclick returned,
+  // so a test can await an async handler. A disabled control ignores it.
   click() {
-    return this.onclick?.({ target: this, preventDefault() {}, stopPropagation() {} });
+    if (DISABLEABLE.has(this.tagName) && this.disabled) return undefined;
+    return this.dispatchWithResult("click", { button: 0 }).result;
   }
   checkVisibility() {
-    return !this.closest("[hidden]");
+    return rendered(this);
   }
   getBoundingClientRect() {
     return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
@@ -344,22 +594,36 @@ class FakeDialog extends FakeNode {
     if (!this.open) return;
     this.open = false;
     if (returnValue !== undefined) this.returnValue = returnValue;
-    const event = { type: "close", target: this };
-    this.onclose?.(event);
-    this.dispatch("close", event);
+    this.dispatch("close", { type: "close", target: this });
   }
 }
 
 function createDocument() {
   const document = new FakeNode("#document");
+  // The window only takes listeners: events from nodes in the document reach
+  // it last (first, for capture). It is document.defaultView; withFakeDom does
+  // not install it as globalThis.window.
+  document.defaultView = new FakeEventTarget();
   const html = new FakeNode("html");
   const body = new FakeNode("body");
   html.append(body);
   document.append(html);
+  // activeElement is <body> once the element that had focus is no longer
+  // focusable (hidden, made inert or disabled since: no events then). A test
+  // may still assign it directly.
+  document.focused = body;
+  Object.defineProperty(document, "activeElement", {
+    get() {
+      const f = this.focused;
+      return f instanceof FakeNode && f !== body && !focusable(f) ? body : f;
+    },
+    set(node) {
+      this.focused = node;
+    },
+  });
   Object.assign(document, {
     documentElement: html,
     body,
-    activeElement: body,
     createElement: (tag) =>
       tag === "select"
         ? new FakeSelect(tag)

@@ -10,6 +10,60 @@ export function fakeAudio(seconds = 100) {
   });
 }
 
+// Opt-in holds on suspend() and resume(). hold(name) makes the calls of
+// `name` from then on wait until the returned gate's release() (or reject
+// with fail(error)), which also ends the hold. While anything is held or
+// waiting, calls settle in the order they were made, as an AudioContext's
+// do: a resume() made during a held suspend() settles after it. With no
+// hold, run() settles at once and returns nothing, as before.
+export class Holds {
+  constructor() {
+    this.gates = {};
+    this.queue = null;
+  }
+  hold(name) {
+    const waiting = [];
+    const gate = {
+      waiting,
+      get pending() {
+        return waiting.length;
+      },
+      release: () => {
+        if (this.gates[name] === gate) delete this.gates[name];
+        for (const w of waiting.splice(0)) w.resolve();
+      },
+      fail: (error) => {
+        if (this.gates[name] === gate) delete this.gates[name];
+        for (const w of waiting.splice(0)) w.reject(error);
+      },
+    };
+    this.gates[name] = gate;
+    return gate;
+  }
+  // Calls settle() when this call's turn comes; returns the promise the call
+  // should return, or undefined when it settled at once.
+  run(name, settle) {
+    const gate = this.gates[name];
+    if (!gate && !this.queue) {
+      settle();
+      return undefined;
+    }
+    const mine = gate && new Promise((resolve, reject) => gate.waiting.push({ resolve, reject }));
+    const prior = this.queue;
+    const turn = (async () => {
+      await prior?.catch(() => {});
+      await mine;
+      settle();
+    })();
+    this.queue = turn;
+    turn.then(
+      () => this.queue === turn && (this.queue = null),
+      () => this.queue === turn && (this.queue = null),
+    );
+    return turn;
+  }
+}
+
 export class Param {
   constructor() {
     this.value = 1;
@@ -42,15 +96,27 @@ export class FakePlayer {
     this.held = new Map();
     this.sync = { groups: {}, parameters: {} };
     this.settings = {};
+    this.holds = new Holds();
+  }
+  // Holds the context's suspend() or resume() open: see Holds.
+  hold(name) {
+    return this.holds.hold(name);
   }
   activate() {
     this.calls.push("activate");
-    const calls = this.calls;
+    const { calls, holds } = this;
     this.ctx ??= {
       currentTime: 0,
       sampleRate: 48000,
-      suspend: async () => calls.push("suspend"),
-      resume: async () => calls.push("resume"),
+      state: "running",
+      suspend() {
+        calls.push("suspend");
+        return holds.run("suspend", () => (this.state = "suspended")) ?? Promise.resolve();
+      },
+      resume() {
+        calls.push("resume");
+        return holds.run("resume", () => (this.state = "running")) ?? Promise.resolve();
+      },
     };
   }
   prepare(segment, takes) {

@@ -7,7 +7,13 @@ function sourceIds(segment) {
   return ids;
 }
 
+// Keyed by the cue list: built once and reused while the list stands. A
+// caller that changes a cue's choices in place must forgetCues(cues).
 const indexCache = new WeakMap();
+
+export function forgetCues(cues) {
+  indexCache.delete(cues);
+}
 
 function getSourceIndex(cues, resolve, nodes) {
   const cached = indexCache.get(cues);

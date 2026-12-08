@@ -1,6 +1,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { musicPath } from "./archive.js";
+import { isDataCore, isGameplayScript } from "./research.js";
 
 // argv defaults to the process arguments, as parseArgs does.
 export function parseCliOptions(argv) {
@@ -34,11 +35,7 @@ export function parseCliOptions(argv) {
 
 // Research exports also read DataCore and gameplay scripts.
 export const archiveFilter = (audioOnly) => (p) =>
-  musicPath(p) ||
-  (!audioOnly &&
-    (/game2\.dcb$/i.test(p) ||
-      (/\.(xml|lua|soc)$/i.test(p) &&
-        /\/subsumption\/|\/mission|\/scripts\//i.test(p))));
+  musicPath(p) || (!audioOnly && (isDataCore(p) || isGameplayScript(p)));
 
 export const progressText = ({ step, done, total }) =>
   done === undefined
@@ -47,3 +44,8 @@ export const progressText = ({ step, done, total }) =>
         done +
         "/" +
         total;
+
+// One line per kind and reason of input the index skipped without failing.
+export const skippedText = ({ kind, reason, count, first }) =>
+  "Skipped " + count + (kind === "xml" ? " unreadable XML file" : " unreadable " + kind) +
+  (count === 1 ? "" : "s") + " (" + reason + "), first: " + first;

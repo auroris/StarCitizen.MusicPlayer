@@ -5,6 +5,7 @@ import {
   shortBankName,
   emptyVariationFilter,
   filterVariations,
+  variationDescriber,
 } from "../public/variation-state.js";
 import {
   formatSummary,
@@ -344,4 +345,49 @@ test("the Versions pane filters rows, resets the filter and jumps on Enter", () 
       search.onkeydown({ key: "Enter", preventDefault() {} });
       assert.deepEqual(selected, ["s7"], "nothing to jump to");
     });
+  }));
+
+test("variationDescriber reuses its answer while the choices and lookups are the same", () => {
+  let resolves = 0;
+  const resolve = (id) => (resolves++, { id, durationMs: 1000, tracks: [] });
+  const describe = variationDescriber();
+  const choices = ["s1", "s2"], nodes = {}, media = {};
+  const items = describe(choices, { resolve, nodes, media });
+  assert.deepEqual(items, describeVariations(choices, { resolve, nodes, media }));
+  resolves = 0;
+  assert.equal(describe(choices, { resolve, nodes, media }), items);
+  assert.equal(resolves, 0);
+  for (const next of [{ choices: ["s1", "s2"] }, { resolve: (id) => resolve(id) }, { nodes: {} }, { media: {} }]) {
+    const args = { choices, resolve, nodes, media, ...next };
+    assert.notEqual(describe(args.choices, args), items);
+    assert.equal(describe(args.choices, args), describe(args.choices, args));
+  }
+});
+
+test("the Versions pane keeps its cue list for the same or equal items, and rebuilds for others", () =>
+  withFakeDom(() => {
+    const describe = (n) => describeVariations(Array.from({ length: n }, (_, i) => "s" + (i + 1)),
+      { resolve: (id) => ({ id, durationMs: 1000, tracks: [] }) });
+    const pane = document.createElement("aside");
+    document.body.append(pane);
+    const filter = emptyVariationFilter();
+    const render = (items, id = "s1", cueId = "c") =>
+      renderVersionsPane(pane, {
+        items, segment: { id }, cueId, tab: "cue", shared: [], filter,
+        onSelectTab() {}, onClose() {}, onSelect() {}, onOpenCue() {}, onSharedQuery() {},
+      });
+    const items = describe(3);
+    render(items);
+    const body = pane.querySelector(".vp-body");
+    render(items, "s2");
+    assert.equal(pane.querySelector(".vp-body"), body, "the same items");
+    assert.equal(pane.querySelector(".var-row :checked").value, "s2");
+    render(describe(3), "s3");
+    assert.equal(pane.querySelector(".vp-body"), body, "equal items");
+    assert.equal(pane.querySelector(".var-row :checked").value, "s3");
+    render(describe(4));
+    assert.notEqual(pane.querySelector(".vp-body"), body, "other items");
+    const four = pane.querySelector(".vp-body");
+    render(describe(4), "s1", "other");
+    assert.notEqual(pane.querySelector(".vp-body"), four, "another cue");
   }));

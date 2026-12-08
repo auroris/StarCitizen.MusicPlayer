@@ -57,10 +57,10 @@ export function remove(s, line) {
       throw Error("This event cannot be removed: the log does not replay without it.", { cause });
     }
   }
-  s.checkpoint();
+  s.step("remove");
   const playing = s.phase === "playing";
   leave(s);
-  Object.assign(s, { timeline: r.d.tl, record: r.d.record, marks: r.marks, head: r.d.tl.time, memo: {}, removals: null, lastGesture: null });
+  Object.assign(s, { timeline: r.d.tl, record: r.d.record, marks: r.marks, head: r.d.tl.time, memo: {}, removals: null });
   s.record.live = true;
   s.position(f.plan.at);
   if (!playing) Object.assign(s, { parked: null, moved: true });
@@ -75,8 +75,7 @@ export function cancelHeld(s, id) {
   const h = s.queued;
   if (!h) return;
   endAudition(s);
-  s.checkpoint();
-  s.lastGesture = null;
+  s.step("cancel");
   const ids = h.ids.filter((x) => x !== id);
   if (id == null || !ids.length) {
     s.schedule.release("input");
@@ -118,8 +117,12 @@ function attempt(s, line) {
 function planOf(s, line) {
   const log = s.timeline.log;
   if (line.kind === "pick" && line.mark != null) {
-    const m = s.marks.find((x) => x.at === line.mark && x.entry === line.entry && x.id === line.option);
+    // A carried Continue has no line: this is one the listener picked.
+    const m = s.marks.find((x) => !x.carried && x.at === line.mark && x.entry === line.entry && x.id === line.option);
     if (!m || (m.id !== CONTINUE && m.id !== FINISH)) return null;
+    // A Continue that stands for its entry, picked in place of a Finish (the
+    // mark before it, the pick it replaced: that order is the rule), brings
+    // the Finish back.
     const e = s.entries[m.entry],
       mine = s.marks.filter((x) => x.entry === m.entry),
       v = e && s.record.voice(e.voice),
@@ -151,15 +154,29 @@ function planOf(s, line) {
   if (line.gesture != null) log.forEach((c, i) => c.gesture === line.gesture && its(c) && mine.add(i));
   if (!mine.size) return null;
   const at = Math.min(...[...mine].map((i) => log[i].at)),
-    gone = new Set([...mine].filter((i) => !without(log[i], id)).map((i) => log[i].at));
+    gone = [...mine].filter((i) => !without(log[i], id)),
+    goneAt = new Set(gone.map((i) => log[i].at));
   return {
     at,
     label: line.text.replace(/^You set · /, ""),
     edit: (x, j) => (mine.has(j) ? without(x, id) : x),
     // A change that took the place of a Finish picked for its piece logged a
-    // Continue with it (carried): that goes too.
-    mark: (m) => m.id === CONTINUE && m.carried === true && gone.has(m.at),
+    // Continue with it (carried): that goes too, with the command that
+    // carried it. A log from before marks named that command says only when:
+    // there, any input command then that goes takes it.
+    mark: (m) => {
+      if (m.id !== CONTINUE || m.carried !== true) return false;
+      const by = carrier(m, log);
+      return by != null ? gone.includes(by) : goneAt.has(m.at);
+    },
   };
+}
+
+// The input command that carried Continue `m` (its place in `log`), or null
+// where the mark does not name one that fits.
+function carrier(m, log) {
+  const c = log[m.command];
+  return Number.isSafeInteger(m.command) && c?.by === "input" && c.at === m.at ? m.command : null;
 }
 
 // A command without input `id`, or null when that leaves it setting nothing.
@@ -175,8 +192,17 @@ function without(c, id) {
 // first later pick that no longer fits, cut there.
 // { d (as derive gives it), commands, marks, end, dropped }.
 function replay(s, plan, bounded) {
-  let commands = s.timeline.commands.map(plan.edit).filter(Boolean),
-    marks = s.marks.filter((m) => !plan.mark(m, s.marks)),
+  // The commands left, and where each stands now: a carried Continue names
+  // its command by its place in the log.
+  const places = new Map();
+  let commands = [];
+  s.timeline.commands.forEach((c, j) => {
+    const x = plan.edit(c, j);
+    if (!x) return;
+    places.set(j, commands.length);
+    commands.push(x);
+  });
+  let marks = s.marks.filter((m) => !plan.mark(m)).map((m) => (places.has(m.command) ? { ...m, command: places.get(m.command) } : m)),
     end = s.head,
     dropped = 0;
   const was = s.entries,

@@ -1,3 +1,4 @@
+import { skipLog } from "./skipped.js";
 function parseWem(b) {
   if (
     b.toString("ascii", 0, 4) !== "RIFF" ||
@@ -86,6 +87,7 @@ function parseWem(b) {
     },
   };
 }
+// The header facts alone; tests read recordings through it.
 export const inspectWem = (b) => parseWem(b).info;
 export function indexRecordings(
   archive,
@@ -96,7 +98,8 @@ export function indexRecordings(
 ) {
   const entries = {},
     media = {},
-    recordings = new Map();
+    recordings = new Map(),
+    skipped = skipLog();
   let done = 0;
   report({ step: "desktop_media", done, total: ids.size });
   const sorted = [...ids].sort();
@@ -122,9 +125,10 @@ export function indexRecordings(
       let info, encoding;
       try {
         ({ info, encoding } = parseWem(bytes));
-      } catch {
+      } catch (error) {
         // One unreadable recording leaves its clips silent instead of
-        // costing the whole library.
+        // costing the whole library; the run reports how many and why.
+        skipped.add("recording", id, error);
         delete entries[audio];
         if (++done % 10 === 0)
           report({ step: "desktop_media", done, total: ids.size });
@@ -151,5 +155,5 @@ export function indexRecordings(
   if (groups.size && !recordings.size && !Object.keys(media).length && !standalone.length)
     throw Error("None of the indexed recordings could be read.");
   for (const q of standalone) entries[q.audio] = archive.descriptor(q.source);
-  return { entries, media, recordings };
+  return { entries, media, recordings, skipped: skipped.rows() };
 }

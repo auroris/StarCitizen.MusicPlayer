@@ -63,6 +63,19 @@ export function describeVariations(
   });
 }
 
+// describeVariations for a caller that asks again and again (every render):
+// the last answer is reused while the choices list and the lookups are the
+// same objects. A cue's choices are replaced, never edited in place, and the
+// catalog does not change under a list.
+export function variationDescriber() {
+  let last = null;
+  return (choices, { resolve, nodes, media }) => {
+    if (last?.choices !== choices || last.resolve !== resolve || last.nodes !== nodes || last.media !== media)
+      last = { choices, resolve, nodes, media, items: describeVariations(choices, { resolve, nodes, media }) };
+    return last.items;
+  };
+}
+
 export function filterVariations(items, filter = {}) {
   const query = (filter.query || "").trim().toLowerCase();
   const bank = filter.bank || "";

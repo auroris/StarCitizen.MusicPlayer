@@ -23,6 +23,21 @@ export function snapshotCues({ catalog }) {
     catalog.objects, catalog.media, catalog.gameSync?.names);
 }
 
+// Building the library is the costly part of a snapshot, and one read, saved
+// or compared is asked for it several times (validation, its summary, every
+// comparison). One build per catalog object: for snapshots that are no longer
+// edited, by callers that only read the cues. snapshotCues stays a fresh
+// build for a catalog still being put together.
+const cuesOf = new WeakMap();
+export function storedSnapshotCues(data) {
+  let cues = cuesOf.get(data.catalog);
+  if (!cues) {
+    cues = snapshotCues(data);
+    cuesOf.set(data.catalog, cues);
+  }
+  return cues;
+}
+
 export async function encodeSnapshot(data) {
   const json = new Blob([JSON.stringify(data)]);
   const compressed = json.stream().pipeThrough(new CompressionStream("gzip"));
@@ -78,12 +93,12 @@ export function parseSnapshot(text) {
       for (const clip of track.clips ?? [])
         if (clip.audio && (!safeAudio(clip.audio) || !Object.hasOwn(catalog.entries, clip.audio)))
           throw Error("Invalid clip recording in music index.");
-  snapshotCues(data);
+  storedSnapshotCues(data);
   return data;
 }
 
 export function libraryDiff(cues, segments, media, older) {
-  const oldCues = new Set(snapshotCues(older).map(q => q.id));
+  const oldCues = new Set(storedSnapshotCues(older).map(q => q.id));
   const changes = new Map();
   for (const cue of cues) {
     const recordings = new Set();

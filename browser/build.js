@@ -1,5 +1,6 @@
 import { writeSongPages } from "./song-pages.js";
 import { copySiteScript } from "./site-assets.js";
+import { SITE_ORIGIN } from "./site-origin.js";
 import { randomUUID } from "node:crypto";
 import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
@@ -48,7 +49,7 @@ for (const name of (await readdir("snapshots")).sort()) {
   await writeFile(path.join(out, "snapshots", name), bytes);
 }
 await writeFile(out + "/snapshot-list.json", JSON.stringify([...registered.values()]));
-await writeSongPages(out, playerHtml, latest?.snapshot.catalog, "https://scmusic.auroris.net");
+await writeSongPages(out, playerHtml, latest?.snapshot.catalog, SITE_ORIGIN);
 const routes = path.resolve(out, "song-routes.js");
 await build({
   entryPoints: ["browser/start.js"], outfile: assetDir + "/player.js",

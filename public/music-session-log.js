@@ -20,7 +20,10 @@
 // mark `carried: true`) belongs to that change. A log says so of its marks
 // (carries: true); in one from before that, the Continues an input change
 // carried are told as they were then, by an input change logged at the same
-// time.
+// time. Such a mark also names the change (`command`: its place in the
+// commands), which tells it from another input change at the same moment; a
+// mark without it, or naming no input change of its time, is told by time
+// (music-session-remove.js). Players that predate the field let it through.
 //
 // Times in a log are absolute: each command's and pick's `at`, the end of the
 // log (head) and a Library handoff ({ at, entered, segment }: where its piece's
@@ -80,8 +83,9 @@ export function writeLog(s) {
   return JSON.stringify(logData(s));
 }
 
-export function logData(s, commands = s.timeline.commands) {
-  const required = s.record?.required?.(s.marks);
+// `required`: false leaves out what the music depends on (undo's states).
+export function logData(s, commands = s.timeline.commands, { required: need = true } = {}) {
+  const required = need ? s.record?.required?.(s.marks) : null;
   return {
     version: 2,
     ...(s.recorded && { gameVersion: s.recorded }),
@@ -184,6 +188,10 @@ export function readLog(text, s) {
     }
     data.carries = true;
   }
+  // Nor is a carried Continue's command: one that is no place in the log is
+  // as good as none.
+  for (const m of data.marks)
+    if (m.command !== undefined && !(m.carried && count(m.command) && m.command < data.commands.length)) delete m.command;
   // Never a reason to refuse a log: anything but a label is as good as none.
   const label = string(data.gameVersion) ? data.gameVersion.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL) : "";
   if (label) data.gameVersion = label;

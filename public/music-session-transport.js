@@ -1,14 +1,16 @@
-// The transport: start, play and pause, stop, reset and seek. Starting and
-// resuming wait for the host to activate; a newer transport action
-// supersedes one still waiting (transportGen). Functions of the session `s`.
+// The transport: start, play and pause, stop, reset and seek. Starting,
+// resuming and pausing wait for the host; a newer transport action
+// supersedes one still waiting (music-session-state.js). Functions of the
+// session `s`.
 import { MARGIN, REVISION } from "./music-engine.js";
 import { impliedSync } from "./music-advisor.js";
 import { arrival, handoffStart, startCommands, startPlan } from "./music-session-start.js";
 import { Schedule } from "./music-session-schedule.js";
 import { copySync } from "./music-session-sync.js";
-import { endingFinish, leave, newEpoch, restart, standFinished, tick } from "./music-session-playback.js";
+import { endingFinish, leave, newEpoch, restart, standFinished, stretch, tick } from "./music-session-playback.js";
 import { spans } from "./music-session-view.js";
 import { endAudition } from "./music-session-audition.js";
+import { park, settled, supersede, wait } from "./music-session-state.js";
 
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
@@ -19,24 +21,22 @@ export async function begin(s, start) {
   if (start) {
     reset(s);
     // Supersedes a start still activating (reset leaves setup alone).
-    s.transportGen++;
-    s.transitioning = false;
+    supersede(s);
     s.startEvent = start.event;
     s.chosen = copySync(start.sync);
     s.setupRoots();
     s.setupState = copySync(start.sync);
     s.library = { segmentId: start.segmentId, sync: copySync(start.sync) };
   }
-  if (s.phase !== "setup" || !s.startEvent || s.transitioning) return;
-  s.transitioning = "starting";
-  const gen = ++s.transportGen;
+  if (s.phase !== "setup" || !s.startEvent || s.awaiting) return;
+  const gen = wait(s, "start");
   try {
     await s.host.activate();
     if (gen !== s.transportGen || s.phase !== "setup") return;
     s.active = true;
     s.safely(() => open(s, Math.floor(s.random() * 4294967296) >>> 0));
   } finally {
-    if (gen === s.transportGen) s.transitioning = false;
+    settled(s, gen);
   }
 }
 
@@ -95,10 +95,11 @@ export async function playPause(s) {
   }
   if (s.phase === "setup") return begin(s);
   if (s.phase === "playing") return pause(s);
-  if (s.transitioning) return;
+  // A start under way is not made twice; a pause under way (the host still
+  // suspending) gives way to this play, as any newer transport action does.
+  if (s.awaiting === "start") return;
   const from = s.phase;
-  s.transitioning = "starting";
-  const gen = ++s.transportGen;
+  const gen = wait(s, "start");
   try {
     if (from === "paused" && s.active) await s.host.resume();
     else await s.host.activate();
@@ -115,29 +116,26 @@ export async function playPause(s) {
       }
       if (s.moved) {
         s.host.halt();
-        s.epoch = newEpoch(s);
-        s.stalled = true;
-        s.moved = false;
+        stretch(s);
       }
       s.phase = "playing";
       tick(s);
     });
   } finally {
-    if (gen === s.transportGen) s.transitioning = false;
+    settled(s, gen);
   }
 }
 
 export async function pause(s) {
   if (s.trial) s.trial.resume = false;
   endAudition(s);
-  if (s.phase !== "playing" && !s.transitioning) return;
-  const gen = ++s.transportGen;
-  s.transitioning = true;
+  if (s.phase !== "playing" && !s.awaiting) return;
+  const gen = wait(s, "pause");
   if (s.phase === "playing") s.phase = "paused";
   try {
     await s.host.suspend();
   } finally {
-    if (gen === s.transportGen) s.transitioning = false;
+    settled(s, gen);
   }
 }
 
@@ -145,20 +143,16 @@ export async function pause(s) {
 export function stop(s) {
   endAudition(s);
   if (s.phase === "setup") {
-    if (s.transitioning) {
-      s.transportGen++;
-      s.transitioning = false;
-    }
+    if (s.awaiting) supersede(s);
     return;
   }
-  s.transportGen++;
-  s.transitioning = false;
+  supersede(s);
   const at = s.parked ?? s.at(),
     index = Math.max(0, at.index);
   leave(s);
   Promise.resolve(s.host.resume?.()).catch(() => {});
   s.phase = "stopped";
-  s.parked = { index, seconds: 0 };
+  park(s, index);
   const e = s.entries[index];
   if (e) s.safely(() => s.position(s.entryTime(e, 0)));
 }
@@ -167,13 +161,12 @@ export function stop(s) {
 export function reset(s) {
   endAudition(s);
   if (s.phase === "setup") return;
-  s.checkpoint();
+  s.step("reset");
   toSetup(s);
 }
 // Back to setup, the log gone (a reset, or one redone: music-session-undo.js).
 export function toSetup(s) {
-  s.transportGen++;
-  s.transitioning = false;
+  supersede(s);
   s.host.halt();
   Promise.resolve(s.host.resume?.()).catch(() => {});
   s.clear();
@@ -217,5 +210,5 @@ export function seekLog(s, seconds) {
 export function playFrom(s, index, seconds) {
   if (s.phase === "playing") return restart(s);
   s.moved = true;
-  if (s.phase === "stopped") s.parked = { index, seconds };
+  if (s.phase === "stopped") park(s, index, seconds);
 }

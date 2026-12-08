@@ -1,4 +1,4 @@
-import { identityKey, snapshot, snapshotCues } from "./index-snapshot.js";
+import { identityKey, snapshot, storedSnapshotCues } from "./index-snapshot.js";
 
 export function versionSummary(data) {
   const build = String(
@@ -9,7 +9,7 @@ export function versionSummary(data) {
     channel: data.channel,
     build,
     label: data.channel + " / " + build,
-    cues: snapshotCues(data).length,
+    cues: storedSnapshotCues(data).length,
     recordings: Object.keys(data.catalog.media || {}).length,
   };
 }

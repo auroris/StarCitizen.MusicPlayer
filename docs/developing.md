@@ -11,7 +11,7 @@ npm ci
 npm run desktop
 ```
 
-`postinstall` runs `node extractor/run.js --setup` to download and SHA-256-verify the `vgmstream` r2168 WebAssembly decoder.
+`postinstall` runs `node extractor/run.js --setup` to download and SHA-256-verify the pinned `vgmstream` WebAssembly decoder. The release is pinned once, as `DECODER_VERSION` in `extractor/decoder.js`; `package.json` `build.files` must name the same `.extract-tools/vgm-wasm-<version>/` folder, which `test/decoder-pin.test.js` checks.
 
 ### Unit tests
 
@@ -106,7 +106,7 @@ npm run release:windows   # Windows x64 portable executable
 npm run release:linux     # Linux x86-64 AppImage
 ```
 
-Packages bundle Electron, `desktop/`, `public/`, `extractor/`, and `.extract-tools/vgm-wasm-r2168/`.
+Packages bundle Electron, `desktop/`, `public/`, `extractor/`, and the installed decoder, `.extract-tools/vgm-wasm-<version>/` (see `DECODER_VERSION` in `extractor/decoder.js`).
 
 ### Automated desktop release workflow
 
@@ -125,7 +125,7 @@ Run `npm run build` to populate `dist/web`, `npx wrangler@4 pages dev dist/web` 
 Generated catalogs, recordings, game archives, and downloaded tool binaries remain local and untracked.
 
 - Wwise v154 parsing builds on format documentation from [wwiser](https://github.com/bnnm/wwiser).
-- Audio decoding uses the [vgmstream r2168 WebAssembly decoder](https://github.com/vgmstream/vgmstream/releases/tag/r2168).
+- Audio decoding uses the [vgmstream WebAssembly decoder](https://github.com/vgmstream/vgmstream/releases), at the release `DECODER_VERSION` in `extractor/decoder.js` pins.
 - MP3, Ogg Vorbis, and Ogg Opus exports run locally via `@ffmpeg/core` WebAssembly.
 
 Star Citizen Music Player is an unofficial project. Star Citizen and its music belong to their respective owners.

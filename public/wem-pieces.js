@@ -176,17 +176,21 @@ export async function decodePiece(recording, from, count, decode, layout) {
   };
 }
 
-// Keeps the layouts of the `limit` recordings read last, so each piece after
-// a recording's first costs one read. `key` names the recording. A layout
-// that could not be read is asked for again.
+// Keeps the layouts of the `limit` recordings asked for last, so each piece
+// after a recording's first costs one read: one in use is kept however many
+// others came first (least recently used goes). `key` names the recording. A
+// layout that could not be read is asked for again.
 export function layoutMemo(limit = 64) {
-  const known = new Map();
+  const known = new Map(); // in order of use, the last used last
   return (key, recording) => {
-    if (known.has(key)) return known.get(key);
-    const layout = vorbisLayout(recording.read, recording.size);
-    if (known.size >= limit) known.delete(known.keys().next().value);
+    let layout = known.get(key);
+    known.delete(key);
+    if (!layout) {
+      layout = vorbisLayout(recording.read, recording.size);
+      layout.catch(() => known.get(key) === layout && known.delete(key));
+    }
     known.set(key, layout);
-    layout.catch(() => known.get(key) === layout && known.delete(key));
+    if (known.size > limit) known.delete(known.keys().next().value);
     return layout;
   };
 }

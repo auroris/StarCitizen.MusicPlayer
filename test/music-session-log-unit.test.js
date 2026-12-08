@@ -290,6 +290,16 @@ test("a log from before carried Continues were marked has them told by time, as 
   assert.deepEqual(read(now).marks.map((m) => !!m.carried), [false, false, false, false, false]);
 });
 
+test("a carried Continue names its change by its place in the commands; a place that is none is dropped, never refused", () => {
+  const input = { type: "setGameSync", groups: { U: "x" }, at: RATE, by: "input", input: ["U"] };
+  const log = (command) => ({ ...valid(), commands: [...valid().commands, input], marks: [{ at: RATE, entry: 0, id: "continue", carried: true, command }] });
+  assert.equal(read(log(2)).marks[0].command, 2);
+  for (const bad of [3, -1, 1.5, "2", null]) assert.equal(Object.hasOwn(read(log(bad)).marks[0], "command"), false, String(bad));
+  const uncarried = log(2);
+  delete uncarried.marks[0].carried;
+  assert.equal(Object.hasOwn(read(uncarried).marks[0], "command"), false, "only a carried Continue names one");
+});
+
 test("commands and marks are in time order, start with the start, and end by the head", () => {
   rejects((d) => (d.commands[0].at = 1), "the first command not at zero");
   rejects((d) => delete d.commands[0].by, "the first command not the start's");

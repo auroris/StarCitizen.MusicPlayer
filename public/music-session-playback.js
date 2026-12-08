@@ -19,13 +19,15 @@
 //   s.parked     the playhead of a stopped session, which can be shown past
 //                the exit cue (`shown`): the outro heard out.
 // The Finish that stopped the music (finishedOf, s.finished) is derived from
-// those and the log, so it holds however the session got there.
+// those and the log, so it holds however the session got there. The rules
+// between these and the rest of playback's state: music-session-state.js.
 import { LEAD, MARGIN, RATE } from "./music-engine.js";
 import { FINISH } from "./music-session-record.js";
 import { finishOf, picked } from "./music-session-run.js";
 import { comingUp } from "./music-session-view.js";
 import { hostSync } from "./music-session-sync.js";
 import { SOON, present } from "./music-session-voices.js";
+import { park, shownAt } from "./music-session-state.js";
 
 const AHEAD = 2 * RATE, // lookahead for loading audio
   STEPS = 16; // run-loop steps per tick at most
@@ -45,10 +47,17 @@ export function newEpoch(s, lead = MARGIN, extra = {}) {
   return { ...epochAt(s, s.timeline.time, lead), lead, ...extra };
 }
 
-// Playback starts again from the timeline's time, once its first audio is ready.
-export function restart(s, lead, extra) {
+// A new stretch of playback from the timeline's time, `lead` from now: it
+// waits for its first audio, and the playhead has moved no more.
+export function stretch(s, lead, extra) {
   s.epoch = newEpoch(s, lead, extra);
   s.stalled = true;
+  s.moved = false;
+}
+
+// Playback starts again from the timeline's time, once its first audio is ready.
+export function restart(s, lead, extra) {
+  stretch(s, lead, extra);
   tick(s);
 }
 
@@ -163,14 +172,14 @@ export function finishedOf(s) {
   const f = endingFinish(s),
     e = f && s.entries[f.index];
   if (!e || p.index !== f.index) return null;
-  return (p.shown ?? p.seconds) > s.record.secondsAt(e, f.exitAt) ? f : null;
+  return shownAt(p) > s.record.secondsAt(e, f.exitAt) ? f : null;
 }
 
 // Stops the music as a Finish `f` ending the log leaves it: on the piece's
 // row, shown at its end; play starts the piece again.
 export function standFinished(s, f) {
   s.phase = "stopped";
-  s.parked = { index: f.index, seconds: 0, shown: s.entries[f.index]?.duration ?? 0 };
+  park(s, f.index, 0, s.entries[f.index]?.duration ?? 0);
 }
 
 // Stops when the music lane has nothing more to play and the game nothing
@@ -183,7 +192,7 @@ function stopIfIdle(s, p) {
   s.phase = "stopped";
   const i = Math.max(0, s.entries.length - 1),
     e = s.entries[i];
-  s.parked = { index: i, seconds: 0, shown: e?.endPos ?? e?.duration ?? 0 };
+  park(s, i, 0, e?.endPos ?? e?.duration ?? 0);
   s.note("event", "Nothing more to play");
 }
 

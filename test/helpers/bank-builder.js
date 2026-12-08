@@ -1,6 +1,10 @@
 // Writes Wwise v154 bank bytes in the order extractor/bank-*.js reads them,
 // so a test can describe one HIRC object without offset arithmetic. Block
-// helpers return Buffers; BankWriter chains primitives and raw blocks.
+// helpers return Buffers; BankWriter chains primitives and raw blocks. What
+// the parsers step over is written as zeros of the sizes they skip
+// (extractor/bank-layout.js).
+import { BANK_VERSION, BASE, HAS_AUX, SOURCE_TAIL } from "../../extractor/bank-layout.js";
+
 export class BankWriter {
   constructor() {
     this.parts = [];
@@ -106,6 +110,7 @@ export function rtpc(curves = []) {
 // groups are [{ id, sync, states: [{ id, props: [[paramId, f32]] }] }].
 export function states({ props: ids = [], groups = [] } = {}) {
   const out = w().vari(ids.length);
+  // accumType and inDb, the two bytes after the id (BASE.stateProperty).
   for (const [id, extra = 0] of ids) out.vari(id).u16(extra);
   out.vari(groups.length);
   for (const g of groups) {
@@ -119,22 +124,25 @@ export function base({
   fx = [], parent = 0, props: p = [], ranges = [], positioning, aux,
   virtualQueue = 0, states: s, rtpc: curves = [],
 } = {}) {
-  const out = w().u8(0).u8(fx.length);
-  if (fx.length) out.u8(0).zeros(6 * fx.length);
-  out.u8(0).u8(0).u32(0).id(parent).u8(0).raw(props(p), rangeProps(ranges));
-  // positioning: { bits, paths: [count16, count20] } writes the 3D path block.
+  const out = w().zeros(BASE.fxOverride).u8(fx.length);
+  if (fx.length) out.zeros(BASE.fxBypass + BASE.fxSlot * fx.length);
+  // No metadata slots.
+  out.zeros(BASE.metadataOverride).u8(0).zeros(BASE.overrideBus).id(parent)
+    .zeros(BASE.priorityBits).raw(props(p), rangeProps(ranges));
+  // positioning: { bits, paths: [vertices, items] } writes the 3D path block.
   const bits = positioning?.bits ?? 0;
   out.u8(bits);
   if ((bits & 3) === 3) {
-    out.u8(0);
+    out.zeros(BASE.bits3d);
     if ((bits >> 5) & 3) {
       const [a = 0, b = 0] = positioning.paths ?? [];
-      out.zeros(5).u32(a).zeros(16 * a).u32(b).zeros(20 * b);
+      out.zeros(BASE.pathMode).u32(a).zeros(BASE.pathVertex * a).u32(b).zeros(BASE.pathItem * b);
     }
   }
-  out.u8(aux ? 8 : 0);
-  if (aux) out.zeros(16);
-  out.zeros(5).u8(virtualQueue).zeros(4).raw(states(s), rtpc(curves));
+  out.u8(aux ? HAS_AUX : 0);
+  if (aux) out.zeros(BASE.auxBuses);
+  out.zeros(BASE.beforeVirtualQueue).u8(virtualQueue).zeros(BASE.afterVirtualQueue)
+    .raw(states(s), rtpc(curves));
   return out.build();
 }
 export const emptyBase = base;
@@ -145,7 +153,7 @@ export function children(ids = []) {
 }
 // Media source; plugin types with low nibble 2 carry a sized parameter blob.
 export function source({ plugin = 0x00040001, media = 0, blob } = {}) {
-  const out = w().u32(plugin).u8(0).id(media).zeros(9);
+  const out = w().u32(plugin).u8(0).id(media).zeros(SOURCE_TAIL);
   if ((plugin & 15) === 2) out.u32(blob?.length ?? 0).raw(blob ?? Buffer.alloc(0));
   return out.build();
 }
@@ -216,7 +224,7 @@ export function chunk(tag, data) {
 }
 // A soundbank: BKHD, optional STMG, DIDX/DATA for embedded media
 // ([[id, Buffer]]), then HIRC when objects (hircObject buffers) are given.
-export function bank({ version = 154, bankId = 0, settings, media = [], objects } = {}) {
+export function bank({ version = BANK_VERSION, bankId = 0, settings, media = [], objects } = {}) {
   const out = [chunk("BKHD", w().u32(version).u32(bankId).build())];
   if (settings) out.push(chunk("STMG", settings));
   if (media.length) {

@@ -1,8 +1,8 @@
 // Music Logic sessions: the game's interactive music played by the emulator
 // (music-engine.js) through an audio host, kept as a log the listener can
 // seek, branch, undo, save and download. MusicSession is the layer's one
-// public class; this file holds its state and the listener's edits, and
-// hands the log to music-session-run.js.
+// public class: a facade over the modules below, holding the session's state
+// (`s` to them: they are functions of the session).
 //
 // The log is the timeline's command list (music-engine-timeline.js) plus
 // the listener's picks (marks): position in the log is simulation time.
@@ -18,6 +18,9 @@
 // those itself when they fall due (music-session-schedule.js).
 //
 // The rest of the layer, by responsibility:
+//   music-session-inputs.js     the setup and the listener's input edits
+//   music-session-picks.js      picks, and the scheduled changes made
+//   music-session-state.js      transport and playback state, and its rules
 //   music-session-run.js        the log engine: derive, run, seek, branch
 //   music-session-names.js      event, segment and track names
 //   music-session-start.js      start-up planning and Library handoffs
@@ -33,28 +36,28 @@
 //   music-session-log.js        saved logs
 //   music-session-points.js     decision points
 //   music-session-sync.js       game-sync value helpers
-import { MARGIN, fromSeconds, toSeconds as sec } from "./music-engine.js";
+import { fromSeconds, toSeconds as sec } from "./music-engine.js";
 import { Catalog } from "./music-engine-catalog.js";
-import { MUSIC, eventEffects } from "./music-logic.js";
-import { completeSync, impliedSync, initialSync, logicOnly, setupBundles, startEvents } from "./music-advisor.js";
+import { setupBundles, startEvents } from "./music-advisor.js";
 import { list } from "./wwise.js";
 import { CONTINUE, FINISH, Record } from "./music-session-record.js";
 import * as run from "./music-session-run.js";
 import * as names from "./music-session-names.js";
 import { readLog, versionNote, writeLog } from "./music-session-log.js";
 import { natural, shift } from "./music-session-voices.js";
-import { copySync, diffSync, hostSync, noChange, sameSync } from "./music-session-sync.js";
-import { Schedule, inputTiming, latest, pickCommand, planOf } from "./music-session-schedule.js";
-import { libraryRoute } from "./music-session-start.js";
+import { copySync, hostSync } from "./music-session-sync.js";
+import { Schedule } from "./music-session-schedule.js";
+import * as inputs from "./music-session-inputs.js";
+import * as picks from "./music-session-picks.js";
 import * as transport from "./music-session-transport.js";
 import * as playback from "./music-session-playback.js";
 import * as view from "./music-session-view.js";
 import * as undo from "./music-session-undo.js";
 import * as removal from "./music-session-remove.js";
-import { auditionPlan, endAudition, startAudition, tickAudition } from "./music-session-audition.js";
+import { auditionPlan, startAudition, tickAudition } from "./music-session-audition.js";
+import { shownAt } from "./music-session-state.js";
 
 const LOG_SIZE = 400; // history lines kept
-const TIMINGS = ["now", "beat", "bar", "last"];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
 export class MusicSession {
@@ -72,25 +75,20 @@ export class MusicSession {
     this.inputWhen = "now";
     this.undos = [];
     this.redos = [];
-    this.lastGesture = null;
+    this.lastGesture = null; // the slider drag the last input edit was part of (music-session-undo.js)
     this.phase = "setup";
     this.chosen = { groups: {}, parameters: {} };
     this.library = null;
     this.log = [];
     this.busy = null;
     this.renderToken = 0;
-    this.transitioning = false;
+    this.awaiting = null; // the transport's wait for the host (music-session-state.js)
     this.transportGen = 0;
     this.epochs = 0;
     this.gestures = 0;
     this.active = false;
     this.logic = new Map();
-    this.startRoots = new Map(
-      this.starts.map(({ id }) => [
-        id,
-        [...new Set(eventEffects(id, nodes).filter((e) => e.kind === "play" && MUSIC.has(nodes[e.id]?.type)).map((e) => e.id))],
-      ]),
-    );
+    this.startRoots = inputs.startRoots(this.starts, nodes);
     this.clear();
     this.setupRoots();
   }
@@ -109,12 +107,13 @@ export class MusicSession {
       schedule: new Schedule(),
       epoch: null,
       ringing: [], // voices of an earlier epoch ringing out
+      // Playback's state and the rules between its parts: music-session-state.js.
       finishing: null, // a Finish playing out (music-session-playback.js)
       applied: null, // the change just made, marked for a moment
       trial: null, // an audition playing (music-session-audition.js)
       pointed: null, // the option the view points at
       considered: [], // what the auditions pointed at would play, newest first
-      parked: null, // where a stopped session plays from
+      parked: null, // a stopped session's playhead: { index, seconds (Play), shown? (shown) }
       stalled: false, // waiting for the first audio
       moved: false, // the playhead moved while not playing
       p: 0, // the host's clock at the last tick
@@ -125,257 +124,66 @@ export class MusicSession {
     });
   }
 
-  // ── Setup ──────────────────────────────────────────────────────────────
+  // ── Setup and Game Inputs (music-session-inputs.js) ────────────────────
   setupRoots() {
-    this.roots = this.startRoots.get(this.startEvent) ?? [];
-    this.musicRoot = this.roots.find((r) => !this.isLogic(r)) ?? null;
-    this.baseline = this.startEvent
-      ? initialSync(this.startEvent, this.nodes, this.segments, this.media, this.settings)
-      : { groups: {}, parameters: {} };
-    this.setupState = this.setupSync();
+    inputs.setupRoots(this);
   }
   setupSync() {
-    const merged = {
-      groups: { ...this.baseline.groups, ...this.chosen.groups },
-      parameters: { ...this.baseline.parameters, ...this.chosen.parameters },
-    };
-    return this.complete(merged, Object.entries(this.chosen.groups));
+    return inputs.setupSync(this);
   }
-  // Fills in what the game would have set, unless that undoes a value the
-  // listener picked.
-  complete(sync, keep = []) {
-    if (!this.musicRoot) return sync;
-    const filled = completeSync(this.musicRoot, this.nodes, sync, this.settings);
-    return keep.every(([g, v]) => (filled.groups[g] ?? "") === (v ?? "")) ? filled : sync;
+  complete(sync, keep) {
+    return inputs.complete(this, sync, keep);
   }
   isLogic(id) {
-    if (!this.logic.has(id)) this.logic.set(id, logicOnly(id, this.nodes, this.segments, this.media));
-    return this.logic.get(id);
+    return inputs.isLogic(this, id);
   }
   setStartEvent(id) {
-    if (id === this.startEvent) return;
-    this.reset();
-    this.startEvent = id;
-    this.chosen = { groups: {}, parameters: {} };
-    this.library = null;
-    this.setupRoots();
+    inputs.setStartEvent(this, id);
   }
-  // The start event and route that reach a Library piece, or null; begin()
-  // takes it.
   libraryStart(segmentId, sync) {
-    if (!this.segments.has(segmentId) || !this.nodes[segmentId] || this.catalog.silent(segmentId)) return null;
-    const implied = impliedSync(segmentId, this.nodes, sync, this.settings);
-    return libraryRoute(this.nodes, this.settings, this.startMusic(), segmentId, [sync, implied]);
+    return inputs.libraryStart(this, segmentId, sync);
   }
-  // Each start event with the music root it plays, looked up as needed.
-  *startMusic() {
-    for (const [event, roots] of this.startRoots) yield [event, roots.find((id) => !this.isLogic(id))];
-  }
-  // When a change made under Game Inputs takes effect: "now", or held back
-  // for the next beat or bar of the piece playing, or for its last decision
-  // point. This transport setting is not logged. Changes already held back
-  // are timed again by it: made now, or held for the point it names. They
-  // stay the one undo step they were.
   setInputTiming(when) {
-    if (!TIMINGS.includes(when) || when === this.inputWhen) return;
-    this.inputWhen = when;
-    const h = this.queued;
-    if (!h) return;
-    this.safely(() => {
-      endAudition(this);
-      this.place(h.diff, h.ids, h.command.gesture);
-    });
+    inputs.setInputTiming(this, when);
   }
-
-  // ── Game Inputs ────────────────────────────────────────────────────────
   // The inputs as they will stand once the changes held back are made.
   effective() {
     return this.schedule.over(this.sync);
   }
   setCondition(group, value) {
-    this.safely(() => {
-      const base = this.effective(),
-        next = copySync(base);
-      if (value) next.groups[group] = value;
-      else delete next.groups[group];
-      const changed = this.complete(next, [[group, value || undefined]]);
-      if (sameSync(changed, base)) return;
-      if (value) this.chosen.groups[group] = value;
-      else delete this.chosen.groups[group];
-      if (!this.timeline) return void (this.setupState = changed);
-      this.edit(diffSync(this.sync, changed), [group]);
-    });
+    inputs.setCondition(this, group, value);
   }
-  // `gesture`: one object for the whole of a slider drag, so it is one
-  // history line and one undo step.
   setParameter(id, value, gesture) {
-    this.safely(() => {
-      const base = this.effective(),
-        next = copySync(base);
-      if (value == null) delete next.parameters[id];
-      else next.parameters[id] = Number(value);
-      // A switch driven by this parameter follows it again.
-      const driven = (g) => this.settings.switchGroups?.[g]?.parameter === id;
-      for (const g of Object.keys(next.groups)) if (driven(g)) delete next.groups[g];
-      if (sameSync(next, base)) return;
-      if (value == null) delete this.chosen.parameters[id];
-      else this.chosen.parameters[id] = Number(value);
-      for (const g of Object.keys(this.chosen.groups)) if (driven(g)) delete this.chosen.groups[g];
-      if (!this.timeline) return void (this.setupState = next);
-      if (gesture) gesture.id ??= ++this.gestures;
-      this.edit(diffSync(this.sync, next), [id], gesture?.id);
-    });
+    inputs.setParameter(this, id, value, gesture);
   }
-  // A game input at the playhead, or held back by the listener's timing
-  // (with whatever was already held back). One that moves the music takes
-  // the place of a Finish picked for the piece: the music is to go on.
-  edit(diff, ids, gesture) {
-    endAudition(this);
-    if (gesture == null || gesture !== this.lastGesture) this.checkpoint();
-    this.lastGesture = gesture ?? null;
-    const was = this.schedule.held;
-    this.place(diff, [...new Set([...(was?.kind === "input" ? was.ids : []), ...ids])], gesture);
-  }
-  // Makes the change `diff` (of the inputs `ids`) at the playhead, or holds
-  // it back by the listener's timing, in place of whatever was held back.
   place(diff, ids, gesture) {
-    const index = this.at().index,
-      probe = { type: "setGameSync", ...diff };
-    this.schedule.release();
-    if (noChange(diff)) return this.settle();
-    this.schedule.giveWay(ids);
-    const lead = this.entries[index];
-    this.branch(this.timeline.time);
-    const e = this.entries[index],
-      carry = !!e && this.selectedOf(e) === FINISH && !!planOf(this.timeline, this.musicRoot, probe, this.timeline.time);
-    if (carry && this.finishing) playback.unfinish(this);
-    const command = { ...probe, by: "input", input: ids, ...(gesture != null && { gesture }) },
-      later = this.phase === "stopped" || this.finishing ? null : inputTiming(this.timeline, this.musicRoot, this.catalog, this.inputWhen, probe);
-    // Held back, it takes the Finish's place when it is made (fire()).
-    if (later) this.schedule.hold({ kind: "input", ...later, diff, ids, command, ...(carry && { carry: e.index }) });
-    else this.change(command, carry ? e.index : null);
-    this.keepEntry(lead, index);
-    this.settle();
+    inputs.place(this, diff, ids, gesture);
   }
-  // `carry`: the entry whose Finish the change takes the place of, which it
-  // logs a Continue for, marked as its own (carried: no line of its own, and
-  // it goes with the change: music-session-remove.js).
-  change(command, carry = null) {
-    this.apply(command);
-    this.applied = { index: this.record.current()?.index ?? -1, at: this.timeline.time };
-    const e = this.entries[carry];
-    if (e?.picked && e.pick === FINISH) this.mark({ entry: carry, id: CONTINUE, carried: true });
+  change(command, carry) {
+    inputs.change(this, command, carry);
   }
-  // What the game does on its own, as a logged command at the playhead.
   inject(command) {
-    this.safely(() => {
-      if (!this.timeline) return;
-      const index = this.at().index,
-        lead = this.entries[index];
-      this.schedule.release("pick");
-      this.branch(this.timeline.time);
-      this.apply({ ...command, by: "game" });
-      this.keepEntry(lead, index);
-      this.settle();
-    });
+    inputs.inject(this, command);
   }
-
   // A change in a piece's lead-in keeps the piece's entry (`lead`, entry
   // `index` before the change); see music-session-run.js.
   keepEntry(lead, index) {
     run.keepEntry(this.runDeps, this, lead, index, this.schedule);
   }
 
-  // ── Picks ──────────────────────────────────────────────────────────────
-  // when "last": the change is held back so the piece plays up to the last
-  // point from which it can still be heard before the piece ends.
+  // ── Picks and scheduled changes (music-session-picks.js) ───────────────
   choose(index, id, when = "soon") {
-    return this.safely(() => this.pick(index, id, when));
+    return this.safely(() => picks.pick(this, index, id, when));
   }
-  pick(index, id, when = "soon", again = false) {
-    endAudition(this);
-    const e = this.entries[index];
-    if (!e || !e.options.some((o) => o.id === id)) return;
-    const current = this.phase === "setup" ? -1 : this.at().index;
-    const resume = this.phase === "stopped" && this.finished?.index === index && index === current;
-    const hold = when === "last" && e.choices.has(id) && index === current && this.phase !== "stopped" && !this.finishing;
-    if (!resume && !hold && e.picked && e.pick === id && this.schedule.held?.kind !== "pick") return;
-    if (!again) this.checkpoint();
-    if (hold)
-      return this.holdPick(index, id) ? undefined : this.pick(index, id, "soon", true);
-    this.schedule.release();
-    if (resume) return this.resume(e, id);
-    if (this.finishing?.index === index && id !== FINISH) playback.unfinish(this);
-    // The entry must exist where the pick is logged.
-    const T = Math.max(index === current ? this.timeline.time : this.entryTime(e, 0), e.enteredAt + 1),
-      move = T !== this.timeline.time;
-    if (move) playback.leave(this);
-    this.branch(T);
-    this.choice(index, id);
-    if (move) transport.playFrom(this, index, 0);
-    else this.settle();
-  }
-  // An option is a plain game-input change at the playhead; every pick is
-  // also a session mark for the view.
-  choice(index, id, resume = false) {
-    const e = this.entries[index];
-    if (e.choices.has(id)) {
-      this.apply(pickCommand(e, id));
-      this.applied = { index, at: this.timeline.time };
-    }
-    this.mark({ entry: index, id, ...(resume && { resume: true }) });
-  }
-  // After a finish: Continue goes on from the piece's exit cue, another
-  // option applies its inputs there, Finish plays the piece again.
-  async resume(e, id) {
-    if (id === FINISH) {
-      this.parked = { index: e.index, seconds: 0 };
-      return this.playPause();
-    }
-    if (this.transitioning) return;
-    const f = this.finished,
-      same = (g) => g?.voice === f.voice && g.exitAt === f.exitAt;
-    const gen = ++this.transportGen;
-    this.transitioning = "starting";
-    try {
-      await (this.active ? this.host.resume() : this.host.activate());
-      if (gen !== this.transportGen || !same(this.finished)) return;
-      this.active = true;
-    } finally {
-      if (gen === this.transportGen) this.transitioning = false;
-    }
-    if (this.timeline.time < f.exitAt) this.position(f.exitAt);
-    this.branch(this.timeline.time);
-    this.choice(e.index, id, true);
-    this.phase = "playing";
-    this.parked = null;
-    this.note("choice", "Continuing after " + e.name);
-    playback.restart(this, MARGIN, { skip: new Set([f.voice]) });
-  }
-  // Holds a pick back for the last decision point of its piece. False when
-  // waiting would gain nothing: the change leads nowhere new, or even now it
-  // is too late for this piece.
-  holdPick(index, id) {
-    if (this.schedule.pickFor(index) === id) return true;
-    this.schedule.release();
-    this.branch(this.timeline.time);
-    const e = this.entries[index],
-      v = this.timeline.engine.voices().find((x) => x.id === e?.voice),
-      command = v && pickCommand(e, id),
-      found = v && latest(this.timeline, this.musicRoot, command, Math.min(v.exitAt, v.stopAt));
-    if (!found) return false;
-    this.schedule.hold({ kind: "pick", ...found, entry: index, option: id, command });
-    if (this.phase === "playing") playback.feedHost(this);
-    return true;
+  pick(index, id, when, again) {
+    return picks.pick(this, index, id, when, again);
   }
   // The view points at an option before picking it: { index, id, when }.
   point(p) {
     this.pointed = p ?? null;
   }
-  // A Game Input change held back to take the place of a Finish has the
-  // music go on already.
   selectedOf(e) {
-    return this.schedule.pickFor(e.index) ?? (this.schedule.carries(e.index) ? CONTINUE : e.picked ? e.pick : this.defaultOf(e));
+    return picks.selectedOf(this, e);
   }
   // Left alone the music continues, doing whatever the music system would
   // (a piece its playlist repeats goes round again); Finish is only picked.
@@ -385,19 +193,12 @@ export class MusicSession {
   hasFinish(e) {
     return e.options.some((o) => o.id === FINISH);
   }
-
-  // ── Scheduled changes ──────────────────────────────────────────────────
   // The next change the session itself has to make as time passes.
   dueNext() {
     return this.schedule.next(this.record.current());
   }
-  // Makes a scheduled change, at the end of the log.
   fire(d) {
-    this.schedule.take(d);
-    this.branch(this.timeline.time);
-    if (d.kind === "pick") this.choice(d.entry, d.option);
-    else if (d.kind === "input") this.change(d.command, d.carry ?? null);
-    else this.apply(d.command);
+    picks.fire(this, d);
   }
 
   // ── The log (music-session-run.js) ─────────────────────────────────────
@@ -432,6 +233,10 @@ export class MusicSession {
   }
   mark(m) {
     run.mark(this, m);
+  }
+  // Before the log changes by `path`: an undo step or not (music-session-undo.js).
+  step(path, options) {
+    undo.step(this, path, options);
   }
   // After a change at the playhead: what falls due now happens now.
   settle() {
@@ -519,7 +324,7 @@ export class MusicSession {
       // A log that does not load leaves undo and redo as they were.
       before = undo.kept(this);
     undo.adopt(this, data, bounded);
-    undo.checkpoint(this, before);
+    undo.step(this, "load", { before });
     const first = this.entries[0];
     this.position(first ? this.entryTime(first, 0) : this.floor);
   }
@@ -528,6 +333,8 @@ export class MusicSession {
   get logNote() {
     return this.timeline ? versionNote(this.recorded, this.gameVersion, this.rules) : "";
   }
+  // Keeps the state to undo to; the paths that change the log go through
+  // step() instead, which says whether they are a step.
   checkpoint() {
     undo.checkpoint(this);
   }
@@ -631,7 +438,7 @@ export class MusicSession {
   // Where playback is, or will restart from.
   at() {
     if (this.phase === "setup" || !this.timeline) return { index: -1, seconds: 0 };
-    if (this.phase === "stopped" && this.parked) return { index: this.parked.index, seconds: this.parked.shown ?? this.parked.seconds };
+    if (this.phase === "stopped" && this.parked) return { index: this.parked.index, seconds: shownAt(this.parked) };
     const es = this.entries,
       t = this.displayTime();
     if (!es.length) return { index: -1, seconds: 0 };

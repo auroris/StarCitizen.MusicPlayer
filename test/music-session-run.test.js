@@ -272,3 +272,15 @@ test("a run ends at a standing Finish's exit cue: commands at it are made, event
 test("derive reports no Finish for a log without one", () => {
   assert.equal(run.derive(x, COMMANDS, [], HEAD, { seed: SEED }).finish, null);
 });
+
+test("a mark its entry does not offer is refused before it reaches the log", () => {
+  const st = fresh();
+  const before = st.record.entries[0].pick;
+  assert.throws(() => run.mark(st, { entry: 0, id: "nonexistent" }), /Invalid or incompatible/);
+  assert.throws(() => run.mark(st, { entry: 99, id: "continue" }), /Invalid or incompatible/);
+  assert.deepEqual(st.marks, [], "the log keeps no mark that would fail every later replay");
+  assert.equal(st.record.entries[0].pick, before);
+  run.mark(st, { entry: 0, id: "continue" });
+  assert.deepEqual(st.marks, [{ at: st.timeline.time, entry: 0, id: "continue" }]);
+  assert.doesNotThrow(() => run.derive(x, st.timeline.commands, st.marks, st.head, { seed: SEED }));
+});

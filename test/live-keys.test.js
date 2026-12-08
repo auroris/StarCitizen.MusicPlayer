@@ -188,3 +188,95 @@ test("number badges show only on the piece the keys act on, and every way of clo
     assert.equal(win.hidden, true);
     assert.equal(more(current).getAttribute("aria-expanded"), "false", "the row button closes it, redrawn");
   }));
+
+// Keys as the browser delivers them: to the focused element, bubbling up to
+// the document, where the live view listens.
+function mountedView(s = snap()) {
+  const calls = [];
+  const view = createLiveView({
+    onChoose: (...args) => calls.push(["choose", ...args]),
+    onPlayPause: () => calls.push(["playPause"]),
+    onUndo: () => calls.push(["undo"]),
+  });
+  document.body.append(view.element);
+  view.update(s);
+  // What reaches the document after the view's own listener there.
+  const reached = [];
+  document.addEventListener("keydown", (ev) => reached.push(ev.key));
+  const type = (node, k, extra) => node.dispatch("keydown", { key: k, ...extra });
+  return { view, calls, reached, type };
+}
+
+// Enough ways on for the window to show its filter.
+const manyOptions = () => {
+  const inputs = Array.from({ length: 9 }, (_, i) => ({ id: "G=" + i, label: "Input " + i, kind: "input", needs: [] }));
+  return snap({ entries: [entry({ options: [{ id: "cont", label: "Continue" }, ...inputs] })] });
+};
+
+test("keys pressed on a focused control bubble to the live view's shortcuts", () =>
+  withFakeDom(() => {
+    const { view, calls, reached, type } = mountedView();
+    const more = view.element.querySelector(".live-more");
+    more.focus();
+    assert.equal(document.activeElement, more);
+    assert.equal(type(more, "1").defaultPrevented, true, "a number key on a button picks");
+    assert.deepEqual(calls, [["choose", 0, "cont", "soon"]]);
+    type(more, " ", { code: "Space" });
+    assert.equal(calls.length, 1, "Space on a focused button is the button's");
+    type(more, "z", { ctrlKey: true });
+    assert.deepEqual(calls.at(-1), ["undo"]);
+    assert.deepEqual(reached, ["1", " ", "z"], "the keys go on up to the document");
+  }));
+
+test("typing in the Where next filter triggers no shortcut", () =>
+  withFakeDom(() => {
+    const { view, calls, type } = mountedView(manyOptions());
+    const win = view.element.querySelector(".where-next");
+    type(document.body, "w");
+    assert.equal(win.hidden, false);
+    const filter = win.querySelector(".where-next-filter");
+    filter.focus();
+    assert.equal(document.activeElement, filter);
+    for (const k of ["1", "2", "w", " "]) type(filter, k, k === " " ? { code: "Space" } : {});
+    assert.deepEqual(calls, [], "no pick, no play");
+    assert.equal(win.hidden, false, "w typed in the filter leaves the window open");
+  }));
+
+test("Escape in the Where next window stays there: the document never sees it", () =>
+  withFakeDom(() => {
+    const { view, reached, type } = mountedView(manyOptions());
+    const win = view.element.querySelector(".where-next");
+    type(document.body, "w");
+    reached.length = 0;
+    const filter = win.querySelector(".where-next-filter");
+    filter.focus();
+    filter.value = "comb";
+    filter.oninput();
+    type(filter, "Escape");
+    assert.equal(filter.value, "", "the first Escape clears the filter");
+    assert.equal(win.hidden, false);
+    type(filter, "Escape");
+    assert.equal(win.hidden, true, "the second closes the window");
+    assert.deepEqual(reached, [], "neither reached the document's handlers");
+    assert.equal(document.activeElement, document.body, "the hidden window's filter lost focus");
+    type(document.body, "Escape");
+    assert.deepEqual(reached, ["Escape"], "an Escape elsewhere still does");
+  }));
+
+test("a focused quick option keeps focus when the music moves on and its row redraws", { todo: "public/live-view.js buildOptions() replaces the row's buttons when the key badges go, dropping focus to <body> (bug)" }, () =>
+  withFakeDom(() => {
+    const view = createLiveView({ onChoose() {} });
+    document.body.append(view.element);
+    view.update(snap());
+    const row = () => view.element.querySelector("li.live-entry:has(.live-option)");
+    const cont = row().querySelector(".live-option");
+    cont.focus();
+    assert.equal(document.activeElement, cont);
+    // The next piece comes up: this row is past now, its Continue has no key.
+    view.update(snap({
+      entries: [entry({ state: "past" }), entry({ id: "e2", name: "Next" })],
+      current: { index: 1, name: "Next" },
+    }));
+    assert.notEqual(document.activeElement, document.body, "focus is not lost");
+    assert.equal(document.activeElement.textContent, "Continue", "it stays on that row's Continue");
+  }));

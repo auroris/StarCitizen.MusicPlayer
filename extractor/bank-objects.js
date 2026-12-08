@@ -2,6 +2,7 @@
 import enums from "./bank-enums.json" with { type: "json" };
 import { Reader, floating, group } from "./bank-reader.js";
 import { base, children, graph, props, rtpc, source, states } from "./bank-blocks.js";
+import { RANSEQ_BEFORE_MODE, RANSEQ_BITS, SWITCH_BEFORE_CHILDREN } from "./bank-layout.js";
 import {
   flattenPlaylist, music, playlist, segment, switchTree, track, transitions,
 } from "./bank-music.js";
@@ -24,45 +25,53 @@ export const names = {
   17: "FxCustom",
   18: "AuxBus",
 };
-export const actions = {
-  1: "Stop",
-  2: "Pause",
-  3: "Resume",
-  4: "Play",
-  18: "SetState",
-  19: "SetGameParameter",
-  20: "SetGameParameter",
-  25: "SetSwitch",
-  27: "Trigger",
-  29: "Trigger",
-  30: "Seek",
-  33: "PlayEvent",
+// Action types: the high byte of the action's ulActionType (its low byte
+// picks the target scope). Types not listed keep their number in the name.
+export const ACTION = {
+  Stop: 1,
+  Pause: 2,
+  Resume: 3,
+  Play: 4,
+  SetState: 18,
+  SetGameParameter: 19,
+  // The reset form, which the catalog has always named SetGameParameter.
+  ResetGameParameter: 20,
+  SetSwitch: 25,
+  Seek: 30,
+  PlayEvent: 33,
 };
+// Two codes the catalog names Trigger; which is which is unidentified here.
+const TRIGGERS = [27, 29];
+export const actions = Object.fromEntries([
+  ...Object.entries(ACTION).map(([name, code]) =>
+    [code, code === ACTION.ResetGameParameter ? "SetGameParameter" : name]),
+  ...TRIGGERS.map((code) => [code, "Trigger"]),
+]);
 export function parseAction(r, n) {
   const code = r.u16() >> 8;
   n.type = "CAkAction" + (actions[code] ?? code);
   n.action = r.fields("idExt:id");
-  r.skip(1);
+  r.skip(1); // the action's bIsBus u8
   props(r, n);
   props(r, n, true);
   // Stop, Pause and Resume: the fade curve sits in the low bits of the
   // first byte after the properties.
-  if (code >= 1 && code <= 3) {
+  if (code >= ACTION.Stop && code <= ACTION.Resume) {
     const curve = r.u8() & 31;
     n.action.eFadeCurve = { value: String(curve), label: enums.AkCurveInterpolation[curve] ?? "?" };
   }
-  if (code === 18)
+  if (code === ACTION.SetState)
     Object.assign(
       n.action,
       r.fields("ulStateGroupID:id ulTargetStateID:id"),
     );
-  if (code === 25)
+  if (code === ACTION.SetSwitch)
     Object.assign(
       n.action,
       r.fields("ulSwitchGroupID:id ulSwitchStateID:id"),
     );
   // Only the set form is read: no reset action exists to check it against.
-  if (code === 19) {
+  if (code === ACTION.SetGameParameter) {
     const set = r.fields(
       "eFadeCurve:u8:AkCurveInterpolation bBypassTransition:u8 eValueMeaning:u8 base:f32 min:f32 max:f32",
     );
@@ -100,9 +109,9 @@ export function parseSound(r, n) {
 }
 export function parseRanSeq(r, n) {
   base(r, n);
-  r.skip(22);
+  r.skip(RANSEQ_BEFORE_MODE);
   Object.assign(n, r.fields("eMode:u8:AkContainerMode"));
-  r.skip(1);
+  r.skip(RANSEQ_BITS);
   children(r, n);
   group(
     n,
@@ -113,7 +122,7 @@ export function parseRanSeq(r, n) {
 }
 export function parseSwitch(r, n) {
   base(r, n);
-  r.skip(10);
+  r.skip(SWITCH_BEFORE_CHILDREN);
   children(r, n);
 }
 export function parseActorMixer(r, n) {

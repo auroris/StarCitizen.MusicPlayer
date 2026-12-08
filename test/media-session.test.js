@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMediaSession, mediaSessionModel } from "../public/media-session.js";
+import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "../public/media-session.js";
+import { adjacentVariation } from "../public/variation-state.js";
 
 const cue = { name: "Moonlight", locations: new Set(["Area18", "Lorville"]) };
 const library = (fields = {}) => ({
@@ -112,4 +113,49 @@ test("media session: no MediaMetadata sets only the state; no session does nothi
   assert.equal(session.playbackState, "paused");
   const none = createMediaSession({ mediaSession: null, handlers: { play() {} } });
   assert.doesNotThrow(() => none.update(mediaSessionModel(library())));
+});
+
+test("the media keys drive Music Logic's transport there, and the Library's playback here", async () => {
+  const done = [];
+  let live = false, running = false, phase = "paused";
+  const handlers = mediaSessionHandlers({
+    isLive: () => live,
+    getLive: () => ({
+      session: { phase },
+      transport: { playPause: () => done.push("live play"), pause: () => done.push("live pause"), stop: () => done.push("live stop") },
+    }),
+    audioAvailable: () => true,
+    selection: { selected: {}, segment: { id: "b" }, choices: ["a", "b"] },
+    playback: {
+      running: () => running,
+      looping: () => false,
+      auditioning: () => false,
+      playing: () => running,
+      play: () => (done.push("play"), Promise.reject(Error("failed"))),
+      pause: () => done.push("pause"),
+      stop: () => done.push("stop"),
+    },
+    selectVariation: (id) => done.push("version " + id),
+    adjacentVariation,
+    onStatus: (text) => done.push("status " + text),
+  });
+  handlers.play();
+  await Promise.resolve();
+  running = true;
+  handlers.play();
+  handlers.pause();
+  handlers.stop();
+  handlers.previoustrack();
+  handlers.nexttrack();
+  live = true;
+  handlers.play();
+  phase = "playing";
+  handlers.play();
+  handlers.pause();
+  handlers.stop();
+  handlers.nexttrack();
+  assert.deepEqual(done, [
+    "play", "status failed", "pause", "stop", "version a", "version a",
+    "live play", "live pause", "live stop",
+  ]);
 });

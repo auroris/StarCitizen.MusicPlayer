@@ -35,45 +35,56 @@ function collectBranches(branches, id, n) {
   visit(n.AkDecisionTree.pNodes, null);
 }
 
+// Archive path order breaks ties between duplicate definitions across banks.
+const byArchivePath = (results) =>
+  [...results].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+
+// A container is written into every bank that uses it, each copy listing
+// only the children that bank holds, so the copies' children are combined:
+// the earlier copy's first.
+function withChildren(kept, earlier, later) {
+  if (!earlier?.children && !later.children) return kept;
+  const merged = [...new Set([...(earlier?.children ?? []), ...(later.children ?? [])])];
+  return {
+    ...kept,
+    children: merged,
+    Children: {
+      ulNumChilds: String(merged.length),
+      ulChildID: merged.length === 1 ? merged[0] : merged,
+    },
+  };
+}
+
+// Stingers and transition rules the other copy has and the kept one lacks,
+// rows compared by their JSON, are added after the kept copy's own.
+function withRows(kept, other) {
+  for (const [field, item] of [["pStingers", "CAkStinger"], ["pRules", "AkMusicTransitionRule"]]) {
+    if (!other[field]) continue;
+    const rows = list(kept[field]?.[item]);
+    const keys = new Set(rows.map((row) => JSON.stringify(row)));
+    const extra = list(other[field][item]).filter((row) => !keys.has(JSON.stringify(row)));
+    if (extra.length) kept = { ...kept, [field]: { ...kept[field], [item]: [...rows, ...extra] } };
+  }
+  return kept;
+}
+
+// One node from an earlier copy (or none) and a later one. The music suite's
+// copy wins; otherwise the earlier one does.
+function mergeCopies(earlier, later, preferLater) {
+  if (!earlier) return withChildren(later, earlier, later);
+  const [kept, other] = preferLater ? [later, earlier] : [earlier, later];
+  return withRows(withChildren(kept, earlier, later), other);
+}
+
 function indexNodes(results) {
   const nodes = new Map(),
     music = new Set(),
     branches = new Map();
-  // Archive path order breaks ties between duplicate definitions across banks.
-  for (const { file, objects: bankObjects } of [...results].sort((a, b) =>
-    a.file < b.file ? -1 : a.file > b.file ? 1 : 0,
-  )) {
+  for (const { file, objects } of byArchivePath(results)) {
     const isMusicSuite = suite(path.posix.parse(file).name);
-    for (const [id, n] of bankObjects) {
+    for (const [id, n] of objects) {
       if (isMusicSuite) music.add(id);
-      // A container is written into every bank that uses it, each copy
-      // listing only the children that bank holds, so the copies are combined.
-      const known = nodes.get(id);
-      let kept = !known || isMusicSuite ? n : known;
-      if (known?.children || n.children) {
-        const merged = [
-          ...new Set([...(known?.children ?? []), ...(n.children ?? [])]),
-        ];
-        kept = {
-          ...kept,
-          children: merged,
-          Children: {
-            ulNumChilds: String(merged.length),
-            ulChildID: merged.length === 1 ? merged[0] : merged,
-          },
-        };
-      }
-      if (known) {
-        const other = isMusicSuite ? known : n;
-        for (const [field, item] of [["pStingers", "CAkStinger"], ["pRules", "AkMusicTransitionRule"]]) {
-          if (!other[field]) continue;
-          const rows = list(kept[field]?.[item]);
-          const keys = new Set(rows.map(row => JSON.stringify(row)));
-          const extra = list(other[field][item]).filter(row => !keys.has(JSON.stringify(row)));
-          if (extra.length) kept = { ...kept, [field]: { ...kept[field], [item]: [...rows, ...extra] } };
-        }
-      }
-      nodes.set(id, kept);
+      nodes.set(id, mergeCopies(nodes.get(id), n, isMusicSuite));
     }
   }
   for (const [id, n] of nodes) collectBranches(branches, id, n);
@@ -130,30 +141,24 @@ export function assembleCues(bindings, results) {
   }
   // Some banks reference bridge, stinger and switch-branch segments only
   // through their rules. Keep those objects and their tracks for playback.
-  const pending = [];
+  // Suite containers are kept without descending, and their children may sit
+  // in other banks, so every kept node is expanded: what it names is kept
+  // and expanded in turn, each node once.
+  const work = [...keep];
   const expanded = new Set();
-  const retain = id => {
+  const retain = (id) => {
     if (!nodes.has(id) || expanded.has(id)) return;
     expanded.add(id);
     keep.add(id);
-    pending.push(id);
+    work.push(id);
   };
-  function references(node) {
-    if (!node) return;
+  while (work.length) {
+    const node = nodes.get(work.pop());
+    if (!node) continue;
+    for (const child of node.children ?? []) retain(child);
     for (const row of list(node.pStingers?.CAkStinger)) retain(row.SegmentID);
     for (const row of list(node.pRules?.AkMusicTransitionRule)) retain(row.AkMusicTransitionObject?.segmentID);
     treeTargets(node.AkDecisionTree?.pNodes, retain);
-  }
-  // Suite containers are kept without descending, and their children may sit in other banks.
-  for (const id of keep) {
-    const node = nodes.get(id);
-    for (const child of node?.children ?? []) retain(child);
-    references(node);
-  }
-  while (pending.length) {
-    const node = nodes.get(pending.pop());
-    for (const child of node.children ?? []) retain(child);
-    references(node);
   }
   const selected = [...nodes].filter(([id]) => keep.has(id)),
     objects = Object.fromEntries(selected),

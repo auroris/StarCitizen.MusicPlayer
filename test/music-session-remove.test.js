@@ -245,6 +245,32 @@ test("a Continue picked at the time of an unrelated input change is the listener
   assert.deepEqual(c.marks.map((m) => m.id), ["finish", "continue"], "removing the change leaves it");
 });
 
+test("of two input changes at the same moment, the Continue goes only with the one that carried it", async () => {
+  const made = async () => {
+    const { c, run } = await setup(undefined, finishWorld());
+    run(1);
+    await c.pause();
+    c.choose(0, "finish");
+    c.setCondition("G", "B"); // moves the music: carries a Continue
+    c.setCondition("U", "x"); // the mix only, the same sample: carries none
+    assert.deepEqual(c.marks.map((m) => [m.id, m.at, !!m.carried]), [["finish", S(1), false], ["continue", S(1), true]]);
+    assert.equal(c.timeline.log[c.marks[1].command].input[0], "G", "the mark names its change");
+    return c;
+  };
+  const a = await made();
+  a.remove(line(a, "U"));
+  assert.deepEqual(a.marks.map((m) => m.id), ["finish", "continue"], "removing the other change leaves it");
+  assert.equal(a.timeline.log[a.marks[1].command].input[0], "G", "still naming its change");
+  a.remove(line(a, "G"));
+  assert.deepEqual(a.marks.map((m) => m.id), ["finish"], "and it goes with its own");
+  // Saved and loaded, the mark still names its change.
+  const b = await made(),
+    again = await setup(undefined, finishWorld());
+  again.c.loadLog(b.saveLog());
+  again.c.remove(line(again.c, "U"));
+  assert.deepEqual(again.c.marks.map((m) => m.id), ["finish", "continue"]);
+});
+
 test("removing a Finish lets the music go on past the exit cue", async () => {
   const { c, run } = await setup(undefined, finishWorld());
   run(1);

@@ -6,15 +6,24 @@ import { parseCentralDirectory } from "../extractor/central-directory.js";
 import { MAX_BYTES, musicPath, recordingDescriptor, recordingReader, unpackEntry } from "../extractor/archive-entry.js";
 import { vgmstream } from "../public/vgmstream.js";
 import { buildCatalog } from "../extractor/catalog.js";
+import { fetched, lazy } from "../extractor/lazy.js";
 
 const key = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
 const reader = new FileReaderSync();
-let archive, entries, zstd, decoder;
+let archive, entries, zstd;
 // The archive file is this worker's source of bytes; decoding them is
 // vgmstream.js's, on the runtime the build put in front of this script.
-const loaded = () =>
-  (decoder ??= WebAssembly.compileStreaming(fetch("./vgmstream-cli.wasm")).then(module =>
-    vgmstream(() => createVgmRuntime(module))));
+// Both WebAssembly modules load on first use; a failed load is tried again by
+// the next request, as in public/wem-worker.js.
+const loaded = lazy(async () => {
+  const module = await WebAssembly.compileStreaming(
+    fetched(fetch("./vgmstream-cli.wasm"), "The audio decoder is missing from this site."));
+  return vgmstream(() => createVgmRuntime(module));
+});
+const decompressor = lazy(async () => {
+  const response = await fetched(fetch("./zstd.wasm"), "The archive decompressor is missing from this site.");
+  return createZstd({ wasmBinary: await response.arrayBuffer() });
+});
 
 function decompress(bytes, size) {
   const src = zstd._malloc(bytes.length);
@@ -52,7 +61,7 @@ async function open(file) {
   // Part by part: a piece costs a read of its own bytes, not the recording's.
   const partly = entry => recordingReader(entry, file.size, readAt, unpack);
   const descriptor = name => recordingDescriptor(files.get(name), file.size, readAt);
-  zstd ??= await createZstd({ wasmBinary: await (await fetch("./zstd.wasm")).arrayBuffer() });
+  zstd = await decompressor();
   archive = { build: null, files, descriptor, recording, partly, read: name => recording(descriptor(name)) };
   return { layout: 7, build: null, size: file.size, hash: Buffer.from(digest).toString("hex") };
 }

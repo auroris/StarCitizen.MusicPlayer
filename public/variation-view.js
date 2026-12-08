@@ -200,9 +200,14 @@ export function renderVersionsPane(pane, {
       }),
     );
   } else {
-    const key = JSON.stringify([cueId, items]);
+    // The same items object (the app reuses it while the cue stands) needs no
+    // comparison; another one is compared by content, which for a cue of
+    // hundreds of versions is the costly part.
     const body = pane.querySelector(".vp-body");
-    if (body?.cueKey === key && body.filterKey === JSON.stringify(filter)) {
+    const sameCue = body?.cueId === cueId &&
+      (body.cueItems === items || cueKey(body) === JSON.stringify([cueId, items]));
+    if (sameCue && body.filterKey === JSON.stringify(filter)) {
+      body.cueItems = items;
       for (const child of [...pane.children]) {
         if (child !== body) child.remove();
       }
@@ -212,7 +217,8 @@ export function renderVersionsPane(pane, {
       return;
     }
     const next = buildCueTab({ items, currentId: segment.id, filter, onSelect });
-    next.cueKey = key;
+    next.cueId = cueId;
+    next.cueItems = items;
     frag.append(next);
   }
 
@@ -226,6 +232,9 @@ export function renderVersionsPane(pane, {
     next[Math.min(index, next.length - 1)]?.focus({ preventScroll: true });
   }
 }
+
+// What a "This cue" body shows, by content; worked out once per body.
+const cueKey = (body) => (body.cueKey ??= JSON.stringify([body.cueId, body.cueItems]));
 
 function buildCueTab({ items, currentId, filter, onSelect }) {
   const wrap = el("div", "", "vp-body");

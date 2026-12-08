@@ -368,3 +368,20 @@ test("every piece opened is cued for decoding, where there is audio to decode", 
     assert.equal(cued, audioAvailable ? 2 : 0);
   }
 });
+
+test("a file-only cue given its segment shows up in the shared-audio index", async () => {
+  const { selection, cues, segments, audios } = setup();
+  // G plays the same recording F's file segment will.
+  cues.push({ id: "G", name: "Cue G", choices: ["g1"] });
+  segments.set("g1", seg("g1", ["file:f.ogg"]));
+  selection.choose(cues[0]);
+  selection.getSharedCues(); // indexes the cue list before F has a segment
+  selection.choose(cues[2]);
+  audios[0].load(2);
+  assert.equal(await selection.metadata, true);
+  selection.choose(cues[4]);
+  assert.deepEqual(
+    selection.getSharedCues().map((g) => [g.cue.id, g.versions.map((v) => v.id)]),
+    [["F", ["file:f.ogg"]]],
+  );
+});

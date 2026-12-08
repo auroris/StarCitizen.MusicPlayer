@@ -1,5 +1,6 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { copySiteAssets } from "./site-assets.js";
+import { SITE_ORIGIN } from "./site-origin.js";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { bundleEncoder } from "./bundle-encoder.js";
@@ -26,13 +27,19 @@ const catalog = Object.fromEntries(await Promise.all(fields.map(async key =>
   [key, await readCatalogFile(manifest[key])])));
 
 const out = "dist/catalog-site";
+// Start empty, as build.js does: files a previous build left would be served.
+// The export itself must not be what is emptied.
+const inside = path.relative(path.resolve(out), path.resolve(values.catalog));
+if (!inside.startsWith("..") && !path.isAbsolute(inside))
+  throw Error("--catalog must not be inside " + out + ", which the build replaces");
+await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await copySiteAssets(out);
 await bundleEncoder(out);
 await bundleDecoder(out);
 const html = (await readFile("public/index.html", "utf8"))
   .replace("<html ", "<html data-static-build ")
-  .replaceAll("https://scmusic.auroris.net/", () => site.origin + "/");
+  .replaceAll(SITE_ORIGIN + "/", () => site.origin + "/");
 await writeSongPages(out, html, catalog, site.origin);
 await writeFile(path.join(out, "index.html"), html);
 console.log("Generated exported-catalog player and song pages in " + out);

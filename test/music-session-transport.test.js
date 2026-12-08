@@ -780,7 +780,7 @@ test("a second audition click during activation returns to playing", async () =>
   await first;
   assert.equal(c.trial, null);
   assert.equal(c.phase, "playing");
-  assert.equal(c.transitioning, false);
+  assert.equal(c.awaiting, null);
 });
 
 test("a saved startup can enter a piece before its audio starts", async () => {
@@ -826,4 +826,100 @@ test("the transport shows loading through activation and the first audio wait", 
   host.activate = async () => { throw Error("activation failed"); };
   await assert.rejects(c.begin(), /activation failed/);
   assert.equal(c.snapshot().starting, false);
+});
+
+test("play pressed while a pause is still taking effect plays on", async () => {
+  const { c, host, run } = await setup();
+  run(1);
+  let suspended;
+  host.suspend = () => new Promise((resolve) => (suspended = resolve));
+  const pausing = c.pause();
+  assert.equal(c.phase, "paused");
+  assert.equal(c.snapshot().starting, false, "the Play button is enabled meanwhile");
+  await c.playPause();
+  assert.equal(c.phase, "playing", "not dropped");
+  suspended();
+  await pausing;
+  assert.equal(c.phase, "playing");
+  assert.equal(c.awaiting, null);
+  assert.equal(host.calls.resume, 1);
+});
+
+// ── Pauses still settling (FakeHost.hold) ───────────────────────────────
+// The host's suspend() and resume() settle in the order made, as an
+// AudioContext's do: a resume made during a held suspend waits for it.
+
+const progress = (c) => c.snapshot().timeline.position;
+
+test("pause then play at once: the music plays on once the suspend settles", async () => {
+  const { c, host, run } = await setup();
+  run(1);
+  const gate = host.hold("suspend");
+  const pausing = c.pause();
+  assert.equal(c.phase, "paused");
+  const playing = c.playPause();
+  assert.equal(gate.pending, 1, "the suspend is still under way");
+  assert.equal(host.state, "running");
+  gate.release();
+  await Promise.all([pausing, playing]);
+  assert.equal(c.phase, "playing");
+  assert.equal(c.awaiting, null);
+  assert.equal(c.snapshot().starting, false);
+  assert.deepEqual([host.calls.suspend, host.calls.resume], [1, 1]);
+  assert.equal(host.state, "running", "the resume came after the suspend");
+  const at = progress(c);
+  run(3);
+  assert.ok(progress(c) > at, "the log moves on");
+});
+
+test("pause, play and pause again while the suspend is held: paused, and the audio too", async () => {
+  const { c, host, run } = await setup();
+  run(1);
+  const gate = host.hold("suspend");
+  const steps = [c.pause(), c.playPause(), c.pause()];
+  gate.release();
+  await Promise.all(steps);
+  assert.equal(c.phase, "paused");
+  assert.equal(c.awaiting, null);
+  assert.equal(host.state, "suspended", "the last call wins");
+  const at = progress(c);
+  run(3);
+  assert.equal(progress(c), at, "the log stands still");
+});
+
+test("pause then stop while the suspend is held: stopped, the audio running, and play starts again", async () => {
+  const { c, host, run } = await setup();
+  run(2);
+  const gate = host.hold("suspend");
+  const pausing = c.pause();
+  c.stop();
+  assert.equal(c.phase, "stopped");
+  gate.release();
+  await pausing;
+  assert.equal(c.phase, "stopped", "the settled pause does not undo the stop");
+  assert.equal(c.awaiting, null);
+  await new Promise(setImmediate); // stop's resume is not awaited by anyone
+  assert.equal(host.state, "running", "stop's resume came after the suspend");
+  const voices = host.voices.length;
+  await c.playPause();
+  assert.equal(c.phase, "playing");
+  run(4);
+  assert.ok(host.voices.length > voices, "the entry starts again");
+});
+
+test("a held resume: play from paused waits for it, and a stop meanwhile wins", async () => {
+  const { c, host, run } = await setup();
+  run(1);
+  await c.pause();
+  assert.equal(host.state, "suspended");
+  const gate = host.hold("resume");
+  const playing = c.playPause();
+  assert.equal(c.snapshot().starting, true, "loading while the audio resumes");
+  assert.equal(c.phase, "paused");
+  c.stop();
+  gate.release();
+  await playing;
+  assert.equal(c.phase, "stopped");
+  assert.equal(c.awaiting, null);
+  assert.equal(host.state, "running");
 });
