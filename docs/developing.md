@@ -21,7 +21,7 @@ npm test
 
 Runs `node --test "test/*.test.js"` against lightweight fixtures (no Star Citizen installation required), covering archive indexing, Wwise bank parsing, cue-graph assembly, audio conversion, piece cutting and the decoded-audio store, desktop IPC/protocol/server routing, mixer state, Wwise curves/sync points, insert effects, the Music Logic runtime and session, Library controllers/views, and window-state persistence.
 
-- **Helpers (`test/helpers/`):** `fake-dom.js` (DOM, events, dialogs, focus, `withFakeDom`), `memory-storage.js` (Web Storage stand-in), `bank-builder.js` (Wwise HIRC writer), and Music Logic fixtures/fakes.
+- **Helpers (`test/helpers/`):** `fake-dom.js` (DOM, events, dialogs, focus, `withFakeDom`), `memory-storage.js` (Web Storage stand-in), `bank-builder.js` (Wwise HIRC writer), `p4k-builder.js` (a made-up `Data.p4k`, packed and encrypted entries included), `music-archive.js` (the files of a tiny game archive with music in it), and Music Logic fixtures/fakes.
 - **Golden replay (`test/music-engine-golden.test.js`):** Hashes 20 engine scenarios to detect replay drift; re-record intentional engine changes with `GOLDEN_PRINT=1`.
 
 ### Desktop smoke test
@@ -45,6 +45,38 @@ Coverage includes:
 - **Save Log** / **Load Log** round-trips and non-silent stereo offline renders via `session.render()`.
 - Main-thread timing summary for key operations, flagging anything over 16 ms or 50 ms.
 
+### Profiling the index
+
+Opening and indexing an archive is timed by stage, with what each stage read and unpacked (`extractor/profile.js`). Nothing is printed unless asked for:
+
+| Where | How to ask | Where it prints |
+| --- | --- | --- |
+| Web player | Open the page with `?profile`, or run `localStorage.setItem("sc-music-profile", "1")` in the console once (it outlasts reloads; `removeItem` turns it off), then pick `Data.p4k` | The browser console: a table, then an `Archive profile:` line of JSON to copy. Each worker stage also shows as an `archive: <stage>` measure in a Performance recording |
+| Desktop app | `$env:SC_MUSIC_PROFILE = "1"; npm run desktop`, then add or re-index an install | The terminal the app was started from |
+| CLI | `$env:SC_MUSIC_PROFILE = "1"; npm run extract -- --install <folder> --index-only --output <file>` | The terminal |
+
+The stages, in order:
+
+| Stage | What happens |
+| --- | --- |
+| `locate`, `directory`, `hash` | The ZIP64 records are found, the central directory read and (web player) hashed. This is all a saved or published index costs. |
+| `adopt` | Web player: a sample of a published index's recording offsets is checked against the file. |
+| `parse` | The central directory becomes the list of audio files. Only an index build needs it. |
+| `scan` | Game audio XML files are read for music triggers and readable names (`discovery.js`). |
+| `dump` | The music soundbanks are read and parsed. |
+| `catalog` | Cues are assembled from triggers and bank objects. Reads in this row mean the index went through every other soundbank looking for a recording no `.wem` file holds; the `otherBanks` note names the recordings that sent it there. |
+| `desktop_media` | Each recording's head is read for its format, length, loop points and silence. |
+
+The columns beside a stage's time count its reads of the archive (`reads`, `read MB`, `read ms`) and, for packed entries, decryption and decompression. The page's own rows (`open archive`, `find index`, `download index`, `build index`, `save index`, `start player`) bracket the worker's. The `index` note counts what the run met: XML files read and parsed, soundbanks, music soundbanks, recordings.
+
+Read counts matter more than megabytes in the web player. A `FileReaderSync` read is a round trip to the browser's own process: about 0.4 ms in Chromium whether it carries thirty bytes or sixty thousand, and about 1.5 ms per megabyte beyond that. So the archive is read in few, larger reads:
+
+- an entry comes with its local header in one read (`readEntry` in `extractor/archive-entry.js`);
+- the XML files the scan is about to read are planned from the central directory, and those lying close together in the archive are read in one read (`extractor/gathered-reads.js`);
+- a recording's head comes with its local header in one read (`peekEntry`), and the audio the index only steps over is not read at all.
+
+If `scan` still shows about one read per XML file, the build has those files scattered through the archive; if `catalog` shows reads, see the `otherBanks` note.
+
 ## Architecture and source map
 
 The desktop app, static web player, and local catalog server share the front-end (`public/`) and archive/Wwise pipeline (`extractor/`):
@@ -66,11 +98,11 @@ flowchart LR
 
 | Area | Entry files and responsibilities |
 | --- | --- |
-| **Archive indexing** | `extractor/catalog.js` orchestrates discovery (`discovery.js`, `archive.js`), bank parsing (`soundbanks.js`, `bank.js`, `bank-enums.json`), XML bindings (`xml.js`), cue assembly, and recording lookup (`recordings.js`). `archive.js` uses `zip64-directory.cjs`, `central-directory.js` (with path-traversal guards), `zstd-frames.js`, `build-manifest.cjs`, `fnv.js` (Wwise short-ID hash), and `music-suite.js`. |
+| **Archive indexing** | `extractor/catalog.js` orchestrates discovery (`discovery.js`, `archive.js`), bank parsing (`soundbanks.js`, `bank.js`, `bank-enums.json`), XML bindings (`xml.js`), cue assembly, and recording lookup (`recordings.js`, which reads only each recording's head). It reads the music banks first and the game's other banks only when a recording is still to be found in one. `archive.js` uses `zip64-directory.cjs`, `central-directory.js` (with path-traversal guards), `p4k-entry.js`, `archive-entry.js` (how an entry is located, read whole or read in part), `gathered-reads.js` (neighbouring reads made as one), `zstd-frames.js`, `build-manifest.cjs`, `fnv.js` (Wwise short-ID hash), and `music-suite.js`. `index-layout.cjs` holds the index layout number, `snapshot.js` writes an index as a snapshot, and `profile.js` times the stages (see [Profiling the index](#profiling-the-index)). |
 | **Soundbank parser** | `extractor/bank.js` facades `bank-reader.js` (`Reader` + field layout DSL), `bank-blocks.js` (properties, RTPC curves, states, effect lists, node base), `bank-music.js` (tracks, meter, stingers, transitions, playlists, switch trees), `bank-objects.js` (per-HIRC parsers, including the Parametric EQ, Gain, and Flanger parameter blocks of effect objects), `bank-settings.js` (`Init.bnk`), `bank-chunks.js` (`scanBank`), and `bank-layout.js` (the sizes stepped over, slot flags, and plug-in blocks). |
 | **Cue graph** | `extractor/cue-graph.js` merges trigger bindings and bank parse results in archive path order for deterministic duplicate resolution. |
 | **CLI export & codecs** | `extractor/run.js` (`cli-options.js`, `staged-output.js`), `export.js` (`datacore.js`, `bank-diff.js`, `artifacts.js`), which copies recordings out as `.wem` files, and the desktop app's decoding (`wem-decoder.js`, `decoder.js`, `audio.js`, `audio-worker.js`, `worker-rpc.js`, `audio-job.js`). |
-| **Static web build** | `browser/build.js` bundles `public/`, `vgmstream` WASM, `@bokuweb/zstd-wasm`, gzipped `@ffmpeg/core`, and `snapshots/` (`/snapshot-list.json`) into `dist/web`, which Cloudflare Pages publishes (see [Static web deployment](#static-web-deployment)). Each build places the player bundle (including song routes), workers, and codec files under a fresh `/assets/<build-id>/` URL. The homepage and song pages revalidate on each visit. `browser/start.js` manages the `Data.p4k` file picker and IndexedDB cache; `browser/archive-worker.js` indexes and decodes `Data.p4k` in a Web Worker via `FileReaderSync` and `@noble/ciphers`; `browser/versions.js` wires published snapshots into **Manage versions**. `browser/build-catalog.js` builds the player for an exported catalog into `dist/catalog-site`, with the decoder files from `browser/bundle-decoder.js`. |
+| **Static web build** | `browser/build.js` bundles `public/`, `vgmstream` WASM, `@bokuweb/zstd-wasm`, gzipped `@ffmpeg/core`, and `snapshots/` (`/snapshot-list.json`) into `dist/web`, which Cloudflare Pages publishes (see [Static web deployment](#static-web-deployment)). Each build places the player bundle (including song routes), workers, and codec files under a fresh `/assets/<build-id>/` URL. The homepage and song pages revalidate on each visit. `browser/start.js` manages the `Data.p4k` file picker and IndexedDB cache; `browser/archive-index.js` picks the index a picked archive opens with (one saved here, a published snapshot of the same archive from `browser/published.js`, or one built now); `browser/archive-worker.js` reads, indexes and decodes `Data.p4k` in a Web Worker via `FileReaderSync` and `@noble/ciphers`, its steps being `browser/archive-session.js` (which runs under Node in tests); `browser/buffer.js` is the worker's `Buffer`; `browser/versions.js` wires published snapshots into **Manage versions**. `browser/build-catalog.js` builds the player for an exported catalog into `dist/catalog-site`, with the decoder files from `browser/bundle-decoder.js`. |
 | **Desktop shell & IPC** | `desktop/main.cjs` registers `scmusic://player`, single-instance locking, CSP, permission/navigation denials, and `window-state.cjs`. Pure routing/header helpers live in `app-routes.cjs` and `http-policy.cjs` (shared with `audio-service.cjs` and `server.js`). `preload.cjs` exposes the `desktopMusic` IPC bridge. |
 | **Desktop installs & audio** | `desktop/install.cjs` fingerprints `Data.p4k` and `build_manifest.id` (ZIP64 central-directory SHA-256). `install-service.cjs`, `index-worker.js`, and `entry-digest.cjs` handle background indexing and offset verification. `audio-service.cjs` decodes recordings on request, whole with HTTP byte ranges or piece by piece (`/data/<recording>?from=<frame>&frames=<count>`, answered with an `X-Audio-Piece: start frames total` header); `atomic-write.cjs` writes settings safely. |
 | **Local catalog server** | `server.js` (`createHandler` / `createServer`) and `server-routes.js` serve `public/`, `SC_MUSIC_CATALOG`, `@ffmpeg/core`, and the audio decoder (`/decoder/`, made from the installed `vgmstream`) with byte-range streaming and CSP headers. The page decodes the catalog's `.wem` files from those byte ranges. |

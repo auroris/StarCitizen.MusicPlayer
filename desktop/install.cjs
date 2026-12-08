@@ -1,5 +1,6 @@
 const { locateDirectory } = require("../extractor/zip64-directory.cjs");
 const { parseBuildManifest } = require("../extractor/build-manifest.cjs");
+const { INDEX_LAYOUT } = require("../extractor/index-layout.cjs");
 const { atomicWrite } = require("./atomic-write.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -58,13 +59,11 @@ async function identify(folder) {
     }),
   };
 }
-// The leading number is the index layout; raise it when the catalog changes shape
-// (8: music objects' effect lists and effect plug-in parameters), and accept
-// the new number where saved and imported indexes are read
-// (public/index-snapshot.js, public/version-store.js) and where the web
-// player opens an archive (browser/archive-worker.js).
+// The leading number is the index layout (extractor/index-layout.cjs says
+// when to raise it). The size and directory hash are what make an index this
+// archive's; the folder and build id say which install it is.
 function installKey({ folder, buildId = null, size, directoryHash }) {
-  return JSON.stringify([8, path.resolve(folder), buildId ?? null, size, directoryHash]);
+  return JSON.stringify([INDEX_LAYOUT, path.resolve(folder), buildId ?? null, size, directoryHash]);
 }
 // The old settings format stored the most recent successful native picker result.
 // A corrupt or malformed file authorizes nothing; the next Add installation replaces it.

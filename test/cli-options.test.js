@@ -14,12 +14,14 @@ test("an export resolves its install, output and comparison folders", () => {
     folder: path.resolve("LIVE"),
     dest: path.resolve("out"),
     indexOnly: undefined,
+    snapshot: false,
     keepResearch: false,
     compare: path.resolve("PTU"),
   });
   const indexOnly = parseCliOptions(["--install=LIVE", "--output=o.json", "--index-only", "--compare="]);
   assert.equal(indexOnly.indexOnly, true);
   assert.equal(indexOnly.compare, undefined);
+  assert.equal(parseCliOptions(["--install=LIVE", "--output=snapshots/LIVE.json.gz", "--snapshot"]).snapshot, true);
 });
 
 test("missing folders are reported with the CLI's messages", () => {
@@ -50,5 +52,7 @@ test("the index filter keeps audio only; exports add DataCore and gameplay scrip
 test("progress lines name the step or count banks and recordings", () => {
   assert.equal(progressText({ step: "game" }), "Extracting: game");
   assert.equal(progressText({ step: "dump", done: 2, total: 9 }), "Banks: 2/9");
+  assert.equal(progressText({ step: "catalog" }), "Extracting: catalog");
+  assert.equal(progressText({ step: "catalog", done: 50, total: 900 }), "Other banks: 50/900");
   assert.equal(progressText({ step: "audio", done: 0, total: 3 }), "Recordings: 0/3");
 });

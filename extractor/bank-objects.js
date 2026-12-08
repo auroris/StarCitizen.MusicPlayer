@@ -222,10 +222,13 @@ export const parsers = new Map([
   [16, parseFx],
   [17, parseFx],
 ]);
-export function parseObject(type, bytes, bank) {
+// `onSource(id, banked)` hears of each recording the object plays
+// (bank-blocks.js source()).
+export function parseObject(type, bytes, bank, onSource) {
   const r = new Reader(bytes),
     id = r.id(),
     n = { type: "CAk" + names[type], bank };
+  r.onSource = onSource;
   try {
     const parse = parsers.get(type);
     if (parse) parse(r, n);

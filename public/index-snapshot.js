@@ -15,6 +15,24 @@ export function identityKey({ layout, build, size, hash }) {
   return JSON.stringify([layout, build, size, hash]);
 }
 
+// The identity an id was made from (identityKey), or null for anything else.
+export function identityOf(id) {
+  try {
+    const [layout, build, size, hash] = JSON.parse(id);
+    return natural(size) && typeof hash === "string" ? { layout, build, size, hash } : null;
+  } catch {
+    return null;
+  }
+}
+
+// Whether two identities are of one archive. An archive is known by its size
+// and the hash of its central directory, wherever it is opened: an index made
+// from it holds for any copy of it, byte offsets and all. The build beside
+// them is the game build's id, which the desktop app reads from the install's
+// build_manifest.id and the web player, handed only Data.p4k, learns from a
+// published index of the same archive or does without.
+export const sameArchive = (a, b) => a.size === b.size && a.hash === b.hash;
+
 export function snapshot(source, catalog) {
   return { format: "sc-music-index", version: 1, archive: archiveIdentity(source.key),
     channel: source.channel, catalog };

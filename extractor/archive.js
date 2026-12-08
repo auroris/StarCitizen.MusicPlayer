@@ -2,7 +2,9 @@ import { locateDirectory } from "./zip64-directory.cjs";
 import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
-import { MAX_BYTES, recordingDescriptor, recordingReader, unpackEntry } from "./archive-entry.js";
+import {
+  MAX_BYTES, gatherEntries, peekEntry, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+} from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
 export { entryMetadata };
 import fs from "node:fs";
@@ -47,20 +49,36 @@ function decrypt(bytes) {
   return Buffer.concat([aes.update(bytes), aes.final()]);
 }
 
+const inflate = (data, size) =>
+  zlib.zstdDecompressSync(data, { maxOutputLength: Math.max(1, size) });
+
 export function unpack(bytes, entry) {
-  return unpackEntry(bytes, entry, decrypt, (data, size) =>
-    zlib.zstdDecompressSync(data, { maxOutputLength: Math.max(1, size) }));
+  return unpackEntry(bytes, entry, decrypt, inflate);
 }
 
 export class Archive {
-  constructor(folder, filter = () => true) {
+  // `profile` (extractor/profile.js), when given, is told the stages of
+  // opening the archive and counts what is read and unpacked from it.
+  constructor(folder, filter = () => true, { profile } = {}) {
     this.folder = folder;
     this.fd = fs.openSync(path.join(folder, "Data.p4k"), "r");
+    const read = (offset, n) => readAt(this.fd, offset, n);
+    this.readAt = profile ? profile.count("read", read) : read;
+    if (profile) {
+      const counted = [profile.count("decrypt", decrypt), profile.count("inflate", inflate)];
+      this.unpack = (bytes, entry) => unpackEntry(bytes, entry, ...counted);
+    } else this.unpack = unpack;
     try {
       const size = this.size = fs.fstatSync(this.fd).size;
-      const { start, length } = locateDirectory(size, (offset, n) => readAt(this.fd, offset, n));
+      profile?.stage("locate");
+      const { start, length } = locateDirectory(size, this.readAt);
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
-      this.files = parseCentralDirectory(readAt(this.fd, start, length), filter);
+      this.directory = { start, length };
+      profile?.stage("directory");
+      const bytes = this.readAt(start, length);
+      profile?.stage("parse");
+      this.files = parseCentralDirectory(bytes, filter);
+      profile?.stage();
     } catch (e) {
       this.close();
       throw e;
@@ -75,12 +93,34 @@ export class Archive {
       throw error;
     }
   }
-  descriptor(name) {
-    return recordingDescriptor(this.files.get(name), this.size, (offset, n) => readAt(this.fd, offset, n));
+  // The SHA-256 of the central directory, which with the archive's size says
+  // which archive this is wherever it is opened (desktop/install.cjs hashes
+  // the same bytes).
+  directoryHash() {
+    const { start, length } = this.directory;
+    return crypto.createHash("sha256").update(readAt(this.fd, start, length)).digest("hex");
   }
+  descriptor(name) {
+    return recordingDescriptor(this.files.get(name), this.size, this.readAt);
+  }
+  // All of an entry, unpacked.
   read(name) {
-    const e = this.descriptor(name);
-    return unpack(readAt(this.fd, e.offset, e.packed), e);
+    return readEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
+  }
+  // Has the entries named, when they are read, read in as few reads as their
+  // places in the archive allow (gatherEntries), until the function this
+  // answers with is called. For a run of many small entries, which a build
+  // mostly writes next to one another.
+  gather(names) {
+    const entries = names.map((name) => this.files.get(name)).filter(Boolean);
+    const gathered = (this.gathered = gatherEntries(entries, this.size, this.readAt));
+    return () => {
+      if (this.gathered === gathered) this.gathered = null;
+    };
+  }
+  // An entry to read in part: { descriptor, recording() } (peekEntry).
+  peek(name) {
+    return peekEntry(this.files.get(name), this.size, this.readAt, this.unpack);
   }
   close() {
     if (this.fd == null) return;

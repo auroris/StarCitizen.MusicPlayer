@@ -160,8 +160,9 @@ export function children(ids = []) {
   return out.build();
 }
 // Media source; plugin types with low nibble 2 carry a sized parameter blob.
-export function source({ plugin = 0x00040001, media = 0, blob } = {}) {
-  const out = w().u32(plugin).u8(0).id(media).zeros(SOURCE_TAIL);
+// `stream` is its StreamType: 0 in a bank, 1 prefetch, 2 streamed (STREAMED).
+export function source({ plugin = 0x00040001, media = 0, blob, stream = 0 } = {}) {
+  const out = w().u32(plugin).u8(stream).id(media).zeros(SOURCE_TAIL);
   if ((plugin & 15) === 2) out.u32(blob?.length ?? 0).raw(blob ?? Buffer.alloc(0));
   return out.build();
 }

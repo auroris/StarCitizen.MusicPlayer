@@ -19,9 +19,28 @@ export const standaloneTrack = (file) =>
 export const referencedBank = (file, names) =>
   names.has(path.posix.basename(file).toLowerCase()) ||
   names.has(file.toLowerCase().replace(/^data\/sounds\/wwise\//, ""));
+// The XML files the index looks into: a music source's own, and every game
+// audio file, for its triggers and the names it declares.
+const lookedInto = (file, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
+  lower.endsWith(".xml") && (selected || lower.includes("/gameaudio/"));
+
 export function discover(archive, artifacts) {
-  const paths = [...archive.files.keys()].filter(musicPath),
-    sourcePaths = new Set(),
+  const paths = [...archive.files.keys()].filter(musicPath);
+  // Those files are small and many, and a build mostly writes them next to
+  // one another. An archive that reads neighbours in one read (`gather`) is
+  // told which ones are coming; a "." four from the end marks the few worth
+  // asking about among hundreds of thousands of recordings.
+  const release = archive.gather?.(
+    paths.filter((file) => file.charCodeAt(file.length - 4) === 46 && lookedInto(file)));
+  try {
+    return find(archive, artifacts, paths);
+  } finally {
+    release?.();
+  }
+}
+
+function find(archive, artifacts, paths) {
+  const sourcePaths = new Set(),
     banks = new Set(),
     bankFiles = [],
     wem = new Map(),
@@ -45,7 +64,9 @@ export function discover(archive, artifacts) {
     });
   }
 
-  let externalRecordings = 0;
+  let externalRecordings = 0,
+    xmlRead = 0,
+    xmlParsed = 0;
   for (const file of paths) {
     const lower = file.toLowerCase();
     const selected = isSelectedSource(file);
@@ -62,10 +83,10 @@ export function discover(archive, artifacts) {
     }
     const track = standaloneTrack(file);
     if (track) standalone.push(track);
-    if (!lower.endsWith(".xml") || (!selected && !lower.includes("/gameaudio/")))
-      continue;
+    if (!lookedInto(file, lower, selected)) continue;
     const bytes = archive.read(file),
       text = bytes.toString("latin1");
+    xmlRead++;
     const musical = selected || /music|jukebox|soundtrack|piano/i.test(text);
     // Bank IDs for states, switches and game parameters are hashes of the
     // names these files declare, so they are the only source of readable names.
@@ -81,6 +102,7 @@ export function discover(archive, artifacts) {
       skipped.add("xml", file, e);
       continue;
     }
+    xmlParsed++;
     if (named)
       for (const name of declaredNames(root)) names[hash(name)] ??= name;
     if (!musical) continue;
@@ -123,6 +145,8 @@ export function discover(archive, artifacts) {
         artifacts.source(file, archive.read(file));
   return {
     banks, bindings, sourcePaths, standalone, wem, bankFiles, externalRecordings, names,
+    // How many XML files were read, and how many of those were worth parsing.
+    xmlRead, xmlParsed,
     skipped: skipped.rows(),
   };
 }

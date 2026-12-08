@@ -34,10 +34,32 @@ The repo bundles the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz)
 
 The hosted player at [scmusic.auroris.net](https://scmusic.auroris.net) (built with `npm run build` and published from `main` by Cloudflare Pages) runs the full player and WebAssembly codecs locally in the browser:
 
-- **Per-visit archive access:** Browser file pickers grant single-session access only to the chosen `Data.p4k`, so pick the file on each visit for audio playback. Matching archives reuse the cached IndexedDB index immediately.
+- **Per-visit archive access:** Browser file pickers grant single-session access only to the chosen `Data.p4k`, so pick the file on each visit for audio playback. Matching archives reuse the cached IndexedDB index immediately: only the archive's directory is read and hashed to recognise it.
 - **Index-only browsing:** Open **Manage versions** and select a saved index to browse its catalog without picking `Data.p4k`.
-- **Archive identity:** Because `build_manifest.id` sits outside the selected file, builds are keyed by the `Data.p4k` central-directory hash.
-- **Published snapshots:** **Manage versions** lists snapshots bundled from `snapshots/` via `/snapshot-list.json`. Selecting one to open or compare downloads it on demand and caches it in IndexedDB.
+- **Published snapshots:** The site lists the snapshots bundled from `snapshots/` in `/snapshot-list.json`. When the `Data.p4k` you pick is the archive one of them was made from, the player downloads that snapshot and opens with it instead of indexing, checks a sample of its recording offsets against your file, and keeps it as that archive's index. **Manage versions** also lists them: selecting one to open or compare downloads it on demand and caches it in IndexedDB.
+- **Archive identity:** An index belongs to an archive of the same size and central-directory hash, in both players (see [Archive identity](#archive-identity)). `build_manifest.id` sits outside the selected file, so the web player learns the game build from a published snapshot of the same archive, and shows an archive nobody published by a short hash.
+
+### Archive identity
+
+An index holds byte offsets into `Data.p4k`, so it is only good for the archive it was made from. Both players recognise that archive the same way: by its **size** and the **SHA-256 of its ZIP64 central directory**, which lists where every file sits. Two copies of `Data.p4k` with the same size and directory hash take the same index.
+
+Beside those two, an index's id carries the **index layout** (raised when the player starts reading something older indexes lack, which makes it build the index anew) and the **game build's id**:
+
+- The desktop app reads the build id and version from the install's `build_manifest.id`, so its builds are named `LIVE / 4.10.201.48085`. It also keys an install by its folder, and re-indexes when the archive changes.
+- The web player is handed `Data.p4k` alone. It finds a published snapshot by size and hash and takes the build's id and version from it, filing the archive under the same id the desktop app would. A snapshot from an older index layout still names the archive, though the index itself is then built in the browser. An archive with no published snapshot has no build id, and is shown as `Data.p4k · <hash>`.
+
+Importing a snapshot of an archive you have installed, whichever player exported it, is recognised as that install's index rather than added as a second version.
+
+### Publish a snapshot
+
+A snapshot only shortcuts indexing for people on exactly that build, and only when it was made by the current index layout, so publish one per build you want covered and refresh them when the layout changes:
+
+```powershell
+$install = Read-Host 'Folder containing Data.p4k'
+npm run extract -- --install "$install" --snapshot --output snapshots/LIVE-4.10.201.48085.json.gz
+```
+
+This indexes the archive and writes a snapshot in the format of the desktop app's **Export**, which works as well. Commit it under `snapshots/`; the next build of the site lists it.
 
 ## Compare game builds
 
@@ -87,6 +109,9 @@ npm run extract -- --install "$install" --output "$catalog"
 | `--compare <path>` | No | Second folder containing `Data.p4k` for asset and per-bank HIRC diffs (`live-diff.json`, `bank-object-diff.json`). |
 | `--keep-research` | No | Retains soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
 | `--index-only` | No | Writes only the JSON catalog index and skips copying recordings and gameplay reference dumps. |
+| `--snapshot` | No | Writes the index as a snapshot the players import and the web player publishes ([Publish a snapshot](#publish-a-snapshot)): `--output` is the file, gzipped when it ends in `.gz`. |
+
+Set `SC_MUSIC_PROFILE=1` to print where an indexing run's time went ([Profiling the index](developing.md#profiling-the-index)).
 
 ### Exported catalog contents
 
@@ -113,5 +138,5 @@ npm start
 | --- | --- | --- | --- |
 | **Audio source** | On-demand decode from remembered `Data.p4k` | On-demand decode in Web Worker from `Data.p4k` selected per visit | On-demand decode in Web Workers from byte ranges of the `.wem` files in `SC_MUSIC_CATALOG` |
 | **Versions & diffs** | **Manage versions**, IndexedDB cache, snapshot import/export, auto re-index | **Manage versions**, IndexedDB cache, published snapshots, snapshot import/export | One exported catalog directory per server run |
-| **Build identity** | Path, `build_manifest.id`, file size, central-directory hash | Central-directory hash | Exported catalog metadata |
+| **Build identity** | File size and central-directory hash, with the build id from `build_manifest.id`; installs also by path | File size and central-directory hash, with the build id from a published snapshot of the same archive | Exported catalog metadata |
 | **Original recording export** | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) |

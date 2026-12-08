@@ -1,0 +1,10 @@
+// The index layout: raise it when the catalog changes shape (8: music
+// objects' effect lists and effect plug-in parameters), and accept the new
+// number where saved and imported indexes are read (LAYOUTS in
+// public/index-snapshot.js, public/version-store.js). It is part of what
+// names an index: the desktop app's install keys (desktop/install.cjs), the
+// web player's archives (browser/archive-session.js) and the snapshots the
+// extractor writes (extractor/snapshot.js) all take it from here.
+const INDEX_LAYOUT = 8;
+
+module.exports = { INDEX_LAYOUT };

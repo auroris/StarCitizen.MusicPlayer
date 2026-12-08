@@ -1,9 +1,12 @@
 import { writeStaged } from "./staged-output.js";
 import fs from "node:fs";
+import zlib from "node:zlib";
 import { Archive } from "./archive.js";
 import { buildCatalog } from "./catalog.js";
 import { exportCatalog } from "./export.js";
 import { ensureDecoder } from "./decoder.js";
+import { archiveSnapshot } from "./snapshot.js";
+import { profiler, profileRows, staged } from "./profile.js";
 import { parseCliOptions, archiveFilter, progressText, skippedText } from "./cli-options.js";
 
 async function main() {
@@ -12,30 +15,41 @@ async function main() {
     await ensureDecoder();
     return;
   }
-  const { folder, dest, indexOnly, compare, keepResearch } = options;
+  const { folder, dest, indexOnly, snapshot, compare, keepResearch } = options;
+  // SC_MUSIC_PROFILE=1 prints where the run's time went.
+  const profile = process.env.SC_MUSIC_PROFILE ? profiler() : undefined;
   await writeStaged(dest, async (stage) => {
     let archive, other;
     try {
-      const filter = archiveFilter(indexOnly || !keepResearch);
-      archive = new Archive(folder, filter);
-      const report = (progress) => console.log(progressText(progress));
+      const filter = archiveFilter(indexOnly || snapshot || !keepResearch);
+      archive = new Archive(folder, filter, { profile });
+      const print = (progress) => console.log(progressText(progress));
+      const report = profile ? staged(profile, print) : print;
       let result;
-      if (indexOnly) {
-        result = buildCatalog(archive, { report });
-        fs.writeFileSync(stage, JSON.stringify(result.catalog));
+      if (indexOnly || snapshot) {
+        result = buildCatalog(archive, { report, note: profile?.note });
+        profile?.stage("write");
+        const json = JSON.stringify(snapshot ? archiveSnapshot(archive, result.catalog) : result.catalog);
+        fs.writeFileSync(stage, snapshot && /\.gz$/i.test(dest) ? zlib.gzipSync(json) : json);
       } else {
         if (compare)
           other = new Archive(compare, filter);
         fs.mkdirSync(stage);
         result = await exportCatalog(archive, other, stage, report, keepResearch);
       }
+      profile?.stage();
       for (const row of result.skipped) console.warn(skippedText(row));
     } finally {
       archive?.close();
       other?.close();
     }
   });
-  console.log("Catalog ready: " + dest);
+  if (profile) {
+    const report = profile.report();
+    console.table(profileRows(report));
+    console.log("Index profile: " + JSON.stringify(report));
+  }
+  console.log((snapshot ? "Snapshot ready: " : "Catalog ready: ") + dest);
 }
 main().catch((e) => {
   console.error(e.stack ?? e.message);

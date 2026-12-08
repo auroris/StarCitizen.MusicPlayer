@@ -1,0 +1,163 @@
+import { locateDirectory } from "../extractor/zip64-directory.cjs";
+import { INDEX_LAYOUT } from "../extractor/index-layout.cjs";
+import { parseCentralDirectory } from "../extractor/central-directory.js";
+import {
+  MAX_BYTES, gatherEntries, musicPath, peekEntry, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+} from "../extractor/archive-entry.js";
+import { buildCatalog } from "../extractor/catalog.js";
+import { profiler, staged } from "../extractor/profile.js";
+
+// What the archive worker does with the file it is handed, apart from being a
+// worker. How bytes are read, hashed, decrypted, decompressed and decoded is
+// passed in, so the same steps run under Node in tests:
+//
+//   read(file, offset, length)   those bytes of the file, at once
+//   digest(bytes)                a promise of their SHA-256
+//   decrypt(bytes)               an encrypted entry's bytes, decrypted
+//   inflater()                   a promise of (bytes, size) => decompressed
+//   decoder()                    a promise of the audio decoder (vgmstream.js)
+//   report(progress)             an index's progress, for the page
+//
+// handle({ method, value }) answers the page's calls:
+//
+//   open     the file → what identifies it, { layout, build, size, hash }.
+//            Only its directory is read and hashed: enough to know which
+//            index is its own.
+//   mount    an index's `entries`, made here from this archive before → none
+//   adopt    `entries` made elsewhere from the same archive → whether they
+//            hold here, and are mounted
+//   index    → the catalog, built now; its entries are mounted
+//   read     a recording's path → all of it, decoded
+//   piece    { path, from, frames } → { wav, piece }, or { wav } with all of
+//            it when it cannot be cut
+//   profile  → where the time went (extractor/profile.js)
+//
+// The directory is parsed and the decompressor loaded only for `index`: a
+// mounted index holds where every recording is, and the music is stored as
+// it is.
+export function archiveSession({ read, digest, decrypt, inflater, decoder, report = () => {} }) {
+  const profile = profiler();
+  const counted = {
+    decrypt: profile.count("decrypt", decrypt),
+    inflate: profile.count("inflate", (bytes, size) => inflate(bytes, size)),
+  };
+  let file, readAt, bounds, directory, archive, entries, inflate;
+  const unpack = (bytes, entry) => unpackEntry(bytes, entry, counted.decrypt, counted.inflate);
+
+  async function open(value) {
+    // Nothing of an archive opened before outlasts this, whether or not the
+    // new one opens: one that does not leaves no archive open.
+    file = readAt = bounds = directory = archive = entries = undefined;
+    const reading = profile.count("read", (offset, length) => {
+      if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
+          length < 0 || length > MAX_BYTES || offset > value.size - length)
+        throw Error("Invalid archive range");
+      const bytes = read(value, offset, length);
+      if (bytes.length !== length) throw Error("Incomplete archive read");
+      return bytes;
+    });
+    // What an index and the first recording played will want is fetched while
+    // the directory is read. A failure waits for whoever asks in earnest.
+    inflater().catch(() => {});
+    decoder().catch(() => {});
+    try {
+      profile.stage("locate");
+      const found = locateDirectory(value.size, reading);
+      profile.stage("directory");
+      const bytes = reading(found.start, found.length);
+      profile.stage("hash");
+      const hash = Buffer.from(await digest(bytes)).toString("hex");
+      [file, readAt, bounds, directory] = [value, reading, found, bytes];
+      return { layout: INDEX_LAYOUT, build: null, size: value.size, hash };
+    } finally {
+      profile.stage();
+    }
+  }
+
+  // The archive as catalog.js reads it.
+  function indexable() {
+    if (archive) return archive;
+    profile.stage("parse");
+    const files = parseCentralDirectory(directory ?? readAt(bounds.start, bounds.length), musicPath);
+    directory = null;
+    profile.stage();
+    let gathered;
+    return (archive = {
+      build: null,
+      files,
+      descriptor: (name) => recordingDescriptor(files.get(name), file.size, readAt),
+      read: (name) => readEntry(files.get(name), file.size, gathered ?? readAt, unpack),
+      peek: (name) => peekEntry(files.get(name), file.size, readAt, unpack),
+      // Entries that lie together are read together (gatherEntries) until
+      // the function this answers with is called.
+      gather(names) {
+        const mine = (gathered = gatherEntries(names.map((name) => files.get(name)).filter(Boolean), file.size, readAt));
+        return () => {
+          if (gathered === mine) gathered = undefined;
+        };
+      },
+    });
+  }
+
+  // Whether recordings are where `map` says. It was made from another copy of
+  // this archive, so a sample of them, spread over the file, must begin as a
+  // recording does: the indexer let none in that did not (recordings.js), so
+  // an index that holds here is never turned away. A packed one cannot be
+  // told without unpacking it, and a standalone track was never looked into;
+  // both are taken on trust.
+  function plausible(map) {
+    const stored = Object.entries(map)
+      .filter(([path, entry]) => path.startsWith("audio/") && entry && entry.method === 0 && !entry.encrypted)
+      .sort(([, a], [, b]) => a.offset - b.offset);
+    const step = Math.max(1, Math.floor(stored.length / 16));
+    try {
+      for (let i = 0; i < stored.length; i += step) {
+        const entry = stored[i][1],
+          head = readAt(entry.offset + (entry.start ?? 0), 12);
+        // Read as the indexer reads a chunk's name: as ASCII.
+        const tag = (at) => String.fromCharCode(...head.subarray(at, at + 4).map((byte) => byte & 127));
+        if (tag(0) !== "RIFF" || tag(8) !== "WAVE") return false;
+      }
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
+  function mount(map) {
+    entries = map;
+    // An index is in hand: the directory will not be parsed.
+    directory = null;
+  }
+
+  async function handle({ method, value }) {
+    if (method === "open") return open(value);
+    if (method === "profile") return profile.report();
+    if (!file) throw Error("No archive is open");
+    if (method === "index") {
+      inflate = await inflater();
+      const { catalog } = buildCatalog(indexable(), { report: staged(profile, report), note: profile.note });
+      profile.stage();
+      entries = catalog.entries;
+      return catalog;
+    }
+    if (method === "mount") return mount(value);
+    if (method === "adopt") {
+      profile.stage("adopt");
+      const holds = plausible(value);
+      profile.stage();
+      if (holds) mount(value);
+      return holds;
+    }
+    const path = method === "piece" ? value?.path : value;
+    if (!["read", "piece"].includes(method) || !entries || !Object.hasOwn(entries, path))
+      throw Error("Unknown recording");
+    const entry = entries[path];
+    if (entry.method === 100) inflate = await inflater();
+    const { wav, piece } = await (await decoder()).decode([entry.offset, entry.start].join("|"),
+      recordingReader(entry, file.size, readAt, unpack), method === "piece" ? value : null, path.endsWith(".ogg"));
+    return method === "piece" ? { wav: wav.buffer, piece } : wav.buffer;
+  }
+
+  return { handle };
+}

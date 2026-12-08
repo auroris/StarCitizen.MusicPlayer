@@ -17,6 +17,8 @@ export class Reader {
   constructor(bytes) {
     this.bytes = bytes;
     this.pos = 0;
+    // Set by whoever wants to hear of the object's sources (bank-blocks.js).
+    this.onSource = undefined;
   }
   skip(n) {
     this.pos += n;

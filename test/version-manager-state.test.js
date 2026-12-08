@@ -283,6 +283,25 @@ test("importSnapshot saves imports but keeps an install's own snapshot", async (
   assert.equal(local.state.statusMessage, "Already indexed LIVE / 6.0");
 });
 
+test("an import of the install's own archive is the install's, whatever build it was filed under", async () => {
+  const archive = { layout: 8, build: "guid-6", size: 1, hash: "c".repeat(64) };
+  const id = identityKey(archive);
+  const mine = () => setup({ versions: [LIVE41, { id, label: "LIVE / 6.0" }], installs: [{ id: "live41", folder: "E" }, { id, folder: "F" }] });
+  // The web player, handed only Data.p4k, files the same archive without a build.
+  const fromWeb = mine();
+  const info = await fromWeb.vm.importSnapshot({ archive: { ...archive, build: null }, channel: "Data.p4k" });
+  assert.equal(info.id, id);
+  assert.equal(fromWeb.db.saved.length, 0);
+  assert.deepEqual([fromWeb.state.selectedId, fromWeb.state.statusMessage], [id, "Already indexed LIVE / 6.0"]);
+  // Another archive, or the same one indexed in an older layout, is an import of its own.
+  for (const other of [{ ...archive, size: 2 }, { ...archive, hash: "d".repeat(64) }, { ...archive, layout: 7 }]) {
+    const imported = mine();
+    await imported.vm.importSnapshot({ archive: other, channel: "LIVE" });
+    assert.equal(imported.db.saved.length, 1, JSON.stringify(other));
+    assert.equal(imported.state.statusMessage, "Imported LIVE / imported");
+  }
+});
+
 test("rememberActive stores the open version, or a given selection", () => {
   const storage = memoryStorage();
   const { vm, state } = setup({ storage, active: { id: "a", folder: "F" } });
