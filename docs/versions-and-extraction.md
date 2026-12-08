@@ -32,7 +32,7 @@ The repo bundles the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz)
 
 ## Web player (`scmusic.auroris.net`)
 
-The hosted player at [scmusic.auroris.net](https://scmusic.auroris.net) (built via `npm run build` and deployed with `wrangler.jsonc`) runs the full player and WebAssembly codecs locally in the browser:
+The hosted player at [scmusic.auroris.net](https://scmusic.auroris.net) (built with `npm run build` and published from `main` by Cloudflare Pages) runs the full player and WebAssembly codecs locally in the browser:
 
 - **Per-visit archive access:** Browser file pickers grant single-session access only to the chosen `Data.p4k`, so pick the file on each visit for audio playback. Matching archives reuse the cached IndexedDB index immediately.
 - **Index-only browsing:** Open **Manage versions** and select a saved index to browse its catalog without picking `Data.p4k`.
