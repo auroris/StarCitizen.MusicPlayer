@@ -193,4 +193,23 @@ Each prototype tests an assumption the plan rests on. They are ordered by how mu
 
 5. **How many kept names and entries are made, and what they hold.** On the fixture and on a real archive, count the named entries the directory keeps, how many of their entries an index asks for, and the heap the `Map` takes. That tells how much step 5 saves. Today's guess is a few thousand asked for out of many more kept.
 
-Prototype 1 decides whether the time a redesign can win is there. If the digest and parsing cannot overlap, steps 3 and 4 still keep the principle and cost nothing. The larger gain then has to come from reads, through prototypes 2 and 3.
+### Prototype 1, done: the digest does not overlap in Chromium
+
+`test/perf/digest-overlap.js`, Chromium 158, five rounds interleaved, 330 MB directory, four cores:
+
+| Run | ms |
+| --- | --- |
+| `crypto.subtle.digest` alone | 448–531 |
+| `parse` alone | 162–206 |
+| Digest asked for, then parse, then digest awaited | 595–688 |
+| 300 ms of arithmetic, alone / with the digest asked for first | 300 / 737–830 |
+| The same parse in 8 MB slices, alone / with the digest | 423–474 / 856–974; the digest done at 440–510 |
+| From the picked file to directory read, hashed and parsed: as now | 784–914 |
+| The same with a second worker sent a copy to hash | 871–963 |
+| The same with a second worker reading and hashing its own copy | 650–797 |
+
+In Chromium the digest takes the calling worker's thread for as long as it runs: work that touches no memory at all is delayed by the whole digest. Overlap is had only by hashing in another worker. Sending that worker a copy costs more than it saves (the copy, and the transfer), but a worker that reads the directory itself from the `File` runs alongside: 650–797 ms against 784–914 ms, close to the read plus the longer of hash and parse. That bends the principle, since the directory is read twice, once by each worker. The bytes are needed in both places, and the read is the browser's work in its own process, not the parsing worker's. Firefox could not be run where this was measured (no Firefox, and no network to fetch one); `node test/perf/digest-overlap.js <Data.p4k>` and the address it prints, opened in Firefox, settle it.
+
+So section 3 changes: when the index is known to be needed, the hash is made by a helper worker that reads the directory on its own. The parsing worker reads, parses and starts the index without waiting.
+
+Prototype 1 decided whether the time a redesign can win is there. If the digest and parsing cannot overlap, steps 3 and 4 still keep the principle and cost nothing. The larger gain then has to come from reads, through prototypes 2 and 3.
