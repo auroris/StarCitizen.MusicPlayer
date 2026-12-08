@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { archiveIndex } from "../browser/archive-index.js";
+import { archiveIndex, indexNeeded } from "../browser/archive-index.js";
 import { publishedList, publishedSnapshot } from "../browser/published.js";
 import { identityKey, identityOf, sameArchive } from "../public/index-snapshot.js";
 
@@ -184,4 +184,33 @@ test("the published list and its indexes are fetched from the site and checked",
   await assert.rejects(publishedSnapshot({ ...good, id: identityKey(archive) }, { fetch }), /does not match LIVE \/ 4\.2\.0/);
   await assert.rejects(publishedSnapshot({ ...good, url: "/gone" }, { fetch }), /Could not download LIVE \/ 4\.2\.0/);
   await assert.rejects(publishedList({ fetch: async () => ({ ok: false }) }), /Could not load the published snapshot list/);
+});
+
+test("an index is needed at once only when nothing saved or published has the archive's size", async () => {
+  const sized = (size) => ({ ...archive, size, hash: "c".repeat(64) });
+  const published = (rows) => async () => rows;
+  // Nothing anywhere, or nothing of that size.
+  assert.equal(await indexNeeded(5000, { db: store([]), published: published([]) }), true);
+  assert.equal(await indexNeeded(5000, { db: undefined, published: published([row(sized(1))]) }), true);
+  assert.equal(await indexNeeded(5000, { db: store([[sized(7), {}]]), published: published([row(sized(1)), null, {}]) }), true);
+  // A list that cannot be had counts as empty, as archiveIndex takes it.
+  assert.equal(await indexNeeded(5000, { db: store([]), published: async () => { throw Error("offline"); } }), true);
+  assert.equal(await indexNeeded(5000, { db: store([]), published: async () => "not a list" }), true);
+  // Anything of that size, whatever its hash, layout or build, means "maybe".
+  assert.equal(await indexNeeded(5000, { db: store([[sized(5000), {}]]), published: published([]) }), false);
+  assert.equal(await indexNeeded(5000, { db: store([]), published: published([row({ ...named, layout: 6, hash: "d".repeat(64) })]) }), false);
+  // A store that fails says "maybe" too.
+  assert.equal(await indexNeeded(5000, { db: { versions: async () => { throw Error("blocked"); } }, published: published([]) }), false);
+});
+
+test("an index asked for early is the one answered with, as one built after the hash would be", async () => {
+  const catalog = { build: null, entries };
+  const client = worker();
+  const early = await archiveIndex({
+    archive, client, db: store([]), published: never, download: never, indexing: Promise.resolve(catalog),
+    onStage: (stage) => assert.equal(stage, "index"),
+  });
+  const later = await archiveIndex({ archive, client: worker({ built: catalog }), db: store([]), published: async () => [], download: never });
+  assert.deepEqual(early, later);
+  assert.deepEqual(client.calls, [], "nothing more is asked of the worker");
 });

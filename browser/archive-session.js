@@ -14,6 +14,12 @@ import { profiler, staged } from "../extractor/profile.js";
 //
 //   read(file, offset, length)   those bytes of the file, at once
 //   digest(bytes)                a promise of their SHA-256
+//   hashRange(file, offset, length)  optional: a promise of { hash, times }:
+//                                the SHA-256 of those bytes, read and
+//                                hashed somewhere else (the web worker's
+//                                helper) so that this thread is free
+//                                meanwhile, and how long that took
+//                                ({ read, digest } in ms) for the profile
 //   decrypt(bytes)               an encrypted entry's bytes, decrypted
 //   inflater()                   a promise of (bytes, size) => decompressed
 //   decoder()                    a promise of the audio decoder (vgmstream.js)
@@ -23,7 +29,10 @@ import { profiler, staged } from "../extractor/profile.js";
 //
 //   open     the file → what identifies it, { layout, build, size, hash }.
 //            Only its directory is read and hashed: enough to know which
-//            index is its own.
+//            index is its own. With `hashRange`, the directory is read and
+//            hashed elsewhere and not here, and `index` may be called while
+//            the hash is made: the page does when it knows no index it has
+//            could be this archive's (archive-index.js).
 //   mount    an index's `entries`, made here from this archive before → none
 //   adopt    `entries` made elsewhere from the same archive → whether they
 //            hold here, and are mounted
@@ -36,7 +45,7 @@ import { profiler, staged } from "../extractor/profile.js";
 // The directory is parsed and the decompressor loaded only for `index`: a
 // mounted index holds where every recording is, and the music is stored as
 // it is.
-export function archiveSession({ read, digest, decrypt, inflater, decoder, report = () => {} }) {
+export function archiveSession({ read, digest, hashRange, decrypt, inflater, decoder, report = () => {} }) {
   const profile = profiler();
   const counted = {
     decrypt: profile.count("decrypt", decrypt),
@@ -49,10 +58,13 @@ export function archiveSession({ read, digest, decrypt, inflater, decoder, repor
     // Nothing of an archive opened before outlasts this, whether or not the
     // new one opens: one that does not leaves no archive open.
     file = readAt = bounds = directory = archive = entries = undefined;
-    const reading = profile.count("read", (offset, length) => {
+    const fits = (offset, length) => {
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
           length < 0 || length > MAX_BYTES || offset > value.size - length)
         throw Error("Invalid archive range");
+    };
+    const reading = profile.count("read", (offset, length) => {
+      fits(offset, length);
       const bytes = read(value, offset, length);
       if (bytes.length !== length) throw Error("Incomplete archive read");
       return bytes;
@@ -64,12 +76,27 @@ export function archiveSession({ read, digest, decrypt, inflater, decoder, repor
     try {
       profile.stage("locate");
       const found = locateDirectory(value.size, reading);
-      profile.stage("directory");
-      const bytes = reading(found.start, found.length);
-      profile.stage("hash");
-      const hash = Buffer.from(await digest(bytes)).toString("hex");
-      [file, readAt, bounds, directory] = [value, reading, found, bytes];
-      return { layout: INDEX_LAYOUT, build: null, size: value.size, hash };
+      let hash;
+      if (hashRange) {
+        fits(found.start, found.length);
+        // Open from here: `index` may run while the hash is made.
+        [file, readAt, bounds] = [value, reading, found];
+        profile.stage("hash");
+        const from = performance.now();
+        const answer = await hashRange(value, found.start, found.length);
+        hash = answer.hash;
+        profile.note("hash", { ms: performance.now() - from, bytes: found.length, ...answer.times });
+      } else {
+        profile.stage("directory");
+        const bytes = reading(found.start, found.length);
+        profile.stage("hash");
+        hash = await digest(bytes);
+        [file, readAt, bounds, directory] = [value, reading, found, bytes];
+      }
+      return { layout: INDEX_LAYOUT, build: null, size: value.size, hash: Buffer.from(hash).toString("hex") };
+    } catch (error) {
+      if (file === value) file = readAt = bounds = directory = archive = entries = undefined;
+      throw error;
     } finally {
       profile.stage();
     }
@@ -138,7 +165,9 @@ export function archiveSession({ read, digest, decrypt, inflater, decoder, repor
     if (method === "profile") return profile.report();
     if (!file) throw Error("No archive is open");
     if (method === "index") {
+      const mine = file;
       inflate = await inflater();
+      if (file !== mine) throw Error("No archive is open");
       const { catalog } = buildCatalog(indexable(), { report: staged(profile, report), note: profile.note });
       profile.stage();
       entries = catalog.entries;

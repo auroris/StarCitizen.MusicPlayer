@@ -113,7 +113,7 @@ try {
   const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", text))].slice(0, 8).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const stages = (rows) => (rows ?? []).map(({ stage, ms }) => [stage, Math.round(ms)]);
   await post({ browser: navigator.userAgent.match(/(Firefox|Chrome)\\/[\\d.]+/)?.[0] ?? navigator.userAgent, total: Math.round(total),
-    hash, recordings: Object.keys(media).length, worker: stages(profile?.worker.stages), page: stages(profile?.page.stages), source: profile?.source });
+    hash, recordings: Object.keys(media).length, worker: stages(profile?.worker.stages), helper: profile?.worker.notes?.hash && ["ms", "read", "digest"].map((k) => Math.round(profile.worker.notes.hash[k])), page: stages(profile?.page.stages), source: profile?.source });
 } catch (error) {
   await post({ error: String(error?.message ?? error) });
 }
@@ -134,6 +134,7 @@ function print(result) {
     : [
         "total " + String(result.total).padStart(5) + " ms",
         result.worker.map(([stage, ms]) => stage + " " + ms).join("  ") || "(this build logs no stages)",
+        ...(result.helper ? [`helper: hash ${result.helper[0]} (read ${result.helper[1]}, digest ${result.helper[2]})`] : []),
         "catalog " + result.hash + " (" + result.recordings + " recordings" + (result.source && result.source !== "built" ? ", index " + result.source : "") + ")",
       ].join("   ");
   console.log([values.label, result.browser, said].filter(Boolean).join("   "));

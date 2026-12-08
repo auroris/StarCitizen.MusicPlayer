@@ -1,6 +1,6 @@
 import { browserVersions } from "./versions.js";
 import { archiveClient } from "./archive-client.js";
-import { archiveIndex } from "./archive-index.js";
+import { archiveIndex, indexNeeded } from "./archive-index.js";
 import { publishedList, publishedSnapshot } from "./published.js";
 import { identityKey } from "../public/index-snapshot.js";
 import { versionStore } from "../public/version-store.js";
@@ -81,8 +81,16 @@ async function launch(catalog, identity, available, channel = "Data.p4k") {
   return import("../public/app.js");
 }
 
+// The archive worker, and beside it the helper that hashes the directory
+// (browser/hash-worker.js), the two joined by a channel of their own.
 function connect(report) {
-  return archiveClient(new Worker(new URL("./archive-worker.js", import.meta.url)), report);
+  const worker = new Worker(new URL("./archive-worker.js", import.meta.url)),
+    helper = new Worker(new URL("./hash-worker.js", import.meta.url)),
+    { port1, port2 } = new MessageChannel();
+  helper.postMessage({ port: port2 }, [port2]);
+  worker.postMessage({ helper: port1 }, [port1]);
+  const client = archiveClient(worker, report);
+  return { ...client, close: () => (helper.terminate(), client.close()) };
 }
 
 // The page's stages beside the worker's, as a table and as one line to copy.
@@ -123,10 +131,16 @@ input.onchange = async () => {
     const listed = publishedList({ signal: AbortSignal.timeout(LIST_WAIT) });
     listed.catch(() => {});
     timing.stage("open archive");
-    const archive = await client.call("open", file);
+    const opening = client.call("open", file);
+    // When no index could be this archive's, the worker is asked for one now,
+    // to build while the directory is hashed.
+    const needed = indexNeeded(file.size, { db, published: () => listed });
+    const indexing = needed.then((yes) => (yes ? client.call("index") : undefined));
+    indexing.catch(() => {});
+    const archive = await opening;
     timing.stage("find index");
     const { data, source, save } = await archiveIndex({
-      archive, client, db, cachedId,
+      archive, client, db, cachedId, indexing: (await needed) ? indexing : undefined,
       published: () => listed,
       download: (row) => publishedSnapshot(row, { signal: AbortSignal.timeout(SNAPSHOT_WAIT) }),
       onStage(name, row) {

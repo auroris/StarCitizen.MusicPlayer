@@ -6,7 +6,8 @@ import { fetched, lazy } from "../extractor/lazy.js";
 import { archiveSession } from "./archive-session.js";
 
 // The worker around browser/archive-session.js: the file is read with
-// FileReaderSync, hashed by the browser, and decrypted (browser/aes.js),
+// FileReaderSync, its directory read again and hashed by the browser in a
+// helper beside this worker (hash-worker.js), and decrypted (browser/aes.js),
 // decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
 // runtime the build put in front of this script. The decompressor and the
 // decoder are asked for when an archive is opened and load once; a failed
@@ -44,6 +45,24 @@ const session = archiveSession({
   // thirty bytes as for sixty thousand, so the session asks for few.
   read: (file, offset, length) => Buffer.from(reader.readAsArrayBuffer(file.slice(offset, offset + length))),
   digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
+  // The directory, read and hashed by the helper the page started beside
+  // this worker (hash-worker.js), or here when there is none.
+  hashRange(file, start, length) {
+    if (!helper) {
+      const bytes = reader.readAsArrayBuffer(file.slice(start, start + length));
+      if (bytes.byteLength !== length) return Promise.reject(Error("Incomplete archive read"));
+      return crypto.subtle.digest("SHA-256", bytes).then((hash) => ({ hash }));
+    }
+    const id = ++asked;
+    return new Promise((resolve, reject) => {
+      helper.onmessage = ({ data }) => {
+        if (data.id !== id) return;
+        if (data.error) reject(Error(data.error));
+        else resolve(data);
+      };
+      helper.postMessage({ id, file, start, length });
+    });
+  },
   decrypt(data) {
     decrypt ??= aesCbcDecryptor(key);
     return Buffer.from(decrypt(data).buffer);
@@ -53,7 +72,15 @@ const session = archiveSession({
   report: (progress) => postMessage({ progress }),
 });
 
+// The port to the helper, which the page sends before anything else.
+let helper,
+  asked = 0;
+
 self.onmessage = async ({ data }) => {
+  if (data?.helper) {
+    helper = data.helper;
+    return;
+  }
   try {
     const result = await session.handle(data);
     const sent = result?.wav ?? result;

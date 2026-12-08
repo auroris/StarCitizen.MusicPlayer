@@ -173,7 +173,7 @@ Timing-only differences, such as when `open` answers or how reads are grouped, a
 1. **Profile a real archive first** (continuation.md, "First things to do"). The priorities below assume `hash` and `desktop_media` dominate. The real `decrypt` bytes, read counts and directory size decide whether steps 8 and 9 are worth doing.
 2. **Byte source.** Wrap each host's reads in `{ size, readSync, read }`. No behaviour change.
 3. **Async `buildCatalog` in rounds, with prefetch and fallback.** It runs today's code between awaits. Test: the async and synchronous builds give identical catalogs and identical failures on every fixture and on fuzzed broken archives. Then switch the CLI, desktop worker and web worker to it.
-4. **Start the index on size in the web worker.** `open` takes the candidates' sizes, and when none matches, the index starts while the browser hashes; `index` awaits it. Test with `test/archive-session.test.js` cases for each order of calls, and that a matching size changes nothing.
+4. **Start the index on size in the web worker** (done: the page asks for `index` at once when nothing has the size, and a helper worker hashes). Test with `test/archive-session.test.js` cases for each order of calls, and that a matching size changes nothing.
 5. **Entry views and the merged name reader**, each entry made once and only when asked.
 6. **Streamed directory into the module's memory**, parsed as it lands. The window copy goes. Node reads into the same memory.
 7. **Desktop single pass**: hash and parse together; no second read of the directory.
@@ -211,5 +211,26 @@ Each prototype tests an assumption the plan rests on. They are ordered by how mu
 In Chromium the digest takes the calling worker's thread for as long as it runs: work that touches no memory at all is delayed by the whole digest. Overlap is had only by hashing in another worker. Sending that worker a copy costs more than it saves (the copy, and the transfer), but a worker that reads the directory itself from the `File` runs alongside: 650–797 ms against 784–914 ms, close to the read plus the longer of hash and parse. That bends the principle, since the directory is read twice, once by each worker. The bytes are needed in both places, and the read is the browser's work in its own process, not the parsing worker's. Firefox could not be run where this was measured (no Firefox, and no network to fetch one); `node test/perf/digest-overlap.js <Data.p4k>` and the address it prints, opened in Firefox, settle it.
 
 So section 3 changes: when the index is known to be needed, the hash is made by a helper worker that reads the directory on its own. The parsing worker reads, parses and starts the index without waiting.
+
+### Step 4, done
+
+Built as section 3 says, with the hash always made by the helper:
+
+- `browser/hash-worker.js` reads the directory from the `File` and hashes it.
+- The page starts the helper beside the archive worker and joins the two with a `MessageChannel`. A helper that the archive worker started itself could not start until the archive worker's thread was free, which in four of seven runs added about 650 ms.
+- `open` locates the directory and waits for the helper's hash, reading nothing more on the archive worker. `index` may be called while it waits.
+- The page asks for `index` at once when `indexNeeded()` (`browser/archive-index.js`) finds no saved or published index of the archive's size. Otherwise it waits for the hash and `archiveIndex()` decides, as before.
+
+On a saved or published visit, the directory is read once, by the helper, as it was once before. On a first visit, it is read twice, once by each worker, at the same time.
+
+Chromium 158, `first-visit.js`, six rounds, each round being one build's first visit and then its saved visit, the builds by turns:
+
+| | Before (`7d2d713`) | After |
+| --- | --- | --- |
+| First visit, total | 1,232–1,415 ms | 888–1,066 ms |
+| Saved visit, total | 748–826 ms | 742–807 ms |
+| The helper's hash on a first visit (its read, its digest) | | 772–922 ms (211–248, 480–576) |
+
+The catalog hash was the same in every run. On a first visit the helper's hash is now the critical path: the archive worker finishes its index (parse, which now includes the directory read, 386–465 ms; then the rest) before the hash arrives.
 
 Prototype 1 decided whether the time a redesign can win is there. If the digest and parsing cannot overlap, steps 3 and 4 still keep the principle and cost nothing. The larger gain then has to come from reads, through prototypes 2 and 3.

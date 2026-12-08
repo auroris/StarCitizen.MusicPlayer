@@ -29,7 +29,14 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 //   download(row) a promise of one published index
 //   onStage(stage, row)  hears "published" before a download and "index"
 //                before a build
-export async function archiveIndex({ archive, client, db, cachedId, published, download, onStage = () => {} }) {
+//   indexing     a promise of the catalog the worker was asked to build
+//                before `archive` was known, when indexFor() said no index
+//                could be the archive's own: it is the one answered with
+export async function archiveIndex({ archive, client, db, cachedId, published, download, indexing, onStage = () => {} }) {
+  if (indexing) {
+    onStage("index");
+    return built(archive, await indexing);
+  }
   const own = (id) => {
     const known = identityOf(id);
     return known && sameArchive(known, archive) ? known : null;
@@ -70,7 +77,12 @@ export async function archiveIndex({ archive, client, db, cachedId, published, d
     }
   }
   onStage("index");
-  const catalog = await client.call("index");
+  return built(archive, await client.call("index"), named);
+}
+
+// An index built here, as it is stored. `named` is a published index of the
+// same archive in another layout, which names its build.
+function built(archive, catalog, named) {
   return {
     data: named
       ? {
@@ -82,4 +94,23 @@ export async function archiveIndex({ archive, client, db, cachedId, published, d
     source: "built",
     save: true,
   };
+}
+
+// Whether an index must be built for an archive of `size` bytes: when no
+// index this browser keeps (`db`) and none this site publishes has that size,
+// none can be the archive's own (an index is an archive's own only when size
+// and directory hash agree), and the page asks the worker for one at once,
+// while the directory is still being hashed. Any index of that size, of any
+// layout, saved here or not, and an answer that never comes are each taken
+// as "maybe": the page then waits for the hash and archiveIndex() decides,
+// as it always has. A list that cannot be had counts as empty, as
+// archiveIndex() takes it.
+export async function indexNeeded(size, { db, published }) {
+  try {
+    const saved = db ? (await db.versions()).map((row) => row.id) : [];
+    const rows = await published().then((list) => (Array.isArray(list) ? list : []), () => []);
+    return ![...saved, ...rows.map((row) => row?.id)].some((id) => identityOf(id)?.size === size);
+  } catch {
+    return false;
+  }
 }
