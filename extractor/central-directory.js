@@ -93,9 +93,10 @@ export function parseCentralDirectory(dir, filter = () => true, { numbered } = {
     }
   }
   // The byte test of a name-test.js filter runs in WebAssembly where it can
-  // (directory-scan.js), which walks and checks the records as below.
-  const scan = directoryScan(possible);
-  if (scan) scan(dir, record);
+  // (directory-scan.js), which walks and checks the records as below, and
+  // tells the numbered ones whose entries can be read from the rest.
+  const scan = directoryScan(possible, aside ? numbered : undefined);
+  if (scan) scan(dir, record, (p, number) => aside.add(p, number));
   else
     for (let p = 0; p < dir.length; ) {
       if (p + 46 > dir.length) throw Error("Truncated archive directory");

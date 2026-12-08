@@ -10,6 +10,8 @@
 //                                    bytes [start, end), has such a name: it
 //                                    is then remembered here, and nobody
 //                                    else need do anything about it
+//   numbered.add(p, number)          the same for a record already known to
+//                                    be one, with its number
 //   numbered.entries(named, places)  the whole directory to read, once every
 //                                    record has been seen
 //
@@ -88,13 +90,19 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     if (digits < 1 || digits > 10 || number > MOST || (digits > 1 && dir[i + 1] === 48)) return false;
     if (i >= start && dir[i] !== 47 && dir[i] !== 92) return false;
     if (unsafeFolders(dir, start, i)) return false;
+    add(p, number);
+    return true;
+  }
+
+  // Notes the record at `p` as one take() would take, by its number: for a
+  // reader that has told so itself (directory-scan.js).
+  function add(p, number) {
     if (count === numbers.length) {
       numbers = grown(numbers);
       places = grown(places);
     }
     numbers[count] = number;
     places[count++] = p;
-    return true;
   }
 
   // The records in the order of their numbers, those of one number as the
@@ -249,5 +257,5 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     };
   }
 
-  return { take, entries };
+  return { take, add, entries };
 }

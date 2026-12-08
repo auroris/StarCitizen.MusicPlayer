@@ -140,3 +140,83 @@ test("the directory read through it is the same Map, and fails the same way", ()
   const truncated = Buffer.concat([dir, dir.subarray(0, 60)]);
   assert.throws(() => parseCentralDirectory(truncated, musicPath, RECORDINGS), /Truncated archive directory/);
 });
+
+// A record of bytes chosen to try every turn of numbered-names.js's take()
+// and p4k-entry.js's checkEntryAt: names that are nearly numbered, and extra
+// fields that nearly add up.
+function oddRecord(rand) {
+  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const digits = pick(["0", "7", "00", "01", "10", "123456789", "4294967295", "4294967296", "9999999999", "0123456789",
+    "12345678901", "99999999999", "", "1a2", "42"]);
+  const folder = pick(["", "a/", "/", "\\", "Data/Sounds/wwise/Media/", "c:/", "a:b/", "./", "../", "a/./", "a/../", "a/.b/", "..a/",
+    "a/.../", "a//", ".\\", "a\\..\\", "x.", "music"]);
+  const ending = pick([".wem", ".WEM", ".WeM", ".wem.", ".we", "wem", ".bnk", ""]);
+  const name = Buffer.from(folder + digits + ending);
+  const field = (id, payload, inclusive) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt16LE(id, 0);
+    head.writeUInt16LE(payload.length + (inclusive ? 4 : 0), 2);
+    return Buffer.concat([head, payload]);
+  };
+  const inclusive = rand() < 0.7,
+    fields = [],
+    wide = (n) => {
+      const b = Buffer.alloc(8);
+      b.writeBigUInt64LE(BigInt(n));
+      return b;
+    };
+  const overflow = [rand() < 0.6, rand() < 0.6, rand() < 0.5];
+  const values = Array.from({ length: Math.floor(rand() * 4) }, () => wide(pick([5, 2 ** 40, 2 ** 53 - 1, 2 ** 53, 2 ** 60])));
+  if (rand() < 0.85) fields.push(field(1, Buffer.concat(values).subarray(0, rand() < 0.9 ? undefined : 5), inclusive));
+  if (rand() < 0.8) fields.push(field(0x5002, Buffer.from(rand() < 0.9 ? [rand() < 0.5 ? 1 : 0, 0] : []), inclusive));
+  if (rand() < 0.3) fields.push(field(1, wide(9), inclusive)); // a second ZIP64 field, the last one counting
+  if (rand() < 0.4) fields.push(field(0x1234, Buffer.alloc(Math.floor(rand() * 20)), inclusive));
+  let extra = Buffer.concat(fields);
+  if (rand() < 0.1) extra = Buffer.concat([extra, Buffer.alloc(Math.floor(rand() * 4))]); // fields that do not add up
+  if (rand() < 0.05 && extra.length > 3) extra.writeUInt16LE(0xffff, 2);
+  const record = Buffer.alloc(46);
+  record.writeUInt32LE(0x02014b50);
+  record.writeUInt32LE(overflow[1] ? 0xffffffff : 100, 20);
+  record.writeUInt32LE(overflow[0] ? 0xffffffff : 200, 24);
+  record.writeUInt32LE(overflow[2] ? 0xffffffff : 300, 42);
+  record.writeUInt16LE(name.length, 28);
+  record.writeUInt16LE(extra.length, 30);
+  return Buffer.concat([record, name, extra]);
+}
+
+test("it tells numbered records whose entries can be read exactly as take() and checkEntryAt do", async () => {
+  const { numberedNames } = await import("../extractor/numbered-names.js");
+  const { checkEntryAt } = await import("../extractor/p4k-entry.js");
+  const rand = random(99),
+    records = [];
+  for (let i = 0; i < 60000; i++) records.push(oddRecord(rand));
+  const dir = Buffer.concat(records);
+  // In script: which of the records the byte test keeps are numbered and readable.
+  const expected = [],
+    taker = numberedNames(dir, ".wem", {});
+  for (const p of inScript(dir, musicPath.bytes).kept) {
+    const x = p + 46 + dir.readUInt16LE(p + 28);
+    let number = null;
+    if (taker.take(p, p + 46, x))
+      try {
+        checkEntryAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
+        number = Number(dir.toString("latin1", p + 46, x).match(/(\d+)\.wem$/i)[1]);
+      } catch {}
+    expected.push([p, number]);
+  }
+  const told = [];
+  directoryScan(musicPath.bytes, ".wem")(dir, (p) => told.push([p, null]), (p, number) => told.push([p, number]));
+  const numbered = expected.filter(([, n]) => n !== null).length;
+  assert.ok(numbered > 300 && numbered < expected.length - 300, `a mix: ${numbered} of ${expected.length}`);
+  assert.deepEqual(told, expected);
+  // And the directory read so is the one read in script, failing the same way.
+  const plain = Object.assign((name) => musicPath(name), { bytes: (d, s, e) => musicPath.bytes(d, s, e) });
+  const outcome = (filter) => {
+    try {
+      return [...parseCentralDirectory(dir, filter, RECORDINGS).entries()];
+    } catch (error) {
+      return error.message;
+    }
+  };
+  assert.deepEqual(outcome(musicPath), outcome(plain));
+});
