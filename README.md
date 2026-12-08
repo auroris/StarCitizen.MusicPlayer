@@ -41,7 +41,7 @@ Open **Manage versions** to load a published snapshot or use it as a comparison 
 
 ## Run from source
 
-Requires Node.js 22.15+. `npm ci` installs dependencies and downloads the pinned `vgmstream` WebAssembly decoder.
+Requires Node.js 24+. `npm ci` installs dependencies and downloads the pinned `vgmstream` WebAssembly decoder.
 
 ```sh
 npm ci

@@ -59,7 +59,7 @@ Use the CLI extractor to write a standalone catalog (decoded audio and player me
 
 ### Prerequisites
 
-Requires Node.js 22.15+:
+Requires Node.js 24+:
 
 ```sh
 npm ci

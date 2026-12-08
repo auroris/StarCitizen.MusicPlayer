@@ -4,7 +4,7 @@ Development setup, tests, smoke harness, architecture map, security boundaries, 
 
 ## Local development
 
-Requires Node.js 22.15+:
+Requires Node.js 24+ (`.nvmrc` pins the major version). Node 22 is not supported: its zstd decoder truncates multi-frame `Data.p4k` entries, so `extractor/archive.js` refuses to load on it. The desktop app is unaffected by your local Node version because Electron 45.6.1 bundles its own Node 24.23.0.
 
 ```sh
 npm ci

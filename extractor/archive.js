@@ -10,6 +10,12 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 
+// Node 22's zstd decoder stops after the first frame, which truncates
+// multi-frame Data.p4k entries without an error.
+if (Number(process.versions.node.split(".")[0]) < 24) {
+  throw Error(`Node.js 24 or newer is required (running ${process.versions.node})`);
+}
+
 function readAt(fd, offset, length) {
   const bytes = Buffer.allocUnsafe(length);
   let pos = 0;
