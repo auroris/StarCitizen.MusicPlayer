@@ -101,6 +101,8 @@ export function adopt(s, data, bounded = false) {
     moved: true,
   });
   s.record.live = true;
+  // A slider drag after this is not one of the log's.
+  s.gestures = data.commands.reduce((n, c) => Math.max(n, c.gesture ?? 0), s.gestures);
   s.base = s.clock();
   s.host.setBase(s.base);
 }

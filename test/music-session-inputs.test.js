@@ -158,17 +158,76 @@ test("changes held back together are made together, and give way to a seek or a 
   c.setCondition("G", "R");
   assert.deepEqual([condition(c, "G").value, c.effective().groups.H], ["R", "X"]);
   assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["A", undefined]);
-  c.setInputTiming("now");
-  c.setCondition("G", "A");
-  assert.equal(c.sync.groups.H, "X", "changing an input at once makes what was waiting with it");
+  c.setCondition("G", "C"); // the rule to C waits for the exit cue itself
+  assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["C", "X"], "changing an input at once makes what was waiting with it");
   assert.equal(current(c).landings.some((l) => l.kind === "held"), false);
-  c.setInputTiming("last");
   c.setCondition("G", "R");
   c.seek(0, 2);
-  assert.equal(condition(c, "G").value, "A", "a seek drops it");
+  assert.equal(condition(c, "G").value, "C", "a seek drops it");
   c.setCondition("G", "R");
   c.choose(0, "continue");
-  assert.equal(condition(c, "G").value, "A", "and so does a pick");
+  assert.equal(condition(c, "G").value, "C", "and so does a pick");
+});
+
+test("changing the timing times the changes held back again", async () => {
+  const { c, run } = await setup(immediate);
+  const held = () => current(c).landings.filter((l) => l.kind === "held");
+  c.setInputTiming("last");
+  run(1.6);
+  c.setCondition("H", "X");
+  c.setCondition("G", "R");
+  assert.deepEqual(held(), [{ kind: "held", at: 9 }], "for the last decision point");
+  c.setInputTiming("bar");
+  assert.deepEqual(held(), [{ kind: "held", at: 3 }], "now for the next bar");
+  assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["A", undefined], "still not made");
+  assert.deepEqual([condition(c, "G").waiting, c.queued.ids], [true, ["H", "G"]]);
+  c.setInputTiming("beat");
+  assert.deepEqual(held(), [{ kind: "held", at: 2 }], "and for the next beat");
+  c.setInputTiming("last");
+  assert.deepEqual(held(), [{ kind: "held", at: 9 }], "and back");
+  c.setInputTiming("bar");
+  run(4);
+  assert.deepEqual([c.sync.groups.G, c.sync.groups.H], ["R", "X"], "made together");
+  assert.equal(commandsBy(c, "input").length, 1);
+  near(c.entries[1].enteredAt / 48000, 3.05, "the new piece enters on the bar line");
+});
+
+test("changing the timing to at once makes the changes held back, as one undo step with their edit", async () => {
+  const { c, run } = await setup(immediate);
+  c.setInputTiming("last");
+  run(1.5);
+  c.setCondition("G", "R");
+  const steps = c.undos.length;
+  c.setInputTiming("last");
+  assert.ok(c.queued, "the same timing again changes nothing");
+  c.setInputTiming("now");
+  assert.equal(c.queued, null);
+  assert.equal(c.sync.groups.G, "R");
+  assert.equal(condition(c, "G").waiting, false);
+  assert.equal(commandsBy(c, "input")[0].at, S(1.5), "at the playhead");
+  assert.equal(c.undos.length, steps, "no undo step of its own");
+  run(2.5);
+  assert.match(ids(c).join(), /^a1,r\d$/, "the music has moved on");
+  c.undo();
+  assert.deepEqual([c.sync.groups.G, c.queued, commandsBy(c, "input").length], ["A", null, 0], "one undo takes the edit back");
+});
+
+test("changing the timing with nothing held back, or while paused, leaves the log as it is", async () => {
+  const { c, run } = await setup(immediate);
+  run(1.5);
+  const log = () => JSON.stringify([c.timeline.commands, c.marks, c.undos.length]);
+  const before = log();
+  for (const when of ["bar", "last", "beat", "now", "nonsense"]) c.setInputTiming(when);
+  assert.equal(log(), before);
+  assert.equal(c.snapshot().inputTiming, "now", "a timing that is not one is ignored");
+  // Paused, a change is held back all the same, and timed again there.
+  await c.pause();
+  c.setInputTiming("last");
+  c.setCondition("G", "R");
+  c.setInputTiming("bar");
+  assert.equal(c.phase, "paused");
+  assert.deepEqual(current(c).landings.filter((l) => l.kind === "held"), [{ kind: "held", at: 3 }]);
+  assert.equal(c.sync.groups.G, "A");
 });
 
 test("before the music starts and when stopped, inputs change at once whatever the timing", async () => {

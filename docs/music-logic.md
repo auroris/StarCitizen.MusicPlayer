@@ -24,7 +24,7 @@ In **Game Inputs**, set **Master** `PU`, **System Or Shared** `Star Systems`, **
   - **Next beat** / **Next bar:** Defers the edit so the resulting transition lands on the next beat or bar line.
   - **Last decision point:** Defers the edit until the active piece's final decision point.
 
-  Deferred edits display in amber with a dashed outline and a marker on the seek bar; additional edits while waiting batch together. Edits whose transition already waits at least that long apply immediately, mix-only edits apply on the target point, and seeking or picking an option clears pending edits.
+  Deferred edits display in amber with a dashed outline and a marker on the seek bar; additional edits while waiting batch together. Switching **Changes apply** while edits wait re-times them to the new setting (**At once** applies them immediately). Edits whose transition already waits at least that long apply immediately, mix-only edits apply on the target point, and seeking or picking an option clears pending edits.
 - **Start event:** Shown when the catalog defines multiple global music start events.
 - **Relevant vs. unused inputs:** Lists switches, states, and RTPC parameters referenced by the active branch and silent controllers. Click **Show unused (N)** to inspect or pre-set inactive inputs.
 - **Silence indicator:** Reports in the **Game Inputs** header when current (or pending) values silence the piece (`The game silences this piece at these values.`) or specific layers (`2 of 5 layers silent at these values`).
@@ -44,8 +44,15 @@ Played segments stack newest-first at the top of the log.
 - **Seek bar and cues:** Scrubs within the segment. The blue marker is the **entry cue** (preceded by pre-entry lead-in); the yellow marker is the **exit cue** (followed by post-exit outro).
 - **Decision points:** Small yellow ticks mark valid transition exits (bars, beats, grid lines, or custom cues). Immediate or overly dense exit windows render as a shaded band.
 - **Change markers:** Thin blue marks where an input change or pick occurred; bright marks the scheduled transition point; white marks where a deferred change will be heard; an outlined marker previews a hovered **Where next** option.
-- **Predicted next track:** Banner above the active entry showing the resolved next destination, updated live even while paused or with deferred changes pending.
-- **History:** Timestamped log of user edits, picks, timer-driven state changes, and scheduled transitions with sync points (`Next Bar at 0:05.2`, `Exit Marker`, etc.).
+- **Predicted next track:** Dashed banner above the log, on the same row as the filter, showing the resolved next destination, updated live even while paused or with deferred changes pending.
+- **History:** Timestamped lines of what happened while the entry played, rebuilt from the log whenever it is replayed (seeking, undo, **Load Log**, a removal), so the same log always shows the same lines:
+  - **Yours** (blue): your edits (`You set · Combat Intensity Ambient → Combat 2`), your picks (`Chosen: …`, including `Chosen: Continue` and `Chosen: Finish`), and an edit still held back by **Changes apply**, as an amber `Waiting · Combat Intensity → Combat 2` line where it will be heard.
+  - **Game state**: what the game's logic or an in-music event set, named after it (`Game · …`, `<event> · …`), and `Kept start setting · …`. A parameter that moves over time says so (`… 0 → 100 over 2 s`).
+  - **Music system** (yellow, a little smaller and dimmer): transitions with their sync point (`Transition to … · Next Bar at 0:05.2`), noting `(bridge segment missing)`, `(jump target missing, from the top)` or `(entered at its entry cue)` where the engine could not do what the rule asks; bridge segments (`Bridge · …`); in-music events (`Music event · …`, unless what the event set is already a Game line naming it); stingers (`Stinger · … at 0:12.0`, where it sounds); switch-track swaps (`Layer swap · L2 → Combat 2 at …`, where it lands, marked `(cancelled)` when taken back first); fade-outs and stops.
+  - **Logic timers** (green, smaller and dimmer): pieces and timers on the game's silent logic lanes (`Logic timer · …`, `Logic event · …`; a loop is counted on its first line, `×3`) and `No music for this situation`.
+
+  Pointing at a line (or focusing it with `Tab`) shows a dashed ghost playhead where it happened, with its time, on the entry's seek bar and on the top transport seek bar; a transition line also outlines where it lands. Click a line or press `Enter` on it to seek there; like any seek, this keeps the rest of the log. Your own edits and picks carry a **×** that removes them from the log (see [Seek, replay, and branch](#seek-replay-and-branch)); the **×** on a `Waiting` line cancels that edit.
+- **Filter:** The options at the right above the log (**Yours**, **Game state**, **Music system**, **Logic timers**) show or hide those families of lines; **Logic timers** starts hidden. The choice is remembered and changes only what is shown.
 
 ### Choose what happens next
 
@@ -73,7 +80,8 @@ The top transport seek bar spans the full session (`#2 of 2`, total duration); e
 Seeking into an earlier entry replays the recorded timeline deterministically — updating **Game Inputs** at the playhead (even while paused), firing logged edits on schedule, and preserving all random draws (takes, playlist order, random cues). Seeking forward reconstructs mid-overlap state, including active stingers and overlapping outros.
 
 - **Branching:** Picking an option on an earlier entry seeks to that entry's start and applies the pick; editing a **Game Input** while positioned inside an earlier entry applies at the playhead. Both truncate downstream log entries and continue live from the new state.
-- **Undo / Redo:** `Ctrl+Z` undoes the last log mutation (pick, input change with slider drags coalesced, deferred edit, **Reset**, or **Load Log**) and restores playhead and transport state; `Ctrl+Y` / `Ctrl+Shift+Z` redoes. Keeps up to 100 entries per session.
+- **Removing an edit or a pick:** The **×** on one of your history lines (or `Delete` on the focused line) takes that edit or pick out of the log and moves the playhead to where it was; playing, the music plays on from there. An edit goes from every command behind it (a whole slider drag) and only for that input: other inputs changed with it stay. Removing **Finish** lets the music go on past the exit cue. Removing the **Continue** that gave up a **Finish** brings that **Finish** back: the log ends at the piece's exit cue, and whatever was logged after it goes. (The **Continue** logged when an edit takes the place of a **Finish** belongs to that edit: it has no line of its own and goes with the edit.) Everything else in the log keeps its recorded time. A later pick whose entry is no longer the same piece, or no longer offers that destination, cuts the log there: it and everything logged after it go. The **×** is amber from the start on an edit or pick the music probably depends on: one whose move is still planned, one a piece the music entered was chosen by (also through the game's logic, such as a logic timer your edit started that then set a state the music follows), a **Finish** that stands, and the **Continue** that gave one up; an edit or pick whose planned move you replaced or took back before it was made is no longer marked. That is a quick hint, worked out as the log is written; pointing at the **×** checks exactly, and its answer then decides. Pointing at the **×** first replays the log without the event; when that changes the music (other pieces, the same pieces at other times, a different next track where the log ends, or a later pick that no longer fits; a change to the mix alone does not count) the **×** turns amber, and a click only arms it: the line says what would change (`The music stays on … instead of moving to … at 0:05.2`, `The music goes on to … instead of ending with …`, and how many later picks no longer apply), and a second click removes. `Escape`, moving away, or a few seconds without a click give it up.
+- **Undo / Redo:** `Ctrl+Z` undoes the last log mutation (pick, input change with slider drags coalesced, deferred edit or its cancellation, a removed edit or pick, **Reset**, or **Load Log**) and restores playhead and transport state; `Ctrl+Y` / `Ctrl+Shift+Z` redoes. Keeps up to 100 entries per session.
 - **Switching to Library:** Pauses Music Logic while preserving the log, timer states, and pending transitions until you return and press **Play**.
 
 ## Save, load, and download logs
@@ -82,7 +90,7 @@ Seeking into an earlier entry replays the recorded timeline deterministically �
 | --- | --- |
 | **↶ Undo** / **↷ Redo** | Steps backward or forward through up to 100 log mutations. |
 | **Reset** | Clears the log and returns to **Game Inputs** setup (undoable). |
-| **Save Log** | Exports `Music Logic log.json` (game version, engine timing-rules revision, seed, start event, initial inputs, timed edits, and picks). |
+| **Save Log** | Exports `Music Logic log.json` (game version, engine timing-rules revision, seed, start event, initial inputs, timed edits, and picks), with a list (`required`) of the edits and picks the music probably depends on, for whoever reads the file. **Load Log** works them out again and ignores that list; a log without it loads as before. |
 | **Load Log** | Imports a `.json` log, paused at entry 1. A log is replayed with the music of the game version that is open; one recorded with another version, or by other engine timing rules (an earlier or later player whose emulation timed music differently, or a log saved before the rules were recorded), still loads and may play differently; the status line then reads `Loaded <file>; for other game version <version>`, `…; for other engine rules`, or `…; for other game version <version> and engine rules`. Edits and picks keep their recorded times; a piece handed over from Library is found again where it now comes up, and a log ending in **Finish** ends at that piece's exit cue as it falls now. |
 | **↓ Export mix** | Renders the full log (starting from the chosen piece if launched from Library) as a 48 kHz stereo mix in WAV, MP3 (128/192/320 kbps), Ogg Vorbis (q4/q7), or Ogg Opus (96/160 kbps). |
 
@@ -97,6 +105,8 @@ Audio decodes in five-second pieces, in the order it is needed: the next twenty 
 | `Space` | Begin, play, or pause |
 | `1`–`9` | Pick the corresponding option on the active piece (in **Where next** order) |
 | `W` | Toggle **Where next** for the active piece |
+| `Enter` | On a focused history line: seek there |
+| `Delete` | On a focused history line of yours: remove that edit or pick (a second press confirms one that changes the music) |
 | `Ctrl+Z` | Undo last log mutation |
 | `Ctrl+Y`, `Ctrl+Shift+Z` | Redo |
 

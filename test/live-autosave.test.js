@@ -56,6 +56,21 @@ test("nothing is written while nothing has changed, and a reset clears what was 
   assert.equal(createAutosave(storage, "LIVE/1").restore(fresh()), false);
 });
 
+test("what the music depends on changing is no change to the log: nothing is written for it", async () => {
+  const storage = new Storage(),
+    save = createAutosave(storage, "LIVE/1");
+  const { c, run } = await setup();
+  run(1.5);
+  c.choose(0, "G=B");
+  await c.pause();
+  save.save(c);
+  const writes = storage.writes,
+    required = c.record.required.bind(c.record);
+  c.record.required = (marks) => required(marks).map((x) => ({ ...x, as: x.as === "open" ? "locked" : "open" }));
+  save.save(c);
+  assert.equal(storage.writes, writes);
+});
+
 test("each catalog keeps its own session, and one that no longer fits is dropped", async () => {
   const storage = new Storage();
   const { c, run } = await setup();

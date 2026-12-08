@@ -40,7 +40,7 @@ import { gameSyncView } from "./game-sync-view.js";
 import { initialSync, startEvents } from "./music-advisor.js";
 import { MusicHost } from "./music-host.js";
 import { MusicSession } from "./music-session.js";
-import { createLiveView } from "./live-view.js";
+import { createLiveView, removalStatus } from "./live-view.js";
 import { createCueLookup, createLiveController } from "./live-controller.js";
 import { segmented } from "./ui/choices.js";
 import { $, el, status, typingTarget } from "./ui.js";
@@ -722,6 +722,13 @@ function setupLive(catalog, gameVersion, viewSwitch) {
       onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
       onUndo: act(() => c.undo()),
       onRedo: act(() => c.redo()),
+      // Trying a removal changes nothing: nothing to redraw or save.
+      onTrial: (line) => c.removal(line),
+      onRemove: act((line) => {
+        const done = c.remove(line);
+        if (done) status(removalStatus(done));
+      }),
+      onCancelHeld: act((id) => c.cancelHeld(id)),
       onInputTiming: act((when) => c.setInputTiming(when)),
       onStartEvent: act((id) => c.setStartEvent(id)),
     });

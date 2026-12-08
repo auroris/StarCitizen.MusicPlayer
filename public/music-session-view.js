@@ -5,8 +5,8 @@
 // predictions are cached in s.memo.
 import { RATE, toSeconds as sec } from "./music-engine.js";
 import { SEGMENT, createPlaylist, resolve } from "./music-logic.js";
-import { conditions, groupName, silenceAt, silenceNote } from "./music-advisor.js";
-import { parameterValue, syncAt, syncControls } from "./wwise.js";
+import { conditions, groupName, silenceAt, silenceNote, valueName } from "./music-advisor.js";
+import { groupValue, parameterValue, syncAt, syncControls } from "./wwise.js";
 import { spaced } from "./library.js";
 import { FINISH } from "./music-session-record.js";
 import { fadeStart } from "./music-session-voices.js";
@@ -18,7 +18,7 @@ const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 function playbackHistory(e, rec, t, fade) {
   const actions = [];
   const add = (time, text) => {
-    if (time != null && time <= t) actions.push({ at: clamp(sec(time - e.origin), 0, e.duration), text });
+    if (time != null && time <= t) actions.push({ at: clamp(sec(time - e.origin), 0, e.duration), text, kind: "playback" });
   };
   const last = rec?.points.at(-1);
   if (fade != null && fade < rec.stopAt) {
@@ -30,11 +30,39 @@ function playbackHistory(e, rec, t, fade) {
   return actions.length ? [...e.history, ...actions].sort((a, b) => a.at - b.at) : e.history;
 }
 
+// Game Input changes held back, as lines on the entry playing where they will
+// be heard: { at, text, kind: "waiting", input }, one per input.
+function waitingHistory(s, e) {
+  const h = s.queued;
+  if (!h || s.trial) return [];
+  const at = clamp(sec(h.heard - e.origin), 0, e.duration),
+    after = s.effective(),
+    settings = s.settings;
+  const shown = (id) =>
+    Object.hasOwn(h.diff.groups ?? {}, id)
+      ? valueName(groupValue(id, after, settings), id, settings)
+      : String(Number(parameterValue(id, after, settings).toFixed(2)));
+  return h.ids.map((id) => ({ at, text: "Waiting · " + groupName(id, settings) + " → " + shown(id), kind: "waiting", input: id }));
+}
+
+// Changes whenever the log does (not as it only grows while playing): a new
+// timeline, a command or a pick more or less.
+const serials = new WeakMap();
+let serial = 0;
+export function logKey(s) {
+  const tl = s.timeline;
+  if (!tl) return "";
+  if (!serials.has(tl)) serials.set(tl, ++serial);
+  return serials.get(tl) + ":" + tl.length + ":" + s.marks.length;
+}
+
 export function snapshot(s) {
   const at = s.at(),
     t = s.timeline ? s.displayTime() : 0,
     playing = s.phase === "playing",
-    done = s.finished;
+    done = s.finished,
+    list = spans(s),
+    from = list[0]?.start ?? 0;
   const entries = s.entries.map((e, i) => {
     const state = i < at.index ? "past" : i === at.index ? "current" : "ahead";
     const rec = s.record.voice(e.voice),
@@ -47,17 +75,21 @@ export function snapshot(s) {
     const natural = e.playedOut || s.finishing?.index === i || done?.index === i;
     let fade = !natural && rec ? fadeStart(rec.points) : null;
     if (fade != null && fade === rec.start && rec.fadeOutAt != null) fade = Math.min(fade, rec.fadeOutAt);
+    const history = natural ? e.history : playbackHistory(e, rec, t, fade),
+      waits = state === "current" ? waitingHistory(s, e) : [];
     return {
       id: e.id,
       name: e.name,
       path: e.path,
       duration: e.duration,
+      // Where its piece's origin falls on the whole log's bar, in seconds.
+      offset: list[i].zero - from,
       entry: e.entry,
       exit: e.exit,
       position: clamp(position, 0, e.duration),
       state,
       fading: fade != null && t >= fade && t < rec.stopAt,
-      history: natural ? e.history : playbackHistory(e, rec, t, fade),
+      history: waits.length ? [...history, ...waits].sort((a, b) => a.at - b.at) : history,
       layers: state === "current" && playing ? (s.layersOf(e.voice) ?? { total: 0, audible: 0 }) : (e.layers ?? { total: 0, audible: 0 }),
       options: e.options.map((o) => ({ ...o })),
       selected,
@@ -90,12 +122,13 @@ export function snapshot(s) {
     audition: s.trial ? { index: s.trial.index, id: s.trial.id } : null,
     canUndo: s.undos.length > 0,
     canRedo: s.redos.length > 0,
+    logKey: logKey(s),
     conditions: activeConditions.filter((c) => !s.settings.switchGroups?.[c.id]?.points?.length).map((c) => ({ ...c, waiting: waiting.has(c.id) })),
     parameters: parameterList(s, activeConditions, sync).map((p) => ({ ...p, actual: parameterValue(p.id, actual, s.settings), waiting: waiting.has(p.id) })),
     entries,
     nextTrackName: nextTrackName(s, current),
     current: current ? { index: at.index, name: current.name, position: at.seconds, duration: current.duration } : null,
-    timeline: overview(s),
+    timeline: overview(s, list),
     canDownload: s.entries.length > 0 && !s.busy,
     busy: s.busy,
   };
@@ -118,8 +151,7 @@ export function spans(s) {
 }
 
 // The seek bar over the whole log: { position, duration, marks } in seconds.
-function overview(s) {
-  const list = spans(s);
+function overview(s, list = spans(s)) {
   if (!list.length) return { position: 0, duration: 0, marks: [] };
   const from = list[0].start,
     at = s.at(),

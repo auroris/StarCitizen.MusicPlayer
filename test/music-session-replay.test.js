@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.js";
 import { EXIT, action, meter, rule, setState } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
-import { audioOf, game, ids, lane, logged, near, setup, voicesOf } from "./helpers/music-session-setup.js";
+import { audioOf, finishWorld, game, ids, lane, logged, near, setup, voicesOf } from "./helpers/music-session-setup.js";
 
 // ── Inputs and history ───────────────────────────────────────────────────
 
@@ -24,10 +24,45 @@ test("active controller switches expose their parameter, and a drag records one 
   assert.ok(history.some((line) => line.text.includes("0 → 10")));
   assert.ok(history.some((line) => line.text.includes("Battle")));
   assert.ok(history.some((line) => line.when > line.at));
+  // The drag's line names both its logged commands, by their place in the log.
+  const mine = history.find((line) => line.kind === "input");
+  assert.equal(mine.input, "intensity");
+  assert.deepEqual(mine.commands.map((i) => c.timeline.commands[i].parameters.intensity), [8, 10]);
+  assert.ok(mine.commands.every((i) => c.timeline.commands[i].gesture === mine.gesture));
+  assert.ok(history.some((line) => line.kind === "transition" && line.when > line.at));
   c.inject({ type: "stopLane", root: "CTRL" });
   assert.ok(!c.snapshot().parameters.some((p) => p.id === "intensity"));
   c.loadLog(c.saveLog());
-  assert.deepEqual(c.entries[0].history, history, "history is derived again on load");
+  assert.deepEqual(c.entries[0].history, history, "history, with what made each line, is derived again on load");
+});
+
+test("the music system's and the logic lanes' lines come from the log: played, re-simulated, loaded, sought or undone alike", async () => {
+  const cue = (eventID, ms) => ({ trackID: "0", sourceID: "0", eventID, fPlayAt: String(ms), fBeginTrimOffset: "0" });
+  const { c, run } = await setup((w) => {
+    w.nodes.EV = { type: "CAkEvent", actions: [] };
+    w.segments.get("f1").tracks[0].clips.push(cue("EV", 1500));
+    w.nodes.PF.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0" } };
+  }, finishWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(2);
+  c.choose(0, "continue");
+  run(2.5);
+  c.inject({ type: "postTrigger", trigger: "accent" });
+  run(9);
+  const said = () => JSON.stringify(c.entries.map((e) => e.history));
+  const kinds = new Set(c.entries.flatMap((e) => e.history.map((l) => l.kind)));
+  for (const kind of ["pick", "event", "stinger", "logic"]) assert.ok(kinds.has(kind), kind);
+  assert.deepEqual(c.entries[0].history.filter((l) => l.kind === "pick").map((l) => l.text), ["Chosen: Finish", "Chosen: Continue"]);
+  const played = said();
+  assert.equal(JSON.stringify(c.derive(c.timeline.commands, c.marks, c.head).record.entries.map((e) => e.history)), played, "re-simulated");
+  c.seek(0, 1);
+  assert.equal(said(), played, "sought");
+  c.loadLog(c.saveLog());
+  assert.equal(said(), played, "loaded");
+  c.undo();
+  c.redo();
+  assert.equal(said(), played, "undone and redone");
 });
 
 test("transition history times the boundary and records cancellation", async () => {

@@ -10,9 +10,10 @@
 //   time, seed, commands (copies), engine (the engine at `time`; read only)
 //   next()            time of the next thing to process: a logged command or
 //                     an internal event, or null
-//   step()            processes it: { at, command, notes } for a command (a
-//                     logged command at t comes before events at t), else
-//                     { at, notes } for the batch of events at `at`
+//   step()            processes it: { at, command, index, notes } for a
+//                     command (`index` its place in the log; a logged command
+//                     at t comes before events at t), else { at, notes } for
+//                     the batch of events at `at`
 //   advance(to)       processes every logged command at or before `to` and
 //                     every event before it, sets time = to; returns notes
 //   seek(t)           the state at t: logged commands at or before t applied,
@@ -65,7 +66,7 @@ export class MusicTimeline {
     if (c && (t == null || c.at <= t)) {
       this.applied++;
       this.engine.command(c);
-      out = { at: c.at, command: c, notes: this.engine.take() };
+      out = { at: c.at, command: c, index: this.applied - 1, notes: this.engine.take() };
     } else if (t != null) out = { at: t, notes: this.engine.advance(t + 1) };
     else return null;
     this.keep();

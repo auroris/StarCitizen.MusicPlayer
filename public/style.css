@@ -2131,6 +2131,9 @@ body:not(:has(#mode-live:checked)) > #live,
 
 .live-top .seek-slider:disabled {
   cursor: default;
+}
+
+.live-top .live-seek-wrap:has(> .seek-slider:disabled) {
   opacity: 0.4;
 }
 
@@ -2178,11 +2181,19 @@ body:not(:has(#mode-live:checked)) > #live,
   opacity: 0.5;
 }
 
+/* The predicted next track, on the row above the log with the filter */
 .live-preview {
-  border-style: dashed;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
   color: var(--muted);
   font-size: 14px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .live-entry-head {
@@ -2502,9 +2513,275 @@ body:not(:has(#mode-live:checked)) > #live,
 
 .live-history {
   margin: 6px 0 0;
-  padding-inline-start: 1.5em;
+  padding: 0;
+  list-style: none;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* One history line: a slot for its mark, its time, what happened. Pointing
+   at it shows it on the seek bars; clicking seeks there. */
+.live-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.live-line:hover,
+.live-line:focus-visible {
+  background: var(--cyan-dim);
+  color: var(--text);
+}
+
+.live-line:focus-visible {
+  outline: 1px solid var(--cyan);
+}
+
+.live-line-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2em;
+  align-self: center;
+}
+
+.live-line-mark::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.live-line.kind-input .live-line-mark,
+.live-line.kind-pick .live-line-mark {
+  color: var(--cyan);
+}
+
+/* Each family of lines keeps its dot: the listener's cyan (with the ×), the
+   game's muted, the music system's amber, the game's logic lanes green. The
+   system's lines are a little smaller and dimmer than the listener's and the
+   game's, so those stay easy to pick out. */
+.live-line.kind-transition,
+.live-line.kind-playback,
+.live-line.kind-event,
+.live-line.kind-stinger,
+.live-line.kind-swap,
+.live-line.kind-bridge,
+.live-line.kind-logic {
+  opacity: 0.8;
+}
+
+/* Only what they say is smaller: the mark and the time keep the size of the
+   other lines', so every line's time starts in the same column. */
+.live-line:is(.kind-transition, .kind-playback, .kind-event, .kind-stinger, .kind-swap, .kind-bridge, .kind-logic) .live-line-text {
+  font-size: 11.5px;
+}
+
+.live-line.kind-transition:hover,
+.live-line.kind-playback:hover,
+.live-line.kind-event:hover,
+.live-line.kind-stinger:hover,
+.live-line.kind-swap:hover,
+.live-line.kind-bridge:hover,
+.live-line.kind-logic:hover,
+.live-line.kind-transition:focus-visible,
+.live-line.kind-playback:focus-visible,
+.live-line.kind-event:focus-visible,
+.live-line.kind-stinger:focus-visible,
+.live-line.kind-swap:focus-visible,
+.live-line.kind-bridge:focus-visible,
+.live-line.kind-logic:focus-visible {
+  opacity: 1;
+}
+
+.live-line.kind-transition .live-line-mark,
+.live-line.kind-playback .live-line-mark,
+.live-line.kind-event .live-line-mark,
+.live-line.kind-stinger .live-line-mark,
+.live-line.kind-swap .live-line-mark,
+.live-line.kind-bridge .live-line-mark {
+  color: var(--amber);
+}
+
+.live-line.kind-logic .live-line-mark {
+  color: var(--green);
+}
+
+/* Above the log: the predicted next track, and at the right the filter for
+   which families of history lines show */
+.live-log-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Independent toggles, so each option is as wide as its label, not all as
+   wide as the widest (the segmented control's way, for a choice of one). */
+.live-filter {
+  flex: none;
+  margin-left: auto;
+  grid-auto-columns: auto;
+}
+
+/* Each option carries its family's dot, as the history lines do: dim while
+   the family is hidden. The options are the shared segmented control's, told
+   apart by their values. */
+.live-filter .seg-btn > span::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+  vertical-align: middle;
+  opacity: 0.35;
+}
+
+.live-filter .seg-btn:has(:checked) > span::before {
+  opacity: 1;
+}
+
+.live-filter .seg-btn:has([value="yours"]) > span::before {
+  background: var(--cyan);
+}
+
+.live-filter .seg-btn:has([value="system"]) > span::before {
+  background: var(--amber);
+}
+
+.live-filter .seg-btn:has([value="logic"]) > span::before {
+  background: var(--green);
+}
+
+.live-line-time {
+  flex: none;
+}
+
+/* The listener's own lines: a × takes the event out of the log. Muted until
+   the line is pointed at; amber where removing it changes the music; armed,
+   it asks again, with what changes said under the line. */
+.live-line {
+  flex-wrap: wrap;
+}
+
+.live-line-mark.has-x {
+  width: auto;
+  min-width: 1.2em;
+}
+
+.live-line-mark.has-x::before {
+  display: none;
+}
+
+.live-line-x {
+  position: relative;
+  min-width: 1.2em;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1.2;
+  opacity: 0.45;
+  cursor: pointer;
+}
+
+.live-line:hover .live-line-x,
+.live-line:focus-within .live-line-x {
+  opacity: 1;
+}
+
+.live-line-x:hover,
+.live-line-x:focus-visible {
+  color: var(--red);
+  background: var(--red-dim);
+  opacity: 1;
+}
+
+.live-line-x:focus-visible {
+  outline: 1px solid var(--red);
+}
+
+.live-line-x.warn {
+  color: var(--amber);
+}
+
+.live-line-x.warn::after {
+  content: "!";
+  position: absolute;
+  top: -0.35em;
+  right: -0.3em;
+  font-size: 0.75em;
+  font-weight: 700;
+}
+
+.live-line-x.warn:hover,
+.live-line-x.warn:focus-visible,
+.live-line-x.armed {
+  color: var(--bg);
+  background: var(--amber);
+  opacity: 1;
+}
+
+.live-line-x.armed {
+  white-space: nowrap;
+}
+
+.live-line-x.armed::after {
+  content: none;
+}
+
+.live-line-note {
+  flex-basis: 100%;
+  padding-inline-start: calc(1.2em + 6px);
+  color: var(--amber);
+}
+
+/* A change held back, shown where it will be heard */
+.live-line.kind-waiting {
+  color: var(--amber);
+  font-style: italic;
+  cursor: default;
+}
+
+/* The history line pointed at, as a ghost playhead on a seek bar */
+.live-ghost {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 1.5px dashed var(--text);
+  border-radius: 50%;
+  background: rgba(232, 243, 250, 0.12);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.live-ghost-time {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 2px;
+  font: var(--mono);
+  color: var(--text);
+  background: var(--surface-3);
+  white-space: nowrap;
+}
+
+.live-ghost-when {
+  z-index: 2;
 }
 .live-conditions[inert] { opacity: 0.6; }
 

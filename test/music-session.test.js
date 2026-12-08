@@ -244,6 +244,17 @@ test("an option is a game-input change at the playhead and the music moves by th
   near(voicesOf(host, "b1")[0].start, 3.05, "on the next bar, as the rule says");
   assert.equal(voicesOf(host, "a2").length, 0);
   assert.deepEqual(ids(c), ["a1", "b1"]);
+  // The view gets what made each line, and where each entry sits on the
+  // whole log's bar: there, a line falls at the entry's offset plus its time.
+  const snap = c.snapshot(),
+    [a1, b1] = snap.entries,
+    pick = a1.history.find((l) => l.kind === "pick");
+  assert.deepEqual([pick.entry, pick.option, pick.commands.map((i) => c.timeline.commands[i].by)], [0, "G=B", ["pick"]]);
+  assert.ok(a1.history.some((l) => l.kind === "transition" && l.when != null));
+  assert.equal(a1.offset, 0);
+  near(b1.offset, c.entries[1].origin / RATE - c.entries[0].origin / RATE, "the origin of b1 from a1's");
+  c.seekLog(b1.offset + 1);
+  assert.deepEqual([c.snapshot().current.index, Math.round(c.snapshot().current.position * 100) / 100], [1, 1]);
 });
 
 test("a game event moving the music ends the entry early", async () => {

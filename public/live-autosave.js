@@ -27,7 +27,8 @@ export function createAutosave(storage, catalog) {
         // Timeline commands are appended or truncated, never edited in place.
         const command = session.timeline.log.at(-1);
         const log = logData(session, null);
-        const signature = JSON.stringify({ ...log, head: undefined });
+        // What the music depends on follows from the log: it changing is no change.
+        const signature = JSON.stringify({ ...log, head: undefined, required: undefined });
         if (metadata !== signature || command !== lastCommand) {
           log.commands = session.timeline.commands;
           // Removing the old position first leaves a complete, restorable

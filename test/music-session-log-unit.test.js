@@ -279,6 +279,28 @@ test("commands and marks are in time order, start with the start, and end by the
   rejects((d) => (d.marks = [{ at: 2 * RATE + 1, entry: 0, id: "a" }]), "a mark after the head");
 });
 
+test("a log lists what the music depends on, as its record gives it", () => {
+  const s = { seed: 1, startEvent: "START", chosen: {}, handoff: null, head: 0, timeline: { commands: [] }, marks: [{ at: 0, entry: 0, id: "finish" }], entries: [] };
+  assert.ok(!("required" in logData(s)), "no record, no list");
+  const required = [{ command: 2, input: "G", as: "locked" }, { mark: 0, as: "open" }];
+  const record = { required: (marks) => (assert.equal(marks, s.marks), required) };
+  assert.deepEqual(logData({ ...s, record }).required, required);
+  assert.deepEqual(Object.keys(logData({ ...s, record })).at(-1), "required", "after what a player that predates it reads");
+});
+
+test("the list of what the music depends on is read, never a reason to refuse a log", () => {
+  const listed = (required) => read({ ...valid(), marks: [{ at: 0, entry: 0, id: "finish" }], required }).required;
+  const fine = [{ command: 1, input: "G", as: "locked" }, { command: 1, as: "open" }, { mark: 0, as: "open" }];
+  assert.deepEqual(listed(fine), fine);
+  assert.deepEqual(listed([]), []);
+  for (const odd of [
+    null, "all", {}, [null], [{ command: 1 }], [{ command: 1, as: "maybe" }], [{ command: 2, as: "open" }], [{ command: -1, as: "open" }],
+    [{ mark: 1, as: "open" }], [{ mark: 0, input: "G", as: "open" }], [{ command: 1, mark: 0, as: "open" }], [{ command: 1, input: 3, as: "open" }],
+  ])
+    assert.ok(!("required" in read({ ...valid(), marks: [{ at: 0, entry: 0, id: "finish" }], required: odd })), JSON.stringify(odd));
+  assert.ok(!("required" in read(valid())), "a log without it");
+});
+
 test("readLog does not check that marks' entries or layers' indices exist", () => {
   // Loading re-simulates; Record.mark refuses a pick for an entry that is not there.
   accepts((d) => (d.marks = [{ at: 0, entry: 99, id: "nowhere" }]));

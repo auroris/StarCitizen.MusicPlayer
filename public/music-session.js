@@ -28,6 +28,8 @@
 //   music-session-view.js       the snapshot the view renders
 //   music-session-audition.js   hearing a way on without touching the log
 //   music-session-undo.js       undo and redo
+//   music-session-remove.js     taking one of the listener's events out
+//   music-session-needs.js      which of them the music probably depends on
 //   music-session-log.js        saved logs
 //   music-session-points.js     decision points
 //   music-session-sync.js       game-sync value helpers
@@ -48,6 +50,7 @@ import * as transport from "./music-session-transport.js";
 import * as playback from "./music-session-playback.js";
 import * as view from "./music-session-view.js";
 import * as undo from "./music-session-undo.js";
+import * as removal from "./music-session-remove.js";
 import { auditionPlan, endAudition, startAudition, tickAudition } from "./music-session-audition.js";
 
 const LOG_SIZE = 400; // history lines kept
@@ -118,6 +121,7 @@ export class MusicSession {
       base: 0,
       told: null, // the game sync the host last got
       memo: {},
+      removals: null, // trial replays of removing a history line (music-session-remove.js)
     });
   }
 
@@ -169,9 +173,18 @@ export class MusicSession {
   }
   // When a change made under Game Inputs takes effect: "now", or held back
   // for the next beat or bar of the piece playing, or for its last decision
-  // point. This transport setting is not logged.
+  // point. This transport setting is not logged. Changes already held back
+  // are timed again by it: made now, or held for the point it names. They
+  // stay the one undo step they were.
   setInputTiming(when) {
-    if (TIMINGS.includes(when)) this.inputWhen = when;
+    if (!TIMINGS.includes(when) || when === this.inputWhen) return;
+    this.inputWhen = when;
+    const h = this.queued;
+    if (!h) return;
+    this.safely(() => {
+      endAudition(this);
+      this.place(h.diff, h.ids, h.command.gesture);
+    });
   }
 
   // ── Game Inputs ────────────────────────────────────────────────────────
@@ -218,12 +231,16 @@ export class MusicSession {
   // the place of a Finish picked for the piece: the music is to go on.
   edit(diff, ids, gesture) {
     endAudition(this);
-    const index = this.at().index,
-      probe = { type: "setGameSync", ...diff };
     if (gesture == null || gesture !== this.lastGesture) this.checkpoint();
     this.lastGesture = gesture ?? null;
     const was = this.schedule.held;
-    ids = [...new Set([...(was?.kind === "input" ? was.ids : []), ...ids])];
+    this.place(diff, [...new Set([...(was?.kind === "input" ? was.ids : []), ...ids])], gesture);
+  }
+  // Makes the change `diff` (of the inputs `ids`) at the playhead, or holds
+  // it back by the listener's timing, in place of whatever was held back.
+  place(diff, ids, gesture) {
+    const index = this.at().index,
+      probe = { type: "setGameSync", ...diff };
     this.schedule.release();
     if (noChange(diff)) return this.settle();
     this.schedule.giveWay(ids);
@@ -501,6 +518,19 @@ export class MusicSession {
   }
   checkpoint() {
     undo.checkpoint(this);
+  }
+  // Taking the event behind one of the listener's history lines (an input
+  // change or a pick) out of the log (see music-session-remove.js). The
+  // trial says what that would do, and changes nothing; remove() does it.
+  removal(line) {
+    return this.safely(() => removal.removal(this, line)) ?? null;
+  }
+  remove(line) {
+    return removal.remove(this, line);
+  }
+  // Cancels a Game Input change held back: input `id` of it, or all of it.
+  cancelHeld(id) {
+    this.safely(() => removal.cancelHeld(this, id));
   }
   undo() {
     this.safely(() => undo.revert(this, this.undos, this.redos));

@@ -10,7 +10,7 @@ import { RATE } from "../public/music-engine.js";
 import { setupBundles } from "../public/music-advisor.js";
 import { CONTINUE, FINISH, INVALID, Record } from "../public/music-session-record.js";
 import { startCommands } from "../public/music-session-start.js";
-import { world } from "./helpers/music-fixtures.js";
+import { EXIT, meter, rule, setState, world } from "./helpers/music-fixtures.js";
 import { EVENTS } from "./helpers/music-session-setup.js";
 
 function sessionOf(tweak, o = {}) {
@@ -40,7 +40,7 @@ function run(s, { live = true, floor, layers, seed = 0, start = { G: "A" } } = {
   const r = new Record(s, { live, floor, layers });
   const command = (c) => {
     const notes = tl.command(c);
-    r.feed({ at: tl.time, command: tl.log.at(-1), notes }, tl.engine);
+    r.feed({ at: tl.time, command: tl.log.at(-1), index: tl.length - 1, notes }, tl.engine);
   };
   const to = (t) => {
     for (let n; (n = tl.next()) != null && n < t; ) r.feed(tl.step(), tl.engine);
@@ -51,6 +51,8 @@ function run(s, { live = true, floor, layers, seed = 0, start = { G: "A" } } = {
 }
 const sync = (groups, parameters = {}) => ({ groups, parameters });
 const inputIds = (e) => e.options.filter((o) => o.kind === "input").map((o) => o.id);
+// An entry's lines but the logic lanes' (CTRL loops a timer from the start).
+const told = (e) => e.history.filter((h) => h.kind !== "logic");
 
 test("the option ids the view knows", () => {
   assert.deepEqual([CONTINUE, FINISH, INVALID], ["continue", "finish", "Invalid or incompatible Music Logic log."]);
@@ -197,7 +199,7 @@ test("a live record tells the session what happens; a replayed one does not", ()
     ["state", "Situation → Value A"],
     ["switch", "Intensity → Value Low"],
     ["segment", "Now: PA/a1"],
-    ["transition", "Game logic · Scl"],
+    ["transition", "Logic timer · Scl"],
   ]);
   const replay = sessionOf();
   run(replay, { live: false }).to(RATE);
@@ -213,9 +215,11 @@ test("a pick is a history line; the transition it plans another; the next piece 
   to(4 * RATE);
   const [a1, b1] = r.entries;
   assert.equal(a1.taken, "G=B");
-  assert.deepEqual(a1.history, [
-    { at: 1.45, text: "Chosen: LPB · Situation: Battle" },
-    { at: 1.45, text: "Transition to LPB · Next Bar", when: 3 },
+  // The pick names the logged command behind it: the third, after the start's
+  // two. b1 entered through it: the music depends on it.
+  assert.deepEqual(told(a1), [
+    { at: 1.45, text: "Chosen: LPB · Situation: Battle", kind: "pick", entry: 0, option: "G=B", commands: [2], required: "locked" },
+    { at: 1.45, text: "Transition to LPB · Next Bar", when: 3, kind: "transition" },
   ]);
   assert.equal(a1.endPos, 3, "where b1 took over, seconds into a1");
   assert.deepEqual([b1.index, b1.segmentId, b1.enteredAt, b1.id], [1, "b1", 146400, "e1@146400"]);
@@ -234,13 +238,38 @@ test("a game input change is a history line naming who made it", () => {
   command({ type: "setGameSync", groups: { H: "Y", J: "1" }, by: "input", input: ["H"] });
   command({ type: "setGameSync", groups: { H: "Z" }, by: "keep" });
   command({ type: "setGameSync", groups: { H: "Z" }, by: "start" });
-  const lines = r.current().history.map((h) => h.text);
+  const lines = told(r.current()).map((h) => h.text);
   // J was not among the listener's inputs; start commands write no line.
   assert.deepEqual(lines, [
     "Game · Group H None → Value X",
     "You set · Group H Value X → Value Y",
     "Kept start setting · Group H Value Y → Value Z",
   ]);
+  // Only the listener's own line names the logged command behind it.
+  assert.deepEqual(told(r.current()).map(({ kind, input, commands }) => ({ kind, input, commands })), [
+    { kind: "game", input: "H", commands: undefined },
+    { kind: "input", input: "H", commands: [3] },
+    { kind: "kept", input: "H", commands: undefined },
+  ]);
+});
+
+test("one input command changing several inputs is one line per input, each naming it", () => {
+  const s = sessionOf();
+  const { r, command, to } = run(s);
+  to(RATE);
+  command({ type: "setGameSync", groups: { H: "Y", J: "1" }, by: "input", input: ["H", "J"] });
+  assert.deepEqual(told(r.current()).map(({ kind, input, commands }) => [kind, input, commands]), [
+    ["input", "H", [2]],
+    ["input", "J", [2]],
+  ]);
+});
+
+test("a change an in-music event makes is the game's, named after the event", () => {
+  const s = sessionOf();
+  const r = new Record(s);
+  r.entries.push({ origin: 0, duration: 10, history: [], changes: [] });
+  r.note({ kind: "gameSyncChanged", at: RATE, source: { event: "ev" }, changes: [{ type: "group", id: "H", after: "X" }] }, { gameSync: () => ({ groups: {}, parameters: {} }) });
+  assert.deepEqual(r.current().history, [{ at: 1, text: "Eev · Group H None → Value X", kind: "game", input: "H" }]);
 });
 
 test("one gesture is one history line, updated as it goes", () => {
@@ -250,9 +279,14 @@ test("one gesture is one history line, updated as it goes", () => {
   command({ type: "setGameSync", parameters: { p: 1 }, by: "input", input: ["p"], gesture: 4 });
   command({ type: "setGameSync", parameters: { p: 2 }, by: "input", input: ["p"], gesture: 4 });
   command({ type: "setGameSync", parameters: { p: 3 }, by: "input", input: ["p"], gesture: 5 });
-  const lines = r.current().history.map((h) => h.text);
+  const lines = told(r.current()).map((h) => h.text);
   assert.equal(lines.length, 2);
   assert.deepEqual(lines, ["You set · Group p 0 → 2", "You set · Group p 2 → 3"]);
+  // A drag's line lists every command it sent, wherever they fall in the log.
+  assert.deepEqual(told(r.current()).map(({ kind, input, gesture, commands }) => [kind, input, gesture, commands]), [
+    ["input", "p", 4, [2, 3]],
+    ["input", "p", 5, [4]],
+  ]);
 });
 
 test("mark: a pick is valid for an option ever offered, and refused otherwise", () => {
@@ -298,4 +332,160 @@ test("voice records follow the engine, and sounded lists what was heard in order
   // Voices that left the engine are final: listed whatever the end asked for.
   assert.deepEqual(r.sounded(0), [...r.done.values()].sort((a, b) => a.start - b.start));
   assert.ok(r.sounded(0).length < r.sounded(12 * RATE).length, "live voices only once they start before the end");
+});
+
+// ── The music system's and the logic lanes' lines ──
+const lines = (e, ...kinds) => e.history.filter((h) => kinds.includes(h.kind)).map((h) => [h.at, h.text, ...(h.when == null ? [] : [h.when])]);
+const cue = (eventID, ms) => ({ trackID: "0", sourceID: "0", eventID, fPlayAt: String(ms), fBeginTrimOffset: "0" });
+
+test("an in-music event is a line of its own, unless its effect is a game line naming it", () => {
+  const s = sessionOf((w) => {
+    w.nodes.EV = { type: "CAkEvent", actions: [] };
+    w.nodes.SH = { type: "CAkEvent", actions: ["shy"] };
+    w.nodes.shy = setState("H", "Y");
+    w.segments.get("a1").tracks[0].clips.push(cue("EV", 2000), cue("SH", 3000));
+  });
+  const { r, to } = run(s, { live: false });
+  to(4 * RATE);
+  assert.deepEqual(lines(r.current(), "event", "game"), [
+    [2, "Music event · EEV"],
+    [3, "ESH · Group H None → Value Y"],
+  ]);
+});
+
+test("a stinger is a line where it is triggered, landing where it plays", () => {
+  const s = sessionOf((w) => {
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0", SyncPlayAt: { label: "NextBar" } } };
+  });
+  const { r, command, to } = run(s, { live: false });
+  to(1.5 * RATE);
+  command({ type: "postTrigger", trigger: "accent", by: "game" });
+  to(3 * RATE);
+  assert.deepEqual(lines(r.current(), "stinger"), [[1.45, "Stinger · Ld1", 3]]);
+});
+
+test("a switch track's swap is a line landing where it is heard; one taken back says so", () => {
+  const s = sessionOf((w) => {
+    w.nodes.tb1 = {
+      SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] },
+      TransParams: { srcFadeParams: {}, eSyncType: { label: "Immediate" }, uCueFilterHash: "0", destFadeParams: { transitionTime: "1000", iFadeOffset: "-1000" } },
+    };
+    Object.assign(w.settings.names, { S: "Swap", s1: "Swap_High" });
+  });
+  const { r, command, to } = run(s, { live: false, start: { G: "B" } });
+  to(2 * RATE);
+  command({ type: "setState", group: "S", value: "s1", by: "game" });
+  command({ type: "setState", group: "S", value: "s0", by: "game" });
+  command({ type: "setState", group: "S", value: "s1", by: "game" });
+  to(5 * RATE);
+  assert.deepEqual(lines(r.current(), "swap"), [
+    [1.95, "Layer swap · L1 → High (cancelled)", 3],
+    [1.95, "Layer swap · L1 → High", 3],
+  ]);
+  // A sub-track with no name for its switch value is named as the Library numbers takes.
+  delete s.settings.names.s1;
+  const t = run(s, { live: false, start: { G: "B" } });
+  t.to(2 * RATE);
+  t.command({ type: "setState", group: "S", value: "s1", by: "game" });
+  t.to(5 * RATE);
+  assert.deepEqual(lines(t.r.current(), "swap"), [[1.95, "Layer swap · L1 → T2", 3]]);
+});
+
+test("a bridge is a line on the piece it leads from; a transition says what the engine could not do", () => {
+  const s = sessionOf((w) => {
+    const missing = rule("PB", "NextBar");
+    missing.AllocTransObjectFlag = "1";
+    missing.AkMusicTransitionObject = { segmentID: "nope" };
+    const bridged = rule("PC", "NextBar");
+    bridged.AllocTransObjectFlag = "1";
+    bridged.AkMusicTransitionObject = { segmentID: "tr", fadeInParams: {}, fadeOutParams: {}, bPlayPreEntry: "1", bPlayPostExit: "1" };
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule.splice(0, 2, missing, bridged);
+    w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
+    w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+  });
+  const { r, command, to } = run(s, { live: false });
+  to(RATE);
+  command({ type: "setState", group: "G", value: "B", by: "game" });
+  to(3.2 * RATE);
+  command({ type: "setState", group: "G", value: "C", by: "game" });
+  to(12 * RATE);
+  const [a1, b1] = r.entries;
+  assert.deepEqual(lines(a1, "transition"), [[0.95, "Transition to LPB · Next Bar (bridge segment missing)", 1]]);
+  assert.deepEqual(lines(b1, "transition", "bridge"), [
+    [2.15, "Transition to LPC · Next Bar", 4],
+    [4, "Bridge · Ltr"],
+  ]);
+});
+
+test("a parameter moving over time says so on its line", () => {
+  const s = sessionOf();
+  const { r, command, to } = run(s, { live: false });
+  to(RATE);
+  command({ type: "setParameter", parameter: "p", value: 100, transitionMs: 2000, by: "input", input: ["p"] });
+  assert.deepEqual(lines(r.current(), "input"), [[0.95, "You set · Group p 0 → 100 over 2 s"]]);
+});
+
+test("the logic lanes' pieces, timers and silence are logic lines, a loop counted on its first", () => {
+  const s = sessionOf((w) => {
+    w.nodes.EV = { type: "CAkEvent", actions: [] };
+    w.segments.get("cl").tracks[0].clips.push(cue("EV", 1000));
+    // PD plays a piece the catalog lacks.
+    w.nodes.PD.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem[0].SegmentID = "zz";
+  });
+  const { r, command, to } = run(s, { live: false });
+  to(9 * RATE);
+  // CTRL loops cl (4 s) from the start; its cue at 1 s posts an event that
+  // sets nothing. START's delayed H=X (4.95 s) is a game line between.
+  assert.deepEqual(lines(r.current(), "logic", "game"), [
+    [0, "Logic timer · PL/cl ×2"],
+    [1, "Logic event · EEV"],
+    [4.95, "ESTART · Group H None → Value X"],
+    [5, "Logic event · EEV"],
+    [8, "Logic timer · PL/cl"],
+  ]);
+  // A timer whose event sets the game's state is said by that game line.
+  command({ type: "setSwitch", group: "I", value: "High", by: "game" });
+  to(15 * RATE);
+  const all = r.entries.flatMap((x) => x.history);
+  assert.ok(all.some((h) => h.kind === "logic" && h.text.startsWith("Logic timer · PH/ch1")));
+  assert.ok(all.some((h) => h.kind === "game" && h.text.startsWith("ESET_B · ")));
+  assert.ok(!all.some((h) => h.text.includes("ESET_B") && h.kind === "logic"));
+  // Where the inputs lead nowhere: no music.
+  command({ type: "setState", group: "G", value: "D", by: "game" });
+  assert.ok(r.current().history.some((h) => h.kind === "logic" && h.text === "No music for this situation"));
+});
+
+test("Continue and Finish are pick lines made from their marks; a Continue an input change logged is not", () => {
+  const s = sessionOf();
+  const { r, tl, command, to } = run(s, { live: false, start: { G: "F" } });
+  to(RATE);
+  r.mark({ at: RATE, entry: 0, id: FINISH });
+  to(2 * RATE);
+  r.mark({ at: 2 * RATE, entry: 0, id: CONTINUE });
+  to(3 * RATE);
+  r.mark({ at: 3 * RATE, entry: 0, id: FINISH });
+  command({ type: "setGameSync", groups: { U: "x" }, by: "input", input: ["U"] });
+  r.mark({ at: tl.time, entry: 0, id: CONTINUE }); // as place() logs it
+  assert.deepEqual(r.entries[0].history.filter((h) => h.kind === "pick").map(({ at, text, entry, option, mark }) => [at, text, entry, option, mark]), [
+    [0.95, "Chosen: Finish", 0, FINISH, RATE],
+    [1.95, "Chosen: Continue", 0, CONTINUE, 2 * RATE],
+    [2.95, "Chosen: Finish", 0, FINISH, 3 * RATE],
+  ]);
+  assert.equal(r.entries[0].pick, CONTINUE);
+});
+
+test("a mark's line goes after the lines of its time, made live or once the run is over", () => {
+  const live = run(sessionOf(), { live: false, start: { G: "F" } });
+  live.to(RATE);
+  live.r.mark({ at: RATE, entry: 0, id: FINISH });
+  live.command({ type: "setState", group: "H", value: "Y", by: "game" });
+  live.to(6 * RATE);
+  const after = run(sessionOf(), { live: false, start: { G: "F" } });
+  after.to(RATE);
+  after.command({ type: "setState", group: "H", value: "Y", by: "game" });
+  after.to(6 * RATE);
+  after.r.mark({ at: RATE, entry: 0, id: FINISH });
+  const said = (r) => r.entries[0].history.map((h) => h.text);
+  assert.deepEqual(said(live.r), said(after.r));
+  assert.deepEqual(said(after.r).filter((t) => !t.startsWith("Logic ")).slice(0, 2), ["Game · Group H None → Value Y", "Chosen: Finish"]);
 });

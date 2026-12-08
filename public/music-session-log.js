@@ -9,6 +9,13 @@
 // information only: a log from another version or other rules, or with no or
 // an odd value there, loads all the same.
 //
+// A log lists the listener's events the music depends on (required: [{
+// command, input?, as } | { mark, as }], places in its commands and marks; as
+// "open" or "locked", music-session-needs.js), for whoever reads the file. It
+// is derived, so loading ignores it, and a log without it, or with one that
+// does not fit, loads all the same. It sits at the top level, which players
+// that predate it already let through (they refuse unknown keys on commands).
+//
 // Times in a log are absolute: each command's and pick's `at`, the end of the
 // log (head) and a Library handoff ({ at, entered, segment }: where its piece's
 // audio starts, where the piece enters, and which piece it is). Replayed with
@@ -60,6 +67,7 @@ export function writeLog(s) {
 }
 
 export function logData(s, commands = s.timeline.commands) {
+  const required = s.record?.required?.(s.marks);
   return {
     version: 2,
     ...(s.recorded && { gameVersion: s.recorded }),
@@ -72,6 +80,7 @@ export function logData(s, commands = s.timeline.commands) {
     commands,
     marks: s.marks,
     layers: s.entries.filter((e) => e.layers).map((e) => [e.index, e.layers.total, e.layers.audible]),
+    ...(required && { required }),
   };
 }
 
@@ -156,5 +165,10 @@ export function readLog(text, s) {
   if (!(Number.isSafeInteger(data.engine) && data.engine > 0)) delete data.engine;
   // Nor is a handoff's piece: one not in this music data is as good as none.
   if (data.handoff && !(string(data.handoff.segment) && s.segments?.has(data.handoff.segment))) delete data.handoff.segment;
+  // Nor are the marks of what the music depends on: loading derives them again.
+  const need = (x) =>
+    object(x) && ["open", "locked"].includes(x.as) &&
+    (count(x.command) ? x.command < data.commands.length && x.mark === undefined && opt(x.input, string) : count(x.mark) && x.mark < data.marks.length && x.input === undefined);
+  if (data.required !== undefined && !(every(data.required, need) && data.required.length <= MAX_COMMANDS + MAX_MARKS)) delete data.required;
   return data;
 }

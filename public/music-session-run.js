@@ -137,7 +137,7 @@ export function branch(x, st, T) {
 export function apply(st, command) {
   const tl = st.timeline,
     notes = tl.command(command);
-  st.record.feed({ at: tl.time, command: tl.log.at(-1), notes }, tl.engine);
+  st.record.feed({ at: tl.time, command: tl.log.at(-1), index: tl.length - 1, notes }, tl.engine);
 }
 export function mark(st, m) {
   const full = { at: st.timeline.time, ...m };

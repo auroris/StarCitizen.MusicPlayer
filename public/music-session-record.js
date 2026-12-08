@@ -1,24 +1,35 @@
 // What the Music Logic view shows, derived from a run of the music engine:
 // the log entries ("bricks") from pieceEntered on the music lane, their
-// history lines from transitions and game-sync changes, the final record of
+// history lines from game-sync changes, picks, transitions and what else the
+// music system and the game's logic lanes did, the final record of
 // every voice that sounded, and the listener's picks (session marks). The
 // same commands and marks always derive the same record.
 import { RATE, toSeconds as sec } from "./music-engine.js";
-import { groupValue, parameterValue } from "./wwise.js";
+import { groupValue, list, parameterValue } from "./wwise.js";
 import { choices, groupName, valueName } from "./music-advisor.js";
 import { playlistPieces } from "./music-logic.js";
 import { spaced } from "./library.js";
 import { SYNC_LABEL, decisionPoints, leaveBy } from "./music-session-points.js";
 import { copySync } from "./music-session-sync.js";
+import { Needs } from "./music-session-needs.js";
 
 export const CONTINUE = "continue",
   FINISH = "finish";
 export const INVALID = "Invalid or incompatible Music Logic log.";
+// What a transition line adds for the engine's notes on it.
+const NOTES = { jumpMissing: "jump target missing, from the top", bridgeMissing: "bridge segment missing", entryFallback: "entered at its entry cue" };
+// A closing remark on a history line ("(cancelled)"): part of its text, and
+// kept apart as `remarks` so the view can say where the line lands before it.
+function remark(line, text) {
+  const said = " (" + text + ")";
+  line.text += said;
+  line.remarks = (line.remarks ?? "") + said;
+}
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const entersMusic = (root) => (n) => n.kind === "pieceEntered" && n.root === root && n.voiceKind === "segment";
 
 export class Record {
-  // s: the session, for its catalog, nodes, settings, bundles and music root,
+  // s: the session, for its catalog, nodes, segments, settings, bundles and music root,
   // its names (label, trackName, segmentName, eventLabel), layersOf and note.
   constructor(s, { floor = 0, layers = new Map(), live = false } = {}) {
     Object.assign(this, { s, floor, layers, live });
@@ -31,7 +42,12 @@ export class Record {
     this.bridge = null;
     this.line = null;
     this.gestures = new Map();
+    this.cues = []; // event cues fired in the step being fed
+    this.swaps = []; // swap lines not yet landed
+    this.inputs = new Set(); // when the listener's input commands were logged
     this.memo = null;
+    this.needs = new Needs(s); // which of the listener's events the music depends on
+    this.marks = new Map(); // entry index → its marks, in order
     this.switchParameters = new Set(Object.values(s.settings?.switchGroups ?? {}).map(group => String(group.parameter)));
   }
   current() {
@@ -43,29 +59,47 @@ export class Record {
   voice(id) {
     return this.voices.get(id) ?? this.done.get(id) ?? null;
   }
-  // One timeline step: a logged command with its notifications, or a batch
-  // of internal events.
-  feed({ at, command, notes }, engine) {
+  // One timeline step: a logged command (`index` its place in the log) with
+  // its notifications, or a batch of internal events.
+  feed({ at, command, index, notes }, engine) {
     this.command = command ?? null;
+    this.index = command ? index : null;
+    if (command?.by === "input") this.inputs.add(at);
     if (command?.by === "pick" && this.entries[command.entry]) {
-      this.chosen(this.entries[command.entry], command.option, at);
+      this.chosen(this.entries[command.entry], command, at);
       this.entries[command.entry].taken = command.option;
     }
     for (const n of notes) this.note(n, engine);
+    this.settle(at, engine);
+    this.needs.feed({ command, index, notes }, engine);
     const e = this.current();
     // Openings offered while a move was only planned go once it is committed.
     const settled = e?.siblings && notes.some((n) => n.kind === "transitionCommitted" && n.root === this.s.musicRoot);
     if (e && (command || settled || notes.some((n) => n.kind === "gameSyncChanged"))) this.label(e, engine);
     this.track(engine, at, notes.some(n => n.kind === "laneStopped" && n.root === this.s.musicRoot));
-    this.command = null;
+    this.command = this.index = null;
   }
   mark(m) {
     const e = this.entries[m.entry];
     // A way on stays a valid pick after the inputs it set re-ranked the list.
     if (!e || !(e.choices.has(m.id) || e.options.some((o) => o.id === m.id))) throw Error(INVALID);
+    // Continue and Finish log no command: the mark is their line. Not the
+    // Continue an input change logs as it takes the place of a Finish: that
+    // is the change's doing (music-session.js place()).
+    const carried = m.id === CONTINUE && e.picked && e.pick === FINISH && this.inputs.has(m.at);
+    if ((m.id === CONTINUE || m.id === FINISH) && !carried)
+      this.put(e, { at: this.secondsAt(e, m.at), text: "Chosen: " + (m.id === FINISH ? "Finish" : "Continue"), kind: "pick", entry: m.entry, option: m.id, mark: m.at });
     e.pick = m.id;
     e.picked = true;
     if (m.resume) e.playedOut = true;
+    if (!this.marks.has(m.entry)) this.marks.set(m.entry, []);
+    this.marks.get(m.entry).push(m);
+    this.needs.marked(e, this.marks.get(m.entry));
+  }
+  // The listener's events the music depends on, as a saved log lists them
+  // (music-session-needs.js); `marks` the log's.
+  required(marks) {
+    return this.needs.saved(this.entries, marks);
   }
   note(n, engine) {
     const s = this.s,
@@ -74,15 +108,27 @@ export class Record {
       case "pieceEntered":
         if (n.root !== music) {
           if (this.live && n.role === "start" && n.voiceKind === "segment")
-            this.say("transition", "Game logic · " + s.segmentName(n.segment));
+            this.say("transition", "Logic timer · " + s.segmentName(n.segment));
+          if (n.voiceKind === "segment") this.system(n.at, { text: "Logic timer · " + s.trackName(n.target, n.segment), kind: "logic" });
           return;
         }
         if (n.at < this.floor) return;
-        if (n.voiceKind === "bridge") this.bridge = n.voice;
-        else this.enter(n, engine);
+        if (n.voiceKind === "bridge") {
+          this.bridge = n.voice;
+          this.system(n.at, { text: "Bridge · " + this.pieceName(n.segment), kind: "bridge" });
+        } else this.enter(n, engine);
         return;
-      case "stingerScheduled":
-        if (this.current()) this.attach(n.voice, this.current(), engine);
+      case "stingerScheduled": {
+        const e = this.current();
+        if (!e) return;
+        this.attach(n.voice, e, engine);
+        if (n.root !== music) return;
+        const v = engine.voices().find((x) => x.id === n.voice),
+          lands = v && v.entryAt !== n.at ? { when: Math.max(0, sec(v.entryAt - e.origin)) } : {};
+        return this.system(n.at, { text: "Stinger · " + this.pieceName(n.segment), kind: "stinger", ...lands });
+      }
+      case "trackSwitched":
+        if (n.root === music) this.swapped(n, engine);
         return;
       case "gameSyncChanged":
         return this.changed(n, engine);
@@ -92,20 +138,102 @@ export class Record {
       case "transitionCancelled":
         if (n.root === music && this.current()) this.current().leaveAt = null;
         if (n.root === music && this.line) {
-          if (!this.line.text.endsWith("(cancelled)")) this.line.text += " (cancelled)";
+          if (!this.line.text.endsWith("(cancelled)")) remark(this.line, "cancelled");
           this.line = null;
         }
         return;
       case "transitionCommitted":
         if (n.root === music) this.line = null;
         return;
-      case "cueFired":
+      case "cueFired": {
         if (this.live) this.say("event", s.eventLabel(n.event));
+        const e = this.current();
+        // Held until the step is over: an event whose effect shows as a game
+        // line naming it needs no line of its own (settle()).
+        if (e && n.at >= this.floor)
+          this.cues.push({ e, after: this.lines(e), event: n.event, at: n.at, line: n.root === music
+            ? { at: this.secondsAt(e, n.at), text: "Music event · " + s.eventLabel(n.event), kind: "event" }
+            : { at: this.secondsAt(e, n.at), text: "Logic event · " + s.eventLabel(n.event), kind: "logic" } });
         return;
+      }
       case "nothingToPlay":
         if (this.live && n.root === music) this.say("segment", "No music for this situation");
+        if (n.root === music) this.system(n.at, { text: "No music for this situation", kind: "logic" });
         return;
     }
+  }
+  // A line of what the music system or the game's logic did, on the entry
+  // playing at `t`.
+  system(t, line) {
+    const e = this.current();
+    if (e && t >= this.floor) this.put(e, { at: this.secondsAt(e, t), ...line });
+  }
+  // How many of an entry's lines are not a mark's.
+  lines(e) {
+    return e.history.reduce((n, x) => n + (x.mark == null), 0);
+  }
+  // Lines stand in time order, the others in the order they were fed (after
+  // the first `after` of them, by default all) and a mark's after every other
+  // line at or before its time: a re-simulation makes the marks once the run
+  // is over, and must come out the same. Logic lanes loop: a logic line said
+  // again with only logic lines since is counted on the first ("×3").
+  put(e, line, after = this.lines(e)) {
+    const h = e.history;
+    let i = 0;
+    for (let n = 0; n < after; i++) if (h[i].mark == null) n++;
+    for (let j = i - 1; line.kind === "logic" && j >= 0 && (h[j].kind === "logic" || h[j].mark != null); j--) {
+      const x = h[j];
+      if ((x.said ?? x.text) !== line.text) continue;
+      x.said ??= x.text;
+      x.times = (x.times ?? 1) + 1;
+      return void (x.text = x.said + " ×" + x.times);
+    }
+    if (line.mark != null) for (i = h.length; i && h[i - 1].at > line.at; ) i--;
+    else while (i < h.length && h[i].mark != null && h[i].at < line.at) i++;
+    h.splice(i, 0, line);
+    return line;
+  }
+  // The end of a step: the event cues fired in it get their lines, where
+  // they fired among the others, unless a game line already names them; a
+  // swap no longer planned says so.
+  settle(at, engine) {
+    for (const c of this.cues.reverse()) if (!c.shown) this.put(c.e, c.line, c.after);
+    this.cues = [];
+    if (!this.swaps.length) return;
+    const voices = engine.voices();
+    this.swaps = this.swaps.filter((w) => {
+      const v = voices.find((x) => x.id === w.voice);
+      if (v?.swaps?.some((x) => x.track === w.track && x.take === w.take && x.at === w.at)) return w.at > at;
+      remark(w.line, "cancelled");
+      return false;
+    });
+  }
+  // A switch track swapping sub-track: one line per track until it lands, a
+  // newer swap taking the place of one still to come.
+  swapped(n, engine) {
+    const e = this.current();
+    if (!e || n.at < this.floor) return;
+    const s = this.s,
+      v = engine.voices().find((x) => x.id === n.voice),
+      tracks = s.segments?.get(v?.segment)?.tracks ?? [],
+      i = tracks.findIndex((t) => t.id === n.track),
+      params = s.nodes?.[n.track]?.SwitchParams,
+      value = params && list(params.arSwitchAssoc)[Number(n.take)],
+      named = value != null && s.settings?.names?.[value] ? valueName(value, params.uGroupID, s.settings) : null;
+    const text = "Layer swap · " + (s.settings?.names?.[n.track] ?? (i >= 0 ? "L" + (i + 1) : "Layer")) + " → " + (named ?? "T" + (Number(n.take) + 1)),
+      when = Math.max(0, sec(n.switchAt - e.origin)),
+      had = this.swaps.find((w) => w.voice === n.voice && w.track === n.track);
+    if (had) {
+      Object.assign(had.line, { text, when });
+      return void Object.assign(had, { take: n.take, at: n.switchAt });
+    }
+    const line = this.put(e, { at: this.secondsAt(e, n.at), text, kind: "swap", when });
+    this.swaps.push({ line, voice: n.voice, track: n.track, take: n.take, at: n.switchAt });
+  }
+  // A piece by name: its own, else its container's with its part.
+  pieceName(id) {
+    const s = this.s;
+    return s.label(id) || s.trackName(s.nodes?.[id]?.parent?.[0] ?? id, id);
   }
   enter(n, engine) {
     const s = this.s,
@@ -286,38 +414,75 @@ export class Record {
     const cmd = this.command;
     if (cmd?.by === "start" || cmd?.by === "pick") return;
     let source = "Game",
+      kind = "game",
       ids = n.changes.map((c) => c.id),
       gesture = null;
-    if (cmd?.by === "keep") source = "Kept start setting";
+    if (cmd?.by === "keep") [source, kind] = ["Kept start setting", "kept"];
     else if (cmd?.by === "input") {
-      source = "You set";
+      [source, kind] = ["You set", "input"];
       if (cmd.input) ids = ids.filter((id) => cmd.input.includes(id));
       gesture = cmd.gesture ?? null;
     } else if (!cmd && n.source?.event) source = s.eventLabel(n.source.event);
-    for (const c of n.changes) if (ids.includes(c.id)) this.history(e, seconds, source, c.id, c.type, before, after, gesture);
+    let shown = false;
+    for (const c of n.changes)
+      if (ids.includes(c.id)) shown = !!this.history(e, seconds, { source, kind, id: c.id, type: c.type, before, after, gesture, glide: c.glide }) || shown;
+    // The cue's event is said by its game line.
+    const cue = shown && !cmd && n.source?.type === "cue" && this.cues.find((x) => x.event === n.source.event && x.at === n.at);
+    if (cue) cue.shown = true;
   }
-  history(e, seconds, source, id, kind, before, after, gesture) {
+  // A history line is { at, text, kind, when? } (seconds into its entry)
+  // plus what made it. kind: "input" (You set), "pick" (Chosen), "game" (the
+  // game's logic or an in-music event), "kept" (Kept start setting),
+  // "transition"; the music system's "event" (an in-music event whose effect
+  // is no game line), "stinger", "swap" (a switch track's sub-track), "bridge"
+  // (a transition segment); "logic" (pieces, timers and silence on the
+  // game's logic lanes); the view adds "playback" and "waiting". A sync line
+  // names its `input`; the listener's own lines (input, pick) list their
+  // logged `commands` as places in the timeline's log, every command of a
+  // drag on one line (which also names its `gesture`), so the same log
+  // always gives the same lines. A pick line names its `entry` and `option`;
+  // a Continue or Finish, which log no command, its `mark` (the mark's time).
+  // The listener's lines carry `required` ("open" or "locked") while the
+  // music probably depends on them (music-session-needs.js).
+  // Every line comes from the re-simulation, played or not.
+  history(e, seconds, { source, kind, id, type, before, after, gesture, glide }) {
     const settings = this.s.settings;
     const display = (sync) =>
-      kind === "parameter"
+      type === "parameter"
         ? String(Number(parameterValue(id, sync, settings).toFixed(2)))
         : valueName(groupValue(id, sync, settings), id, settings);
     const b = display(before),
-      a = display(after);
+      a = display(after) + (glide ? " over " + Number(sec(glide.end - glide.start).toFixed(2)) + " s" : "");
+    // A drag owns every command it sent, even one that changed nothing shown.
+    const held = gesture != null && this.gestures.get(gesture + "|" + id);
+    if (held) {
+      this.own(held.line);
+      return void (held.line.text = held.prefix + a);
+    }
     if (b === a) return;
     const prefix = source + " · " + groupName(id, settings) + " " + b + " → ";
-    const held = gesture != null && this.gestures.get(gesture + "|" + id);
-    if (held) return void (held.line.text = held.prefix + a);
-    const line = { at: seconds, text: prefix + a };
-    e.history.push(line);
+    const line = { at: seconds, text: prefix + a, kind, input: id, ...(gesture != null && { gesture }) };
+    if (kind === "input") this.own(line);
+    this.put(e, line);
     if (gesture != null) this.gestures.set(gesture + "|" + id, { line, prefix, entry: e });
+    return line;
   }
-  chosen(e, option, at) {
-    const c = e.choices.get(option);
+  // The logged command being fed is among those behind `line`.
+  own(line) {
+    line.commands ??= [];
+    if (this.index != null && !line.commands.includes(this.index)) line.commands.push(this.index);
+    this.needs.attach(line);
+  }
+  chosen(e, command, at) {
+    const c = e.choices.get(command.option);
     if (!c) return;
     const music = c.file ? this.s.trackName(c.target, c.file.segment) : this.s.label(c.target);
-    e.history.push({ at: this.secondsAt(e, at), text: "Chosen: " + (music ? music + " · " : "") + c.groupName + ": " + c.label });
+    const line = { at: this.secondsAt(e, at), text: "Chosen: " + (music ? music + " · " : "") + c.groupName + ": " + c.label, kind: "pick", entry: command.entry, option: command.option };
+    this.own(line);
+    this.put(e, line);
   }
+  // A move planned on the music lane, with the engine's notes on how it had
+  // to make it (NOTES).
   planned(n) {
     const e = this.current();
     if (!e) return;
@@ -325,8 +490,10 @@ export class Record {
     const rule = n.fallback ? "available boundary" : n.cue || spaced(n.sync);
     // Where the music leaves this piece, for as long as that stands.
     e.leaveAt = n.boundary;
-    this.line = { at: this.secondsAt(e, n.at), text: "Transition to " + name + " · " + rule, when: Math.max(0, sec(n.boundary - e.origin)) };
-    e.history.push(this.line);
+    const notes = (n.notes ?? []).map((x) => NOTES[x]).filter(Boolean);
+    this.line = { at: this.secondsAt(e, n.at), text: "Transition to " + name + " · " + rule, when: Math.max(0, sec(n.boundary - e.origin)), kind: "transition" };
+    if (notes.length) remark(this.line, notes.join("; "));
+    this.put(e, this.line);
   }
   pathOf(steps) {
     const labels = [];
