@@ -244,7 +244,7 @@ The steps that read are generators of rounds (`extractor/rounds.js`). `discoverS
 
 The web worker, the desktop index worker and the CLI's `--index-only` run `buildCatalogAsync`. The export path still runs `buildCatalog`. What a round holds is the bytes of its runs until the next round starts: for the recordings' heads, about 69 KB each (a local header's room and `RECORDING_HEAD`), about 117 MB for the game's 1,700, inside the 256 MB budget.
 
-Tests (`test/rounds.test.js`): both drivers give the same catalog. In the async build, every read the steps ask for is answered from what was read ahead. 50 archives with a header or data spoiled somewhere fail (or not) identically under both. An archive whose reads all fail ahead indexes as it would have.
+Tests (`test/rounds.test.js`): both drivers give the same catalog. In the async build, every read the steps ask for is answered from what was read ahead. 71 archives with a local header or data spoiled somewhere (18 of which fail) come out identically under both. An archive whose reads all fail ahead indexes as it would have.
 
 Measured, interleaved:
 
