@@ -1,5 +1,6 @@
 import { checkEntryAt, entryMetadataAt } from "./p4k-entry.js";
 import { numberedNames } from "./numbered-names.js";
+import { directoryScan } from "./directory-scan.js";
 
 // Archive names become output paths, so nothing may escape the destination.
 // A "." or ".." part either opens the name or follows a slash, so only a name
@@ -76,23 +77,13 @@ export function parseCentralDirectory(dir, filter = () => true, { numbered } = {
       : null,
     // Where each name of `files` was first met, for the order of the whole.
     places = [];
-  for (let p = 0; p < dir.length; ) {
-    if (p + 46 > dir.length) throw Error("Truncated archive directory");
-    if (dir.readUInt32LE(p) !== 0x02014b50)
-      throw Error("Invalid central directory entry");
-    const nameLength = dir.readUInt16LE(p + 28),
-      extraLength = dir.readUInt16LE(p + 30);
-    const x = p + 46 + nameLength,
-      next = x + extraLength + dir.readUInt16LE(p + 32);
-    if (next > dir.length) throw Error("Truncated archive directory");
-    if (possible && !possible(dir, p + 46, x)) {
-      p = next;
-      continue;
-    }
+  // A record whose name the byte test lets through, or every record where
+  // there is none. Its place and lengths are already checked.
+  function record(p) {
+    const x = nameEnd(dir, p);
     if (aside && aside.take(p, p + 46, x)) {
-      checkEntryAt(dir, p, dir, x, x + extraLength);
-      p = next;
-      continue;
+      checkEntryAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
+      return;
     }
     const name = entryName(dir, p + 46, x);
     if (filter(name) && !name.endsWith("/")) {
@@ -100,7 +91,21 @@ export function parseCentralDirectory(dir, filter = () => true, { numbered } = {
       if (aside && !files.has(name)) places.push(p);
       files.set(name, entryAt(dir, p, x));
     }
-    p = next;
   }
+  // The byte test of a name-test.js filter runs in WebAssembly where it can
+  // (directory-scan.js), which walks and checks the records as below.
+  const scan = directoryScan(possible);
+  if (scan) scan(dir, record);
+  else
+    for (let p = 0; p < dir.length; ) {
+      if (p + 46 > dir.length) throw Error("Truncated archive directory");
+      if (dir.readUInt32LE(p) !== 0x02014b50)
+        throw Error("Invalid central directory entry");
+      const x = p + 46 + dir.readUInt16LE(p + 28),
+        next = x + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
+      if (next > dir.length) throw Error("Truncated archive directory");
+      if (!possible || possible(dir, p + 46, x)) record(p);
+      p = next;
+    }
   return aside ? aside.entries(files, places) : files;
 }

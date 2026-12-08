@@ -15,6 +15,8 @@
 // game), so it is written for speed alone: the usual four tables, a block's
 // four words in local variables. test/aes.test.js checks it against Node's.
 
+import { ADD, AND, OR, SHL, SHR, XOR, get, number, one, set, store, wasmModule, word } from "../extractor/wasm-module.js";
+
 // The S-box and its inverse, by the usual walk through the field's powers.
 const SBOX = new Uint8Array(256),
   INVERSE = new Uint8Array(256);
@@ -99,32 +101,7 @@ const TABLE = [0, 1024, 2048, 3072], // the four tables, 256 words each
 // `length` bytes (whole blocks) of memory in place from `at`, starting from
 // the block at BEFORE and leaving the last block it read there.
 function assemble() {
-  const unsigned = (value) => {
-    const out = [];
-    do {
-      const low = value & 127;
-      value >>>= 7;
-      out.push(value ? low | 128 : low);
-    } while (value);
-    return out;
-  };
-  const signed = (value) => {
-    const out = [];
-    for (;;) {
-      const low = value & 127;
-      value >>= 7;
-      if ((value === 0 && !(low & 64)) || (value === -1 && low & 64)) return [...out, low];
-      out.push(low | 128);
-    }
-  };
-  const get = (local) => [0x20, local],
-    set = (local) => [0x21, local],
-    number = (value) => [0x41, ...signed(value)],
-    word = (offset) => [0x28, 2, ...unsigned(offset)], // i32.load
-    wordAt = (address) => [...number(0), ...word(address)],
-    one = (offset) => [0x2d, 0, ...unsigned(offset)], // i32.load8_u
-    store = (offset) => [0x36, 2, ...unsigned(offset)],
-    ADD = 0x6a, AND = 0x71, OR = 0x72, XOR = 0x73, SHL = 0x74, SHR = 0x76;
+  const wordAt = (address) => [...number(0), ...word(address)];
   // Locals: the two parameters, then where the data ends, the block as read
   // (C), the state (S), the state after a round (T) and the block before (P).
   const AT = 0, LENGTH = 1, END = 2, C = 3, S = 7, T = 11, P = 15;
@@ -165,20 +142,7 @@ function assemble() {
   for (let j = 0; j < 4; j++) code.push(...get(C + j), ...set(P + j));
   code.push(...get(AT), ...number(16), ADD, ...set(AT), 0x0c, 0, 0x0b, 0x0b); // on to the next; end loop, block
   for (let j = 0; j < 4; j++) code.push(...number(0), ...get(P + j), ...store(BEFORE + 4 * j));
-  code.push(0x0b);
-
-  const list = (items) => [...unsigned(items.length), ...items.flat()],
-    section = (id, content) => [id, ...unsigned(content.length), ...content],
-    named = (text) => [...unsigned(text.length), ...[...text].map((c) => c.charCodeAt(0))];
-  const body = [...list([[17, 0x7f]]), ...code]; // seventeen locals, all i32
-  return Uint8Array.from([
-    0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
-    ...section(1, list([[0x60, ...list([[0x7f], [0x7f]]), ...list([])]])), // (i32, i32) with no result
-    ...section(3, list([[0]])),
-    ...section(5, list([[0, ...unsigned(PAGES)]])),
-    ...section(7, list([[...named("memory"), 2, 0], [...named("decrypt"), 0, 0]])),
-    ...section(10, list([[...unsigned(body.length), ...body]])),
-  ]);
+  return wasmModule({ name: "decrypt", params: 2, locals: 17, pages: PAGES, code }); // seventeen locals
 }
 
 let compiled;
