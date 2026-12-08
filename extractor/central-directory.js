@@ -1,4 +1,5 @@
-import { entryMetadataAt } from "./p4k-entry.js";
+import { checkEntryAt, entryMetadataAt } from "./p4k-entry.js";
+import { numberedNames } from "./numbered-names.js";
 
 // Archive names become output paths, so nothing may escape the destination.
 // A "." or ".." part either opens the name or follows a slash, so only a name
@@ -34,6 +35,17 @@ function entryName(dir, start, end) {
   return name;
 }
 
+// Where the name of the record at `p` ends, and its extra field begins.
+const nameEnd = (dir, p) => p + 46 + dir.readUInt16LE(p + 28);
+
+// The entry of the record at `p`, whose name ends at `x`.
+function entryAt(dir, p, x = nameEnd(dir, p)) {
+  const entry = entryMetadataAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
+  entry.method = dir.readUInt16LE(p + 10);
+  entry.crc = dir.readUInt32LE(p + 16);
+  return entry;
+}
+
 // Parses central directory records into a name -> entry map. Backslashes are
 // normalized to "/", folders are skipped and only names passing filter are kept.
 //
@@ -42,9 +54,26 @@ function entryName(dir, start, end) {
 // that do). A name it turns away is passed over as bytes, never made into a
 // string, which is most of what a game's directory holds. The filter itself
 // still has the last word on every name that gets through.
-export function parseCentralDirectory(dir, filter = () => true) {
+//
+// `numbered` (".wem", say) goes a step further for the names the byte test
+// keeps that are a number and that ending: those are not made at all. Their
+// records are only checked, and each is noted by its number
+// (numbered-names.js), a name and an entry being made of it when it is asked
+// for. What is answered then reads as the Map does, and says the same; it
+// holds on to `dir` to do so. The filter is not asked about such a name, so
+// its byte test must say exactly what the filter would, as name-test.js's
+// does; under a filter with no byte test nothing is kept by number.
+export function parseCentralDirectory(dir, filter = () => true, { numbered } = {}) {
   const files = new Map(),
-    possible = filter.bytes;
+    possible = filter.bytes,
+    aside = numbered && possible
+      ? numberedNames(dir, numbered, {
+          nameAt: (p) => entryName(dir, p + 46, nameEnd(dir, p)),
+          entryAt: (p) => entryAt(dir, p),
+        })
+      : null,
+    // Where each name of `files` was first met, for the order of the whole.
+    places = [];
   for (let p = 0; p < dir.length; ) {
     if (p + 46 > dir.length) throw Error("Truncated archive directory");
     if (dir.readUInt32LE(p) !== 0x02014b50)
@@ -58,15 +87,18 @@ export function parseCentralDirectory(dir, filter = () => true) {
       p = next;
       continue;
     }
+    if (aside && aside.take(p, p + 46, x)) {
+      checkEntryAt(dir, p, dir, x, x + extraLength);
+      p = next;
+      continue;
+    }
     const name = entryName(dir, p + 46, x);
     if (filter(name) && !name.endsWith("/")) {
       if (unsafeArchivePath(name)) throw Error("Invalid archive path");
-      const entry = entryMetadataAt(dir, p, dir, x, x + extraLength);
-      entry.method = dir.readUInt16LE(p + 10);
-      entry.crc = dir.readUInt32LE(p + 16);
-      files.set(name, entry);
+      if (aside && !files.has(name)) places.push(p);
+      files.set(name, entryAt(dir, p, x));
     }
     p = next;
   }
-  return files;
+  return aside ? aside.entries(files, places) : files;
 }

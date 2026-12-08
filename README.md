@@ -22,6 +22,8 @@ The site publishes indexes of some game builds. When the `Data.p4k` you pick is 
 2. Open **Manage versions**, click **Add install**, and select a folder containing `Data.p4k` (`LIVE`, `PTU`, etc.). The app indexes the archive, remembers the folder across launches, and re-indexes on game updates.
 3. Select a track in **Library** to play. Recordings decode directly from `Data.p4k` on demand, so keep the archive accessible.
 
+To rebuild a cached index or start with an empty Library, see [Reset the desktop cache and storage](docs/versions-and-extraction.md#reset-the-desktop-cache-and-storage).
+
 ## Explore the music
 
 - **Inspect layers:** In a build with Nyx, search `TSG Solo` and open **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**. Adjust **SC Music FPS Intensity** during playback or solo individual layers.

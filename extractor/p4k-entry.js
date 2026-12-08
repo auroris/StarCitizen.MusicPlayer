@@ -45,20 +45,34 @@ function value(directory, at, bytes) {
   return high * 0x100000000 + u32(bytes, from);
 }
 
-// The entry whose record starts at `p` of `directory`, its extra field being
-// bytes [start, end) of `bytes`.
-export function entryMetadataAt(directory, p, bytes, start, end) {
+// What the record read last says of its entry.
+const read = { size: 0, packed: 0, header: 0, encrypted: false };
+
+// Reads the record that starts at `p` of `directory`, its extra field being
+// bytes [start, end) of `bytes`, into `read`; fails where the record does.
+function readRecord(directory, p, bytes, start, end) {
   if (!(walk(bytes, start, end, true) && seen.flags >= 0) && !walk(bytes, start, end, false))
     throw Error("Invalid ZIP extra fields");
   const flags = seen.flags;
   if (flags >= 0 && seen.flagsEnd === flags) throw Error("Incomplete P4K encryption field");
-  return {
-    size: value(directory, p + 24, bytes),
-    packed: value(directory, p + 20, bytes),
-    header: value(directory, p + 42, bytes),
-    encrypted: flags >= 0 && bytes[flags] !== 0,
-  };
+  read.size = value(directory, p + 24, bytes);
+  read.packed = value(directory, p + 20, bytes);
+  read.header = value(directory, p + 42, bytes);
+  read.encrypted = flags >= 0 && bytes[flags] !== 0;
 }
+
+// The entry whose record starts at `p` of `directory`, its extra field being
+// bytes [start, end) of `bytes`.
+export function entryMetadataAt(directory, p, bytes, start, end) {
+  readRecord(directory, p, bytes, start, end);
+  return { size: read.size, packed: read.packed, header: read.header, encrypted: read.encrypted };
+}
+
+// Fails as entryMetadataAt would of the same record, and makes nothing: for a
+// record whose entry is only made if it is ever asked for
+// (numbered-names.js), so that a directory with a record that cannot be read
+// still fails when it is opened.
+export const checkEntryAt = readRecord;
 
 export const entryMetadata = (directory, p, extra) =>
   entryMetadataAt(directory, p, extra, 0, extra.length);

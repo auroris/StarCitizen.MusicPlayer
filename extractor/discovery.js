@@ -24,8 +24,26 @@ export const referencedBank = (file, names) =>
 const lookedInto = (file, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
   lower.endsWith(".xml") && (selected || lower.includes("/gameaudio/"));
 
+// Which file is the recording an id names, where the archive keeps its
+// recordings by number and their names were never gone through: of the files
+// with that stem the last in a "media" folder, or else the first, which is
+// what find() makes of the recordings it does go through. Those are `found`:
+// the ones whose stem is not a number spelled as one.
+function recordingFiles(found, numbered) {
+  const file = (id) => {
+    if (found.has(id)) return found.get(id);
+    const names = numbered.names(id);
+    return names.findLast((name) => name.toLowerCase().includes("/media/")) ?? names[0];
+  };
+  return { has: (id) => file(id) !== undefined, get: file };
+}
+
 export function discover(archive, artifacts) {
-  const paths = [...archive.files.keys()].filter(musicPath);
+  // An archive may keep its recordings by number, their names not made
+  // (central-directory.js `numbered`): `named` is then every other name, and
+  // a recording's file is asked for by its id.
+  const { named = archive.files, numbered } = archive.files;
+  const paths = [...named.keys()].filter(musicPath);
   // Those files are small and many, and a build mostly writes them next to
   // one another. An archive that reads neighbours in one read (`gather`) is
   // told which ones are coming; a "." four from the end marks the few worth
@@ -33,13 +51,13 @@ export function discover(archive, artifacts) {
   const release = archive.gather?.(
     paths.filter((file) => file.charCodeAt(file.length - 4) === 46 && lookedInto(file)));
   try {
-    return find(archive, artifacts, paths);
+    return find(archive, artifacts, paths, numbered);
   } finally {
     release?.();
   }
 }
 
-function find(archive, artifacts, paths) {
+function find(archive, artifacts, paths, numbered) {
   const sourcePaths = new Set(),
     banks = new Set(),
     bankFiles = [],
@@ -144,7 +162,9 @@ function find(archive, artifacts, paths) {
       if (!/\.(xml|bnk)$/i.test(file))
         artifacts.source(file, archive.read(file));
   return {
-    banks, bindings, sourcePaths, standalone, wem, bankFiles, externalRecordings, names,
+    banks, bindings, sourcePaths, standalone, bankFiles, names,
+    wem: numbered ? recordingFiles(wem, numbered) : wem,
+    externalRecordings: externalRecordings + (numbered?.size ?? 0),
     // How many XML files were read, and how many of those were worth parsing.
     xmlRead, xmlParsed,
     skipped: skipped.rows(),

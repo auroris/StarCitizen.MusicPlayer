@@ -96,3 +96,7 @@ Two other deliberate differences from the old indexer. Neither changes a catalog
 
 - **A read failure deep inside a recording is no longer seen.** The index reads a recording's head and stops once it knows what the recording is, where it used to read the whole file. A failure in the part that is read still fails the index.
 - **One skip reason reads differently.** A recording whose `fmt ` chunk is cut off at the very end of the file was skipped with Node's own range error; it is now skipped as "Unsupported Wwise recording format".
+
+And one change that is meant to make no difference at all, which the same comparison checks on real names:
+
+- **Recordings are kept by number, not listed by name.** A `.wem` file named by its number is no longer made into a name and an entry when the directory is read, only when the index asks for it (`extractor/numbered-names.js`). Which file an id names, and which names fail the directory, are the same by construction, by test (`test/numbered-names.test.js`) and on two made-up archives. What it saves grows with the number of recordings, which the profile's `index` note gives as `externalRecordings`: with 480,000 of them among 1.2 million entries, `parse` and `scan` together went from about 1.2 s to about 0.45 s in Chromium. The directory's bytes (a few hundred megabytes) now stay in memory for as long as an archive that was indexed stays open.

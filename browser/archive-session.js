@@ -2,7 +2,8 @@ import { locateDirectory } from "../extractor/zip64-directory.cjs";
 import { INDEX_LAYOUT } from "../extractor/index-layout.cjs";
 import { parseCentralDirectory } from "../extractor/central-directory.js";
 import {
-  MAX_BYTES, gatherEntries, musicPath, peekEntry, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+  MAX_BYTES, RECORDINGS, gatherEntries, musicPath, peekEntry, readEntry, recordingDescriptor, recordingReader,
+  unpackEntry,
 } from "../extractor/archive-entry.js";
 import { buildCatalog } from "../extractor/catalog.js";
 import { profiler, staged } from "../extractor/profile.js";
@@ -78,7 +79,9 @@ export function archiveSession({ read, digest, decrypt, inflater, decoder, repor
   function indexable() {
     if (archive) return archive;
     profile.stage("parse");
-    const files = parseCentralDirectory(directory ?? readAt(bounds.start, bounds.length), musicPath);
+    // The entries hold on to the directory's bytes from here on: recordings
+    // are made from them as they are asked for.
+    const files = parseCentralDirectory(directory ?? readAt(bounds.start, bounds.length), musicPath, RECORDINGS);
     directory = null;
     profile.stage();
     let gathered;

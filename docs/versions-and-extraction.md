@@ -21,7 +21,7 @@ The app stores the cue graph, recording metadata, and archive offsets in Electro
 - **Audio:** Backed by a remembered folder with a matching `Data.p4k`. Supports Library playback, [Music Logic](music-logic.md), and audio exports.
 - **Index only:** Imported from a snapshot or retained after its local folder is removed. Supports browsing cues, inspecting versions and shared stems, and build diffs.
 
-Double-click a row (or select it and click **Open …**) to switch the active build. To delete an inactive row from IndexedDB, click its `✕`, then **Remove?** to confirm; the status line says whether adding its installation again can rebuild it, or whether it is lost without an exported copy. Without a remembered version, the manager and startup pick the newest build number, whatever its channel.
+Double-click a row (or select it and click **Open …**) to switch the active build. Without a remembered version, the manager and startup pick the newest build number, whatever its channel.
 
 ### Export and import index snapshots
 
@@ -29,6 +29,22 @@ Double-click a row (or select it and click **Open …**) to switch the active bu
 - **Import:** Click **↑ Import index…** or drop a `.json.gz` / `.json` file onto **Manage versions** to add it without closing the active Library.
 
 The repo bundles the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz) for comparing newer builds against LIVE 4.10. When an imported snapshot matches a local `Data.p4k`, Electron verifies saved recording offsets against a local indexing digest before enabling playback and re-indexes if the digest is missing or differs.
+
+### Reset the desktop cache and storage
+
+**Remove one saved version.** In **Manage versions**, click the build's `✕`, then **Remove?**. If the build is open, switch to another version first. To rebuild it, click **+ Add install…** and select the folder containing that build's `Data.p4k`. For an older build whose archive you no longer have, use **Export** before removal so you can import its index again.
+
+**Find the desktop profile.** On Windows, paste `%APPDATA%\star-citizen-music-player` into File Explorer's address bar. On Linux, open `~/.config/star-citizen-music-player`, or `$XDG_CONFIG_HOME/star-citizen-music-player` if you set `XDG_CONFIG_HOME`. If you launched Electron with `--user-data-dir`, use the folder you supplied. These locations follow [Electron's user data directory](https://www.electronjs.org/docs/latest/api/app#appgetpathname).
+
+**Force a fresh index while keeping your Library and settings.** Quit the player, rename the `recording-indexes` folder inside the profile to `recording-indexes.old`, then reopen the player. That folder holds the checks used to verify recording offsets. The player rebuilds each local installation's index the next time you open it. This also works when you have only one version.
+
+**Reset all desktop storage.**
+
+1. In **Manage versions**, **Export** any index you want to keep but can no longer rebuild. In **Music Logic**, use **Save Log** for any session you want to keep. Save these files outside the profile.
+2. Quit the player. In the profile's parent folder, rename the entire profile folder (for example, to `star-citizen-music-player.old`). This keeps a backup of the saved versions in `IndexedDB`, preferences and autosaved sessions in `Local Storage`, remembered install folders in `install.json`, recording checks in `recording-indexes`, and window layout in `window-state.json`.
+3. Relaunch the player. **Manage versions** opens with an empty list. Click **+ Add install…** and select your existing `LIVE` or `PTU` folder to index its `Data.p4k`, or choose **↑ Import index…** to browse an exported snapshot.
+
+To undo the full reset, quit the player, move the newly created profile aside, and give the backup its original name. Once you are satisfied with the reset, you can delete the backup to reclaim disk space.
 
 ## Web player (`scmusic.auroris.net`)
 

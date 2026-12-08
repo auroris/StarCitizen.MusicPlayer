@@ -3,7 +3,7 @@ import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
 import {
-  MAX_BYTES, gatherEntries, peekEntry, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+  MAX_BYTES, RECORDINGS, gatherEntries, peekEntry, readEntry, recordingDescriptor, recordingReader, unpackEntry,
 } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
 export { entryMetadata };
@@ -77,7 +77,8 @@ export class Archive {
       profile?.stage("directory");
       const bytes = this.readAt(start, length);
       profile?.stage("parse");
-      this.files = parseCentralDirectory(bytes, filter);
+      // By name, to read as a Map; recordings are made as they are asked for.
+      this.files = parseCentralDirectory(bytes, filter, RECORDINGS);
       profile?.stage();
     } catch (e) {
       this.close();

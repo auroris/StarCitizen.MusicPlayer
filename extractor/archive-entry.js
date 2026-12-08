@@ -12,6 +12,12 @@ export const musicPath = nameTest({
   ending: [".bnk", ".wem"],
 });
 
+// Recordings are files named by their number, hundreds of thousands of them,
+// of which an index asks for the music's couple of thousand. A reader of the
+// archive's directory keeps them by that number, and makes none of them until
+// it is asked for (central-directory.js `numbered`).
+export const RECORDINGS = { numbered: ".wem" };
+
 export function unpackEntry(bytes, entry, decrypt, decompress) {
   if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_BYTES || bytes.length > MAX_BYTES)
     throw Error("Unsupported archive entry size");
