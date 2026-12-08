@@ -6,6 +6,7 @@ Companion documents:
 
 - [Profiling the index](developing.md#profiling-the-index): how to get stage timings from the web player, the desktop app and the CLI.
 - [Pending review](pending-review.md): behaviour changes that need a real archive to settle, with the commands to settle them.
+- [Loader design](loader-design.md): a proposed redesign of the loader around reading and making only what is needed, with what to prototype first. The speed-ups below that it covers (parsing while hashing, letting the directory go) are better decided as part of it.
 
 ## Where it stands
 
