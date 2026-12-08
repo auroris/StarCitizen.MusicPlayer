@@ -465,13 +465,17 @@ test("Continue and Finish are pick lines made from their marks; a Continue an in
   to(3 * RATE);
   r.mark({ at: 3 * RATE, entry: 0, id: FINISH });
   command({ type: "setGameSync", groups: { U: "x" }, by: "input", input: ["U"] });
-  r.mark({ at: tl.time, entry: 0, id: CONTINUE }); // as place() logs it
+  r.mark({ at: tl.time, entry: 0, id: CONTINUE, carried: true }); // as change() logs it
   assert.deepEqual(r.entries[0].history.filter((h) => h.kind === "pick").map(({ at, text, entry, option, mark }) => [at, text, entry, option, mark]), [
     [0.95, "Chosen: Finish", 0, FINISH, RATE],
     [1.95, "Chosen: Continue", 0, CONTINUE, 2 * RATE],
     [2.95, "Chosen: Finish", 0, FINISH, 3 * RATE],
   ]);
   assert.equal(r.entries[0].pick, CONTINUE);
+  // One the listener picks at the time of an input change has its line.
+  r.mark({ at: tl.time, entry: 0, id: FINISH });
+  r.mark({ at: tl.time, entry: 0, id: CONTINUE });
+  assert.deepEqual(r.entries[0].history.filter((h) => h.kind === "pick").slice(3).map((h) => h.text), ["Chosen: Finish", "Chosen: Continue"]);
 });
 
 test("a mark's line goes after the lines of its time, made live or once the run is over", () => {

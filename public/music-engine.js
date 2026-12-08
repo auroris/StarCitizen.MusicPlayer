@@ -202,7 +202,7 @@ export const MARGIN = fromMs(50),
 // The revision of the engine's timing rules. Raise it whenever a change makes
 // the same commands produce different timing (where pieces enter, cues fall,
 // transitions land); saved logs record it (music-session-log.js).
-export const REVISION = 1;
+export const REVISION = 2;
 const SYNCS = new Set(["Immediate", "NextBeat", "NextBar", "NextGrid", "NextMarker", "NextUserMarker", "EntryMarker", "ExitMarker"]);
 const PASSES = 1000;
 const PREVIEW = 60 * RATE;
@@ -502,27 +502,47 @@ export class MusicEngine {
     this.keep(lane.cursor);
     return id;
   }
-  // The takes a piece plays: Random tracks draw, Sequence tracks step their
-  // counter, switch tracks follow the game sync.
+  // The takes a piece plays: Random tracks draw, Sequence tracks read their
+  // counter, switch tracks follow the game sync. A Sequence track's counter
+  // steps only when a piece is committed (stepSequences): a piece foreseen,
+  // planned or queued and then given up uses no step. One queued before
+  // that reads past the pieces still queued ahead of it.
   takes(lane, id) {
     if (this.catalog.silent(id)) return null;
     const segment = this.catalog.segments.get(id),
       takes = {},
-      random = this.rng("t|" + lane.root + "|" + this.state.time + "|" + id),
-      seq = this.state.sequences;
+      random = this.rng("t|" + lane.root + "|" + this.state.time + "|" + id);
     for (const track of segment.tracks) {
       const subs = [...new Set(track.clips.map((c) => c.trackID))];
       const type = track.trackType?.label;
       let pick = subs[0];
       if (type === "Random" && subs.length > 1) pick = subs[Math.floor(random() * subs.length)];
-      if (type === "Sequence" && subs.length > 1) {
-        const k = seq[track.id] ?? 0;
-        seq[track.id] = k + 1;
-        pick = subs[k % subs.length];
-      }
+      if (type === "Sequence" && subs.length > 1) pick = subs[((this.state.sequences[track.id] ?? 0) + this.queuedOn(track.id)) % subs.length];
       if (pick !== undefined) takes[track.id] = pick;
     }
     return followSwitches(takes, segment, this.nodes, this.syncNow(), this.settings);
+  }
+  // Pieces queued on the lanes, not committed yet, that play track `track`.
+  queuedOn(track) {
+    let n = 0;
+    for (const lane of this.state.lanes)
+      for (const id of lane.items) {
+        const v = this.voice(id);
+        if (!v.committed && v.takes && track in v.takes) n++;
+      }
+    return n;
+  }
+  // A committed piece takes its Sequence tracks' next step: the counter is
+  // what has played, whatever was foreseen before.
+  stepSequences(v) {
+    const seq = this.state.sequences;
+    for (const track of this.catalog.segments.get(v.segment)?.tracks ?? []) {
+      const subs = [...new Set(track.clips.map((c) => c.trackID))];
+      if (track.trackType?.label !== "Sequence" || subs.length < 2) continue;
+      const k = seq[track.id] ?? 0;
+      seq[track.id] = k + 1;
+      if (switchTake(this.nodes[track.id], this.syncNow(), this.settings) === undefined) v.takes = { ...v.takes, [track.id]: subs[k % subs.length] };
+    }
   }
   // One scheduled instance of a segment: position `at` of the segment lands
   // on `anchor`; with `pre` the part before it plays too.
@@ -736,7 +756,7 @@ export class MusicEngine {
       const r = resolve(lane.root, this.nodes, sync, this.settings);
       lane.steps = r.steps;
       const again = this.restarts(lane, r, sync);
-      const aim = lane.pending ? lane.pending.target : lane.target;
+      const aim = lane.pending ? (lane.pending.wanted ?? lane.pending.target) : lane.target;
       if (!lane.unresolved && r.target === aim && !again) continue;
       if (lane.pending && r.target === lane.target && !again) {
         this.cancelPlan(lane, "returned");
@@ -917,6 +937,8 @@ export class MusicEngine {
     const p = { target, from: lane.target, at: now, notes: [], items: [], owner };
     const w = target ? this.foresee(lane, src.segment, target) : null;
     if (target && !w.probeDest) {
+      // Re-resolving still finds what the change was planned for.
+      p.wanted = target;
       p.target = null;
       this.notify("nothingToPlay", { ...this.laneInfo(lane), target });
     }
@@ -1114,6 +1136,10 @@ export class MusicEngine {
       else if (id === lane.cur || id === lane.next)
         this.cut(v, B, p.a, p.sync === "ExitMarker" && B === v.exitAt);
     }
+    // A boundary inside the queued next piece (still queued: one the boundary
+    // falls at the start of has gone): it enters at its own entry cue, and
+    // the change follows it.
+    const queued = keep != null && keep === lane.next;
     lane.next = null;
     lane.pending = null;
     lane.target = p.target;
@@ -1127,7 +1153,8 @@ export class MusicEngine {
       this.voice(id).planned = false;
       lane.items.push(id);
     }
-    lane.next = first ?? null;
+    if (queued) this.voice(keep).then = first ?? null;
+    lane.next = queued ? keep : (first ?? null);
     this.notify("transitionCommitted", { ...this.laneInfo(lane), target: p.target, boundary: B });
   }
   cancelPlan(lane, reason) {
@@ -1187,9 +1214,14 @@ export class MusicEngine {
     const next = this.voice(lane.next);
     return !(v.id === lane.cur && next && !next.fresh);
   }
+  // When the next piece becomes the current one: a lane's opening piece (or
+  // the transition segment before it) at once, any other at its entry cue,
+  // even when what played before it has already stopped.
   promotable(lane) {
     const n = this.voice(lane.next);
-    return !lane.cur ? (n ? this.state.time : null) : n && !this.held(lane, n) ? n.entryAt : null;
+    if (!n) return null;
+    if (!lane.cur && (n.role === "start" || this.voice(n.then)?.role === "start")) return this.state.time;
+    return this.held(lane, n) ? null : n.entryAt;
   }
   nextEventTime() {
     const s = this.state;
@@ -1318,6 +1350,7 @@ export class MusicEngine {
   commitVoice(v, now) {
     v.committed = true;
     if (v.silent) return;
+    this.stepSequences(v);
     const soonest = now + MARGIN;
     if (v.start < soonest) {
       v.start = soonest;

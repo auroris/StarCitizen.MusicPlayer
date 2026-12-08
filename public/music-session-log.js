@@ -16,6 +16,12 @@
 // does not fit, loads all the same. It sits at the top level, which players
 // that predate it already let through (they refuse unknown keys on commands).
 //
+// A Continue an input change logged as it took the place of a Finish (its
+// mark `carried: true`) belongs to that change. A log says so of its marks
+// (carries: true); in one from before that, the Continues an input change
+// carried are told as they were then, by an input change logged at the same
+// time.
+//
 // Times in a log are absolute: each command's and pick's `at`, the end of the
 // log (head) and a Library handoff ({ at, entered, segment }: where its piece's
 // audio starts, where the piece enters, and which piece it is). Replayed with
@@ -27,7 +33,7 @@
 // the pieces: a log means its commands at their times, and moving them would
 // change what a replay means.
 import { RATE, REVISION } from "./music-engine.js";
-import { INVALID } from "./music-session-record.js";
+import { CONTINUE, FINISH, INVALID } from "./music-session-record.js";
 
 export const MAX_TEXT = 32 * 1024 * 1024,
   MAX_TIME = 24 * 3600 * RATE,
@@ -44,6 +50,14 @@ const dictionary = (v, check) => object(v) && Object.values(v).every(check);
 const sync = (v) => object(v) && dictionary(v.groups, string) && dictionary(v.parameters, finite);
 const opt = (v, check) => v === undefined || check(v);
 const time = (v) => count(v) && v <= MAX_TIME;
+
+// What readLog says of a file it refuses.
+const TOO_LARGE = "The selected file is too large to be a Music Logic log.",
+  NOT_JSON = "The selected file is not a JSON music log.",
+  TOO_OLD = "This Music Logic log was saved by an earlier version of the player and can no longer be opened.";
+// Whether `e` refuses a log: not one this player can load (readLog), or
+// one that does not replay here (INVALID), rather than loading going wrong.
+export const refused = (e) => [INVALID, TOO_LARGE, NOT_JSON, TOO_OLD].includes(e?.message);
 
 function check(condition) {
   if (!condition) throw Error(INVALID);
@@ -79,21 +93,22 @@ export function logData(s, commands = s.timeline.commands) {
     head: s.head,
     commands,
     marks: s.marks,
+    carries: true,
     layers: s.entries.filter((e) => e.layers).map((e) => [e.index, e.layers.total, e.layers.audible]),
     ...(required && { required }),
   };
 }
 
 export function readLog(text, s) {
-  if (typeof text !== "string" || text.length > MAX_TEXT) throw Error("The selected file is too large to be a Music Logic log.");
+  if (typeof text !== "string" || text.length > MAX_TEXT) throw Error(TOO_LARGE);
   let data;
   try {
     data = JSON.parse(text);
   } catch {
-    throw Error("The selected file is not a JSON music log.");
+    throw Error(NOT_JSON);
   }
   if (object(data) && data.version === 1)
-    throw Error("This Music Logic log was saved by an earlier version of the player and can no longer be opened.");
+    throw Error(TOO_OLD);
   const node = (id) => string(id) && Object.hasOwn(s.nodes, id);
   const event = (id) => node(id) && s.nodes[id].type === "CAkEvent";
   const values = (check) => (v) => dictionary(v, (x) => x === null || check(x));
@@ -151,13 +166,24 @@ export function readLog(text, s) {
       data.commands.every(command) &&
       Array.isArray(data.marks) &&
       data.marks.length <= MAX_MARKS &&
-      data.marks.every((m) => object(m) && time(m.at) && count(m.entry) && string(m.id) && opt(m.resume, bool)) &&
+      data.marks.every((m) => object(m) && time(m.at) && count(m.entry) && string(m.id) && opt(m.resume, bool) &&
+        opt(m.carried, (v) => v === true && m.id === CONTINUE)) &&
+      opt(data.carries, bool) &&
       Array.isArray(data.layers) && data.layers.length <= MAX_MARKS &&
       every(data.layers, (l) => Array.isArray(l) && l.length === 3 && l.every(count)),
   );
   const ordered = (list) => list.every((x, i) => i === 0 || list[i - 1].at <= x.at);
   check(ordered(data.commands) && ordered(data.marks) && data.commands[0].at === 0 && data.commands[0].by === "start");
   check(data.commands.at(-1).at <= data.head && (data.marks.at(-1)?.at ?? 0) <= data.head);
+  if (!data.carries) {
+    const inputs = new Set(data.commands.filter((c) => c.by === "input").map((c) => c.at)),
+      last = new Map(); // entry → its last mark's option
+    for (const m of data.marks) {
+      if (m.id === CONTINUE && last.get(m.entry) === FINISH && inputs.has(m.at)) m.carried = true;
+      last.set(m.entry, m.id);
+    }
+    data.carries = true;
+  }
   // Never a reason to refuse a log: anything but a label is as good as none.
   const label = string(data.gameVersion) ? data.gameVersion.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL) : "";
   if (label) data.gameVersion = label;

@@ -56,3 +56,10 @@ test("the window is kept on screen", () => {
   assert.deepEqual(clampTo(2000, -50, 440, 300, 1280, 720), { x: 832, y: 8 });
   assert.deepEqual(clampTo(100, 200, 440, 300, 1280, 720), { x: 100, y: 200 });
 });
+
+test("only the piece the keys act on lists its options with number keys", () => {
+  const s = optionSections(options, "", false);
+  assert.deepEqual([...s.own, ...s.here, ...s.elsewhere].map((o) => o.key), [0, 0, 0, 0, 0]);
+  const e = { id: "e1", options, state: "current" };
+  assert.notEqual(windowKey(e, ""), windowKey({ ...e, state: "past" }, ""), "the piece stops playing: the badges go");
+});

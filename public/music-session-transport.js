@@ -163,11 +163,15 @@ export function stop(s) {
   if (e) s.safely(() => s.position(s.entryTime(e, 0)));
 }
 
-// Clears the log back to the situation the listener set.
+// Clears the log back to the situation the listener set, as one undo step.
 export function reset(s) {
   endAudition(s);
   if (s.phase === "setup") return;
   s.checkpoint();
+  toSetup(s);
+}
+// Back to setup, the log gone (a reset, or one redone: music-session-undo.js).
+export function toSetup(s) {
   s.transportGen++;
   s.transitioning = false;
   s.host.halt();

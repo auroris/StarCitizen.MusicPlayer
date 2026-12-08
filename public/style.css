@@ -1806,10 +1806,17 @@ dialog {
   color: var(--muted);
 }
 
-.vm-row-actions .vm-remove-btn:hover:not(:disabled) {
+.vm-row-actions .vm-remove-btn:hover:not(:disabled),
+.vm-row-actions .vm-remove-btn.armed {
   background: var(--red-dim);
   border-color: rgba(255, 107, 107, 0.55);
   color: var(--red);
+}
+
+/* Waiting for the second click, the ✕ reads "Remove?". */
+.vm-row-actions .vm-remove-btn.armed {
+  width: auto;
+  padding: 0 8px;
 }
 
 .vm-compare-bar {
@@ -1912,6 +1919,10 @@ dialog {
 
 #version-status.is-error {
   color: var(--red);
+}
+
+#version-status.is-warn {
+  color: var(--amber);
 }
 
 .vm-footer-actions {

@@ -624,13 +624,37 @@ test("render decodes on the player's store, whole pieces, and lets go of them af
   await host.render({ voices: [rec(), rec({ id: "again", start: S(10), origin: S(10), stopAt: S(19) })], Renderer: FakeRenderer, Context: FakeOfflineContext, rate: 48000 });
   assert.deepEqual(calls, [
     ["store", true],
-    ["claim", true, [["a1", undefined]], 0],
+    ["claim", true, [["a1", undefined]], 5],
     ["complete", "a1"],
     ["complete", "a1"],
     ["schedule", "a1"],
     ["schedule", "a1"],
     ["release", true],
   ]);
+});
+
+test("an export during playback decodes after everything live playback claims", async () => {
+  const { host, player, sync } = await setup({ tweak: switching });
+  sync([piece({ stopAt: S(90), endAt: S(90) })], 0);
+  host.prewarm([{ segment: "a1" }]);
+  host.prewarm([{ segment: "c1" }], "hover");
+  const live = Math.max(...player.claims.filter((c) => c.length === 3).map((c) => c[2]));
+  assert.deepEqual(new Set(player.claims.map((c) => c[0])), new Set(["playing", "rest", "standby", "next", "hover"]));
+  let rank;
+  class Renderer extends FakePlayer {
+    claim(owner, items, r) {
+      rank = r;
+    }
+  }
+  await host.render({ voices: [rec()], Renderer, Context: FakeOfflineContext });
+  assert.ok(rank > live, "its rank " + rank + " is after every live claim's (" + live + ")");
+  // On the store, a live claim made anew still goes first.
+  const store = fakeAudio();
+  const [x, y] = [store.stream("x.ogg"), store.stream("y.ogg")];
+  store.claim("render1", [{ stream: x }], rank);
+  store.claim("playing", [{ stream: y }], 0);
+  store.claim("playing", [{ stream: y, from: 1 }], 0);
+  assert.deepEqual(store.plan.map(([s]) => s.path), ["y.ogg", "x.ogg"]);
 });
 
 test("render reports the piece whose audio cannot be decoded, and lets go of the rest", async () => {
@@ -851,26 +875,30 @@ test("a switch track's sub-tracks play in turn inside the voice's graph, through
   const swapped = { ...v, swaps: [swapTo("1", 3)] };
   sync([swapped], 2.7);
   assert.deepEqual(heard(voice, ctx), {
-    sources: [[1, 0, "tb1|0", false], [3, 2, "tb1|1", false]],
+    sources: [[1, 0, "tb1|0", true], [3, 2, "tb1|1", false]],
     gains: { "tb1|0": [["set", 0, 4]], "tb1|1": [["set", 0, 3], ["ramp", 1, 4]] },
   }, "the new sub-track from where its fade-in starts, at the piece's position; the old one cut where it is in");
+  assert.equal(ctx.sources[0].stopped, 4, "the old one's audio stops where its stretch ends, its fade-out over");
   assert.deepEqual([...voice.layers.keys()], ["tb1"], "one layer for the track");
   assert.equal(voice.filters.length, 2, "each sub-track's clips through the track's filters");
   // The piece fades out: one envelope for all of it.
   const fading = { ...swapped, points: [[0, 1, true], [S(4), 1, true], [S(5), 0, false]], stopAt: S(5) };
   sync([fading], 4.5);
   assert.deepEqual(voice.master.gain.events.slice(-3), [["set", 1, 5], ["ramp", 0, 6], ["set", 0, 6]]);
-  // Back to 0 from 5.3 s: its audio plays again from there.
+  // Back to 0 from 5.3 s: its audio plays again from there, and only that:
+  // what played of 0 before stopped at 4 s and does not sound with it.
   sync([{ ...fading, swaps: [...fading.swaps, swapTo("0", 4.8, 0.5)] }], 4.6);
   const back = heard(voice, ctx);
-  assert.deepEqual(back.sources.at(-1), [5.3, 4.3, "tb1|0", false]);
+  assert.deepEqual(back.sources, [[1, 0, "tb1|0", true], [3, 2, "tb1|1", true], [5.3, 4.3, "tb1|0", false]]);
+  assert.deepEqual(ctx.sources.map((s) => s.stopped), [4, 5.8, undefined], "1's audio stops once it has faded out");
   assert.deepEqual(back.gains["tb1|0"].slice(-2), [["set", 0, 5.3], ["ramp", 1, 5.8]]);
   assert.deepEqual(back.gains["tb1|1"].slice(-2), [["set", 1, 5.8], ["set", 0, 5.8]]);
   assert.equal(voice.filters.length, 3);
-  // Taken back before it is heard: its audio stops before it starts, and 1 plays on.
+  // Taken back before it is heard: its audio stops before it starts, and 1
+  // plays on, from where its audio was to stop.
   sync([fading], 4.7);
   const kept = heard(voice, ctx);
-  assert.deepEqual(kept.sources.at(-1), [5.3, 4.3, "tb1|0", true]);
+  assert.deepEqual(kept.sources.slice(2), [[5.3, 4.3, "tb1|0", true], [5.8, 4.8, "tb1|1", false]]);
   assert.deepEqual(kept.gains["tb1|1"].slice(-1), [["set", 1, 4.7]]);
   assert.deepEqual(kept.gains["tb1|0"].slice(-1), [["set", 0, 4.7]]);
   assert.equal(voice.filters.length, 2);
@@ -891,7 +919,8 @@ test("a sub-track without audio plays nothing: no gain, no sources", async () =>
   sync([v], 0.3);
   const [voice] = player.voices;
   sync([{ ...v, swaps: [swapTo("-1", 3)] }], 2.6);
-  assert.deepEqual(heard(voice, player.ctx), { sources: [[1, 0, "tb1|0", false]], gains: { "tb1|0": [["set", 0, 4]] } });
+  assert.deepEqual(heard(voice, player.ctx), { sources: [[1, 0, "tb1|0", true]], gains: { "tb1|0": [["set", 0, 4]] } });
+  assert.equal(player.ctx.sources[0].stopped, 4, "0 stops once cut");
 });
 
 test("render plays a switch track's sub-tracks as live playback does", async () => {

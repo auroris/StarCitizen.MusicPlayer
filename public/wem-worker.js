@@ -20,16 +20,20 @@ function loaded() {
       if (!response.ok) throw Error("The audio decoder is missing from this site.");
       return WebAssembly.compile(await response.arrayBuffer());
     }),
-  ]).then(([{ vgmstream }, source, module]) => ({ ...source, decoder: vgmstream(() => createVgmRuntime(module)) }));
+  ]).then(([{ vgmstream }, { httpRecordings }, module]) => ({
+    // One reader per file across requests: a server that ignores ranges
+    // sends a file whole once, and its pieces are cut from that answer.
+    recordingOf: httpRecordings(),
+    decoder: vgmstream(() => createVgmRuntime(module)),
+  }));
   tools.catch(() => (tools = null));
   return tools;
 }
 
 self.onmessage = async ({ data: { id, path, size, piece } }) => {
   try {
-    const { decoder, httpRecording, httpSize } = await loaded(),
-      url = "/data/" + path;
-    const recording = httpRecording(url, size ?? (await httpSize(url)));
+    const { decoder, recordingOf } = await loaded();
+    const recording = await recordingOf("/data/" + path, size);
     const result = await decoder.decode(path, recording, piece);
     postMessage({ id, wav: result.wav.buffer, piece: result.piece }, [result.wav.buffer]);
   } catch (error) {

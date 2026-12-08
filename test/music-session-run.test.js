@@ -195,6 +195,14 @@ test("a bounded run stops at its time limit or its step limit", () => {
   const still = deps({ now: () => 0 });
   assert.throws(() => run.runTo(still, endless, spy().record, Infinity, true), /replay limit/);
   assert.equal(time, run.REPLAY_STEPS);
+
+  // A loaded log's limit is its steps alone: however slow, a log that ends loads.
+  calls = 0;
+  run.derive(slow, COMMANDS, [], HEAD, { seed: SEED, bounded: { steps: run.LOAD_STEPS } });
+  assert.equal(calls, 0, "the clock is never read");
+  time = 0;
+  assert.throws(() => run.runTo(still, endless, spy().record, Infinity, { steps: 50 }), { message: run.TOO_LONG });
+  assert.equal(time, 50);
 });
 
 test("a change in a piece's lead-in keeps the piece's entry", () => {

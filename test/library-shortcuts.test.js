@@ -68,7 +68,16 @@ test("library keys: table of keys and guards", () => {
     ["[ ignores repeats", key("[", { repeat: true }), {}, null],
     ["] is left to typing", key("]"), { typing: true }, null],
     ["] is left to a dialog", key("]"), { dialogOpen: true }, null],
-    ["Alt+] does nothing", key("]", { altKey: true }), {}, null],
+    // Layouts that type [ and ] with AltGr (Ctrl+Alt on Windows) or Option.
+    ["AltGr+[ (Ctrl+Alt) goes back", key("[", { ctrlKey: true, altKey: true }), {}, { type: "variation", step: -1 }],
+    ["AltGr+] (AltGraph) goes on", key("]", { getModifierState: (m) => m === "AltGraph" }), {}, { type: "variation", step: 1 }],
+    ["Option+] goes on", key("]", { altKey: true }), {}, { type: "variation", step: 1 }],
+    ["AltGr+] needs variations", key("]", { ctrlKey: true, altKey: true }), { hasVariations: false }, null],
+    ["AltGr+] is left to typing", key("]", { ctrlKey: true, altKey: true }), { typing: true }, null],
+    ["Ctrl+] does nothing", key("]", { ctrlKey: true }), {}, null],
+    ["Cmd+[ does nothing", key("[", { metaKey: true }), {}, null],
+    ["Cmd+Option+[ does nothing", key("[", { metaKey: true, altKey: true }), {}, null],
+    ["Ctrl+Alt+Space does nothing", space({ ctrlKey: true, altKey: true }), {}, null],
     ["other keys do nothing", key("x"), {}, null],
   ];
   for (const [label, e, state, expected] of rows)

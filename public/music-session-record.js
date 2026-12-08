@@ -44,7 +44,6 @@ export class Record {
     this.gestures = new Map();
     this.cues = []; // event cues fired in the step being fed
     this.swaps = []; // swap lines not yet landed
-    this.inputs = new Set(); // when the listener's input commands were logged
     this.memo = null;
     this.needs = new Needs(s); // which of the listener's events the music depends on
     this.marks = new Map(); // entry index → its marks, in order
@@ -64,7 +63,6 @@ export class Record {
   feed({ at, command, index, notes }, engine) {
     this.command = command ?? null;
     this.index = command ? index : null;
-    if (command?.by === "input") this.inputs.add(at);
     if (command?.by === "pick" && this.entries[command.entry]) {
       this.chosen(this.entries[command.entry], command, at);
       this.entries[command.entry].taken = command.option;
@@ -84,10 +82,9 @@ export class Record {
     // A way on stays a valid pick after the inputs it set re-ranked the list.
     if (!e || !(e.choices.has(m.id) || e.options.some((o) => o.id === m.id))) throw Error(INVALID);
     // Continue and Finish log no command: the mark is their line. Not the
-    // Continue an input change logs as it takes the place of a Finish: that
-    // is the change's doing (music-session.js place()).
-    const carried = m.id === CONTINUE && e.picked && e.pick === FINISH && this.inputs.has(m.at);
-    if ((m.id === CONTINUE || m.id === FINISH) && !carried)
+    // Continue an input change logs as it takes the place of a Finish
+    // (carried): that is the change's doing (music-session.js change()).
+    if ((m.id === CONTINUE || m.id === FINISH) && !m.carried)
       this.put(e, { at: this.secondsAt(e, m.at), text: "Chosen: " + (m.id === FINISH ? "Finish" : "Continue"), kind: "pick", entry: m.entry, option: m.id, mark: m.at });
     e.pick = m.id;
     e.picked = true;

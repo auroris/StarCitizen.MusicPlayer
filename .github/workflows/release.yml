@@ -87,8 +87,10 @@ jobs:
           path: dist/*.${{ matrix.extension }}
           if-no-files-found: error
 
+  # A run from another branch is a test build: its downloads stay as run artifacts and no release or tag is made.
   publish:
     needs: [version, build]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

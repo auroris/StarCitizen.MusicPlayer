@@ -341,6 +341,19 @@ test("what a playlist has reached is handed on to the next time it is played", (
   assert.deepEqual(plain.states(), {});
 });
 
+test("a nested group not played on a visit keeps what it had reached", () => {
+  const nested = { P: playlist(group("StepSequence", [group("StepSequence", [seg("x1"), seg("x2")]), seg("y")])) };
+  let reached;
+  const visits = [];
+  for (let k = 0; k < 4; k++) {
+    const cursor = createPlaylist("P", nested, () => 0, undefined, undefined, reached);
+    visits.push(cursor.next());
+    reached = cursor.states();
+    if (k === 1) assert.deepEqual(reached, { 0: { index: 1 } }, "the inner group's place outlives a visit to y");
+  }
+  assert.deepEqual(visits, ["x1", "y", "x2", "y"]);
+});
+
 test("random groups avoid repeats, shuffle whole rounds and honour weights", () => {
   const avoid = group("StepRandom", [seg("a"), seg("b"), seg("c")], {
     Loop: "2",

@@ -143,3 +143,48 @@ test("document key presses reach the live view's actions", () =>
     press("1");
     assert.equal(calls.length, 4);
   }));
+
+test("number badges show only on the piece the keys act on, and every way of closing Where next redraws its row button", () =>
+  withFakeDom(async () => {
+    const view = createLiveView({ onChoose() {} });
+    document.body.append(view.element);
+    // Their onclick (ui.js button) runs a microtask later, hence the awaits.
+    // Paused, so only the view's own redraws change what it shows.
+    const s = snap({
+      phase: "paused",
+      entries: [entry({ id: "e0", name: "Before", state: "past" }), entry()],
+      current: { index: 1, name: "Calm" },
+    });
+    view.update(s);
+    const rows = () => view.element.querySelectorAll("li.live-entry");
+    const badges = (node) => node.querySelectorAll(".live-option-key").map((k) => k.textContent);
+    const [current, past] = rows(); // newest first
+    assert.deepEqual(badges(current.querySelector(".live-quick")), ["1"]);
+    assert.deepEqual(badges(past.querySelector(".live-quick")), [], "a past row's Continue has no key");
+
+    const win = view.element.querySelector(".where-next");
+    const more = (row) => row.querySelector(".live-more");
+    await more(past).onclick();
+    assert.equal(win.hidden, false);
+    assert.equal(more(past).getAttribute("aria-expanded"), "true", "the row button redraws on opening");
+    assert.deepEqual(badges(win), [], "pinned to a past piece, the window shows no keys");
+    await win.querySelector(".where-next-close").onclick();
+    assert.equal(win.hidden, true);
+    assert.equal(more(past).getAttribute("aria-expanded"), "false", "the × redraws the row button");
+    assert.equal(more(past).classList.contains("selected"), false);
+
+    await more(current).onclick();
+    assert.deepEqual(badges(win), ["1", "2"], "following the piece playing, the keys show");
+    assert.equal(more(current).getAttribute("aria-expanded"), "true");
+    win.dispatch("keydown", { key: "Escape", target: win });
+    assert.equal(more(current).getAttribute("aria-expanded"), "false", "Escape redraws the row button");
+
+    await more(past).onclick();
+    const follow = [...win.querySelectorAll("button")].find((b) => b.textContent === "Follow playback");
+    await follow.onclick();
+    assert.equal(more(past).getAttribute("aria-expanded"), "false", "Follow playback redraws both rows");
+    assert.equal(more(current).getAttribute("aria-expanded"), "true");
+    await more(current).onclick();
+    assert.equal(win.hidden, true);
+    assert.equal(more(current).getAttribute("aria-expanded"), "false", "the row button closes it, redrawn");
+  }));

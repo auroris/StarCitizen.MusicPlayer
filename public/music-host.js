@@ -59,7 +59,10 @@ const AHEAD = 1, // audio nodes are created at most this long before they sound
   OPENING = 10, // seconds of a guessed piece that are decoded
   NEAR = 20, // seconds of what plays that are decoded before any guess
   STANDBY = 10, // seconds of a switch track's other sub-tracks kept decoded from where its piece is
-  RANK = { playing: 0, standby: 0.5, hover: 2, next: 3, rest: 4 }; // the Library's own track is 1
+  RANK = { playing: 0, standby: 0.5, hover: 2, next: 3, rest: 4 }, // the Library's own track is 1
+  // An export's audio decodes after all of live playback's: claimed whole,
+  // at a rank of its own, it never gets ahead of what is about to sound.
+  RENDERING = 5;
 const num = (x) => Number(x) || 0;
 const keyOf = (v) => v.segment + "|" + JSON.stringify(v.takes ?? {});
 const idOf = (segment) => (typeof segment === "object" ? segment?.id : segment);
@@ -507,7 +510,7 @@ export class MusicHost {
         const own = swapStretches(v).map(({ swap }) => this.subTrack(v, prepared.get(key), swap.track, swap.take, r));
         subs.set(v, [...new Set(own.filter(Boolean))]);
       }
-      r.claim?.(owner, [...new Set([...prepared.values(), ...[...subs.values()].flat()])].map((p) => ({ prepared: p })), RANK.playing);
+      r.claim?.(owner, [...new Set([...prepared.values(), ...[...subs.values()].flat()])].map((p) => ({ prepared: p })), RENDERING);
       for (const v of items) {
         try {
           for (const p of [prepared.get(keyOf(v)), ...subs.get(v)]) await r.complete?.(p);

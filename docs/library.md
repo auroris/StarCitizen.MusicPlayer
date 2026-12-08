@@ -112,7 +112,7 @@ Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, *
 | Shortcut | Action |
 | --- | --- |
 | `Space` | Play/pause (or stop an active recording audition or embedded loop) |
-| `[` / `]` | Previous / next version in the active cue |
+| `[` / `]` | Previous / next version in the active cue (also where the layout types them with `AltGr` or `Option`) |
 | `Alt+←` / `Alt+→` | Back / forward in cue and version history |
 | `Ctrl+B` (`Cmd+B`) | Toggle track list sidebar |
 | `Esc` | Clear active Versions pane search, or close the pane |

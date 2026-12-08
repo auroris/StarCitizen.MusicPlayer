@@ -20,7 +20,11 @@ import { FINISH } from "./music-session-record.js";
 
 export const INTERVAL = 10 * RATE, // timeline snapshot spacing
   REPLAY_MS = 2000, // a bounded run's time limit
-  REPLAY_STEPS = 100000; // and its step limit
+  REPLAY_STEPS = 100000, // and its step limit
+  LOAD_STEPS = 10000000, // a loaded log's step limit: against a log the engine never gets through, not a long one
+  TOO_LONG = "Music log exceeds the replay limit.";
+// A bounded run: a trial (true: REPLAY_MS and REPLAY_STEPS), or { ms?, steps? }.
+const limits = (bounded) => (bounded === true ? { ms: REPLAY_MS, steps: REPLAY_STEPS } : bounded || null);
 
 const clock = () => performance.now();
 
@@ -72,13 +76,16 @@ export function derive(x, commands, marks, upTo, { seed, floor, layers, bounded 
   return { tl, record, finish: finish && { index: finish.index, voice: finish.voice, exitAt: finish.exitAt, endAt: finish.endAt } };
 }
 // Steps a timeline to `to`, feeding the record: logged commands at or
-// before it, events before it. Bounded, a run that takes too long throws.
+// before it, events before it. Bounded (see limits), a run that takes too
+// long throws TOO_LONG.
 // Where `ending()` gives a Finish standing, the run ends at its exit cue.
 export function runTo(x, tl, record, to, bounded = false, ending = null) {
   let steps = 0,
     end = to;
-  const now = x.now ?? clock;
-  const deadline = bounded ? now() + REPLAY_MS : Infinity;
+  const now = x.now ?? clock,
+    limit = limits(bounded),
+    most = limit?.steps ?? Infinity;
+  const deadline = limit?.ms != null ? now() + limit.ms : Infinity;
   const music = x.musicRoot;
   for (;;) {
     const finish = ending?.();
@@ -87,7 +94,7 @@ export function runTo(x, tl, record, to, bounded = false, ending = null) {
     if (t == null) break;
     const command = tl.log[tl.applied]?.at === t;
     if (command ? t > end : t >= end) break;
-    if (bounded && (++steps > REPLAY_STEPS || now() > deadline)) throw Error("Music log exceeds the replay limit.");
+    if (limit && (++steps > most || (deadline < Infinity && now() > deadline))) throw Error(TOO_LONG);
     const r = tl.step();
     record.feed(r, tl.engine);
     if (r.notes.some((n) => n.kind === "pieceEntered" && n.root === music)) tl.mark();

@@ -99,3 +99,62 @@ test("view state: restores onto the desk that replaced the old one", () =>
     view.restore();
     assert.equal(next.scrollLeft, 64);
   }));
+
+// A detail panel as render() builds it: Play, two version pills, a take select.
+function controls(panel, { selected = 0 } = {}) {
+  const play = make("button", "primary play-btn");
+  const pills = [0, 1].map((i) => make("button", i === selected ? "pill active" : "pill"));
+  const take = make("select", "take");
+  panel.replaceChildren(play, ...pills, make("div", "mix-desk"), take);
+  return { play, pills, take };
+}
+
+test("view state: a focused control in the panel keeps focus through a rebuild", () =>
+  withFakeDom(() => {
+    const { desk, panel, versionsPane } = page();
+    const before = controls(panel);
+    // A pill picked from the keyboard becomes the selected one: another class.
+    before.pills[1].focus();
+    const view = captureViewState({ panel, desk, versionsPane, activeElement: document.activeElement });
+    const after = controls(panel, { selected: 1 });
+    // The browser drops focus to <body> when the focused node goes.
+    document.body.focus();
+    view.restore();
+    assert.equal(document.activeElement, after.pills[1]);
+
+    after.take.focus();
+    const again = captureViewState({ panel, activeElement: document.activeElement });
+    const rebuilt = controls(panel, { selected: 1 });
+    again.restore(); // still on the removed node, as when focus is not yet moved
+    assert.equal(document.activeElement, rebuilt.take);
+  }));
+
+test("view state: focus outside the panel, or moved on since, is left alone", () =>
+  withFakeDom(() => {
+    const { panel, versionsPane } = page();
+    controls(panel);
+    const outside = make("button", "elsewhere");
+    document.body.append(outside);
+    outside.focus();
+    const view = captureViewState({ panel, versionsPane, activeElement: document.activeElement });
+    controls(panel);
+    view.restore();
+    assert.equal(document.activeElement, outside, "focus not in the panel is not taken");
+
+    const { play } = controls(panel);
+    play.focus();
+    const moved = captureViewState({ panel, activeElement: document.activeElement });
+    controls(panel);
+    outside.focus();
+    moved.restore();
+    assert.equal(document.activeElement, outside, "focus the user moved since stays");
+
+    const { take } = controls(panel);
+    take.focus();
+    const changed = captureViewState({ panel, activeElement: document.activeElement });
+    // The rebuild has a button where the select was: nothing is focused.
+    panel.replaceChildren(make("button"), make("button"), make("button"), make("button"));
+    document.body.focus();
+    changed.restore();
+    assert.equal(document.activeElement, document.body);
+  }));

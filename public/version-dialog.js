@@ -36,6 +36,7 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
         hasLibrary: Boolean(onCompare),
         statusMessage: state.statusMessage,
         statusTone: state.statusTone,
+        removeArmed: state.removeArmed,
       },
       {
         onSelect(id) {
@@ -59,6 +60,12 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
         },
         onRemove(id, label) {
           if (id === state.active.id) return;
+          if (!vm.armRemove(id, label)) {
+            renderDialog();
+            // The list was rebuilt: keep the keyboard on the armed button.
+            els.list.querySelector(".vm-remove-btn.armed")?.focus();
+            return;
+          }
           run(async () => {
             if ((await vm.remove(id)) && onCompare) {
               await applyComparison();

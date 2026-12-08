@@ -114,11 +114,11 @@ Triggered manually via `.github/workflows/release.yml` (`workflow_dispatch`):
 
 1. Bump `version` in `package.json` (verified against existing `v<version>` tags).
 2. Run **Release desktop player** in GitHub Actions.
-3. The workflow runs `npm ci` and `npm test` on `windows-latest` and `ubuntu-latest`, builds the Linux AppImage, builds Windows in two passes (signing `dist/win-unpacked/Star Citizen Music Player.exe`, wrapping the portable `.exe`, and signing the portable `.exe` on `main` via Azure Artifact Signing), and publishes both to a `v<version>` GitHub Release.
+3. The workflow runs `npm ci` and `npm test` on `windows-latest` and `ubuntu-latest`, builds the Linux AppImage, builds Windows in two passes (signing `dist/win-unpacked/Star Citizen Music Player.exe`, wrapping the portable `.exe`, and signing the portable `.exe` on `main` via Azure Artifact Signing), and, on `main`, publishes both to a `v<version>` GitHub Release. A run from another branch only uploads the unsigned builds as run artifacts.
 
 ### Static web deployment
 
-Run `npm run build` to populate `dist/web`, `npx wrangler@4 dev` to preview locally, and `npx wrangler@4 deploy` to publish to Cloudflare Workers Static Assets using `wrangler.jsonc`.
+Run `npm run build` to populate `dist/web`, `npx wrangler@4 pages dev dist/web` to preview locally, and `npx wrangler@4 pages deploy dist/web` to publish to Cloudflare Pages using `wrangler.jsonc`.
 
 ## Third-party components and attributions
 

@@ -157,8 +157,8 @@ function planOf(s, line) {
     label: line.text.replace(/^You set · /, ""),
     edit: (x, j) => (mine.has(j) ? without(x, id) : x),
     // A change that took the place of a Finish picked for its piece logged a
-    // Continue with it: that goes too.
-    mark: (m, marks) => m.id === CONTINUE && gone.has(m.at) && marks.findLast((x) => x !== m && x.entry === m.entry && x.at <= m.at)?.id === FINISH,
+    // Continue with it (carried): that goes too.
+    mark: (m) => m.id === CONTINUE && m.carried === true && gone.has(m.at),
   };
 }
 

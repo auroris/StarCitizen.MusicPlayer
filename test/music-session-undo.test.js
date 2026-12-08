@@ -121,6 +121,66 @@ test("Reset and Load Log can be undone", async () => {
   assert.deepEqual(ids(c), ["a1"], "loading a file is one step too");
 });
 
+test("a Reset undone can be redone, back to the setup it left", async () => {
+  const { c, run } = await setup();
+  run(1.5);
+  c.choose(0, "G=B");
+  run(5);
+  c.reset();
+  c.setCondition("H", "X"); // in setup: no step of its own
+  c.undo();
+  assert.equal(c.phase, "paused");
+  assert.deepEqual(can(c), [true, true]);
+  c.redo();
+  assert.equal(c.phase, "setup");
+  assert.equal(c.timeline, null);
+  assert.equal(c.chosen.groups.H, "X", "the inputs set there");
+  assert.equal(c.sync.groups.H, "X");
+  assert.deepEqual(can(c), [true, false]);
+  c.undo();
+  assert.deepEqual(ids(c), ["a1", "b1"]);
+});
+
+test("a log that does not load leaves undo and redo as they were", async () => {
+  const { c, run } = await setup();
+  run(1);
+  c.choose(0, "G=B");
+  run(2);
+  const bad = JSON.parse(c.saveLog());
+  bad.marks = [{ at: bad.head, entry: 0, id: "nonexistent" }];
+  c.undo();
+  const stacks = () => [c.undos.length, c.redos.length];
+  assert.deepEqual(stacks(), [0, 1]);
+  assert.throws(() => c.loadLog(JSON.stringify(bad)), /Invalid or incompatible/);
+  assert.deepEqual(stacks(), [0, 1]);
+  // Nor does an undo or redo to a state whose log no longer replays.
+  const was = c.redos[0].log;
+  c.redos[0].log = JSON.stringify(bad);
+  c.redo();
+  assert.deepEqual(stacks(), [0, 1], "the step is not lost");
+  assert.equal(c.redos[0].log, JSON.stringify(bad));
+  c.redos[0].log = was;
+  c.redo();
+  assert.deepEqual(stacks(), [1, 0]);
+  assert.equal(c.sync.groups.G, "B");
+});
+
+test("a slider drag that goes on after an undo is a step of its own", async () => {
+  const { c, run } = await setup();
+  run(1);
+  const drag = {};
+  c.setParameter("lvl", 5, drag);
+  run(1.2);
+  c.undo();
+  run(1.4);
+  c.setParameter("lvl", 7, drag);
+  assert.deepEqual(can(c), [true, false], "what could have been redone is gone");
+  c.undo();
+  assert.equal(c.sync.parameters.lvl, undefined);
+  c.redo();
+  assert.equal(c.sync.parameters.lvl, 7);
+});
+
 test("starting again starts a new history", async () => {
   const { c, run } = await setup();
   run(1);

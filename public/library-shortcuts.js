@@ -5,7 +5,7 @@
 //   { type: "history", step: -1 | 1 }        Alt+Left / Alt+Right
 //   { type: "closePane" }                    Escape with the versions pane open
 //   { type: "stop" | "pause" | "play" }      Space
-//   { type: "variation", step: -1 | 1 }      [ and ]
+//   { type: "variation", step: -1 | 1 }      [ and ], however the layout types them
 // state: { liveMode, dialogOpen, typing, activeTag, paneOpen, canBack,
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
 // playing }.
@@ -22,15 +22,20 @@ export function libraryKeyAction(e, state) {
   if (e.altKey && e.key === "ArrowRight" && !dialogOpen && state.canForward)
     return { type: "history", step: 1 };
   if (e.key === "Escape" && state.paneOpen && !dialogOpen) return { type: "closePane" };
-  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || state.typing || dialogOpen)
-    return null;
+  if (e.repeat || e.metaKey || state.typing || dialogOpen) return null;
+  // [ and ] are judged by the character typed: many layouts type them with
+  // AltGr (reported on Windows as Ctrl+Alt) or, on macOS, Option. Ctrl
+  // without Alt is a real shortcut, and stays excluded.
+  if ((e.key === "[" || e.key === "]") && (!e.ctrlKey || e.altKey || e.getModifierState?.("AltGraph"))) {
+    if (!state.hasVariations) return null;
+    return { type: "variation", step: e.key === "[" ? -1 : 1 };
+  }
+  if (e.ctrlKey || e.altKey) return null;
   if (e.code === "Space" && state.selected && state.audioAvailable) {
     // Space belongs to a focused button, summary, track or version row, or slider.
     if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag)) return null;
     if (state.looping || state.auditioning) return { type: "stop" };
     return { type: state.playing ? "pause" : "play" };
   }
-  if (e.key === "[" && state.hasVariations) return { type: "variation", step: -1 };
-  if (e.key === "]" && state.hasVariations) return { type: "variation", step: 1 };
   return null;
 }

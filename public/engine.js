@@ -224,13 +224,24 @@ export class Player {
     this.audio.release(owner);
   }
   // True once what a piece sounds in the first seconds from `at` is decoded
-  // (a recording that failed stays silent and is not waited for).
+  // (a recording that failed stays silent and is not waited for): every
+  // piece those seconds reach, not only the first, or the next would join
+  // late. A repeating clip needs its recording round once at most; what lies
+  // past a recording's end is not waited for.
   primed(prepared, at = 0) {
     const seconds = prepared.segment.durationMs / 1000;
     for (const c of prepared.clips ?? []) {
-      if (c.stream.failed) continue;
-      const w = clipWindow(c, at, this.lengthOf(c), Math.min(seconds, at + PRIME));
-      if (w.len > 0 && !c.stream.find(Math.round(w.startPos * c.stream.rate))) return false;
+      const stream = c.stream;
+      if (stream.failed) continue;
+      const w = clipWindow(c, at, this.lengthOf(c), Math.min(seconds, at + PRIME)),
+        r = stream.rate,
+        round = w.repeats ? Math.max(1, Math.round(w.span * r)) : Infinity;
+      for (let cursor = 0, run; cursor < round && (run = clipRun(w, r, cursor)); cursor += run.frames) {
+        if (stream.total != null && run.from >= stream.total) break;
+        if (!stream.find(run.from)) return false;
+        const last = Math.min(run.from + run.frames, stream.total ?? Infinity) - 1;
+        for (let i = stream.index(run.from) + 1; i <= stream.index(last); i++) if (!stream.pieces.has(i)) return false;
+      }
     }
     return true;
   }
@@ -437,7 +448,22 @@ export class Player {
         had.gain = s.gain;
         if (had.until !== s.until) {
           had.until = s.until;
-          for (const f of had.feeds) f.w = this.stretch(v, f.clip, had);
+          for (const f of had.feeds) {
+            f.w = this.stretch(v, f.clip, had);
+            // Audio already started past the new end stops there (its fade-out
+            // is over by then), or it would play on under the sub-track's gain
+            // and double the stretch that brings the sub-track back. Should
+            // the end move later again, feed() goes on from there.
+            const end = Math.max(0, Math.round(f.w.len * f.stream.rate));
+            if (f.cursor <= end) continue;
+            f.cursor = end;
+            const t = this.moment(f, end);
+            for (const source of f.sources) {
+              try {
+                source.stop(t);
+              } catch {}
+            }
+          }
         }
         continue;
       }
@@ -542,17 +568,13 @@ export class Player {
   feed(v) {
     const ctx = this.ctx,
       live = !offline(ctx),
-      now = ctx.currentTime ?? 0,
-      rate = ctx.sampleRate;
+      now = ctx.currentTime ?? 0;
     for (const f of v.feeds ?? []) {
-      const r = f.stream.rate,
-        exact = rate > 0 && rate === r;
-      // A clip starts on one of the context's own frames.
-      f.frame ??= rate > 0 ? Math.round(f.when * rate) : null;
+      const r = f.stream.rate;
       for (;;) {
         const run = clipRun(f.w, r, f.cursor);
         if (!run || (f.stream.total != null && run.from >= f.stream.total)) break;
-        const when = exact ? (f.frame + f.cursor) / rate : (f.frame == null ? f.when : f.frame / rate) + f.cursor / r;
+        const when = this.moment(f, f.cursor);
         if (live && when > now + AHEAD) break;
         if (live && when < now) {
           f.cursor += Math.max(1, Math.ceil((now + JOIN - when) * r));
@@ -579,6 +601,15 @@ export class Player {
         f.cursor += frames;
       }
     }
+  }
+  // The context time at which `cursor` frames into feed `f`'s window sound.
+  // A clip starts on one of the context's own frames.
+  moment(f, cursor) {
+    const rate = this.ctx.sampleRate,
+      r = f.stream.rate;
+    f.frame ??= rate > 0 ? Math.round(f.when * rate) : null;
+    if (rate > 0 && rate === r) return (f.frame + cursor) / rate;
+    return (f.frame == null ? f.when : f.frame / rate) + cursor / r;
   }
   feedAll() {
     for (const v of this.voices) {

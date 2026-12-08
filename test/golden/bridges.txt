@@ -7,11 +7,11 @@
 5.050 L1 entered tr v7 bridge of PB at 5.050
 6.000 L1 planned PB > PC Immediate boundary 6.550 start 6.050 commit 5.050
 6.000 L1 committed > PC boundary 6.550
-6.350 L1 entered c1 v10 transition of PC at 6.550
+6.550 L1 entered c1 v10 transition of PC at 6.550
 8.000 L1 planned PC > PB NextBar boundary 8.550 start 8.550 commit 7.550 via tr
 8.000 L1 committed > PB boundary 8.550
 8.550 L1 entered tr v12 bridge of PB at 8.550
-9.850 L1 entered b1 v13 transition of PB at 10.050
+10.050 L1 entered b1 v13 transition of PB at 10.050
 11.500 L1 planned PB > PD Immediate boundary 11.550 start 11.550 commit 10.550 bridgeMissing
 11.500 L1 committed > PD boundary 11.550
 11.550 L1 entered d1 v16 transition of PD at 11.550

@@ -11,7 +11,10 @@
 //            left that entry it goes.
 //   "input"  Game Input changes held back for the next beat, bar or last
 //            decision point (diff, ids: the inputs shown as waiting). A
-//            further change merges into it.
+//            further change merges into it. One that takes the place of a
+//            Finish picked for its piece names that entry (carry): it
+//            logs the Continue when it is made, and until then the piece
+//            goes on as if it had.
 //   "keep"   a start setting set again where start-up changes it. A newer
 //            edit of the same group takes its place.
 // The listener holds back at most one change, a pick or inputs: the next
@@ -64,6 +67,11 @@ export class Schedule {
   pickFor(index) {
     const h = this.held;
     return h?.kind === "pick" && h.entry === index ? h.option : null;
+  }
+  // Whether the inputs held back take the place of entry `index`'s Finish.
+  carries(index) {
+    const h = this.held;
+    return h?.kind === "input" && h.carry === index;
   }
   // The inputs whose change is held back.
   waiting() {

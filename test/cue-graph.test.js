@@ -161,3 +161,20 @@ test("the catalog retains a stinger outside the suite and its audio tracks", () 
   assert.ok(objects.s && objects.track);
   assert.ok(ids.has("wem"));
 });
+
+test("the catalog retains a suite container's children from other banks", () => {
+  const { objects, segments, ids } = assembleCues(new Map(), [
+    { file: "a/MUS_Suite.bnk", objects: [["10", { type: "CAkMusicRanSeqCntr", children: ["20"] }]] },
+    {
+      file: "a/music_shared.bnk",
+      objects: [
+        ["20", { type: "CAkMusicSegment", children: ["30"], fDuration: "1000.0" }],
+        ["30", { type: "CAkMusicTrack", media: ["99"] }],
+        ["40", { type: "CAkMusicTrack", media: ["unrelated"] }],
+      ],
+    },
+  ]);
+  assert.deepEqual(Object.keys(objects).sort(), ["10", "20", "30"]);
+  assert.deepEqual(segments.map((s) => [s.id, s.tracks.map((t) => t.id)]), [["20", ["30"]]]);
+  assert.deepEqual([...ids], ["99"]);
+});

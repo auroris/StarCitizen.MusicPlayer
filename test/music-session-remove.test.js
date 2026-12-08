@@ -199,6 +199,52 @@ test("the Continue an input change logs in place of a Finish has no line of its 
   assert.deepEqual(picks(c), ["Chosen: Finish"]);
 });
 
+test("an input change held back logs its Continue when it is made; cancelled, the Finish stands", async () => {
+  const held = async () => {
+    const { c, run } = await setup(undefined, finishWorld());
+    run(1);
+    c.choose(0, "finish");
+    c.setInputTiming("last");
+    run(1.5);
+    c.setCondition("G", "B");
+    assert.ok(c.queued, "held back");
+    assert.deepEqual(c.marks.map((m) => m.id), ["finish"], "nothing logged yet");
+    assert.equal(c.snapshot().entries[0].selected, "continue", "the music is to go on");
+    return { c, run };
+  };
+  const a = await held();
+  a.c.cancelHeld();
+  assert.equal(a.c.snapshot().entries[0].selected, "finish");
+  a.run(14);
+  assert.deepEqual(a.c.marks.map((m) => m.id), ["finish"]);
+  assert.ok(a.c.finished, "the Finish ended the music");
+  const b = await held();
+  b.run(14);
+  assert.equal(b.c.queued, null, "made");
+  assert.deepEqual(b.c.marks.map((m) => [m.id, m.carried]), [["finish", undefined], ["continue", true]]);
+  assert.equal(b.c.marks[1].at, by(b.c, "input")[0].at, "with its change");
+  assert.deepEqual(picks(b.c), ["Chosen: Finish"]);
+  assert.ok(!b.c.finished);
+  b.c.remove(line(b.c, "G"));
+  assert.deepEqual(b.c.marks.map((m) => m.id), ["finish"], "and it goes with the change");
+});
+
+test("a Continue picked at the time of an unrelated input change is the listener's own", async () => {
+  const { c, run } = await setup(undefined, finishWorld());
+  run(1);
+  await c.pause();
+  c.choose(0, "finish");
+  c.setCondition("U", "x"); // the mix only: no Continue of its own
+  c.choose(0, "continue");
+  assert.deepEqual(c.marks.map((m) => [m.id, m.at]), [["finish", S(1)], ["continue", S(1)]]);
+  assert.deepEqual(picks(c), ["Chosen: Finish", "Chosen: Continue"]);
+  const again = await setup(undefined, finishWorld());
+  again.c.loadLog(c.saveLog());
+  assert.deepEqual(picks(again.c), ["Chosen: Finish", "Chosen: Continue"], "and stays so in a saved log");
+  c.remove(line(c, "U"));
+  assert.deepEqual(c.marks.map((m) => m.id), ["finish", "continue"], "removing the change leaves it");
+});
+
 test("removing a Finish lets the music go on past the exit cue", async () => {
   const { c, run } = await setup(undefined, finishWorld());
   run(1);

@@ -2,7 +2,7 @@
 // base, catalog lookups converted to integer samples once, playlist cursors,
 // keyed random sources (gain envelopes: music-engine-envelope.js, re-exported
 // here). Nothing here holds runtime state.
-import { PLAYLIST, SEGMENT, createPlaylist, cues, eventCues, silentTracks, transition } from "./music-logic.js";
+import { SEGMENT, createPlaylist, cues, eventCues, silentTracks, transition } from "./music-logic.js";
 import { ancestors, glideValue, list, meterOf } from "./wwise.js";
 
 export const RATE = 48000; // samples per second of engine time
@@ -206,15 +206,10 @@ export class Catalog {
       let i = 0;
       return (_weights, _total, natural) => draws[i++] ?? natural;
     }
-    const main = createPlaylist(target, this.nodes, rng(key), first ?? undefined, drawFrom(spec.draws), spec.states);
+    // A jump to an item starts the playlist there and it goes on from it,
+    // as if it had played up to that item; its draws are the jump's.
     const item = jump && this.jumpItem(target, jump);
-    if (!item) return main;
-    const sub = createPlaylist(
-      "jump",
-      { jump: { type: PLAYLIST, pPlayList: [{ AkMusicRanSeqPlaylistItem: item }] } },
-      rng(key + "|jump"), undefined, drawFrom(spec.jumpDraws),
-    );
-    return { next: () => sub.next() ?? main.next(), states: main.states };
+    return createPlaylist(target, this.nodes, rng(key), item ? { item: jump } : (first ?? undefined), drawFrom(item ? spec.jumpDraws : spec.draws), spec.states);
   }
   // Replay just the first yield, branching at the actual weighted chooser.
   // The midpoint of each positive interval is a reproducible legal draw.

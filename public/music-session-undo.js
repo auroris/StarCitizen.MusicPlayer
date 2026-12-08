@@ -2,44 +2,67 @@
 // reset, a loaded log) can be taken back: the log as it stood is kept as a
 // saved log (music-session-log.js) with where the playhead was and the
 // changes then scheduled, and undo returns to all three; a state in which a
-// Finish had stopped the music comes back so. Functions of the session `s`,
-// whose `undos` and `redos` hold the states.
+// Finish had stopped the music comes back so. Setup, where a reset left the
+// session, is kept as its start event and inputs, so a reset undone can be
+// redone. Functions of the session `s`, whose `undos` and `redos` hold the
+// states.
 import { INVALID } from "./music-session-record.js";
 import { readLog, writeLog } from "./music-session-log.js";
 import { Schedule } from "./music-session-schedule.js";
 import { copySync } from "./music-session-sync.js";
+import { TOO_LONG } from "./music-session-run.js";
 import { endingFinish, restart, standFinished } from "./music-session-playback.js";
+import { toSetup } from "./music-session-transport.js";
 import { endAudition } from "./music-session-audition.js";
 
 const UNDOS = 100; // changes that can be taken back
 
 function state(s) {
+  if (!s.timeline) {
+    const setup = { startEvent: s.startEvent, chosen: copySync(s.chosen) };
+    return { setup, key: JSON.stringify(["setup", setup]) };
+  }
   const changes = s.schedule.saved();
   return { log: writeLog(s), key: JSON.stringify([s.timeline.log, s.marks, changes]), at: s.timeline.time, changes, finished: !!s.finished };
 }
 
-// Keeps the state before a change, which drops what could have been redone.
-export function checkpoint(s) {
-  if (!s.timeline) return;
-  s.undos.push(state(s));
+// The state to keep before a change: the log as it stands, or null before
+// there is one.
+export const kept = (s) => (s.timeline ? state(s) : null);
+
+// Keeps the state before a change (`before`, as kept() took it, when the
+// change has been made since), which drops what could have been redone.
+export function checkpoint(s, before = kept(s)) {
+  if (!before) return;
+  s.undos.push(before);
   if (s.undos.length > UNDOS) s.undos.shift();
   s.redos = [];
 }
 
 // Returns to the last state of `from` (undos or redos), keeping this one in
 // `to`. Playing, it plays on from there, unless the music had finished there:
-// then it stands finished, stopped, as it was.
+// then it stands finished, stopped, as it was. A state whose log no longer
+// replays leaves both stacks as they were.
 export function revert(s, from, to) {
   endAudition(s);
-  const now = s.timeline ? state(s) : null,
+  const now = state(s),
     // The same log and the same changes scheduled: that step changed nothing.
-    idle = (x) => now && x.key === now.key;
-  let x = from.pop();
-  while (x && idle(x)) x = from.pop();
-  if (!x) return;
-  if (now) to.push(now);
-  const playing = s.phase === "playing";
-  adopt(s, readLog(x.log, s));
+    idle = (x) => x.key === now.key;
+  let i = from.length - 1;
+  while (i >= 0 && idle(from[i])) i--;
+  if (i < 0) return void (from.length = 0);
+  const x = from[i],
+    playing = s.phase === "playing";
+  if (x.setup) {
+    toSetup(s);
+    Object.assign(s, { startEvent: x.setup.startEvent, chosen: copySync(x.setup.chosen) });
+    s.setupRoots();
+  } else adopt(s, readLog(x.log, s));
+  from.length = i;
+  to.push(now);
+  // A slider drag after this is a change of its own.
+  s.lastGesture = null;
+  if (x.setup) return;
   s.schedule = new Schedule(x.changes);
   s.position(x.at);
   const f = x.finished && endingFinish(s);
@@ -56,7 +79,9 @@ export function revert(s, from, to) {
 // likewise comes up where the re-simulation has it, when that is no longer
 // the saved time (a log saved under other music data, or by other engine
 // rules): see handoffEntry. Only the handoff moves so; commands and picks keep
-// their saved times (music-session-log.js).
+// their saved times (music-session-log.js). `bounded` limits the replay
+// (music-session-run.js); a replay over its limit throws TOO_LONG, anything
+// else that fails INVALID.
 export function adopt(s, data, bounded = false) {
   endAudition(s);
   const before = s.startEvent;
@@ -79,6 +104,7 @@ export function adopt(s, data, bounded = false) {
   } catch (cause) {
     s.startEvent = before;
     s.setupRoots();
+    if (cause?.message === TOO_LONG) throw cause;
     throw Error(INVALID, { cause });
   }
   s.transportGen++;
@@ -101,7 +127,8 @@ export function adopt(s, data, bounded = false) {
     moved: true,
   });
   s.record.live = true;
-  // A slider drag after this is not one of the log's.
+  // A slider drag after this is not one of the log's, nor goes on one before it.
+  s.lastGesture = null;
   s.gestures = data.commands.reduce((n, c) => Math.max(n, c.gesture ?? 0), s.gestures);
   s.base = s.clock();
   s.host.setBase(s.base);

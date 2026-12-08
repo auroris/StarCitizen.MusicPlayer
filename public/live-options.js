@@ -24,12 +24,13 @@ const text = (o) =>
 
 // The options as the window lists them: what the music does on its own,
 // the changes that fit where it is, and the rest of the game. `key` is the
-// number key that picks the option (its place among all of them), or 0.
-export function optionSections(options, query = "") {
+// number key that picks the option (its place among all of them), or 0, and
+// 0 for every option unless `keyed`: the keys act on the piece playing only.
+export function optionSections(options, query = "", keyed = true) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const out = { own: [], here: [], elsewhere: [], total: 0 };
   options.forEach((o, i) => {
-    const row = { ...o, key: i < 9 ? i + 1 : 0 };
+    const row = { ...o, key: keyed && i < 9 ? i + 1 : 0 };
     if (o.kind !== "input") return void out.own.push(row);
     out.total++;
     const t = text(o);
@@ -55,6 +56,7 @@ export function shownIndex(entries, pinned) {
 export const windowKey = (entry, query) =>
   JSON.stringify([
     entry?.id,
+    entry?.state === "current",
     query,
     (entry?.options ?? []).map((o) => [o.id, o.label, o.music, o.status, o.sync, o.elsewhere, needsLabel(o)]),
   ]);
@@ -82,7 +84,9 @@ const defaultStorage = () => {
 // handlers: onChoose(index, optionId), onPoint(option | null) as the pointer
 // or focus moves over a row, so the view can show which inputs it would set;
 // onConsider({ index, id, when } | null) as it reaches a row's audition
-// button, and with null when the rows are rebuilt or the window closes.
+// button, and with null when the rows are rebuilt or the window closes;
+// onToggle() when its own controls (×, Escape, Follow playback, a pick that
+// closes it) close it or change the piece it shows, so the view can redraw.
 // storage: where "Keep open", the timing and the position are remembered.
 export function createOptionsWindow(handlers, { storage = defaultStorage() } = {}) {
   const store = prefs(storage);
@@ -109,9 +113,10 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
   const follow = button("Follow playback", () => {
     pinned = null;
     update(snap);
+    handlers.onToggle?.();
   }, "tiny-btn");
   follow.title = "Show the options of the piece playing";
-  const close = button("×", () => hide(), "icon-btn where-next-close");
+  const close = button("×", () => dismiss(), "icon-btn where-next-close");
   close.title = "Close (Esc)";
   close.setAttribute("aria-label", "Close");
   head.append(titles, follow, close);
@@ -197,7 +202,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
       filter.value = query = "";
       return update(snap);
     }
-    hide();
+    dismiss();
   });
 
   // ── Rows ──
@@ -234,7 +239,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
       // Continue and Finish act on the piece as it is; only a change waits.
       handlers.onChoose(index, o.id, quick ? "soon" : selectedTiming);
       pinned = null;
-      if (!keep.checked) hide();
+      if (!keep.checked) dismiss();
     };
     b.onpointerenter = b.onfocus = () => point(quick ? null : o, index);
     b.onpointerleave = b.onblur = () => point(null);
@@ -267,7 +272,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
       if (pointing) queueMicrotask(() => point(null));
       // New options: what was got ready for the old ones is let go.
       handlers.onConsider?.(null);
-      const sections = optionSections(e?.options ?? [], query);
+      const sections = optionSections(e?.options ?? [], query, e?.state === "current");
       const build = (list, quick) => list.map((o) => buildRow(o, index, quick));
       const quick = build(sections.own, true),
         fits = build(sections.here, false),
@@ -321,6 +326,12 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     pinned = null;
     point(null);
     handlers.onConsider?.(null);
+  }
+  // Closed by its own controls: the view redraws what showed it open.
+  function dismiss() {
+    if (root.hidden) return;
+    hide();
+    handlers.onToggle?.();
   }
 
   return {

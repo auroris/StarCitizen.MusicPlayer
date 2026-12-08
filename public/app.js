@@ -369,14 +369,13 @@ function buildTimeline() {
 function refreshTakesViews() {
   if (!selection.selected || !selection.segment) return;
   const currentDesk = $("#detail .mix-desk");
-  // Only the desk is rebuilt: keep its scroll, nothing else.
-  const view = captureViewState({ panel: $("#detail") });
-  if (currentDesk) {
-    currentDesk.replaceWith(buildDesk());
-    view.restore();
-  }
+  // Only the desk and timeline are rebuilt: keep the desk's scroll and the
+  // focus of a control in them.
+  const view = captureViewState({ panel: $("#detail"), activeElement: document.activeElement });
+  if (currentDesk) currentDesk.replaceWith(buildDesk());
   const currentTimeline = $("#detail .timeline-section");
   if (currentTimeline) currentTimeline.replaceWith(buildTimeline());
+  view.restore();
 }
 
 let libraryTransport, gameStateView;

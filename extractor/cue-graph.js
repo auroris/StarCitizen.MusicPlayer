@@ -144,7 +144,12 @@ export function assembleCues(bindings, results) {
     for (const row of list(node.pRules?.AkMusicTransitionRule)) retain(row.AkMusicTransitionObject?.segmentID);
     treeTargets(node.AkDecisionTree?.pNodes, retain);
   }
-  for (const id of keep) references(nodes.get(id));
+  // Suite containers are kept without descending, and their children may sit in other banks.
+  for (const id of keep) {
+    const node = nodes.get(id);
+    for (const child of node?.children ?? []) retain(child);
+    references(node);
+  }
   while (pending.length) {
     const node = nodes.get(pending.pop());
     for (const child of node.children ?? []) retain(child);

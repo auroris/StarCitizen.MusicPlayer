@@ -1,5 +1,5 @@
 import { archiveIdentity, identityKey } from "./index-snapshot.js";
-import { sortVersions } from "./version-manager-view.js";
+import { newestFirst } from "./version-manager-view.js";
 
 // What start-up opens: the remembered install (or the default one), else the
 // first readable snapshot, the remembered one first, plus an install on disk
@@ -11,7 +11,7 @@ export async function chooseStartup({ api, db, active, versions, installs }) {
     source = await api.install(active.folder || false).catch(() => null);
   if (!source) {
     const preferred = active.id ?? installs.find(item => item.folder === active.folder)?.id;
-    const candidates = sortVersions(versions);
+    const candidates = newestFirst(versions);
     const first = candidates.find(item => item.id === preferred);
     const ordered = first ? [first, ...candidates.filter(item => item !== first)] : candidates;
     for (const candidate of ordered) {
@@ -46,17 +46,25 @@ export async function openInstall({ api, db, source, versions, installs, index }
     if (!(await api.mount(source.key, current.catalog.entries)))
       throw Error("Could not verify the local recording index.");
   }
+  // The index is mounted: a failed save (quota, a full disk, another window
+  // upgrading the database) costs only the next launch, so it still opens.
+  let unsaved = false;
   if (!mounted || known?.id !== id) {
-    await db.save(current, { id, folder: source.folder, previous: known?.id === id ? known.previous : known?.id });
-    versions = await db.versions();
-    installs = await db.installs();
+    try {
+      await db.save(current, { id, folder: source.folder, previous: known?.id === id ? known.previous : known?.id });
+      versions = await db.versions();
+      installs = await db.installs();
+    } catch {
+      unsaved = true;
+    }
   }
-  return { current, active: { id, folder: source.folder }, versions, installs, indexed: !mounted };
+  return { current, active: { id, folder: source.folder }, versions, installs, indexed: !mounted, unsaved };
 }
 
 // The whole start-up decision. `onChoose` sees the choice before the install
 // is opened, so a failed index still leaves the chosen version in view.
 // `missing` means there is nothing to open: no install and no saved index.
+// `unsaved` means the opened index could not be saved for the next launch.
 export async function resolveStartup({ api, db, active, versions, installs, index, onChoose = () => {} }) {
   const choice = await chooseStartup({ api, db, active, versions, installs });
   onChoose(choice);
@@ -64,5 +72,5 @@ export async function resolveStartup({ api, db, active, versions, installs, inde
     const opened = await openInstall({ api, db, source: choice.source, versions, installs, index });
     return { ...choice, ...opened, missing: false };
   }
-  return { ...choice, versions, installs, indexed: false, missing: !choice.current };
+  return { ...choice, versions, installs, indexed: false, unsaved: false, missing: !choice.current };
 }

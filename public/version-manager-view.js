@@ -31,6 +31,30 @@ export function sortVersions(versions) {
   );
 }
 
+// A build's dotted number ("4.10.201.48085") as numbers, or null for a build
+// without one (such as a hash).
+function buildNumbers(item) {
+  const match = parseVersionMeta(item).build.match(/\d+(?:\.\d+)+/);
+  return match ? match[0].split(".").map(Number) : null;
+}
+
+// Newest build first, whatever its channel: sortVersions orders by label, so
+// the channel name would win over the build. Channel breaks ties; builds
+// without a number go last.
+export function newestFirst(versions) {
+  const compare = (a, b) => {
+    const x = buildNumbers(a), y = buildNumbers(b);
+    if (x && !y) return -1;
+    if (y && !x) return 1;
+    for (let i = 0; x && i < Math.max(x.length, y.length); i++) {
+      const diff = (y[i] ?? 0) - (x[i] ?? 0);
+      if (diff) return diff;
+    }
+    return String(b.label).localeCompare(String(a.label), undefined, { numeric: true });
+  };
+  return [...versions].sort(compare);
+}
+
 export function shortVersionLabel(meta) {
   const build = String(meta.build || "");
   const segments = build.split(".");
@@ -242,16 +266,20 @@ export function renderVersionManager(els, state, handlers) {
     exp.title = `Export ${entry.label} as JSON`;
     if (!sorted[index].url) actions.append(exp);
 
+    // Armed, the ✕ waits for a second click; the status line says what is lost.
+    const armed = !entry.isActive && entry.id === state.removeArmed;
     const remove = button(
-      "✕",
+      armed ? "Remove?" : "✕",
       () => handlers.onRemove(entry.id, entry.label),
-      "ghost-btn vm-remove-btn",
+      "ghost-btn vm-remove-btn" + (armed ? " armed" : ""),
     );
     remove.disabled = entry.isActive;
-    remove.setAttribute("aria-label", `Remove ${entry.label}`);
+    remove.setAttribute("aria-label", (armed ? "Confirm: Remove " : "Remove ") + entry.label);
     remove.title = entry.isActive
       ? "Cannot remove the currently open version"
-      : `Remove ${entry.label} from saved versions`;
+      : armed
+        ? `Click again to remove ${entry.label}`
+        : `Remove ${entry.label} from saved versions`;
     if (!sorted[index].url) actions.append(remove);
 
     row.append(info, actions);

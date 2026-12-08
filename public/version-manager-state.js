@@ -1,5 +1,5 @@
 import { identityKey } from "./index-snapshot.js";
-import { sortVersions } from "./version-manager-view.js";
+import { newestFirst } from "./version-manager-view.js";
 
 export const activeKey = "sc-music-active-version";
 export const comparisonKey = (id) => "sc-music-compare-" + id;
@@ -22,6 +22,8 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
     appliedCompareId: "",
     statusMessage: "",
     statusTone: "",
+    // The version whose removal waits for a second click.
+    removeArmed: "",
   };
 
   const defaultBase = (id) => {
@@ -37,7 +39,9 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
     return state.versions.some((item) => item.id === base && item.id !== id) ? base : "";
   }
 
+  // Anything said since gives up a removal waiting for its second click.
   function setStatus(message, tone = "") {
+    state.removeArmed = "";
     state.statusMessage = message;
     state.statusTone = tone;
   }
@@ -49,7 +53,7 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
 
   // The open version if saved, else the newest.
   function selectDefault() {
-    const sorted = sortVersions(state.versions);
+    const sorted = newestFirst(state.versions);
     choose(state.versions.some((item) => item.id === state.active.id)
       ? state.active.id
       : (sorted[0]?.id ?? ""));
@@ -82,6 +86,21 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
     clearCompare() {
       state.compareId = "";
       setStatus("");
+    },
+    // Removal takes two clicks: the first arms it and says what is lost, the
+    // second (true) goes ahead. An index built from an install can be built
+    // again; an imported one only from its file.
+    armRemove(id, label) {
+      if (state.removeArmed === id) {
+        state.removeArmed = "";
+        return true;
+      }
+      const rebuildable = state.installs.some((item) => item.id === id);
+      setStatus("Click again to remove " + label + ". " + (rebuildable
+        ? "Adding its installation again indexes it anew."
+        : "It cannot be recovered without an exported copy."), "warn");
+      state.removeArmed = id;
+      return false;
     },
     // Deletes a version; a baseline choice naming it becomes "none" (removing
     // the key would fall back to the install's previous). True when the

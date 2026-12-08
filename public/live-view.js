@@ -114,20 +114,22 @@ export const predictedNext = (s) =>
 
 // Structural key of an entry's choice buttons.
 export const optionsKey = (options) =>
-  JSON.stringify(options.map((o) => [o.id, o.label, o.detail]));
+  JSON.stringify(options.map((o) => [o.id, o.label, o.detail, o.key]));
 
 // Index of the entry the number keys act on, or -1.
 export const currentIndex = (entries) =>
   entries.findIndex((e) => e.state === "current");
 
 // What an entry's row shows of its options: Continue and Finish as buttons
-// (with their number keys), how many changes of game input the "Where next"
+// (with their number keys while it is the piece playing, the one the keys
+// act on), how many changes of game input the "Where next"
 // window lists, and the one picked, if any.
 export function rowOptions(e) {
   const quick = [],
     inputs = [];
+  const keyed = e.state === "current";
   e.options.forEach((o, i) =>
-    (o.kind === "input" ? inputs : quick).push({ ...o, key: i < 9 ? i + 1 : 0 }),
+    (o.kind === "input" ? inputs : quick).push({ ...o, key: keyed && i < 9 ? i + 1 : 0 }),
   );
   return {
     quick,
@@ -400,6 +402,8 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     onChoose: (index, id, when) => handlers.onChoose(index, id, when),
     onAudition: (index, id, when) => handlers.onAudition?.(index, id, when),
     onConsider: (p) => handlers.onConsider?.(p),
+    // Closed or moved by its own controls: the rows' buttons say so.
+    onToggle: () => snap && update(snap),
     onPoint: (p) => {
       pointed = new Map((p?.needs ?? []).map((n) => [n.group, n.valueName]));
       if (handlers.onPoint) handlers.onPoint(p && { index: p.index, id: p.id, when: p.when });
@@ -522,6 +526,8 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
       const following = mine.state === "current";
       if (ways.open && (following ? ways.pinned == null : ways.pinned === mine.id)) ways.hide();
       else ways.show(following ? null : mine.id);
+      // Paused, nothing else redraws this button's state.
+      update(snap);
     }, "live-option live-more");
     r.more.type = "button";
     r.more.title = "Every place the music can go from this piece (W)";

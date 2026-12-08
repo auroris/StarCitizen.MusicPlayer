@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { INVALID } from "../public/music-session-record.js";
 import { readLog } from "../public/music-session-log.js";
 import { Schedule } from "../public/music-session-schedule.js";
+import { TOO_LONG } from "../public/music-session-run.js";
 import { adopt, checkpoint, revert } from "../public/music-session-undo.js";
 import { world } from "./helpers/music-fixtures.js";
 
@@ -169,7 +170,7 @@ test("revert while playing plays on from the state returned to", () => {
   assert.deepEqual(s.calls.at(-1), ["safely", "function"], "and a tick");
 });
 
-test("revert from a session without a log keeps nothing of now", () => {
+test("revert from a session without a log keeps its setup, to be returned to", () => {
   const s = stub();
   checkpoint(s);
   const kept = s.undos[0];
@@ -178,7 +179,7 @@ test("revert from a session without a log keeps nothing of now", () => {
     this.calls.push(["position", t]);
   };
   revert(s, s.undos, s.redos);
-  assert.equal(s.redos.length, 0);
+  assert.deepEqual(s.redos.map((x) => x.setup), [{ startEvent: "START", chosen: { groups: { G: "A" }, parameters: {} } }]);
   assert.equal(s.timeline.time, 1000, "the re-simulated log, at its head");
   assert.deepEqual(s.calls.at(-1), ["position", kept.at]);
 });
@@ -242,6 +243,15 @@ test("a log that fails to re-simulate leaves the session as it was", () => {
   assert.equal(s.timeline, timeline);
   assert.equal(s.transportGen, 0);
   assert.ok(!s.calls.includes("halt"));
+});
+
+test("a log over the replay limit says so, and is not called invalid", () => {
+  const s = stub({ derive: () => { throw Error(TOO_LONG); } });
+  assert.throws(
+    () => adopt(s, { seed: 3, startEvent: "SET_B", chosen: { groups: {}, parameters: {} }, handoff: null, head: 10, commands: START, marks: [], layers: [] }, true),
+    { message: TOO_LONG },
+  );
+  assert.equal(s.startEvent, "START", "the session left as it was");
 });
 
 test("adopt ends an audition first", () => {

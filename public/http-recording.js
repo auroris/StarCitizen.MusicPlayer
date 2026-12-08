@@ -26,6 +26,27 @@ export function httpRecording(url, size, fetch = globalThis.fetch) {
   };
 }
 
+// httpRecording(url, size) for the `limit` files read last, kept across
+// requests: a server that ignores ranges then sends each file once, not once
+// a piece. Only those few whole answers are held. A length that is not given
+// is asked for (httpSize) once; a file whose length could not be had is
+// asked for again next time.
+export function httpRecordings(limit = 2, fetch = globalThis.fetch) {
+  const known = new Map(); // url and size → Promise of its httpRecording
+  return (url, size) => {
+    const key = url + "|" + (size ?? "");
+    let recording = known.get(key);
+    known.delete(key);
+    if (!recording) {
+      recording = size != null ? Promise.resolve(httpRecording(url, size, fetch)) : httpSize(url, fetch).then((n) => httpRecording(url, n, fetch));
+      recording.catch(() => known.get(key) === recording && known.delete(key));
+    }
+    known.set(key, recording);
+    if (known.size > limit) known.delete(known.keys().next().value);
+    return recording;
+  };
+}
+
 // The length of a file whose catalog does not say.
 export async function httpSize(url, fetch = globalThis.fetch) {
   const response = await fetch(url, { method: "HEAD" });

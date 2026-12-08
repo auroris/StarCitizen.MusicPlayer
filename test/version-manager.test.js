@@ -5,6 +5,7 @@ import {
   describeVersionEntry,
   parseVersionMeta,
   primaryActionState,
+  newestFirst,
   shortVersionLabel,
   sortVersions,
 } from "../public/version-manager-view.js";
@@ -128,6 +129,20 @@ test("sortVersions orders versions descending with natural numeric comparison", 
     sorted.map((v) => v.id),
     ["c", "b", "a"],
   );
+});
+
+test("newestFirst orders by build number, whatever the channel", () => {
+  const sorted = newestFirst([
+    { id: "tech", label: "TECH-PREVIEW / 4.0.1" },
+    { id: "hash", label: "LIVE / abcdef12" },
+    { id: "live", label: "LIVE / 4.3.1" },
+    { id: "ptu", label: "PTU / 4.2.0" },
+    { id: "live10", channel: "LIVE", build: "4.10.201.48085", label: "LIVE / 4.10.201.48085" },
+    { id: "ptu10", label: "PTU / 4.10.201.48085" },
+    { id: "legacy", label: "LIVE-4.9.0.1" },
+  ]);
+  // The same build in two channels falls back to the label; no number goes last.
+  assert.deepEqual(sorted.map((v) => v.id), ["ptu10", "live10", "legacy", "live", "ptu", "tech", "hash"]);
 });
 
 test("describeVersionEntry distinguishes local audio installs from index-only snapshots", () => {

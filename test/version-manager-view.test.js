@@ -106,3 +106,17 @@ test("renderVersionManager: arrow keys move the selection and focus", () =>
     infos[0].dispatch("keydown", { key: "Enter" });
     assert.deepEqual(selected, ["a", "a", "b"]);
   }));
+
+test("renderVersionManager: an armed remove button asks for confirmation", () =>
+  withFakeDom(() => {
+    const e = els();
+    renderVersionManager(e, { ...state, removeArmed: "b" }, { onRemove() {} });
+    const [ptu, live] = e.list.querySelectorAll(".vm-remove-btn");
+    assert.equal(ptu.textContent, "Remove?");
+    assert.equal(ptu.className, "ghost-btn vm-remove-btn armed");
+    assert.equal(ptu.getAttribute("aria-label"), "Confirm: Remove PTU / 4.2.0");
+    assert.equal(live.textContent, "✕");
+    // The open version is never armed.
+    renderVersionManager(e, { ...state, removeArmed: "a" }, { onRemove() {} });
+    assert.equal(e.list.querySelectorAll(".vm-remove-btn.armed").length, 0);
+  }));

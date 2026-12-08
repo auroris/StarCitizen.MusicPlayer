@@ -105,16 +105,21 @@ test("choice buttons rebuild only when the options themselves change", () => {
     optionsKey(options),
     optionsKey([...options, { id: "qt", label: "Quantum", detail: "" }]),
   );
+  assert.notEqual(optionsKey(options), optionsKey(options.map((o, i) => ({ ...o, key: i + 1 }))), "a key badge coming or going rebuilds");
 });
 
 test("a row keeps Continue and Finish and counts the ways on listed in Where next", () => {
   const input = (id, more = {}) => ({ id, kind: "input", label: id, music: "Music " + id, sync: "at the next bar", ...more });
   const e = {
+    state: "current",
     selected: "continue",
     options: [{ id: "continue", kind: "own", label: "Continue" }, { id: "finish", kind: "own", label: "Finish" }, input("a"), input("b")],
   };
   const row = rowOptions(e);
   assert.deepEqual(row.quick.map((o) => [o.id, o.key]), [["continue", 1], ["finish", 2]]);
+  // The number keys act on the piece playing: other rows show none.
+  for (const state of ["past", "ahead"])
+    assert.deepEqual(rowOptions({ ...e, state }).quick.map((o) => o.key), [0, 0], state);
   assert.equal(row.ways, 2);
   assert.equal(row.picked, null);
   assert.equal(pickedLabel(e, null), "");

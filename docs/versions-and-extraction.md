@@ -14,14 +14,14 @@ Open **Manage versions** (or click the build badge in the header, such as `PTU /
 2. Electron indexes the archive in a background worker thread, running fully offline once dependencies and the audio decoder are installed.
 3. Keep `Data.p4k` accessible for playback; the player reads and decodes each recording in five-second pieces as it is needed, starting with the part that plays first.
 
-The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the ZIP64 central directory. Matching builds load immediately from cache; updated builds re-index automatically while preserving the prior index as the comparison baseline.
+The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the ZIP64 central directory. Matching builds load immediately from cache; updated builds re-index automatically while preserving the prior index as the comparison baseline. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
 
 ### Audio vs. Index only versions
 
 - **Audio:** Backed by a remembered folder with a matching `Data.p4k`. Supports Library playback, [Music Logic](music-logic.md), and audio exports.
 - **Index only:** Imported from a snapshot or retained after its local folder is removed. Supports browsing cues, inspecting versions and shared stems, and build diffs.
 
-Double-click a row (or select it and click **Open …**) to switch the active build; click `✕` on any inactive row to delete it from IndexedDB.
+Double-click a row (or select it and click **Open …**) to switch the active build. To delete an inactive row from IndexedDB, click its `✕`, then **Remove?** to confirm; the status line says whether adding its installation again can rebuild it, or whether it is lost without an exported copy. Without a remembered version, the manager and startup pick the newest build number, whatever its channel.
 
 ### Export and import index snapshots
 

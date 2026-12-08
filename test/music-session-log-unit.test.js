@@ -22,6 +22,7 @@ const valid = () => ({
     { type: "setGameSync", groups: { G: "A" }, parameters: {}, at: 0, by: "start" },
   ],
   marks: [],
+  carries: true,
   layers: [],
 });
 const read = (data) => readLog(JSON.stringify(data), session());
@@ -61,6 +62,7 @@ test("logData takes the session's fields and the layer counts entries kept", () 
     head: 30,
     commands: s.timeline.commands,
     marks: s.marks,
+    carries: true,
     layers: [[0, 2, 1], [2, 3, 3]],
   });
   assert.deepEqual(logData(s, []).commands, [], "commands can be given");
@@ -260,8 +262,32 @@ test("marks must be well formed", () => {
     [{ at: 0, entry: -1, id: "continue" }, "a negative entry"],
     [{ at: 0, entry: 0, id: 3 }, "an id that is not a string"],
     [{ at: 0, entry: 0, id: "continue", resume: 1 }, "resume not a boolean"],
+    [{ at: 0, entry: 0, id: "continue", carried: 1 }, "carried not true"],
+    [{ at: 0, entry: 0, id: "continue", carried: false }, "carried false (left out instead)"],
+    [{ at: 0, entry: 0, id: "finish", carried: true }, "a carried mark that is not a Continue"],
   ])
     rejects((d) => (d.marks = [mark]), msg);
+  accepts((d) => (d.marks = [{ at: RATE, entry: 0, id: "continue", carried: true }]));
+  rejects((d) => (d.carries = 1), "carries not a boolean");
+});
+
+test("a log from before carried Continues were marked has them told by time, as then", () => {
+  const input = { type: "setGameSync", groups: { U: "x" }, at: RATE, by: "input", input: ["U"] };
+  const marks = [
+    { at: RATE / 2, entry: 0, id: "finish" },
+    { at: RATE, entry: 0, id: "continue" }, // with the input change: carried
+    { at: RATE, entry: 0, id: "finish" },
+    { at: 1.5 * RATE, entry: 0, id: "continue" }, // no input change then
+    { at: 1.5 * RATE, entry: 1, id: "continue" }, // no Finish before it
+  ];
+  const old = { ...valid(), commands: [...valid().commands, input], marks: structuredClone(marks) };
+  delete old.carries;
+  const got = read(old);
+  assert.deepEqual(got.marks.map((m) => !!m.carried), [false, true, false, false, false]);
+  assert.equal(got.carries, true);
+  // A log that marks them is taken at its word.
+  const now = { ...valid(), commands: [...valid().commands, input], marks: structuredClone(marks) };
+  assert.deepEqual(read(now).marks.map((m) => !!m.carried), [false, false, false, false, false]);
 });
 
 test("commands and marks are in time order, start with the start, and end by the head", () => {

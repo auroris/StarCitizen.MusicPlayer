@@ -382,7 +382,7 @@ const GOLDEN = {
   noPostExit: "e1663c4d0503d2890d7544fb05d3ab56",
   stops: "a6ef0e56b838c9fe59841a593e893d39",
   nothing: "0506d7c31ae260c537b49039ca187828",
-  bridges: "82429a6a179c552c003bd75ff73ed76a",
+  bridges: "f773ba2f064b8bd0190ab6680f73a9f0",
   bridgeFromNothing: "15790cd9af4d0898fd2769b60f2d59fa",
   syncTypes: "4f1c215acdca33f66b6268c9bd37438e",
   userMarkerFallback: "d289e18d3af4a69b0930ac67378ff7b6",

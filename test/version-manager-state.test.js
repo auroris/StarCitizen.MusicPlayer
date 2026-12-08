@@ -90,6 +90,13 @@ test("open selects the active version, else the newest, with its baseline", () =
   assert.equal(empty.state.selectedId, "");
 });
 
+test("open with no saved active version selects the newest build, not the last channel name", () => {
+  const versions = [v("live", "LIVE / 4.3.1"), v("ptu", "PTU / 4.2.0"), v("tech", "TECH-PREVIEW / 4.0.1")];
+  const { vm, state } = setup({ versions });
+  vm.open();
+  assert.equal(state.selectedId, "live");
+});
+
 test("select resolves the stored baseline and reports whether anything changed", () => {
   const storage = memoryStorage({ [comparisonKey("live42")]: "live41", [comparisonKey("ptu50")]: "missing" });
   const { vm, state } = setup({ storage });
@@ -284,4 +291,25 @@ test("rememberActive stores the open version, or a given selection", () => {
   state.active = { id: "b" };
   vm.rememberActive({ folder: "G" });
   assert.equal(storage.getItem(activeKey), '{"folder":"G"}');
+});
+
+test("armRemove takes a second click, and says when a removal cannot be undone", () => {
+  const { vm, state } = setup({ active: { id: "ptu50" }, installs: [{ id: "live42", folder: "F" }] });
+  vm.open();
+  assert.equal(vm.armRemove("live41", "LIVE / 4.1"), false);
+  assert.equal(state.removeArmed, "live41");
+  assert.equal(state.statusTone, "warn");
+  assert.match(state.statusMessage, /^Click again to remove LIVE \/ 4\.1\. It cannot be recovered/);
+  // Arming another version moves the wait there.
+  assert.equal(vm.armRemove("live42", "LIVE / 4.2"), false);
+  assert.match(state.statusMessage, /Adding its installation again indexes it anew/);
+  assert.equal(vm.armRemove("live42", "LIVE / 4.2"), true);
+  assert.equal(state.removeArmed, "");
+  // Anything else done in between gives the removal up.
+  vm.armRemove("live41", "LIVE / 4.1");
+  vm.select("live42");
+  assert.equal(state.removeArmed, "");
+  assert.equal(vm.armRemove("live41", "LIVE / 4.1"), false);
+  vm.open();
+  assert.equal(state.removeArmed, "");
 });

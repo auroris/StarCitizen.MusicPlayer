@@ -455,6 +455,42 @@ test("a current piece whose fade ends before its exit cue stays current until th
   assert.equal(s.e.snapshot().lanes[0].lastExits.a1, S(9), "exit recorded");
 });
 
+test("a change whose sync point lies in the queued next piece lets that piece enter first", () => {
+  const s = setup((w) => {
+    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "a2m", fPosition: "900", pMarkerName: "X" });
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "NextUserMarker");
+  });
+  s.run(4.15);
+  game(s, "G", "B");
+  assert.equal(planned(s.log)[0].boundary, S(9.45), "a2's marker, after a1's last");
+  s.run(9.2);
+  const cur = () => s.e.voices().find((v) => v.id === s.e.lanes()[0].cur);
+  assert.equal(cur().segment, "a2");
+  assert.equal(s.e.snapshot().lanes[0].lastExits.a1, S(9), "a1 left at a2's entry cue");
+  s.run(10);
+  assert.equal(cur().segment, "b1");
+  const at = s.log.filter((n) => n.kind === "pieceEntered" && n.root === "MUSIC").map((n) => [n.segment, sec(n.at)]);
+  assert.deepEqual(at.slice(1), [["a2", 9.05], ["b1", 9.45]]);
+});
+
+test("a destination enters at its entry cue though the source has stopped before it", () => {
+  const s = setup((w) => {
+    const r = rule("PB", "NextBar", { fadeOut: 1000 });
+    r.AkMusicTransSrcRule.iFadeOffset = "-1000";
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
+  });
+  s.run(2);
+  game(s, "G", "B");
+  assert.equal(planned(s.log)[0].boundary, S(5.05));
+  s.run(4.5);
+  assert.equal(voicesOf(s.seen, "a1")[0].stopAt, S(4.05), "the source has faded out");
+  assert.equal(s.e.lanes()[0].cur, null, "b1 is not current before it is entered");
+  s.run(6);
+  const b1 = s.log.find((n) => n.kind === "pieceEntered" && n.segment === "b1");
+  assert.equal(b1.at, S(5.05));
+  assert.equal(b1.entryAt, S(5.05));
+});
+
 test("an immediate change as the first piece starts cuts it at the boundary", () => {
   const s = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate")));
   game(s, "G", "C", 0.01);
@@ -497,7 +533,28 @@ test("sequence tracks step their counter, which is engine state", () => {
   s.run(30);
   const takes = voicesOf(s.seen, "b1").map((v) => v.takes.tb1);
   assert.deepEqual(takes.slice(0, 4), ["0", "1", "0", "1"]);
-  assert.equal(s.e.snapshot().sequences.tb1, takes.length);
+  // The counter counts the pieces committed, not the one queued after them.
+  assert.equal(s.e.snapshot().sequences.tb1, voicesOf(s.seen, "b1").filter((v) => v.everCommitted).length);
+});
+
+test("a sequence track steps only for pieces that play, not for changes foreseen and called off", () => {
+  const s = setup((w) => {
+    const track = w.segments.get("b1").tracks[0];
+    track.trackType = { label: "Sequence" };
+    track.clips.push({ ...track.clips[0], trackID: "1", sourceID: "m2" });
+  });
+  s.run(2);
+  for (let i = 0; i < 3; i++) {
+    game(s, "G", "B");
+    game(s, "G", "A");
+  }
+  assert.deepEqual(s.e.snapshot().sequences, {}, "planned and cancelled changes use no step");
+  game(s, "G", "B");
+  assert.equal(s.e.voices().find((v) => v.segment === "b1").takes.tb1, "0", "foreseen as it will play");
+  s.run(20);
+  const played = voicesOf(s.seen, "b1").filter((v) => v.everCommitted);
+  assert.deepEqual(played.map((v) => v.takes.tb1).slice(0, 3), ["0", "1", "0"]);
+  assert.equal(s.e.snapshot().sequences.tb1, played.length);
 });
 
 test("random playlists and takes are reproducible from the seed", () => {
@@ -1037,6 +1094,22 @@ test("a situation with nothing to play is silent and says so", () => {
   assert.ok(s.log.some((n) => n.kind === "nothingToPlay" && n.root === "MUSIC"));
   assert.ok(s.log.some((n) => n.kind === "laneIdle" && n.root === "MUSIC"));
   assert.ok(!s.e.voices().some((v) => v.root === "MUSIC"));
+});
+
+test("a change pending to something with nothing to play is left alone by unrelated game sync", () => {
+  const s = setup((w) => w.segments.delete("c1"));
+  s.run(2);
+  game(s, "G", "C");
+  const [plan] = planned(s.log);
+  assert.equal(plan.target, null);
+  const before = s.log.length;
+  for (let i = 0; i < 3; i++) game(s, "Z", "v" + i, 2.5 + i);
+  const since = s.log.slice(before).filter((n) => n.root === "MUSIC" && /transition|nothing/.test(n.kind));
+  assert.deepEqual(since, [], "not called off, planned again or said again");
+  assert.equal(s.e.lanes()[0].pending.boundary, plan.boundary);
+  game(s, "G", "A");
+  assert.equal(s.log.at(-1).kind, "transitionCancelled");
+  assert.equal(s.log.at(-1).reason, "returned", "going back still calls it off");
 });
 
 test("an exhausted playlist leaves its lane idle", () => {

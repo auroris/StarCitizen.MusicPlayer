@@ -213,3 +213,32 @@ test("openInstall reports a stale local snapshot that no longer mounts as indexe
   assert.equal(result.current, fresh);
   assert.deepEqual(db.saved, [[fresh, { id, folder: LIVE, previous: undefined }]]);
 });
+
+test("without a remembered version the newest build opens, whatever its channel", async () => {
+  const ids = { live: liveId(), ptu: ptuId, tech: idOf(7, "4.0.1", hash("c")) };
+  const versions = [
+    { id: ids.live, label: "LIVE / 4.3.1" },
+    { id: ids.ptu, label: "PTU / 4.2.0" },
+    { id: ids.tech, label: "TECH-PREVIEW / 4.0.1" },
+  ];
+  const snapshots = Object.fromEntries(Object.values(ids).map((id) => [id, snap(7, "import", id)]));
+  const db = fakeDb({ snapshots, versions });
+  const { active } = await chooseStartup({ api: fakeApi(), db, active: {}, versions, installs: [] });
+  assert.deepEqual(active, { id: ids.live });
+});
+
+test("a fresh index that cannot be saved still opens, reported as unsaved", async () => {
+  const fresh = snap(7, "local", "fresh");
+  const api = fakeApi({ defaultInstall: liveSource() });
+  const versions = [{ id: ptuId, label: "PTU / 5.0" }];
+  const db = fakeDb({ versions });
+  db.save = async () => { throw Error("QuotaExceededError"); };
+  const result = await resolveStartup({ api, db, active: {}, versions, installs: [], index: async () => fresh });
+  assert.equal(result.missing, false);
+  assert.equal(result.indexed, true);
+  assert.equal(result.unsaved, true);
+  assert.equal(result.current, fresh);
+  assert.deepEqual(result.active, { id: liveId(), folder: LIVE });
+  // The lists stay as they were, since nothing was saved.
+  assert.equal(result.versions, versions);
+});

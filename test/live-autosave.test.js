@@ -4,7 +4,7 @@ import { createAutosave } from "../public/live-autosave.js";
 import { MusicSession } from "../public/music-session.js";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
-import { EVENTS, ids, near, setup } from "./helpers/music-session-setup.js";
+import { EVENTS, finishWorld, ids, near, setup } from "./helpers/music-session-setup.js";
 
 class Storage {
   items = new Map();
@@ -113,4 +113,118 @@ test("storage that refuses writes is no more than a session not kept", async () 
   run(1);
   const full = { getItem: () => null, setItem: () => { throw Error("quota"); }, removeItem: () => { throw Error("quota"); } };
   assert.doesNotThrow(() => createAutosave(full, "LIVE/1").save(c));
+});
+
+// The replay's clock (music-session-run.js) running a second per look.
+function slowly(t) {
+  const now = performance.now;
+  let ms = 0;
+  performance.now = () => (ms += 1000);
+  t.after(() => (performance.now = now));
+}
+
+test("a session comes back however slowly it replays, and Load Log takes a slow log too", async (t) => {
+  const storage = new Storage(),
+    save = createAutosave(storage, "LIVE/1");
+  const { c, run } = await setup();
+  run(1.5);
+  c.choose(0, "G=B");
+  run(5);
+  save.save(c);
+  slowly(t);
+  const again = fresh();
+  assert.equal(createAutosave(storage, "LIVE/1").restore(again), true);
+  assert.deepEqual(ids(again), ["a1", "b1"]);
+  const other = fresh();
+  other.loadLog(c.saveLog());
+  assert.deepEqual(ids(other), ["a1", "b1"]);
+});
+
+test("a kept session that fails to load for another reason than being refused is kept, to be tried again", async () => {
+  const storage = new Storage();
+  const { c, run } = await setup();
+  run(2);
+  createAutosave(storage, "LIVE/1").save(c);
+  const kept = new Map(storage.items);
+  const save = createAutosave(storage, "LIVE/1"),
+    failing = fresh();
+  failing.loadLog = () => {
+    throw Error("Music log exceeds the replay limit.");
+  };
+  assert.equal(save.restore(failing), false);
+  save.save(failing);
+  assert.deepEqual(storage.items, kept, "neither the failure nor saving the session left in setup removes it");
+  assert.equal(createAutosave(storage, "LIVE/1").restore(fresh()), true);
+  // A session saved since takes its place as usual.
+  const { c: next, run: on } = await setup();
+  on(1);
+  save.save(next);
+  next.reset();
+  save.save(next);
+  assert.equal(storage.items.size, 0);
+});
+
+test("a session stopped with nothing more to play comes back where Play starts it again", async () => {
+  const tweak = (w) => {
+    w.nodes.START.actions = ["p1", "s1"];
+    w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = "1";
+  };
+  const storage = new Storage();
+  const { c, run } = await setup(tweak);
+  run(30);
+  assert.equal(c.phase, "stopped");
+  createAutosave(storage, "LIVE/1").save(c);
+  const w = world();
+  tweak(w);
+  const host = new FakeHost(),
+    again = new MusicSession({ host, ...w, events: EVENTS, random: () => 0 });
+  assert.ok(createAutosave(storage, "LIVE/1").restore(again));
+  assert.deepEqual(again.at(), { index: c.parked.index, seconds: c.parked.seconds });
+  await again.playPause();
+  for (host.t = 0; host.t < 3; host.t = Math.round((host.t + 0.1) * 10) / 10) again.tick();
+  assert.equal(again.phase, "playing", "it plays, rather than stopping at once");
+});
+
+test("a session a Finish stopped comes back finished", async () => {
+  const storage = new Storage();
+  const { c, run } = await setup(undefined, finishWorld());
+  run(1);
+  c.choose(0, "finish");
+  run(14);
+  assert.ok(c.finished);
+  createAutosave(storage, "LIVE/1").save(c);
+  const again = fresh();
+  assert.ok(createAutosave(storage, "LIVE/1").restore(again));
+  assert.deepEqual([again.phase, again.finished?.index], ["stopped", 0]);
+});
+
+test("changes held back are kept with the session", async () => {
+  const storage = new Storage(),
+    save = createAutosave(storage, "LIVE/1");
+  const { c, run } = await setup();
+  c.setInputTiming("last");
+  run(1.5);
+  c.setCondition("G", "B");
+  await c.pause();
+  assert.ok(c.queued);
+  save.save(c);
+  const again = fresh();
+  assert.ok(createAutosave(storage, "LIVE/1").restore(again));
+  assert.deepEqual(again.schedule.saved(), c.schedule.saved());
+  assert.equal(again.effective().groups.G, "B", "shown as waiting");
+  // A pick held back for the last decision point likewise.
+  c.cancelHeld();
+  c.choose(0, "G=B", "last");
+  assert.equal(c.schedule.pickFor(0), "G=B");
+  save.save(c);
+  const picked = fresh();
+  assert.ok(createAutosave(storage, "LIVE/1").restore(picked));
+  assert.equal(picked.schedule.pickFor(0), "G=B");
+  // A save from before changes were kept loads without them.
+  const old = JSON.parse(storage.getItem("sc-music.session:LIVE/1"));
+  delete old.changes;
+  storage.setItem("sc-music.session:LIVE/1", JSON.stringify(old));
+  const plain = fresh();
+  assert.ok(createAutosave(storage, "LIVE/1").restore(plain));
+  assert.equal(plain.schedule.held, null);
 });

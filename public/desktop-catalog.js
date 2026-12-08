@@ -5,7 +5,7 @@ import { storedActive, versionManagerState } from "./version-manager-state.js";
 import { resolveStartup } from "./desktop-startup.js";
 import { indexProgress } from "./index-progress.js";
 import { prefs } from "./prefs.js";
-import { $ } from "./ui.js";
+import { $, status } from "./ui.js";
 
 async function indexInstall(api, source) {
   const steps = {
@@ -84,6 +84,7 @@ export async function desktopCatalog() {
     state.versions = result.versions;
     state.installs = result.installs;
     vm.rememberActive();
+    if (result.unsaved) status("Index could not be saved for the next launch.");
     dialog.setAudioAvailable(Boolean(source));
     return {
       ...current.catalog, channel: current.channel, audioAvailable: Boolean(source),

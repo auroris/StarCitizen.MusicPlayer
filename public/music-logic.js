@@ -144,6 +144,12 @@ function containsSegment(item, id) {
   return !!item && (item.SegmentID === id ||
     (item.SegmentID === "0" && itemsOf(item).some((child) => containsSegment(child, id))));
 }
+// `first`: a segment id, or {item: playlistItemID} (a jump to that item).
+function leadsTo(item, first) {
+  if (typeof first === "string") return containsSegment(item, first);
+  return !!item && (item.playlistItemID === first.item ||
+    (item.SegmentID === "0" && itemsOf(item).some((child) => leadsTo(child, first))));
+}
 
 export function playlistContains(node, id) {
   return containsSegment(rootItem(node), id);
@@ -166,6 +172,9 @@ export function playlistPieces(target, nodes) {
 // group's position, a random group's avoid-repeat history and what is left
 // of a shuffle. states() gives that as plain data, by group ("" the root,
 // then child indices: "0/2"), {} when there is none; `initial` takes it up.
+// `firstSegment` (a segment id, or {item: playlistItemID}) is where it
+// starts: each group on the way picks the child that leads there, then the
+// playlist goes on in its own order from that point.
 export function createPlaylist(playlistId, nodes, random = Math.random, firstSegment, chooseDraw, initial) {
   const root = rootItem(nodes[playlistId]),
     states = new Map(),
@@ -193,9 +202,11 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
     }
     return states.get(item);
   };
-  // Only what changes what comes next.
+  // Only what changes what comes next. A group not played this time keeps
+  // what it had reached before.
   function reached() {
-    const out = {};
+    const touched = new Set([...states.keys()].map((item) => paths.get(item)));
+    const out = Object.fromEntries(Object.entries(initial ?? {}).filter(([path]) => !touched.has(path)).map(([path, s]) => [path, structuredClone(s)]));
     for (const [item, s] of states) {
       const kept = {};
       if (item.eRSType?.label === "StepSequence" && s.index) kept.index = s.index;
@@ -233,7 +244,8 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
       total = allowed.length;
     }
     const natural = random();
-    const draw = chooseDraw ? chooseDraw(weights, total, natural) : natural;
+    // A forced pick is no choice: it takes no substituted draw.
+    const draw = chooseDraw && forced < 0 ? chooseDraw(weights, total, natural) : natural;
     let x = draw * total,
       pick = allowed.at(-1);
     for (let k = 0; k < allowed.length; k++)
@@ -249,6 +261,8 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
   }
   function* play(item) {
     if (!item || !playable(item)) return;
+    // Reached the item jumped to: it plays in its own order.
+    if (firstSegment?.item != null && item.playlistItemID === firstSegment.item) firstSegment = null;
     const times = loops(item);
     if (item.SegmentID !== "0") {
       firstSegment = null;
@@ -259,7 +273,7 @@ export function createPlaylist(playlistId, nodes, random = Math.random, firstSeg
       type = item.eRSType?.label;
     for (let k = 0; k < times; k++) {
       const first = firstSegment == null ? -1 :
-        kids.findIndex((child) => containsSegment(child, firstSegment));
+        kids.findIndex((child) => leadsTo(child, firstSegment));
       if (type === "StepSequence") {
         const s = state(item);
         let i = first >= 0 ? first : s.index;

@@ -251,15 +251,20 @@ export class MusicSession {
     if (carry && this.finishing) playback.unfinish(this);
     const command = { ...probe, by: "input", input: ids, ...(gesture != null && { gesture }) },
       later = this.phase === "stopped" || this.finishing ? null : inputTiming(this.timeline, this.musicRoot, this.catalog, this.inputWhen, probe);
-    if (later) this.schedule.hold({ kind: "input", ...later, diff, ids, command });
-    else this.change(command);
-    if (carry) this.mark({ entry: e.index, id: CONTINUE });
+    // Held back, it takes the Finish's place when it is made (fire()).
+    if (later) this.schedule.hold({ kind: "input", ...later, diff, ids, command, ...(carry && { carry: e.index }) });
+    else this.change(command, carry ? e.index : null);
     this.keepEntry(lead, index);
     this.settle();
   }
-  change(command) {
+  // `carry`: the entry whose Finish the change takes the place of, which it
+  // logs a Continue for, marked as its own (carried: no line of its own, and
+  // it goes with the change: music-session-remove.js).
+  change(command, carry = null) {
     this.apply(command);
     this.applied = { index: this.record.current()?.index ?? -1, at: this.timeline.time };
+    const e = this.entries[carry];
+    if (e?.picked && e.pick === FINISH) this.mark({ entry: carry, id: CONTINUE, carried: true });
   }
   // What the game does on its own, as a logged command at the playhead.
   inject(command) {
@@ -367,8 +372,10 @@ export class MusicSession {
   point(p) {
     this.pointed = p ?? null;
   }
+  // A Game Input change held back to take the place of a Finish has the
+  // music go on already.
   selectedOf(e) {
-    return this.schedule.pickFor(e.index) ?? (e.picked ? e.pick : this.defaultOf(e));
+    return this.schedule.pickFor(e.index) ?? (this.schedule.carries(e.index) ? CONTINUE : e.picked ? e.pick : this.defaultOf(e));
   }
   // Left alone the music continues, doing whatever the music system would
   // (a piece its playlist repeats goes round again); Finish is only picked.
@@ -389,7 +396,7 @@ export class MusicSession {
     this.schedule.take(d);
     this.branch(this.timeline.time);
     if (d.kind === "pick") this.choice(d.entry, d.option);
-    else if (d.kind === "input") this.change(d.command);
+    else if (d.kind === "input") this.change(d.command, d.carry ?? null);
     else this.apply(d.command);
   }
 
@@ -504,10 +511,15 @@ export class MusicSession {
     if (!this.timeline) throw Error("There is no log to save.");
     return writeLog(this);
   }
-  loadLog(text) {
-    const data = readLog(text, this);
-    this.checkpoint();
-    undo.adopt(this, data, true);
+  // `bounded`: the replay's limit (music-session-run.js). A file's is only
+  // against a log the engine never gets through: a long log, or a slow
+  // machine, is no reason to refuse one. The autosave's own session has none.
+  loadLog(text, { bounded = { steps: run.LOAD_STEPS } } = {}) {
+    const data = readLog(text, this),
+      // A log that does not load leaves undo and redo as they were.
+      before = undo.kept(this);
+    undo.adopt(this, data, bounded);
+    undo.checkpoint(this, before);
     const first = this.entries[0];
     this.position(first ? this.entryTime(first, 0) : this.floor);
   }
