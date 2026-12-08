@@ -168,5 +168,28 @@
   "AkContainerMode": {
     "0": "Random",
     "1": "Sequence"
+  },
+  "AkFilterType": {
+    "0": "LowPass",
+    "1": "HighPass",
+    "2": "BandPass",
+    "3": "Notch",
+    "4": "LowShelf",
+    "5": "HighShelf",
+    "6": "Peaking"
+  },
+  "AkFlangerWaveform": {
+    "0": "Sine",
+    "1": "Triangle",
+    "2": "Square",
+    "3": "SawUp",
+    "4": "SawDown",
+    "5": "Random"
+  },
+  "AkFlangerPhaseMode": {
+    "0": "LeftRight",
+    "1": "FrontRear",
+    "2": "Circular",
+    "3": "Random"
   }
 }

@@ -63,7 +63,7 @@ async function open(file) {
   const descriptor = name => recordingDescriptor(files.get(name), file.size, readAt);
   zstd = await decompressor();
   archive = { build: null, files, descriptor, recording, partly, read: name => recording(descriptor(name)) };
-  return { layout: 7, build: null, size: file.size, hash: Buffer.from(digest).toString("hex") };
+  return { layout: 8, build: null, size: file.size, hash: Buffer.from(digest).toString("hex") };
 }
 
 async function handle({ method, value }) {

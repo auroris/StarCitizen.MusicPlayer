@@ -211,6 +211,24 @@ export class FakeOfflineContext {
     this.sources.push(source);
     return source;
   }
+  // Effects (engine-effects.js): delays, and LFOs with their periodic wave.
+  createDelay(maxDelayTime) {
+    const delay = Object.assign(new Node(), { delayTime: new Param(), maxDelayTime });
+    delay.delayTime.value = 0;
+    (this.delays ??= []).push(delay);
+    return delay;
+  }
+  createPeriodicWave(real, imag, options) {
+    return { real: [...real], imag: [...imag], options };
+  }
+  createOscillator() {
+    const osc = Object.assign(new Node(), { frequency: new Param(), type: "sine" });
+    osc.setPeriodicWave = (wave) => Object.assign(osc, { wave, type: "custom" });
+    osc.start = (when = 0) => (osc.when = when);
+    osc.stop = (when = 0) => (osc.stopped = when);
+    (this.oscillators ??= []).push(osc);
+    return osc;
+  }
   async resume() {}
   async startRendering() {
     return { getChannelData: () => new Float32Array(4) };

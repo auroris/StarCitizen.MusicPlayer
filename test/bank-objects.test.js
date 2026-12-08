@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseObject } from "../extractor/bank.js";
 import {
   w, payload, base, children, musicNode, rules, playlistItem, source, rtpc,
-  graph, states,
+  graph, states, fxObject, eqParams, gainParams, flangerParams,
 } from "./helpers/bank-builder.js";
 
 // Catalog JSON is hashed downstream, so key order is part of the contract.
@@ -267,21 +267,23 @@ test("attenuation without the cone flag skips only the fixed header", () => {
 });
 
 test("effects report a duration only for the two known plugins with enough parameter bytes", () => {
-  const fx = (type, plugin, params, tail = w().u8(0).u16(0).u8(0).u8(0).build()) =>
+  const fx = (type, plugin, params, tail = w().u8(0).u16(0).u8(0).u8(0).u16(0).build()) =>
     parseObject(type, payload(9, w().u32(plugin).u32(params.length).raw(params).build(), tail), "b")[1];
+  const sine = label(0x00640002, "Wwise Sine"), silence = label(0x00650002, "Wwise Silence");
   same(fx(16, 0x00640002, w().f32(1).f32(2).f32(3.5).build()),
-    { type: "CAkFxShareSet", bank: "b", fDuration: "3.5" });
+    { type: "CAkFxShareSet", bank: "b", fxID: sine, fDuration: "3.5" });
   same(fx(17, 0x00650002, w().f32(0.25).build()),
-    { type: "CAkFxCustom", bank: "b", fDuration: "0.25" });
-  same(fx(16, 0x00640002, w().f32(1).f32(2).build()), { type: "CAkFxShareSet", bank: "b" });
-  same(fx(17, 0x00650002, Buffer.alloc(0)), { type: "CAkFxCustom", bank: "b" });
-  same(fx(16, 0x00660002, w().f32(9).build()), { type: "CAkFxShareSet", bank: "b" });
-  // Media references (5 bytes each) are skipped, then RTPC curves and states follow.
+    { type: "CAkFxCustom", bank: "b", fxID: silence, fDuration: "0.25" });
+  same(fx(16, 0x00640002, w().f32(1).f32(2).build()), { type: "CAkFxShareSet", bank: "b", fxID: sine });
+  same(fx(17, 0x00650002, Buffer.alloc(0)), { type: "CAkFxCustom", bank: "b", fxID: silence });
+  same(fx(16, 0x00660002, w().f32(9).build()), { type: "CAkFxShareSet", bank: "b", fxID: label(0x00660002, "?") });
+  // Media references (5 bytes each) are skipped, then RTPC curves, states
+  // and the plug-in property values follow.
   const tail = w().u8(2).zeros(10).raw(rtpc([{ rtpcId: 1 }]))
     .raw(states({ groups: [{ id: 300, sync: 2, states: [{ id: 301, props: [[0, -6]] }] }] }))
-    .build();
+    .u16(0).build();
   const n = fx(16, 0x00650002, w().f32(2).build(), tail);
-  same(Object.keys(n), ["type", "bank", "fDuration", "pRTPCMgr", "pStateChunks"]);
+  same(Object.keys(n), ["type", "bank", "fxID", "fDuration", "pRTPCMgr", "pStateChunks"]);
   same(n.pStateChunks, {
     AkStateGroupChunk: {
       ulStateGroupID: "300", eStateSyncType: label(2, "NextBar"), ulNumStates: "1",
@@ -295,6 +297,91 @@ test("effects report a duration only for the two known plugins with enough param
         },
       },
     },
+  });
+});
+
+// An effect object read to its last byte: parseObject's reader is not
+// exposed, so the body is parsed again with a byte appended, which must be
+// the one thing left over.
+const effect = (type, body) => {
+  const bytes = payload(9, body), [, n] = parseObject(type, bytes, "b");
+  assert.throws(() => parseObject(type, bytes.subarray(0, -1), "b"), /CAkFx/, "every byte is read");
+  return n;
+};
+
+test("a parametric EQ's three bands, output level and LFE flag are decoded", () => {
+  const n = effect(17, fxObject({
+    plugin: 0x00690003,
+    params: eqParams({
+      bands: [{ type: 4, gain: -6, freq: 120, q: 0.5, on: 1 }, { type: 6, gain: 3, freq: 2000, q: 2, on: 0 }, { type: 5, gain: -1.5, freq: 8000, q: 1, on: 1 }],
+      output: -2, lfe: 1,
+    }),
+    rtpc: [{ rtpcId: 77, accum: 2, param: 6, points: [[-72, 0], [0, -12]] }],
+    values: [[6, 2, 0.5]],
+  }));
+  same(Object.keys(n), ["type", "bank", "fxID", "AkParameterEQFXParams", "pRTPCMgr", "propertyValues"]);
+  same(n.fxID, label(0x00690003, "Wwise Parametric EQ"));
+  same(n.AkParameterEQFXParams, {
+    Band: {
+      EQModuleParams: [
+        { eFilterType: label(4, "LowShelf"), fGain: "-6.0", fFrequency: "120.0", fQFactor: "0.5", bOnOff: "1" },
+        { eFilterType: label(6, "Peaking"), fGain: "3.0", fFrequency: "2000.0", fQFactor: "2.0", bOnOff: "0" },
+        { eFilterType: label(5, "HighShelf"), fGain: "-1.5", fFrequency: "8000.0", fQFactor: "1.0", bOnOff: "1" },
+      ],
+    },
+    fOutputLevel: "-2.0",
+    bProcessLFE: "1",
+  });
+  same(n.pRTPCMgr[0].RTPC.ParamID, label(6, "PluginParameter"), "the plug-in's own parameter index, not an AkPropID");
+  same(n.propertyValues, { PluginPropertyValue: { propertyId: "6", rtpcAccum: label(2, "Additive"), fValue: "0.5" } });
+});
+
+test("a Gain effect keeps its full-band and LFE gains", () => {
+  const n = effect(16, fxObject({ plugin: 0x008b0003, params: gainParams({ gain: 1, lfe: -3 }) }));
+  same(n, { type: "CAkFxShareSet", bank: "b", fxID: label(0x008b0003, "Wwise Gain"), AkGainFXParams: { fFullbandGain: "1.0", fLFEGain: "-3.0" } });
+});
+
+test("a Flanger's parameters are decoded in their block's order", () => {
+  const n = effect(16, fxObject({
+    plugin: 0x007d0003,
+    params: flangerParams({ delay: 0.5, dry: 1, ffwd: 0.75, fback: 0.25, depth: 40, frequency: 0.5, waveform: 1, phase: 90, phaseMode: 2, output: -3, mix: 30, lfo: 1, lfe: 1 }),
+    media: [[0, 5]],
+  }));
+  same(n.AkFlangerFXParams, {
+    "NonRTPC.fDelayTime": "0.5", "RTPC.fDryLevel": "1.0", "RTPC.fFfwdLevel": "0.75", "RTPC.fFbackLevel": "0.25",
+    "RTPC.fModDepth": "40.0", "RTPC.modParams.lfoParams.fFrequency": "0.5",
+    "RTPC.modParams.lfoParams.eWaveform": label(1, "Triangle"),
+    "RTPC.modParams.lfoParams.fSmooth": "0.0", "RTPC.modParams.lfoParams.fPWM": "50.0",
+    "RTPC.modParams.phaseParams.fPhaseOffset": "90.0", "RTPC.modParams.phaseParams.ePhaseMode": label(2, "Circular"),
+    "RTPC.modParams.phaseParams.fPhaseSpread": "0.0", "RTPC.fOutputLevel": "-3.0", "RTPC.fWetDryMix": "30.0",
+    "NonRTPC.bEnableLFO": "1", "NonRTPC.bProcessCenter": "0", "NonRTPC.bProcessLFE": "1",
+  });
+});
+
+test("an effect plug-in not decoded, or a block of another size, is stepped over as before", () => {
+  const room = effect(16, fxObject({ plugin: 0x00760003, params: Buffer.alloc(33, 1), values: [[3, 0, 1]] }));
+  same(Object.keys(room), ["type", "bank", "fxID", "propertyValues"]);
+  const odd = effect(17, fxObject({ plugin: 0x008b0003, params: Buffer.alloc(12) }));
+  same(odd, { type: "CAkFxCustom", bank: "b", fxID: label(0x008b0003, "Wwise Gain") });
+});
+
+test("a music node keeps its effect list only when it overrides or has slots", () => {
+  const node = (fx) => parseObject(7, payload(5, base({ fx }), children()), "b")[1];
+  assert.equal(node().NodeInitialFxParams, undefined, "nothing to say");
+  same(node({ override: 1 }).NodeInitialFxParams, { bIsOverrideParentFX: "1", uNumFx: "0" }, "an empty list of its own");
+  same(node({ slots: [{ index: 0, id: 3025917178, shareSet: 1 }, { index: 2, id: 77, bypass: 1 }, { index: 3, rendered: 1 }] }).NodeInitialFxParams, {
+    bIsOverrideParentFX: "0", uNumFx: "3", bBypassAll: "0",
+    pFXChunk: {
+      FXChunk: [
+        { uFXIndex: "0", fxID: "3025917178", bBypass: "0", bShareSet: "1", bRendered: "0" },
+        { uFXIndex: "2", fxID: "77", bBypass: "1", bShareSet: "0", bRendered: "0" },
+        { uFXIndex: "3", fxID: "0", bBypass: "0", bShareSet: "0", bRendered: "1" },
+      ],
+    },
+  });
+  same(node({ override: 1, bypassAll: 1, slots: [{ id: 9 }] }).NodeInitialFxParams, {
+    bIsOverrideParentFX: "1", uNumFx: "1", bBypassAll: "1",
+    pFXChunk: { FXChunk: { uFXIndex: "0", fxID: "9", bBypass: "0", bShareSet: "0", bRendered: "0" } },
   });
 });
 

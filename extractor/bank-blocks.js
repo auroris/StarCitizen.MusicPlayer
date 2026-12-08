@@ -2,7 +2,7 @@
 // RTPC curves, state chunks, node base parameters, children and sources.
 import enums from "./bank-enums.json" with { type: "json" };
 import { append, group, singleton } from "./bank-reader.js";
-import { BASE, HAS_AUX, SOURCE_TAIL } from "./bank-layout.js";
+import { BASE, FX_SLOT, HAS_AUX, SOURCE_TAIL } from "./bank-layout.js";
 
 export function graph(r, count) {
   return r.list(count, () =>
@@ -84,6 +84,7 @@ export function rtpc(r, n) {
   });
   group(n, "pRTPCMgr", "RTPC", curves);
   for (const c of curves) if (c.pRTPCMgr) append(n, "pRTPCMgr", c.pRTPCMgr);
+  return curves;
 }
 // State properties stay inside their state: they only apply while the game
 // holds that state, so they must not be read as the node's own properties.
@@ -112,13 +113,34 @@ export function states(r, n) {
   });
   group(n, "pStateChunks", "AkStateGroupChunk", groups);
 }
-// NodeBaseParams: of it the catalog keeps the parent, the property bundles,
-// the virtual voice behaviour, the state chunks and the RTPC curves. The
-// sizes stepped over are named in bank-layout.js.
+// The effect list at the start of NodeBaseParams (bank-layout.js BASE), as
+// NodeInitialFxParams: kept only for an object that overrides its parent's
+// effects or has slots, so the many with neither carry nothing. An object
+// that overrides uses its own list, even an empty one; the others inherit
+// their parent's.
+export function fx(r, n) {
+  const override = r.u8(),
+    count = r.u8();
+  if (!override && !count) return;
+  const p = { bIsOverrideParentFX: String(override), uNumFx: String(count) };
+  if (count) {
+    p.bBypassAll = String(r.u8());
+    const slots = r.list(count, () => {
+      const slot = r.fields("uFXIndex:u8 fxID:id"),
+        bits = r.u8();
+      for (const [key, bit] of [["bBypass", FX_SLOT.bypass], ["bShareSet", FX_SLOT.shareSet], ["bRendered", FX_SLOT.rendered]])
+        slot[key] = bits & bit ? "1" : "0";
+      return slot;
+    });
+    group(p, "pFXChunk", "FXChunk", slots);
+  }
+  n.NodeInitialFxParams = p;
+}
+// NodeBaseParams: of it the catalog keeps the effect list, the parent, the
+// property bundles, the virtual voice behaviour, the state chunks and the
+// RTPC curves. The sizes stepped over are named in bank-layout.js.
 export function base(r, n) {
-  r.skip(BASE.fxOverride);
-  const fx = r.u8();
-  if (fx) r.skip(BASE.fxBypass + BASE.fxSlot * fx);
+  fx(r, n);
   r.skip(BASE.metadataOverride);
   r.skip(r.u8() * BASE.metadataSlot);
   r.skip(BASE.overrideBus);

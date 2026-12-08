@@ -18,9 +18,9 @@ test("an empty node base yields only its parent and virtual queue behaviour", ()
   assert.deepEqual(Object.keys(n), ["parent", "eVirtualQueueBehavior"]);
 });
 
-test("a node base skips effects, 3D paths and aux sends before its state chunks", () => {
+test("a node base reads its effects and skips 3D paths and aux sends before its state chunks", () => {
   const n = read(base, B.base({
-    fx: [1, 2],
+    fx: { slots: [{ id: 1 }, { index: 1, id: 2 }] },
     parent: 8,
     props: [[0, -6]],
     positioning: { bits: 0x23, paths: [2, 1] },
@@ -29,7 +29,8 @@ test("a node base skips effects, 3D paths and aux sends before its state chunks"
     rtpc: [{ rtpcId: 3 }],
   }));
   assert.deepEqual(Object.keys(n),
-    ["parent", "pProps", "eVirtualQueueBehavior", "pStateChunks", "pRTPCMgr"]);
+    ["NodeInitialFxParams", "parent", "pProps", "eVirtualQueueBehavior", "pStateChunks", "pRTPCMgr"]);
+  assert.deepEqual(n.NodeInitialFxParams.pFXChunk.FXChunk.map((s) => [s.uFXIndex, s.fxID]), [["0", "1"], ["1", "2"]]);
   assert.deepEqual(n.pProps, { AkPropBundle: { pID: label(0, "Volume"), pValue: "-6.0" } });
   assert.deepEqual(n.pStateChunks, {
     AkStateGroupChunk: { ulStateGroupID: "5", eStateSyncType: label(0, "Immediate"), ulNumStates: "0" },

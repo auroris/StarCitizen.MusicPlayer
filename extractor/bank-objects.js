@@ -2,7 +2,7 @@
 import enums from "./bank-enums.json" with { type: "json" };
 import { Reader, floating, group } from "./bank-reader.js";
 import { base, children, graph, props, rtpc, source, states } from "./bank-blocks.js";
-import { RANSEQ_BEFORE_MODE, RANSEQ_BITS, SWITCH_BEFORE_CHILDREN } from "./bank-layout.js";
+import { PLUGIN, RANSEQ_BEFORE_MODE, RANSEQ_BITS, SWITCH_BEFORE_CHILDREN } from "./bank-layout.js";
 import {
   flattenPlaylist, music, playlist, segment, switchTree, track, transitions,
 } from "./bank-music.js";
@@ -154,19 +154,56 @@ export function parseAttenuation(r, n) {
   });
   rtpc(r, n);
 }
-// Only the two time-based plugins expose a duration in their parameters.
+// The effect plug-ins whose parameter blocks are decoded (bank-layout.js
+// PLUGIN), under wwiser's names for the block and its fields.
+const EFFECTS = new Map([
+  [PLUGIN.parametricEQ, (r) => {
+    const p = {};
+    group(p, "Band", "EQModuleParams", r.list(PLUGIN.parametricEQ.bands, () =>
+      r.fields("eFilterType:u32:AkFilterType fGain:f32 fFrequency:f32 fQFactor:f32 bOnOff:u8")));
+    return ["AkParameterEQFXParams", Object.assign(p, r.fields("fOutputLevel:f32 bProcessLFE:u8"))];
+  }],
+  [PLUGIN.gain, (r) => ["AkGainFXParams", r.fields("fFullbandGain:f32 fLFEGain:f32")]],
+  [PLUGIN.flanger, (r) => ["AkFlangerFXParams", r.fields(
+    "NonRTPC.fDelayTime:f32 RTPC.fDryLevel:f32 RTPC.fFfwdLevel:f32 RTPC.fFbackLevel:f32 RTPC.fModDepth:f32 " +
+    "RTPC.modParams.lfoParams.fFrequency:f32 RTPC.modParams.lfoParams.eWaveform:u32:AkFlangerWaveform " +
+    "RTPC.modParams.lfoParams.fSmooth:f32 RTPC.modParams.lfoParams.fPWM:f32 " +
+    "RTPC.modParams.phaseParams.fPhaseOffset:f32 RTPC.modParams.phaseParams.ePhaseMode:u32:AkFlangerPhaseMode " +
+    "RTPC.modParams.phaseParams.fPhaseSpread:f32 RTPC.fOutputLevel:f32 RTPC.fWetDryMix:f32 " +
+    "NonRTPC.bEnableLFO:u8 NonRTPC.bProcessCenter:u8 NonRTPC.bProcessLFE:u8")]],
+].map(([plugin, read]) => [plugin.id, { ...plugin, read }]));
+const PLUGIN_NAMES = {
+  [PLUGIN.parametricEQ.id]: "Wwise Parametric EQ",
+  [PLUGIN.gain.id]: "Wwise Gain",
+  [PLUGIN.flanger.id]: "Wwise Flanger",
+  0x00640002: "Wwise Sine",
+  0x00650002: "Wwise Silence",
+};
+// CAkFxBase: the plug-in id (fxID), its parameter block, decoded for the
+// plug-ins in EFFECTS and stepped over for the others (of which only the two
+// time-based source plug-ins give a duration), the media list, the RTPC
+// curves, whose ParamID is the plug-in's own parameter index, the state
+// chunks and the plug-in property values.
 export function parseFx(r, n) {
   const plugin = r.u32(),
     size = r.u32(),
-    need = plugin === 0x00640002 ? 12 : 4;
+    need = plugin === 0x00640002 ? 12 : 4,
+    effect = EFFECTS.get(plugin);
+  n.fxID = { value: String(plugin), label: PLUGIN_NAMES[plugin] ?? "?" };
   if (size >= need && [0x00640002, 0x00650002].includes(plugin))
     n.fDuration = floating(
       r.bytes.readFloatLE(r.pos + (plugin === 0x00640002 ? 8 : 0)),
     );
-  r.skip(size);
+  if (effect && size === effect.size) {
+    const [key, params] = effect.read(r);
+    n[key] = params;
+  } else r.skip(size);
   r.skip(r.u8() * 5);
-  rtpc(r, n);
+  // Not an AkPropID here: the plug-in numbers its own parameters.
+  for (const c of rtpc(r, n)) c.ParamID.label = "PluginParameter";
   states(r, n);
+  group(n, "propertyValues", "PluginPropertyValue", r.list(r.u16(), () =>
+    r.fields("propertyId:vari rtpcAccum:u8:AkRtpcAccum fValue:f32")));
 }
 // A Map keeps the strict numeric match of the type checks it replaced.
 export const parsers = new Map([

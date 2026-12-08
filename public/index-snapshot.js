@@ -1,5 +1,10 @@
 import { buildLibrary } from "./library.js";
 
+// The index layouts that still load (desktop/install.cjs installKey numbers
+// them). One made before 8 has no effect lists, so its music plays without
+// the game's insert effects.
+export const LAYOUTS = [5, 6, 7, 8];
+
 // Install keys include the local folder. Only the other fields identify the index.
 export function archiveIdentity(key) {
   const [layout, , build, size, hash] = JSON.parse(key);
@@ -62,7 +67,7 @@ export async function readSnapshot(file) {
 export function parseSnapshot(text) {
   const data = JSON.parse(text);
   const { archive, catalog } = data ?? {};
-  if (data?.format !== "sc-music-index" || data.version !== 1 || ![5, 6, 7].includes(archive?.layout) ||
+  if (data?.format !== "sc-music-index" || data.version !== 1 || !LAYOUTS.includes(archive?.layout) ||
       !natural(archive.size) || !/^[a-f0-9]{64}$/.test(archive.hash) ||
       !(archive.build === null || typeof archive.build === "string" || natural(archive.build)) ||
       typeof data.channel !== "string" || !object(catalog) ||

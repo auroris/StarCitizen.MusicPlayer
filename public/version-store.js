@@ -1,4 +1,4 @@
-import { identityKey, snapshot, storedSnapshotCues } from "./index-snapshot.js";
+import { LAYOUTS, identityKey, snapshot, storedSnapshotCues } from "./index-snapshot.js";
 
 export function versionSummary(data) {
   const build = String(
@@ -40,7 +40,7 @@ function openDatabase(idb) {
         } else if (["import", "previous"].includes(row.key[0])) {
           data = row.value;
         }
-        if ([5, 6, 7].includes(data?.archive?.layout)) {
+        if (LAYOUTS.includes(data?.archive?.layout)) {
           const info = versionSummary(data);
           snapshots.put({ ...data, origin: install ? "local" : "import" }, info.id);
           versions.put(info);

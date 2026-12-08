@@ -25,6 +25,19 @@ test("music index round trip retains the catalog and portable archive identity",
   assert.throws(() => parseSnapshot(JSON.stringify(older)), /unsupported/);
 });
 
+test("indexes of every layout from 5 load, with effect lists from 8; others are refused", () => {
+  for (const layout of [5, 6, 7, 8]) {
+    const data = fixture();
+    data.archive.layout = layout;
+    assert.equal(parseSnapshot(JSON.stringify(data)).archive.layout, layout);
+  }
+  for (const layout of [4, 9]) {
+    const data = fixture();
+    data.archive.layout = layout;
+    assert.throws(() => parseSnapshot(JSON.stringify(data)), /unsupported/);
+  }
+});
+
 test("index imports recognize gzip by content and accept nameless blobs", async () => {
   const data = fixture();
   assert.deepEqual(await readSnapshot(await encodeSnapshot(data)), data);

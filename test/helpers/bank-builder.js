@@ -3,7 +3,7 @@
 // helpers return Buffers; BankWriter chains primitives and raw blocks. What
 // the parsers step over is written as zeros of the sizes they skip
 // (extractor/bank-layout.js).
-import { BANK_VERSION, BASE, HAS_AUX, SOURCE_TAIL } from "../../extractor/bank-layout.js";
+import { BANK_VERSION, BASE, FX_SLOT, HAS_AUX, SOURCE_TAIL } from "../../extractor/bank-layout.js";
 
 export class BankWriter {
   constructor() {
@@ -119,15 +119,23 @@ export function states({ props: ids = [], groups = [] } = {}) {
   }
   return out.build();
 }
+// The effect list NodeBaseParams opens with: { override, bypassAll, slots:
+// [{ index, id, bypass, shareSet, rendered }] } (FX_SLOT bits; a slot's
+// index defaults to its place).
+export function fxList({ override = 0, bypassAll = 0, slots = [] } = {}) {
+  const out = w().u8(override).u8(slots.length);
+  if (slots.length) out.u8(bypassAll);
+  slots.forEach(({ index, id = 0, bypass, shareSet, rendered }, i) =>
+    out.u8(index ?? i).id(id).u8((bypass ? FX_SLOT.bypass : 0) | (shareSet ? FX_SLOT.shareSet : 0) | (rendered ? FX_SLOT.rendered : 0)));
+  return out.build();
+}
 // NodeBaseParams. With no options it is the 31-byte empty block.
 export function base({
-  fx = [], parent = 0, props: p = [], ranges = [], positioning, aux,
+  fx, parent = 0, props: p = [], ranges = [], positioning, aux,
   virtualQueue = 0, states: s, rtpc: curves = [],
 } = {}) {
-  const out = w().zeros(BASE.fxOverride).u8(fx.length);
-  if (fx.length) out.zeros(BASE.fxBypass + BASE.fxSlot * fx.length);
   // No metadata slots.
-  out.zeros(BASE.metadataOverride).u8(0).zeros(BASE.overrideBus).id(parent)
+  const out = w().raw(fxList(fx)).zeros(BASE.metadataOverride).u8(0).zeros(BASE.overrideBus).id(parent)
     .zeros(BASE.priorityBits).raw(props(p), rangeProps(ranges));
   // positioning: { bits, paths: [vertices, items] } writes the 3D path block.
   const bits = positioning?.bits ?? 0;
@@ -156,6 +164,37 @@ export function source({ plugin = 0x00040001, media = 0, blob } = {}) {
   const out = w().u32(plugin).u8(0).id(media).zeros(SOURCE_TAIL);
   if ((plugin & 15) === 2) out.u32(blob?.length ?? 0).raw(blob ?? Buffer.alloc(0));
   return out.build();
+}
+// A CAkFxBase body (types 16 and 17): the plug-in id, its parameter block,
+// media (index u8, source id u32), RTPC curves, state chunks and plug-in
+// property values [[propertyId, accum, value]].
+export function fxObject({ plugin = 0, params = Buffer.alloc(0), media = [], rtpc: curves = [], states: s, values = [] } = {}) {
+  const out = w().u32(plugin).u32(params.length).raw(params).u8(media.length);
+  for (const [index, id] of media) out.u8(index).id(id);
+  out.raw(rtpc(curves), states(s)).u16(values.length);
+  for (const [id, accum = 0, v = 0] of values) out.vari(id).u8(accum).f32(v);
+  return out.build();
+}
+// Parametric EQ parameters: bands [{ type, gain, freq, q, on }] (three are
+// written, missing ones off), then the output level and process-LFE flag.
+export function eqParams({ bands = [], output = 0, lfe = 0 } = {}) {
+  const out = w();
+  for (let i = 0; i < 3; i++) {
+    const { type = 6, gain = 0, freq = 1000, q = 1, on = 0 } = bands[i] ?? {};
+    out.u32(type).f32(gain).f32(freq).f32(q).u8(on);
+  }
+  return out.f32(output).u8(lfe).build();
+}
+export const gainParams = ({ gain = 0, lfe = 0 } = {}) => w().f32(gain).f32(lfe).build();
+// Flanger parameters in their block's order.
+export function flangerParams({
+  delay = 1, dry = 1, ffwd = 1, fback = 0, depth = 0, frequency = 1, waveform = 0,
+  smooth = 0, pwm = 50, phase = 0, phaseMode = 0, spread = 0, output = 0, mix = 50,
+  lfo = 1, center = 0, lfe = 0,
+} = {}) {
+  return w().f32(delay).f32(dry).f32(ffwd).f32(fback).f32(depth).f32(frequency).u32(waveform)
+    .f32(smooth).f32(pwm).f32(phase).u32(phaseMode).f32(spread).f32(output).f32(mix)
+    .u8(lfo).u8(center).u8(lfe).build();
 }
 export function fade({ time = 0, curve = 4, offset = 0 } = {}) {
   return w().s32(time).u32(curve).s32(offset).build();

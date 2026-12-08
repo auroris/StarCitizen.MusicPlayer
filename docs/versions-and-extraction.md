@@ -14,7 +14,7 @@ Open **Manage versions** (or click the build badge in the header, such as `PTU /
 2. Electron indexes the archive in a background worker thread, running fully offline once dependencies and the audio decoder are installed.
 3. Keep `Data.p4k` accessible for playback; the player reads and decodes each recording in five-second pieces as it is needed, starting with the part that plays first.
 
-The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the ZIP64 central directory. Matching builds load immediately from cache; updated builds re-index automatically while preserving the prior index as the comparison baseline. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
+The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the ZIP64 central directory. Matching builds load immediately from cache; updated builds re-index automatically while preserving the prior index as the comparison baseline. So does a build indexed by an older player whose index lacks what this one reads (the index layout: 8 adds the music's insert effects); older indexes and snapshots still open, and play without what they lack. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
 
 ### Audio vs. Index only versions
 

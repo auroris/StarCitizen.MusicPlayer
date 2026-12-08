@@ -58,9 +58,13 @@ async function identify(folder) {
     }),
   };
 }
-// The leading number is the index layout; raise it when the catalog changes shape.
+// The leading number is the index layout; raise it when the catalog changes shape
+// (8: music objects' effect lists and effect plug-in parameters), and accept
+// the new number where saved and imported indexes are read
+// (public/index-snapshot.js, public/version-store.js) and where the web
+// player opens an archive (browser/archive-worker.js).
 function installKey({ folder, buildId = null, size, directoryHash }) {
-  return JSON.stringify([7, path.resolve(folder), buildId ?? null, size, directoryHash]);
+  return JSON.stringify([8, path.resolve(folder), buildId ?? null, size, directoryHash]);
 }
 // The old settings format stored the most recent successful native picker result.
 // A corrupt or malformed file authorizes nothing; the next Add installation replaces it.

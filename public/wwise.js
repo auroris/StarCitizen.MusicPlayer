@@ -357,6 +357,66 @@ export function syncChange(id, nodes, before, after, settings) {
   return { db, wait, seconds: stateful ? seconds : 0.05 };
 }
 
+// ── Effects ──────────────────────────────────────────────────────────────
+// Insert effects on music objects (NodeInitialFxParams), as the extractor
+// keeps them. An object that overrides its parent's effects
+// (bIsOverrideParentFX) plays through its own list, even an empty one; any
+// other takes the list of the nearest object above it that overrides. In
+// the music hierarchy a track is the voice, so an effect on a segment or
+// container is heard on each track below it that inherits it.
+export const PLUGINS = { eq: "6881283", gain: "9109507", flanger: "8192003" }; // 0x00690003, 0x008B0003, 0x007D0003
+const fxList = (node) => node?.NodeInitialFxParams;
+// The object whose effect list `id` plays through; null when none above it
+// overrides (the game's data has no list on an object that does not set
+// the flag). `chain` is `id` and the objects above it, nearest first.
+export function effectOwner(id, nodes, chain = ancestors(id, nodes)) {
+  return chain.find((key) => +fxList(nodes[key])?.bIsOverrideParentFX) ?? null;
+}
+// The effects `id` plays through, in slot order: [{ owner, slot, id }] for
+// each slot of its effective list that is live. A slot with the bypass bit
+// is left out (on the Delve container a state seems to switch such slots,
+// by state properties (slot << 8) | 0x30, but how Wwise combines that with
+// the bit is not known, and their plug-ins are not emulated either); so is
+// a rendered one (baked into the recording when the bank was built, with no
+// effect object), and every slot when the list bypasses all. A slot whose
+// effect object the catalog lacks plays as if absent.
+export function effectSlots(id, nodes, chain) {
+  const owner = effectOwner(id, nodes, chain),
+    p = fxList(nodes[owner]);
+  if (!p || +p.bBypassAll) return [];
+  return list(p.pFXChunk?.FXChunk)
+    .filter((s) => s.bBypass !== "1" && s.bRendered !== "1" && s.fxID !== "0" && nodes[s.fxID])
+    .sort((a, b) => a.uFXIndex - b.uFXIndex)
+    .map((s) => ({ owner, slot: s.uFXIndex, id: s.fxID }));
+}
+// An effect's game-parameter curves on plug-in parameter `index` (a curve's
+// ParamID on an effect is the plug-in's own parameter, not an AkPropID).
+export const effectCurves = (fx, index) =>
+  list(fx?.pRTPCMgr)
+    .flatMap((block) => list(block.RTPC))
+    .filter((c) => c.rtpcType?.label === "GameParameter" && Number(c.ParamID?.value) === index);
+// Plug-in parameter `index` of effect `fx` as the game has it under `sync`:
+// `value`, its setting, with its curves at the parameters' values, each as
+// its accumulation says (Exclusive replaces, Multiply scales, the rest add).
+export function effectValue(fx, index, value, sync, settings) {
+  for (const curve of effectCurves(fx, index)) {
+    const v = curveValue(curve, parameterValue(curve.RTPCID, sync, settings)),
+      accum = curve.rtpcAccum?.label;
+    value = accum === "Exclusive" ? v : accum === "Multiply" ? value * v : value + v;
+  }
+  return value;
+}
+// The plug-in parameters whose curves the player follows (engine-effects.js
+// says what they are, and that their numbering is inferred): the Parametric
+// EQ's band gains and frequencies, and the Flanger's wet/dry mix. The Gain
+// effect's curves (the game's volume options) are not followed.
+export const FOLLOWED = {
+  [PLUGINS.eq]: [1, 2, 6, 7, 11, 12],
+  [PLUGINS.flanger]: [1],
+};
+export const followedCurves = (fx) =>
+  (FOLLOWED[fx?.fxID?.value] ?? []).flatMap((index) => effectCurves(fx, index));
+
 // A segment only carries its own tempo when it overrides its parent's.
 export function meterOf(id, nodes) {
   const chain = ancestors(id, nodes).filter((k) => nodes[k].AkMeterInfo);
@@ -542,6 +602,11 @@ export function syncControls(segment, nodes, settings) {
         list(curve.pRTPCMgr?.AkRTPCGraphPoint).map((p) => Number(p.From)),
       );
   }
+  // And those of the effects the tracks play through that the player follows.
+  for (const track of segment?.tracks ?? [])
+    for (const slot of effectSlots(track.id, nodes, [track.id, ...ancestors(segment.id, nodes)]))
+      for (const curve of followedCurves(nodes[slot.id]))
+        parameter(curve.RTPCID, list(curve.pRTPCMgr?.AkRTPCGraphPoint).map((p) => Number(p.From)));
   return {
     groups: [...groups.values()].map((g) => ({
       ...g,

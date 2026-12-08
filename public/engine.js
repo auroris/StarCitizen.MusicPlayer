@@ -2,8 +2,8 @@
 // what a piece plays for chosen sub-tracks (its clips and their recordings);
 // schedule() makes a voice of it: one audio graph from a start time, where
 //   clip → its envelopes → its filters → [sub-track gain] → the track's layer
-//   (manual level, then the track's game-sync faders) → the objects above it
-//   (their faders) → volume → master → output.
+//   (manual level, then its insert effects, then the track's game-sync
+//   faders) → the objects above it (their faders) → volume → master → output.
 // A switch track's sub-tracks play in turn inside the one voice: each has a
 // gain of its own into the track's layer, which follows the fades of the
 // swaps the voice is given (schedule(…, swaps), then swap(voice, swaps) as
@@ -13,16 +13,18 @@
 //
 // The Player coordinates; the parts live alongside it: switch-track
 // stretches (engine-stretches.js), feeding pieces to a voice
-// (engine-feed.js), fader and filter automation (engine-automation.js),
+// (engine-feed.js), fader, filter and effect automation
+// (engine-automation.js), the insert effects' nodes (engine-effects.js),
 // clip timing, levels and meters (engine-levels.js), the decisions as plain
 // functions (engine-policy.js) and who claims audio at what rank
 // (engine-ranks.js).
-import { Fader, amplitude, ancestors, envelope, filterUse, groupDb, hasGameSync, mixedSync, offsetSum, parameterDb, randomOffsets, syncAt, syncDb, writePoints } from "./wwise.js";
+import { Fader, amplitude, ancestors, effectSlots, envelope, filterUse, groupDb, hasGameSync, mixedSync, offsetSum, parameterDb, randomOffsets, syncAt, syncDb, writePoints } from "./wwise.js";
 import { cues, switchTracks, takeOf } from "./music-logic.js";
 import { RATE } from "./music-engine-catalog.js";
 import { PIECE, Recordings } from "./recordings.js";
 import { authoredDb, clipNeed, clipRun, clipWindow, glidePoints, layerGain, stretchWindow, syncMoves } from "./engine-policy.js";
-import { FILTERS, automate, cutoffSweep, moveFaders, refreshFaders } from "./engine-automation.js";
+import { FILTERS, automate, cutoffSweep, effectSweep, moveFaders, refreshFaders } from "./engine-automation.js";
+import { effectChain } from "./engine-effects.js";
 import { feedEach, feedVoice, moment, offline, stopSources } from "./engine-feed.js";
 import { analyser, clipParts, inheritedDb, peak, previewLayerDb, timing, voiceLayerDb } from "./engine-levels.js";
 import { RANK } from "./engine-ranks.js";
@@ -49,7 +51,8 @@ function liveContext() {
 // the store may use (engine-ranks.js). A voice whose audio cannot be fed is
 // reported through onError, once.
 // Voices play through the low-pass and high-pass filters the game's data
-// gives their tracks (see filter()), in the Library as in Music Logic.
+// gives their tracks (see filter()) and the insert effects they inherit
+// (see effects()), in the Library as in Music Logic and the offline renders.
 export class Player {
   constructor(media, nodes = {}, audio = new Recordings(), owner = "library") {
     this.nodes = nodes;
@@ -80,6 +83,7 @@ export class Player {
   }
   end(v) {
     stopSources(v.sources);
+    for (const m of v.modulation?.values() ?? []) stopSources(m.sources);
     v.master.disconnect();
     this.voices.delete(v);
     if (!this.voices.size) {
@@ -251,7 +255,12 @@ export class Player {
       mix,
       meters: new Map(),
       clipGains: new Map(),
+      // What the game sync retunes: the clips' filters and the effects'
+      // parameters (see tune()).
       filters: [],
+      // The effects' modulation ("object|slot" → { sources, ... }), shared by
+      // the voice's tracks that play through the same effect.
+      modulation: new Map(),
       sources: [],
       feeds: [],
       layers: new Map(),
@@ -304,13 +313,15 @@ export class Player {
     return node.connect(gain);
   }
   // A track's layer in a voice, made when it first has a clip to play: its
-  // input (the manual level, see mixLayer()) feeds its game-sync faders,
-  // then the objects above it.
+  // input (the manual level, see mixLayer()) feeds its effects, if any, and
+  // then its game-sync faders, then the objects above it.
   layer(v, track, at) {
     if (!v.layers.has(track)) {
       const ctx = this.ctx,
         input = ctx.createGain(),
-        automatic = ctx.createGain();
+        automatic = ctx.createGain(),
+        effects = this.effects(v, track);
+      if (effects) input.connect(effects.input);
       const heard = this.follow(v, track, automatic, at);
       heard.connect(v.systemBus);
       if (this.stereo) {
@@ -318,7 +329,8 @@ export class Player {
         heard.connect(meter.node);
         v.meters.set(track, meter);
       }
-      const layer = { input, automatic, overridden: undefined };
+      // `out` is what mixLayer() routes: the effects' output, or the input.
+      const layer = { input, out: effects?.output ?? input, automatic, overridden: undefined };
       v.layers.set(track, layer);
       this.mixLayer(v, track, layer, v.mix);
     }
@@ -427,10 +439,32 @@ export class Player {
     }
     return first;
   }
-  // Sets a filter's cutoff from `from` on: where it stands, and along the
-  // clip's automation and the game parameters still gliding.
+  // Sets a filter's cutoff, or an effect's parameter, from `from` on: where
+  // it stands, and along the clip's automation and the game parameters
+  // still gliding.
   tune(f, sync, from) {
-    writePoints(f.param, cutoffSweep(f, sync, from, this.nodes, this.settings), from);
+    writePoints(f.param, f.effect ? effectSweep(f.effect, sync, from, this.settings) : cutoffSweep(f, sync, from, this.nodes, this.settings), from);
+  }
+  // The insert effects track `track` plays through in voice `v` (wwise.js
+  // effectSlots, engine-effects.js), as one chain of nodes of its own, or
+  // null when it has none the player plays: a track with no effects gets no
+  // nodes. Their modulation is the voice's, shared by its tracks under the
+  // same effect, and stopped with it (end()); the parameters the game sync
+  // moves are tuned with the filters.
+  effects(v, track) {
+    const slots = effectSlots(track, this.nodes, [track, ...ancestors(v.segment.id, this.nodes)]);
+    if (!slots.length) return null;
+    const shared = (key, make) => {
+      if (!v.modulation.has(key)) v.modulation.set(key, make());
+      return v.modulation.get(key);
+    };
+    const chain = effectChain(this.ctx, slots.map((s) => ({ key: s.owner + "|" + s.slot, fx: this.nodes[s.id] })), { shared, start: v.start, end: v.end });
+    for (const effect of chain?.params ?? []) {
+      const f = { param: effect.param, effect, moves: true };
+      v.filters.push(f);
+      this.tune(f, this.sync, v.start);
+    }
+    return chain;
   }
   // Gives a voice's clips the audio nodes for the pieces decoded so far that
   // sound soon (engine-feed.js).
@@ -585,12 +619,13 @@ export class Player {
   // Keep the system chain running while bypassed so releasing a fader
   // rejoins its current state transition or parameter glide.
   mixLayer(voice, id, layer, settings) {
-    const overridden = settings.levels?.[id] != null;
+    const overridden = settings.levels?.[id] != null,
+      out = layer.out ?? layer.input;
     if (layer.overridden !== overridden) {
-      layer.input.disconnect();
-      layer.input.connect(overridden ? voice.volume : layer.automatic);
+      out.disconnect();
+      out.connect(overridden ? voice.volume : layer.automatic);
       const meter = voice.meters.get(id);
-      if (overridden && meter) layer.input.connect(meter.node);
+      if (overridden && meter) out.connect(meter.node);
       layer.overridden = overridden;
     }
     layer.input.gain.value = this.layerGain(voice, id, settings);

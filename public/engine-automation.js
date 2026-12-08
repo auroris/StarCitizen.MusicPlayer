@@ -1,7 +1,8 @@
 // How a Player voice's gains and filters (public/engine.js) move: game-sync
 // faders pointed at the sync in force or moved by a change of it, a clip's
-// envelope automation, and the cutoff sweeps of its low-pass and high-pass
-// filters. Works on Faders and AudioParams; makes no audio nodes.
+// envelope automation, the cutoff sweeps of its low-pass and high-pass
+// filters and its effects' parameters. Works on Faders and AudioParams;
+// makes no audio nodes.
 import { amplitude, cutoffHz, evaluate, filterValue, groupDb, list, parameterDb, syncAt, syncDb, writePoints } from "./wwise.js";
 import { valueAt } from "./music-engine-envelope.js";
 import { syncMoves } from "./engine-policy.js";
@@ -77,14 +78,21 @@ export function cutoffSweep(f, sync, from, nodes, settings) {
       if (points) value += evaluate(points, t - f.when + f.skip);
       return cutoffHz(f.name, value);
     };
-  const ends = Object.values(sync?.glides ?? {}).map((g) => g.end);
-  if (points) ends.push(f.when - f.skip + Number(list(points).at(-1)?.From ?? 0));
-  const until = Math.max(from, ...ends),
+  return syncSweep(hz, sync, from, points ? [f.when - f.skip + Number(list(points).at(-1)?.From ?? 0)] : []);
+}
+// A value that follows the game sync, `value(t)`, as [time, value, jump]
+// points from `from` until the last glide (or any of `ends`) is over.
+export function syncSweep(value, sync, from, ends = []) {
+  const until = Math.max(from, ...Object.values(sync?.glides ?? {}).map((g) => g.end), ...ends),
     steps = Math.min(SWEEPS, Math.ceil((until - from) / SWEEP)),
-    sweep = [[from, hz(from), true]];
+    sweep = [[from, value(from), true]];
   for (let k = 1; k <= steps; k++) {
     const t = from + ((until - from) * k) / steps;
-    sweep.push([t, hz(t), false]);
+    sweep.push([t, value(t), false]);
   }
   return sweep;
 }
+// An effect parameter's values from `from` on (engine-effects.js: `e` is {
+// value(sync, settings) }), along the game parameters still gliding.
+export const effectSweep = (e, sync, from, settings) =>
+  syncSweep((t) => e.value(syncAt(sync, t), settings), sync, from);
