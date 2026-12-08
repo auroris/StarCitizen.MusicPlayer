@@ -1,10 +1,16 @@
 import { ZSTD_MAGIC, zstdFramesEnd } from "./zstd-frames.js";
 import { gatherReads } from "./gathered-reads.js";
+import { nameTest } from "./name-test.js";
 
 export const MAX_BYTES = 512 * 1024 * 1024;
 
-export const musicPath = (name) =>
-  /wwise|music|gameaudio|\.ogg|soundbank|jukebox|soundtrack|\.(?:bnk|wem)$/i.test(name);
+// The names the index has any use for: the audio project's files, every
+// soundbank and recording, and whatever else says it is music. As a string,
+// and as `musicPath.bytes`, the same test of a name's bytes (name-test.js).
+export const musicPath = nameTest({
+  within: ["wwise", "music", "gameaudio", ".ogg", "soundbank", "jukebox", "soundtrack"],
+  ending: [".bnk", ".wem"],
+});
 
 export function unpackEntry(bytes, entry, decrypt, decompress) {
   if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_BYTES || bytes.length > MAX_BYTES)

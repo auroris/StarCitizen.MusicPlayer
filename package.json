@@ -29,7 +29,6 @@
   },
   "devDependencies": {
     "@bokuweb/zstd-wasm": "^0.0.28",
-    "@noble/ciphers": "^2.4.0",
     "buffer": "^6.0.3",
     "electron": "45.6.1",
     "electron-builder": "26.18.0",

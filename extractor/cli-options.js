@@ -37,9 +37,10 @@ export function parseCliOptions(argv) {
   };
 }
 
-// Research exports also read DataCore and gameplay scripts.
-export const archiveFilter = (audioOnly) => (p) =>
-  musicPath(p) || (!audioOnly && (isDataCore(p) || isGameplayScript(p)));
+// Research exports also read DataCore and gameplay scripts. The audio filter
+// is musicPath itself, which can test a name while it is still bytes.
+export const archiveFilter = (audioOnly) =>
+  audioOnly ? musicPath : (p) => musicPath(p) || isDataCore(p) || isGameplayScript(p);
 
 // The catalog step counts only while the game's other banks are read for a
 // recording no file holds (catalog.js).

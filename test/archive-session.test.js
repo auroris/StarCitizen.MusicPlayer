@@ -4,8 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { createDecipheriv, createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import { archiveSession } from "../browser/archive-session.js";
+import { aesCbcDecryptor } from "../browser/aes.js";
 import { Archive, musicPath } from "../extractor/archive.js";
 import { buildCatalog } from "../extractor/catalog.js";
 import { bank } from "./helpers/bank-builder.js";
@@ -24,19 +25,17 @@ const contents = [
   { name: JUKEBOX, data: jukebox, room: 100 },
 ];
 
-// The session on Node's own hashing, decryption and decompression, over an
-// archive in memory. `decoded` lists what the decoder was asked for, and
-// `loads` what was loaded: the decompressor and the decoder.
+// The session on Node's own hashing and decompression and the web player's
+// own decryption (browser/aes.js), over an archive in memory. `decoded` lists
+// what the decoder was asked for, and `loads` what was loaded: the
+// decompressor and the decoder.
+const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));
 function session(bytes = p4k(contents)) {
   const decoded = [], progress = [], loads = [];
   const { handle } = archiveSession({
     read: (file, offset, length) => file.bytes.subarray(offset, offset + length),
     digest: async (data) => createHash("sha256").update(data).digest(),
-    decrypt(data) {
-      const aes = createDecipheriv("aes-128-cbc", Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"), Buffer.alloc(16));
-      aes.setAutoPadding(false);
-      return Buffer.concat([aes.update(data), aes.final()]);
-    },
+    decrypt: (data) => Buffer.from(aes(data).buffer),
     async inflater() {
       loads.push("inflater");
       return (data, size) => zlib.zstdDecompressSync(data, { maxOutputLength: Math.max(1, size) });

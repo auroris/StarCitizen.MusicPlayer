@@ -1,17 +1,19 @@
 import { Buffer } from "./buffer.js";
-import { cbc } from "@noble/ciphers/aes.js";
+import { aesCbcDecryptor } from "./aes.js";
 import createZstd from "../node_modules/@bokuweb/zstd-wasm/dist/web/zstd.js";
 import { vgmstream } from "../public/vgmstream.js";
 import { fetched, lazy } from "../extractor/lazy.js";
 import { archiveSession } from "./archive-session.js";
 
 // The worker around browser/archive-session.js: the file is read with
-// FileReaderSync, hashed by the browser, decrypted in script and decompressed
-// and decoded in WebAssembly. Decoding is vgmstream.js's, on the runtime the
-// build put in front of this script. Both WebAssembly modules are asked for
-// when an archive is opened and load once; a failed load is tried again by
-// the next request, as in public/wem-worker.js.
+// FileReaderSync, hashed by the browser, and decrypted (browser/aes.js),
+// decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
+// runtime the build put in front of this script. The decompressor and the
+// decoder are asked for when an archive is opened and load once; a failed
+// load is tried again by the next request, as in public/wem-worker.js.
 const key = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
+// Made on the first encrypted entry: most of what is read is not encrypted.
+let decrypt;
 const reader = new FileReaderSync();
 const decoder = lazy(async () => {
   const module = await WebAssembly.compileStreaming(
@@ -42,7 +44,10 @@ const session = archiveSession({
   // thirty bytes as for sixty thousand, so the session asks for few.
   read: (file, offset, length) => Buffer.from(reader.readAsArrayBuffer(file.slice(offset, offset + length))),
   digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
-  decrypt: (data) => Buffer.from(cbc(key, new Uint8Array(16), { disablePadding: true }).decrypt(data)),
+  decrypt(data) {
+    decrypt ??= aesCbcDecryptor(key);
+    return Buffer.from(decrypt(data).buffer);
+  },
   inflater,
   decoder,
   report: (progress) => postMessage({ progress }),

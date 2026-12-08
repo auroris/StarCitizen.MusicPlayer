@@ -36,8 +36,15 @@ function entryName(dir, start, end) {
 
 // Parses central directory records into a name -> entry map. Backslashes are
 // normalized to "/", folders are skipped and only names passing filter are kept.
+//
+// A filter may carry `bytes(dir, start, end)`: whether the name in those
+// bytes of the directory could be one it keeps (name-test.js makes filters
+// that do). A name it turns away is passed over as bytes, never made into a
+// string, which is most of what a game's directory holds. The filter itself
+// still has the last word on every name that gets through.
 export function parseCentralDirectory(dir, filter = () => true) {
-  const files = new Map();
+  const files = new Map(),
+    possible = filter.bytes;
   for (let p = 0; p < dir.length; ) {
     if (p + 46 > dir.length) throw Error("Truncated archive directory");
     if (dir.readUInt32LE(p) !== 0x02014b50)
@@ -47,6 +54,10 @@ export function parseCentralDirectory(dir, filter = () => true) {
     const x = p + 46 + nameLength,
       next = x + extraLength + dir.readUInt16LE(p + 32);
     if (next > dir.length) throw Error("Truncated archive directory");
+    if (possible && !possible(dir, p + 46, x)) {
+      p = next;
+      continue;
+    }
     const name = entryName(dir, p + 46, x);
     if (filter(name) && !name.endsWith("/")) {
       if (unsafeArchivePath(name)) throw Error("Invalid archive path");
