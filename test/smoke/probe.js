@@ -142,6 +142,14 @@ export function probe() {
     return h?.kind === "pick" ? h : null;
   };
 
+  // Whether the music has settled in a piece: no transition planned or
+  // under way out of it, and at least `seconds` to its exit cue.
+  S.settled = (seconds = 0) => {
+    const lane = s.timeline?.engine.lanes().find((l) => l.root === s.musicRoot),
+      v = lane?.cur ? s.timeline.engine.voices().find((x) => x.id === lane.cur) : null;
+    return !!v && v.kind === "segment" && !lane.pending && v.stopAt >= v.exitAt && s.timeline.time >= v.entryAt && v.exitAt - s.timeline.time >= seconds * 48000;
+  };
+
   // ── Looking at the page ──
   const live = () => document.querySelector("#live");
   S.cond = (name) =>

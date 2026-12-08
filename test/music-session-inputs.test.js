@@ -100,6 +100,21 @@ test("held for the next beat, the same change lands a beat away", async () => {
   near(c.entries[1].enteredAt / 48000, 2.05, "on the beat");
 });
 
+test("a change too slow to be heard by the next bar is held for the one after", async () => {
+  // C is left for at once, and heard after c1's half-second lead-in.
+  const { c, run } = await setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate")));
+  c.setInputTiming("bar");
+  run(2.8); // a1's next bar is at 3.05 s
+  c.setCondition("G", "C");
+  assert.equal(c.sync.groups.G, "A", "not made at once, to land between two bars");
+  assert.deepEqual([condition(c, "G").value, condition(c, "G").waiting], ["C", true]);
+  assert.deepEqual(current(c).landings, [{ kind: "held", at: 5 }], "the bar after");
+  run(6);
+  assert.equal(c.sync.groups.G, "C");
+  assert.deepEqual(ids(c), ["a1", "c1"]);
+  near(c.entries[1].enteredAt / 48000, 5.05, "the new piece enters on the bar line");
+});
+
 for (const [mode, seconds] of [["beat", 3.55], ["bar", 4.05]]) {
   test(`manual ${mode} timing follows the destination grid after a SameTime entry`, async () => {
     const { c, run } = await setup(w => {

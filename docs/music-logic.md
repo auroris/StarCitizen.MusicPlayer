@@ -9,7 +9,7 @@ Music Logic emulates Star Citizen's Wwise interactive-music runtime and records 
 - **Direct setup:** Switch to **Music Logic**, configure **Game Inputs**, and click **Begin**.
 - **From Library mode:** Open an eligible cue in [Library mode](library.md), adjust **Game state** if needed, and click **Play in Music Logic**. The emulator loads the cue's switch path and state, simulates forward from the start event until the selected piece enters (including pre-entry), and begins playback there. If the piece is unreachable under those inputs, playback starts from the top and notes why. Takes are drawn by the music engine; Library take overrides are omitted.
 
-Initial values are enforced across startup logic: when start-event actions or silent controllers overwrite one of your starting inputs (for example, resetting **Combat Intensity** to `Ambient`), the player immediately restores it and logs **Kept start setting**. If startup transitions away before that can apply, the startup sequence runs unheard, your inputs are restored, and playback starts where they first take effect. After startup, game logic drives inputs normally.
+Initial values are enforced across startup logic: when start-event actions or silent controllers overwrite one of your starting inputs (for example, resetting **Combat Intensity** to `Ambient`), the player immediately restores it and logs **Kept start setting**. If startup transitions away before that can apply, the startup sequence runs unheard, your inputs are restored, and playback starts where they first take effect. Startup lasts two seconds or so, and longer (up to 20 seconds) while a slider set for the start is still moving to its value or a silent controller has yet to answer it. After startup, game logic drives inputs normally.
 
 ### Example: TSG infiltration setup
 
@@ -21,10 +21,10 @@ In **Game Inputs**, set **Master** `PU`, **System Or Shared** `Star Systems`, **
 
 - **Changes apply** (visible after playback starts) controls when input edits take effect:
   - **At once:** Applies immediately; the music transitions at the next allowed sync point.
-  - **Next beat** / **Next bar:** Defers the edit so the resulting transition lands on the next beat or bar line.
+  - **Next beat** / **Next bar:** Defers the edit so the resulting transition lands on the next beat or bar line, or on the first one it can still reach when the transition takes longer than that to be heard.
   - **Last decision point:** Defers the edit until the active piece's final decision point.
 
-  Deferred edits display in amber with a dashed outline and a marker on the seek bar; additional edits while waiting batch together. Switching **Changes apply** while edits wait re-times them to the new setting (**At once** applies them immediately). Edits whose transition already waits at least that long apply immediately, mix-only edits apply on the target point, and seeking or picking an option clears pending edits.
+  Deferred edits display in amber with a dashed outline and a marker on the seek bar; additional edits while waiting batch together. Switching **Changes apply** while edits wait re-times them to the new setting (**At once** applies them immediately). Edits whose transition already waits at least that long apply immediately, as do edits made while the music is already on its way to another piece; mix-only edits apply on the target point, and seeking or picking an option clears pending edits.
 - **Start event:** Shown when the catalog defines multiple global music start events.
 - **Relevant vs. unused inputs:** Lists switches, states, and RTPC parameters referenced by the active branch and silent controllers. Click **Show unused (N)** to inspect or pre-set inactive inputs.
 - **Silence indicator:** Reports in the **Game Inputs** header when current (or pending) values silence the piece (`The game silences this piece at these values.`) or specific layers (`2 of 5 layers silent at these values`).

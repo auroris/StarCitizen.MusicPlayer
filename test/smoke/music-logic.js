@@ -478,9 +478,12 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       if (was) await look((n, v) => __smoke.select(n, v), c.name, was);
       ok(`"Changes apply: ${label}" is set`, (await snap()).inputTiming === mode);
     }
-    // Next bar: a change that would be heard sooner is held for the bar.
+    // Next bar: a change that would be heard sooner is held for the bar. The
+    // changes above each moved the music and back: until the last of them has
+    // landed, the piece playing is on its way out and has no bar left to hold
+    // a change for (it would be made at once).
     await timing("Next bar");
-    await wait(300);
+    await page.until(() => __smoke.settled(12), { timeout: 60000, every: 200, what: "the music to settle after the changes" });
     let c = await pickChange((o) => o.sync === "at once" || o.sync === "at the next beat");
     if (!c || !["at once", "at the next beat"].includes(c.sync)) {
       // Nothing moves faster than a bar: an unused input changes only the

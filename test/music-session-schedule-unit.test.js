@@ -8,7 +8,7 @@ import { MusicTimeline } from "../public/music-engine-timeline.js";
 import { MARGIN, RATE } from "../public/music-engine.js";
 import { startCommands } from "../public/music-session-start.js";
 import { Schedule, inputTiming, lastPlan, latest, pickCommand, planOf } from "../public/music-session-schedule.js";
-import { world } from "./helpers/music-fixtures.js";
+import { rule, world } from "./helpers/music-fixtures.js";
 
 const keep = (at, groups) => ({ kind: "keep", at, heard: at, command: { type: "setGameSync", groups, by: "keep" } });
 const pick = (at, entry, option = "G=B") => ({ kind: "pick", at, heard: at + 10, entry, option, command: { type: "setGameSync", groups: { G: "B" }, by: "pick", entry, option } });
@@ -156,9 +156,10 @@ test("pickCommand makes an option's changes as a pick command", () => {
 });
 
 // ── Timing, on a1 (entry cue 1 s, exit cue 9 s; origin 50 ms) ──────────────
-function playing(seconds = 1.5) {
-  const w = world(),
-    catalog = new Catalog(w),
+function playing(seconds = 1.5, tweak) {
+  const w = world();
+  tweak?.(w);
+  const catalog = new Catalog(w),
     tl = new MusicTimeline({ catalog, seed: 0 });
   for (const c of startCommands("START", { groups: { G: "A" }, parameters: {} })) tl.command(c);
   tl.advance(Math.round(seconds * RATE));
@@ -236,6 +237,42 @@ test("inputTiming: a change whose rule waits that long anyway is made now", () =
   // B's rule waits for the next bar, C's for the exit cue.
   for (const when of ["beat", "bar"]) assert.equal(inputTiming(tl, "MUSIC", catalog, when, G("B")), null, "B " + when);
   for (const when of ["beat", "bar", "last"]) assert.equal(inputTiming(tl, "MUSIC", catalog, when, G("C")), null, "C " + when);
+});
+
+// C is left for at once, and heard after c1's half-second lead-in: 0.55 s on.
+const slow = (w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate"));
+const LEAD = MARGIN + RATE / 2;
+
+test("inputTiming: a transition too slow for the next line is timed for the first it can reach", () => {
+  // 2.8 s: a1's next beat and bar are at 3.05 s, sooner than C can be heard.
+  const { tl, catalog } = playing(2.8, slow);
+  assert.equal(planOf(tl, "MUSIC", G("C"), tl.time).boundary, tl.time + LEAD);
+  const beat = 3.55 * RATE,
+    bar = 5.05 * RATE;
+  assert.deepEqual(inputTiming(tl, "MUSIC", catalog, "beat", G("C")), { at: beat - LEAD, heard: beat });
+  assert.deepEqual(inputTiming(tl, "MUSIC", catalog, "bar", G("C")), { at: bar - LEAD, heard: bar });
+  // In time for the line, it is held for that one.
+  const early = playing(2.2, slow);
+  assert.deepEqual(inputTiming(early.tl, "MUSIC", early.catalog, "bar", G("C")), { at: 3.05 * RATE - LEAD, heard: 3.05 * RATE });
+});
+
+test("inputTiming: a transition made now that lands on a line is not held", () => {
+  // 2.5 s: heard at 3.05 s, a beat and a bar line.
+  const { tl, catalog } = playing(2.5, slow);
+  for (const when of ["beat", "bar"]) assert.equal(inputTiming(tl, "MUSIC", catalog, when, G("C")), null, when);
+});
+
+test("inputTiming: a rule's own point that waiting cannot move onto a line is not waited for", () => {
+  // D's rule waits for a1's cue at 4.05 s: a beat line, between two bars.
+  const { tl, catalog } = playing();
+  assert.equal(planOf(tl, "MUSIC", G("D"), tl.time).boundary, 4.05 * RATE);
+  for (const when of ["beat", "bar"]) assert.equal(inputTiming(tl, "MUSIC", catalog, when, G("D")), null, when);
+});
+
+test("inputTiming: with no line left in the piece playing, a change is made now", () => {
+  // 8.7 s: a1's last point is its exit cue at 9.05 s, too soon for C.
+  const { tl, catalog } = playing(8.7, slow);
+  for (const when of ["beat", "bar", "last"]) assert.equal(inputTiming(tl, "MUSIC", catalog, when, G("C")), null, when);
 });
 
 test("inputTiming: held for the last point, a change is timed so its transition lands on the exit cue", () => {

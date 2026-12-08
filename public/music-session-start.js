@@ -9,7 +9,8 @@ import { eventEffects, playlistContains, resolve } from "./music-logic.js";
 
 const SEEDS = 8, // seeds tried for a Library handoff
   SEARCH = 20 * 60 * RATE, // how far each is simulated looking for the piece
-  STARTUP = 2 * RATE, // how long the game's start-up logic is answered
+  STARTUP = 2 * RATE, // how long the game's start-up logic is answered, at least
+  SETTLE = 20 * RATE, // and at most, where the start settings take longer to settle
   KEEPS = 16; // at most this many answers
 
 // The start event, then the start settings in the same batch so they win
@@ -31,13 +32,17 @@ export function startCommands(event, sync) {
 //   sooner than that, it is left to finish, the values are set again once,
 //   and playback begins where they are first heard: `hidden` is the time
 //   before which nothing is played.
+//   Start-up lasts until the start settings have settled: a parameter set at
+//   the start glides to its value by its authored ramp, and a logic
+//   controller that follows it moves at its own next point, where its opening
+//   cue may set a group. Both are answered like the rest (settle()).
 export function startPlan(start, seed, commands, mine) {
   const sync = commands[1].groups,
     want = Object.entries(sync).filter(([g, v]) => v != null && Object.hasOwn(mine, g)),
     plain = { keeps: [], hidden: null };
   if (!want.length) return plain;
   const late = Math.max(0, ...eventEffects(start.event, start.nodes).map((e) => e.delayMs || 0)),
-    until = Math.max(STARTUP, fromMs(late) + STARTUP / 4),
+    least = Math.max(STARTUP, fromMs(late) + STARTUP / 4),
     onMusic = (kind) => (n) => n.kind === kind && n.root === start.root;
   const run = () => {
     const tl = new MusicTimeline({ catalog: start.catalog, seed });
@@ -49,11 +54,20 @@ export function startPlan(start, seed, commands, mine) {
       groups = want.filter(([g, v]) => now[g] !== v);
     return groups.length ? { type: "setGameSync", groups: Object.fromEntries(groups), by: "keep" } : null;
   };
+  // When start-up is over, `until` or later: once no parameter is still
+  // gliding and no lane but the music's has a transition planned (with time
+  // for the cues of the piece it moves to), SETTLE at most.
+  const settle = (tl, until) => {
+    const glides = Object.values(tl.engine.gameSync().glides ?? {}).map((g) => g.end),
+      moves = tl.engine.lanes().filter((l) => l.root !== start.root && l.pending).map((l) => l.pending.boundary + STARTUP / 4);
+    return Math.max(until, Math.min(SETTLE, Math.max(0, ...glides, ...moves)));
+  };
   let tl = run(),
-    moved = false;
+    moved = false,
+    until = settle(tl, least);
   const keeps = [],
     saw = (notes) => (moved ||= notes.some(onMusic("transitionCommitted")));
-  for (let t; !moved && (t = tl.next()) != null && t <= until; ) {
+  for (let t; !moved && (t = tl.next()) != null && t <= until; until = settle(tl, until)) {
     saw(tl.step().notes);
     const command = undone(tl);
     if (!command) continue;
@@ -65,7 +79,13 @@ export function startPlan(start, seed, commands, mine) {
   }
   if (!moved) return { keeps, hidden: null };
   tl = run();
-  tl.advance(until);
+  until = settle(tl, least);
+  for (;;) {
+    tl.advance(until);
+    const later = settle(tl, until);
+    if (later === until) break;
+    until = later;
+  }
   const command = undone(tl);
   if (!command) return plain;
   const heard = tl.command(command).some(onMusic("transitionPlanned"));

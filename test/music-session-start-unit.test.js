@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Catalog } from "../public/music-engine-catalog.js";
-import { RATE } from "../public/music-engine.js";
+import { MARGIN, RATE } from "../public/music-engine.js";
 import { arrival, handoffStart, libraryRoute, startCommands, startPlan } from "../public/music-session-start.js";
 import { rule, setState, world } from "./helpers/music-fixtures.js";
 
@@ -67,6 +67,54 @@ test("where start-up moves the music first, it is set again once, and hidden unt
     hidden: UNTIL,
   });
   assert.deepEqual(startPlan(start, 0, commands, {}), { keeps: [], hidden: null }, "unless the listener set nothing");
+});
+
+// Start-up without START's late action (H=X at 5 s): answered for 2 s, or
+// until the start settings have settled. I follows game parameter P (High
+// from 50), which moves by its authored ramp, `up` a second; the controller
+// then moves up at its next cue, where ch1's cue sets G=B.
+const driven = (up, tweak) => (w) => {
+  w.nodes.START.actions = w.nodes.START.actions.filter((id) => id !== "s2" && id !== "s3");
+  w.settings.switchGroups = { I: { parameter: "P", points: [[0, "Low"], [50, "High"]] } };
+  w.settings.parameters = { P: 0 };
+  w.settings.ramps = { P: { type: "SlewRate", up, down: up } };
+  tweak?.(w);
+};
+// The controller's only way up is its cue 3 s in (3.05 s: it starts 50 ms in).
+const lateCue = (w) => w.segments.get("cl").markers.AkMusicMarkerWwise.splice(2, 1);
+const CUE = 3 * RATE + MARGIN;
+const settings = { groups: { G: "A" }, parameters: { P: 100 } };
+const keepA = (at) => ({ kind: "keep", at, command: { type: "setGameSync", groups: { G: "A" }, by: "keep" } });
+
+test("start-up lasts until a parameter set at the start has arrived", () => {
+  // P takes 5 s and reaches 50 at 2.5 s, after the 2 s start-up is otherwise
+  // answered for: the controller's answer at its next cue is still start-up.
+  const { start } = startOf(driven(20));
+  assert.deepEqual(startPlan(start, 0, startCommands("START", settings), { G: "A" }), { keeps: [keepA(CUE + 1)], hidden: null });
+  // Without a value to move to there is nothing to wait for.
+  assert.deepEqual(startPlan(start, 0, startCommands("START", sync({ G: "A" })), { G: "A" }), { keeps: [], hidden: null });
+});
+
+test("start-up lasts until a logic controller has answered the start settings", () => {
+  // P has arrived at 2 s, but the controller's move is still to come.
+  const { start } = startOf(driven(50, lateCue));
+  assert.deepEqual(startPlan(start, 0, startCommands("START", settings), { G: "A" }), { keeps: [keepA(CUE + 1)], hidden: null });
+});
+
+test("a start setting that takes too long to arrive is the game's from then on", () => {
+  // P reaches 50 at 25 s: by then the game's logic drives the inputs.
+  const { start } = startOf(driven(2));
+  assert.deepEqual(startPlan(start, 0, startCommands("START", settings), { G: "A" }), { keeps: [], hidden: null });
+});
+
+test("a late answer that moves the music at once is hidden until start-up has settled", () => {
+  const { start } = startOf(driven(50, (w) => {
+    lateCue(w);
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "Immediate");
+  }));
+  // Half a second after the controller's move, for its cues.
+  const settled = CUE + RATE / 2;
+  assert.deepEqual(startPlan(start, 0, startCommands("START", settings), { G: "A" }), { keeps: [keepA(settled)], hidden: settled });
 });
 
 test("arrival: where the first piece, or a chosen one, is first heard", () => {

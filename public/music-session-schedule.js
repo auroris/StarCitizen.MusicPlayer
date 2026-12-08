@@ -200,24 +200,30 @@ function latestBefore(now, limit, planAt) {
 // When to make a Game Input change so it is heard at the point `when`
 // names ("beat", "bar", "last"; "now" never waits): { at, heard }, or null
 // for now. A change that moves the music is timed so its transition lands
-// there (one whose rule waits longer anyway is made now); one that only
-// changes the mix is made on the point itself.
+// there; one that only changes the mix is made on the point itself.
+//   A transition too slow for the next line (it is heard only after its
+//   destination's lead-in, say) is timed for the first line it can reach.
+//   One whose rule waits for a point of its own, which no waiting moves onto
+//   a line, is made now; so is any that the piece playing has no line left
+//   for (the music is already on its way elsewhere).
 export function inputTiming(tl, root, catalog, when, command) {
   const now = tl.time,
     lane = tl.engine.lanes().find((l) => l.root === root),
     v = lane?.cur ? tl.engine.voices().find((x) => x.id === lane.cur) : null;
   if (when === "now" || v?.kind !== "segment") return null;
-  const limit = Math.min(v.exitAt, v.stopAt);
-  let point = limit;
-  if (when !== "last") {
-    const barAt = v.origin + catalog.segment(v.segment).entry;
-    const earliest = Math.max(now + MARGIN, v.entryAt);
-    point = Math.min(limit, catalog.gridPoint(v.segment, when === "beat" ? "NextBeat" : "NextBar", barAt, earliest));
-  }
+  const limit = Math.min(v.exitAt, v.stopAt),
+    barAt = v.origin + catalog.segment(v.segment).entry;
+  // The first point at or after `from`: the piece's last at the latest.
+  const pointFrom = (from) =>
+    when === "last" ? limit : Math.min(limit, catalog.gridPoint(v.segment, when === "beat" ? "NextBeat" : "NextBar", barAt, Math.max(from, v.entryAt)));
+  const point = pointFrom(now + MARGIN);
   if (point <= now) return null;
   const planAt = probes(tl, root, command);
   const plan = planAt(now);
   if (!plan) return { at: point, heard: point };
-  if (plan.boundary >= point) return null;
-  return latestBefore(now, point, planAt);
+  if (plan.boundary < point) return latestBefore(now, point, planAt);
+  const reach = pointFrom(plan.boundary);
+  if (plan.boundary >= reach) return null;
+  const found = latestBefore(now, reach, planAt);
+  return found?.heard === reach ? found : null;
 }
