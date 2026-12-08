@@ -84,7 +84,7 @@ What it cannot win: the directory must still be read and hashed in full, because
 | Still eager | What is made that may never be asked for |
 | --- | --- |
 | Every named entry the filter keeps | A name string and an entry object (`{ size, packed, header, encrypted, method, crc }`, from `entryAt`) per kept name, in a `Map`, though discovery asks only about names and reads only a few thousand of the entries |
-| Each entry asked of a numbered name | A new object every time it is asked (`entryAt` in `numbered-names.js`), instead of one view |
+| Each entry asked of a numbered name | (Fixed in step 5.) A new object every time it is asked (`entryAt` in `numbered-names.js`), instead of one view |
 | Each XML file looked into | The whole file as a Latin-1 string to test it for a few words, before deciding whether to parse it at all. A byte test was tried and was slower (continuation.md, "Tried and dropped"), so this stays until a faster one exists |
 | Each music bank | Every HIRC object parsed into an object, though the cue graph follows only what events reach |
 
@@ -174,7 +174,7 @@ Timing-only differences, such as when `open` answers or how reads are grouped, a
 2. **Byte source** (done: each host's archive has `readAt` and, for rounds, an async read: `file.slice().arrayBuffer()` in the web worker, `fs.read` under Node).
 3. **Async `buildCatalog` in rounds, with prefetch and fallback** (done, below). It runs today's code between awaits. Test: the async and synchronous builds give identical catalogs and identical failures on every fixture and on fuzzed broken archives. Then switch the CLI, desktop worker and web worker to it.
 4. **Start the index on size in the web worker** (done: the page asks for `index` at once when nothing has the size, and a helper worker hashes). Test with `test/archive-session.test.js` cases for each order of calls, and that a matching size changes nothing.
-5. **Entry views and the merged name reader**, each entry made once and only when asked.
+5. **Entry views and the merged name reader**, each entry made once and only when asked (done, below).
 6. **Streamed directory into the module's memory**, parsed as it lands. The window copy goes. Node reads into the same memory.
 7. **Desktop single pass**: hash and parse together; no second read of the directory.
 8. **Concurrent recording heads** (several reads in flight, or several workers on the web), only if the real `desktop_media` is large.
@@ -256,3 +256,12 @@ Measured, interleaved:
 | CLI `--index-only`, sum of stages | 549–602 ms | 555–587 ms |
 
 The first visit's total does not move because the helper's hash is its critical path (747–789 ms here), and the index finishes before it. The recording reads are what grows on a real archive, with about 1,700 recordings to the fixture's 300: there, at the same rate, the rounds would save about 0.15–0.35 s. Node's reads were never round trips, so the CLI is unchanged. The catalog hash was the same in every run, and the CLI's file is still byte for byte `2ffd75e`'s.
+
+### Step 5, done
+
+- `parseCentralDirectory` keeps, for each name it keeps, only where its record is (a `Map` of name to place), and answers with a reader of it (`PlacedEntries`: `get`, `has`, `size`, `keys`, `values`, `entries`, `forEach`). Recordings kept by number go through `numbered-names.js` as before, and both kinds make their entries through the same function.
+- An entry is `entryView(dir, p)` (`p4k-entry.js`): a plain object whose six fields are accessors that read the record when first asked for and then become ordinary properties. Asking for `size`, `packed`, `header` or `encrypted` walks the extra field once; `method` and `crc` each read one number. It spreads, compares and serialises as the old object did, keys in the same order.
+- There is one view for each record, made when the record is first asked for, however often and by whichever name it is asked for. Before, every named entry the filter kept (2,002 on the made-up archive) was made when the directory was read, and a recording kept by number got a new object each time it was asked for (the index asks 2,703 times).
+- Each kept record is still checked when the directory is read (`checkEntryAt`), so a record that cannot be read fails there with the same message, and a view never fails.
+
+On the made-up archive this changes no timing measurably, as expected: CLI sum of stages 505–588 ms before and 508–536 ms after (four each, by turns); Chromium 158 first visit 784–937 ms and 839–947 ms, saved visit 761–810 ms and 677–784 ms. The catalog hash was the same in every run, and the CLI's `--index-only` file is still byte for byte `2ffd75e`'s. What it changes is how many objects the directory leaves behind, which grows with the number of names a real archive's filter keeps.

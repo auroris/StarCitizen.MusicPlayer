@@ -78,3 +78,36 @@ test("the production filters never keep an empty archive name", async () => {
   for (const filter of [musicPath, archiveFilter(true), archiveFilter(false)])
     assert.deepEqual([...parseCentralDirectory(dir, filter).keys()], ["Data/music.bnk"]);
 });
+
+test("an entry is a view of its record: made when asked for, its fields read when asked for, one for each record", async () => {
+  const { entryView, entryMetadataAt } = await import("../extractor/p4k-entry.js");
+  const { RECORDINGS, musicPath } = await import("../extractor/archive-entry.js");
+  const dir = Buffer.concat([
+    record("Data\\Sounds\\wwise\\a.bnk", { method: 100, crc: 0xabcdef01, size: 9, packed: 4, header: 77 }),
+    record("Data\\Sounds\\wwise\\Media\\12.wem", { crc: 5, size: 3, packed: 3, header: 900 }),
+  ]);
+  const plain = (p) => {
+    const x = p + 46 + dir.readUInt16LE(p + 28);
+    return { ...entryMetadataAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30)), method: dir.readUInt16LE(p + 10), crc: dir.readUInt32LE(p + 16) };
+  };
+  // As the plain object it stands for, to every way of looking at it.
+  const view = entryView(dir, 0);
+  assert.deepEqual(Object.keys(view), ["size", "packed", "header", "encrypted", "method", "crc"]);
+  assert.equal(JSON.stringify(view), JSON.stringify(plain(0)));
+  assert.deepEqual({ ...view }, plain(0));
+  assert.deepEqual(view, plain(0));
+  // Nothing is read until asked for: a field changed in the record before
+  // then is seen, and one asked for before is kept.
+  const late = entryView(dir, 0);
+  assert.equal(late.crc, 0xabcdef01);
+  dir.writeUInt32LE(0x11, 16);
+  dir.writeUInt32LE(8, 24);
+  assert.equal(late.crc, 0xabcdef01, "kept once read");
+  assert.equal(late.size, 8, "read when first asked for");
+  // One for each record, however it is asked for.
+  for (const files of [parseCentralDirectory(dir, musicPath, RECORDINGS), parseCentralDirectory(dir, musicPath)])
+    for (const name of files.keys()) {
+      assert.equal(files.get(name), files.get(name), name);
+      assert.equal([...files.entries()].find(([n]) => n === name)[1], files.get(name), name);
+    }
+});

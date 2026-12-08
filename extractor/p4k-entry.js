@@ -76,3 +76,33 @@ export const checkEntryAt = readRecord;
 
 export const entryMetadata = (directory, p, extra) =>
   entryMetadataAt(directory, p, extra, 0, extra.length);
+
+// The entry of the record at `p` of `directory` as a view: a plain object
+// whose fields (size, packed, header, encrypted, method, crc, in that order)
+// are read from the record when first asked for, and kept. The record's
+// extra field is walked once, when one of the first four is asked for.
+// Whoever makes a view checks the record first (checkEntryAt), so that a
+// record that cannot be read fails when the directory is read, as it always
+// has, and a view never fails. It spreads, compares and serialises as the
+// object entryMetadataAt and the directory's reader made before.
+const ACROSS = ["size", "packed", "header", "encrypted"];
+export function entryView(directory, p) {
+  const view = {};
+  const keep = (key, value) =>
+    Object.defineProperty(view, key, { value, enumerable: true, writable: true, configurable: true });
+  function hydrate() {
+    const x = p + 46 + directory.readUInt16LE(p + 28);
+    readRecord(directory, p, directory, x, x + directory.readUInt16LE(p + 30));
+    for (const key of ACROSS) keep(key, read[key]);
+  }
+  const field = (key, make) => Object.defineProperty(view, key, {
+    enumerable: true,
+    configurable: true,
+    get: () => (make(), view[key]),
+    set: (value) => (make(), (view[key] = value)),
+  });
+  for (const key of ACROSS) field(key, hydrate);
+  field("method", () => keep("method", directory.readUInt16LE(p + 10)));
+  field("crc", () => keep("crc", directory.readUInt32LE(p + 16)));
+  return view;
+}

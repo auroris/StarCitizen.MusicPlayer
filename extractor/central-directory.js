@@ -1,4 +1,4 @@
-import { checkEntryAt, entryMetadataAt } from "./p4k-entry.js";
+import { checkEntryAt, entryView } from "./p4k-entry.js";
 import { numberedNames } from "./numbered-names.js";
 import { directoryScan } from "./directory-scan.js";
 
@@ -39,15 +39,45 @@ function entryName(dir, start, end) {
 // Where the name of the record at `p` ends, and its extra field begins.
 const nameEnd = (dir, p) => p + 46 + dir.readUInt16LE(p + 28);
 
-// The entry of the record at `p`, whose name ends at `x`.
-function entryAt(dir, p, x = nameEnd(dir, p)) {
-  const entry = entryMetadataAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
-  entry.method = dir.readUInt16LE(p + 10);
-  entry.crc = dir.readUInt32LE(p + 16);
-  return entry;
+// The names kept, read as a Map of name -> entry, holding only where each
+// name's record is: an entry is made when one is asked for (`viewAt`), and
+// is the same object however often it is asked for.
+class PlacedEntries {
+  #places;
+  #viewAt;
+  constructor(places, viewAt) {
+    this.#places = places;
+    this.#viewAt = viewAt;
+  }
+  get size() {
+    return this.#places.size;
+  }
+  has(name) {
+    return this.#places.has(name);
+  }
+  get(name) {
+    const p = this.#places.get(name);
+    return p === undefined ? undefined : this.#viewAt(p);
+  }
+  keys() {
+    return this.#places.keys();
+  }
+  *values() {
+    for (const p of this.#places.values()) yield this.#viewAt(p);
+  }
+  *entries() {
+    for (const [name, p] of this.#places) yield [name, this.#viewAt(p)];
+  }
+  [Symbol.iterator]() {
+    return this.entries();
+  }
+  forEach(each, self) {
+    for (const [name, entry] of this.entries()) each.call(self, entry, name, this);
+  }
 }
 
-// Parses central directory records into a name -> entry map. Backslashes are
+// Parses central directory records into a name -> entry map (a Map's
+// reader: get, has, size, keys, values, entries; entries made as asked for). Backslashes are
 // normalized to "/", folders are skipped and only names passing filter are kept.
 //
 // A filter may carry `bytes(dir, start, end)`: whether the name in those
@@ -67,12 +97,22 @@ function entryAt(dir, p, x = nameEnd(dir, p)) {
 // it in a directory of more than four gigabytes, where a record's place
 // would not fit the 32 bits it is kept in.
 export function parseCentralDirectory(dir, filter = () => true, { numbered } = {}) {
-  const files = new Map(),
+  // Each record's entry, made when it is first asked for (p4k-entry.js
+  // entryView), one for each record.
+  const views = new Map();
+  const viewAt = (p) => {
+    let view = views.get(p);
+    if (!view) views.set(p, (view = entryView(dir, p)));
+    return view;
+  };
+  // Where each name kept is, by name.
+  const placed = new Map(),
+    files = new PlacedEntries(placed, viewAt),
     possible = filter.bytes,
     aside = numbered && possible && dir.length <= 2 ** 32
       ? numberedNames(dir, numbered, {
           nameAt: (p) => entryName(dir, p + 46, nameEnd(dir, p)),
-          entryAt: (p) => entryAt(dir, p),
+          entryAt: viewAt,
         })
       : null,
     // Where each name of `files` was first met, for the order of the whole.
@@ -88,8 +128,11 @@ export function parseCentralDirectory(dir, filter = () => true, { numbered } = {
     const name = entryName(dir, p + 46, x);
     if (filter(name) && !name.endsWith("/")) {
       if (unsafeArchivePath(name)) throw Error("Invalid archive path");
-      if (aside && !files.has(name)) places.push(p);
-      files.set(name, entryAt(dir, p, x));
+      // Checked now, so that a record that cannot be read fails here; its
+      // entry is made when asked for.
+      checkEntryAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
+      if (aside && !placed.has(name)) places.push(p);
+      placed.set(name, p);
     }
   }
   // The byte test of a name-test.js filter runs in WebAssembly where it can

@@ -27,8 +27,8 @@ const both = (dir) => [parseCentralDirectory(dir, musicPath, RECORDINGS), parseC
 
 // Everything a reader can ask of the two, asked of both.
 function same(lean, plain, probes = []) {
-  assert.ok(plain instanceof Map);
-  assert.ok(!(lean instanceof Map), "kept by number");
+  assert.equal(plain.numbered, undefined);
+  assert.ok(lean.numbered, "kept by number");
   assert.deepEqual([...lean.entries()], [...plain.entries()]);
   assert.deepEqual([...lean], [...plain]);
   assert.deepEqual([...lean.keys()], [...plain.keys()]);
@@ -116,9 +116,9 @@ test("no name is made of a numbered record, and the filter is not asked about it
   assert.deepEqual(asked.length, 2, "nor when their names are made later");
   // Kept by number only where a byte test can keep a name unmade, and only
   // when asked to.
-  assert.ok(parseCentralDirectory(dir, (name) => musicPath(name), RECORDINGS) instanceof Map);
-  assert.ok(parseCentralDirectory(dir, musicPath) instanceof Map);
-  assert.ok(parseCentralDirectory(dir, musicPath, {}) instanceof Map);
+  assert.equal(parseCentralDirectory(dir, (name) => musicPath(name), RECORDINGS).numbered, undefined);
+  assert.equal(parseCentralDirectory(dir, musicPath).numbered, undefined);
+  assert.equal(parseCentralDirectory(dir, musicPath, {}).numbered, undefined);
 });
 
 test("a numbered name that could escape the destination fails the directory as any other does", () => {
