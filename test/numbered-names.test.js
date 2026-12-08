@@ -163,6 +163,42 @@ test("thousands of numbered names, and thousands of one number, are all found", 
   assert.equal(lean.get("Data/Sounds/wwise/Lang7/5.wem").crc, names.length, "the later record of the two");
 });
 
+test("numbers chosen to crowd a hash table are found as soon as any others", () => {
+  // Multiples of the inverse of a multiplier a table might spread numbers
+  // with (0x9e3779b1, mod 2^32): spread by it they are 0, 1, 2, ... and fill
+  // one corner of the table. An archive's maker may number its files so.
+  let inverse = 1;
+  for (let step = 0; step < 6; step++) inverse = Math.imul(inverse, 2 - Math.imul(0x9e3779b1, inverse));
+  assert.equal(Math.imul(inverse, 0x9e3779b1), 1);
+  const COUNT = 65536;
+  const crowded = Array.from({ length: COUNT }, (_, j) => Math.imul(j, inverse) >>> 0),
+    spread = Array.from({ length: COUNT }, (_, j) => Math.imul(j, 2654435761) >>> 0);
+  const first = (numbers) => {
+    const files = parseCentralDirectory(directory(numbers.map((n) => MEDIA + n + ".wem")), musicPath, RECORDINGS);
+    const from = performance.now();
+    // The first look-up is the one that puts the numbers in order.
+    assert.deepEqual(files.numbered.names(String(numbers[COUNT - 1])), ["Data/Sounds/wwise/Media/" + numbers[COUNT - 1] + ".wem"]);
+    const took = performance.now() - from;
+    for (let j = 0; j < COUNT; j += 257) assert.equal(files.get("Data/Sounds/wwise/Media/" + numbers[j] + ".wem").crc, j + 1);
+    assert.equal(files.numbered.size, COUNT);
+    return took;
+  };
+  const usual = first(spread),
+    worst = first(crowded);
+  assert.ok(worst < usual * 10 + 100, `crowded numbers took ${worst.toFixed(0)} ms where others took ${usual.toFixed(0)} ms`);
+});
+
+test("asking about numbers nothing has finds nothing, however many are asked about", () => {
+  const files = parseCentralDirectory(directory([MEDIA + "1.wem", "Data\\Sounds\\wwise\\a.bnk"]), musicPath, RECORDINGS);
+  for (let n = 2; n < 20000; n++) {
+    assert.equal(files.has("x/" + n + ".wem"), false);
+    assert.deepEqual(files.numbered.names(String(n)), []);
+  }
+  assert.equal(files.get("x/1.wem"), undefined);
+  assert.equal(files.has("Data/Sounds/wwise/Media/1.wem"), true);
+  assert.equal(files.size, 2);
+});
+
 test("an ending that could not end a name is refused", () => {
   const dir = directory([MEDIA + "1.wem"]);
   for (const ending of ["", "é", "a/b", "a\\b", "a:b", " wem", "wem\n"])

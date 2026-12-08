@@ -15,6 +15,8 @@
 //
 // `nameAt(p)` and `entryAt(p)` make the name and the entry of the record at
 // `p`, as the directory's reader makes every other one (central-directory.js).
+// A record's place is kept in 32 bits, so the directory may be no longer than
+// four gigabytes; that reader keeps nothing by number in one that is.
 //
 // A name is numbered when its last part is a number from 0 to 4294967295,
 // spelled as that number is (no zeros before it), and the ending, whatever
@@ -62,6 +64,7 @@ const grown = (numbers) => {
 export function numberedNames(dir, ending, { nameAt, entryAt }) {
   if (!/^[!-~]+$/.test(ending) || /[\\/:]/.test(ending))
     throw Error("A numbered name's ending is ASCII, with no slash or colon in it");
+  if (dir.length > 2 ** 32) throw Error("A directory this long cannot have its names kept by number");
   const codes = Uint8Array.from(ending.toLowerCase(), (c) => c.charCodeAt(0)),
     // 32 where either case of a letter will do: the bit the cases differ by.
     folds = codes.map((code) => (code >= 97 && code <= 122 ? 32 : 0));
@@ -71,7 +74,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
 
   function take(p, start, end) {
     const tail = end - codes.length;
-    if (tail <= start || p > MOST) return false;
+    if (tail <= start) return false;
     for (let k = 0; k < codes.length; k++) if ((dir[tail + k] | folds[k]) !== codes[k]) return false;
     // The digits before the ending, last first; an eleventh is one too many.
     let i = tail - 1,
@@ -94,40 +97,57 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     return true;
   }
 
-  // The records of each number, earliest first: `slots` holds the first by
-  // its number, spread over an open table, and `after` each record's next.
-  // Made when a number is first asked about.
-  let slots, after, shift;
-  function slotOf(number) {
-    let slot = Math.imul(number, 0x9e3779b1) >>> shift;
-    while (slots[slot] >= 0 && numbers[slots[slot]] !== number) slot = (slot + 1) & (slots.length - 1);
-    return slot;
-  }
-  function link() {
-    if (slots) return;
-    let bits = 4;
-    while (2 ** bits < count * 2) bits++;
-    shift = 32 - bits;
-    slots = new Int32Array(2 ** bits).fill(-1);
-    after = new Int32Array(count);
-    for (let k = count - 1; k >= 0; k--) {
-      const slot = slotOf(numbers[k]);
-      after[k] = slots[slot];
-      slots[slot] = k;
+  // The records in the order of their numbers, those of one number as the
+  // directory has them: `sorted[i]` says which record is the i-th. Made when
+  // a number is first asked about, by counting the numbers a byte at a time,
+  // lowest byte first, each pass keeping the order it was given. That takes
+  // as long whatever the numbers are. A hash table would not: numbers chosen
+  // to land together in one take it minutes to fill, and an archive's names
+  // are whatever its maker liked.
+  let sorted;
+  function sort() {
+    if (sorted) return;
+    let from = new Uint32Array(count),
+      to = new Uint32Array(count);
+    for (let k = 0; k < count; k++) from[k] = k;
+    const starts = new Uint32Array(257);
+    for (let shift = 0; shift < 32; shift += 8) {
+      starts.fill(0);
+      for (let k = 0; k < count; k++) starts[((numbers[k] >>> shift) & 255) + 1]++;
+      for (let byte = 0; byte < 256; byte++) starts[byte + 1] += starts[byte];
+      for (let i = 0; i < count; i++) {
+        const k = from[i];
+        to[starts[(numbers[k] >>> shift) & 255]++] = k;
+      }
+      [from, to] = [to, from];
     }
+    sorted = from;
+  }
+  // Where in `sorted` a number's records begin, or would.
+  function firstOf(number) {
+    sort();
+    let low = 0,
+      high = count;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (numbers[sorted[middle]] < number) low = middle + 1;
+      else high = middle;
+    }
+    return low;
   }
 
   // The names of one number, each with where its record lies, made as the
   // Map they stand in for was: a name met again keeps its place among them
-  // and takes the later record. Kept, so a number is gone through once.
+  // and takes the later record. Kept, so a number's records are gone through
+  // once however often it is asked about; a number nothing has keeps nothing.
   const made = new Map();
   function namesOf(number) {
     let names = made.get(number);
     if (!names) {
-      link();
       names = new Map();
-      for (let k = slots[slotOf(number)]; k >= 0; k = after[k]) names.set(nameAt(places[k]), places[k]);
-      made.set(number, names);
+      for (let i = firstOf(number); i < count && numbers[sorted[i]] === number; i++)
+        names.set(nameAt(places[sorted[i]]), places[sorted[i]]);
+      if (names.size) made.set(number, names);
     }
     return names;
   }
@@ -139,15 +159,17 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
   let again, latest, distinct;
   function repeats() {
     if (again) return;
-    link();
+    sort();
     again = new Uint8Array(count);
     latest = new Map();
     distinct = count;
-    for (let slot = 0; slot < slots.length; slot++) {
-      if (slots[slot] < 0 || after[slots[slot]] < 0) continue;
+    for (let i = 0, end; i < count; i = end) {
+      for (end = i + 1; end < count && numbers[sorted[end]] === numbers[sorted[i]]; ) end++;
+      if (end - i < 2) continue;
       const first = new Map();
-      for (let k = slots[slot]; k >= 0; k = after[k]) {
-        const name = nameAt(places[k]),
+      for (let j = i; j < end; j++) {
+        const k = sorted[j],
+          name = nameAt(places[k]),
           earlier = first.get(name);
         if (earlier === undefined) first.set(name, k);
         else {

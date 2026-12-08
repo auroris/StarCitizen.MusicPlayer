@@ -62,11 +62,13 @@ function entryAt(dir, p, x = nameEnd(dir, p)) {
 // for. What is answered then reads as the Map does, and says the same; it
 // holds on to `dir` to do so. The filter is not asked about such a name, so
 // its byte test must say exactly what the filter would, as name-test.js's
-// does; under a filter with no byte test nothing is kept by number.
+// does; under a filter with no byte test nothing is kept by number. Nor is
+// it in a directory of more than four gigabytes, where a record's place
+// would not fit the 32 bits it is kept in.
 export function parseCentralDirectory(dir, filter = () => true, { numbered } = {}) {
   const files = new Map(),
     possible = filter.bytes,
-    aside = numbered && possible
+    aside = numbered && possible && dir.length <= 2 ** 32
       ? numberedNames(dir, numbered, {
           nameAt: (p) => entryName(dir, p + 46, nameEnd(dir, p)),
           entryAt: (p) => entryAt(dir, p),
