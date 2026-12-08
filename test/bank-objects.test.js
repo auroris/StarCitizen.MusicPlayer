@@ -254,7 +254,7 @@ test("attenuation reads its curve points and RTPC curves", () => {
       {
         RTPC: {
           RTPCID: "5", rtpcType: label(0, "GameParameter"), rtpcAccum: label(0, "None"),
-          ParamID: label(3, "LPF"), rtpcCurveID: "0", eScaling: label(0, "None"), ulSize: "0",
+          ParamID: label(3, "HPF"), rtpcCurveID: "0", eScaling: label(0, "None"), ulSize: "0",
         },
       },
     ],

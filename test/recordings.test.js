@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PIECE, Recordings, Stream, readWav } from "../public/recordings.js";
-import { blank, pieceStore, wavBytes } from "./helpers/fake-audio.js";
+import { cutWav } from "../public/wem-pieces.js";
+import { FakeBuffer, blank, pieceStore, wavBytes } from "./helpers/fake-audio.js";
 
 const SECONDS = PIECE / 48000;
 
@@ -173,6 +174,79 @@ test("join lays a decoded recording's pieces end to end in one buffer", async ()
   const all = store.join(a);
   assert.deepEqual([all.length, all.numberOfChannels, all.sampleRate], [2 * PIECE + 10, 2, 48000]);
   assert.deepEqual(all.copies.filter(([c]) => c === 0).map(([, at]) => at), [0, PIECE, 2 * PIECE]);
+});
+
+// ── More than two channels ───────────────────────────────────────────────
+const H = Math.SQRT1_2;
+// One frame of 5.1 (FL FR C LFE SL SR) and what Wwise folds it to.
+const FIVE_ONE = [8192, 4096, 2048, 16384, 1024, 512];
+const FOLDED = [(8192 + H * 2048 + H * 1024) / 32768, (4096 + H * 2048 + H * 512) / 32768];
+const close = (actual, expected) =>
+  assert.ok(actual.every((v, i) => Math.abs(v - expected[i]) < 1e-6), actual + " ≈ " + expected);
+
+// The first piece of `path`, read as `bytes`, decoded by a store.
+async function firstPiece(bytes, rate, mask, path = "a.wem") {
+  const store = new Recordings({ blank, lanes: () => 1, read: async () => ({ bytes, piece: { start: 0, frames: 1, total: 1 } }) });
+  const stream = store.stream(path, rate, mask);
+  store.claim("me", [{ stream }]);
+  await store.until(() => stream.covers() || stream.failed);
+  if (stream.failed) throw stream.failed;
+  return stream.pieces.get(0);
+}
+const frame = (buffer) => Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c)[0]);
+
+test("a piece of 5.1 is folded to stereo by the catalog's mask as it is decoded", async () => {
+  const buffer = await firstPiece(wavBytes(FIVE_ONE, 6), 48000, 0x60f);
+  assert.equal(buffer.numberOfChannels, 2);
+  close(frame(buffer), FOLDED);
+});
+
+test("without the catalog's mask, a piece's WAV may give its own", async () => {
+  const wav = cutWav(new Uint8Array(wavBytes(FIVE_ONE, 6)), 0, 1, 0x60f);
+  const pcm = readWav(wav.buffer);
+  assert.deepEqual([pcm.channels, pcm.frames, pcm.mask], [6, 1, 0x60f]);
+  close(frame(await firstPiece(wav.buffer, 48000, undefined)), FOLDED);
+  close(frame(await firstPiece(wav.buffer, 48000, 0x60f)), FOLDED);
+});
+
+test("a recording of 7.1.4 arrives as stereo", async () => {
+  // FL FR C LFE BL BR SL SR HFL HFR HBL HBR, each its own power of two.
+  const samples = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048].map((v) => v * 8);
+  const buffer = await firstPiece(wavBytes(samples, 12), 48000, 0x2d63f);
+  const [fl, fr, c, , bl, br, sl, sr, hfl, hfr, hbl, hbr] = samples;
+  close(frame(buffer), [
+    (fl + H * (c + sl + bl + hfl) + 0.5 * hbl) / 32768,
+    (fr + H * (c + sr + br + hfr) + 0.5 * hbr) / 32768,
+  ]);
+});
+
+test("a recording whose mask is missing or does not fit is kept as it is, for the output to fold", async () => {
+  for (const mask of [undefined, 0, 0x63f, 0x13f]) {
+    const buffer = await firstPiece(wavBytes(FIVE_ONE, 6), 48000, mask);
+    assert.equal(buffer.numberOfChannels, 6, String(mask));
+    close(frame(buffer), FIVE_ONE.map((v) => v / 32768));
+  }
+});
+
+test("stereo and mono are decoded as before, whatever their mask", async () => {
+  const stereo = await firstPiece(wavBytes([16384, -8192], 2), 48000, 0x3);
+  assert.deepEqual(frame(stereo), [0.5, -0.25]);
+  const mono = await firstPiece(wavBytes([16384], 1), 48000, 0x4);
+  assert.deepEqual(frame(mono), [0.5]);
+});
+
+test("a whole recording, from a source that cannot cut, is folded by the catalog's mask", async () => {
+  const six = new FakeBuffer(6, 10, 48000);
+  FIVE_ONE.forEach((v, c) => (six.getChannelData(c)[0] = v / 32768));
+  const store = new Recordings({ blank, lanes: () => 1, read: async () => ({ bytes: "encoded" }), decode: async () => six });
+  const folded = store.stream("a.wem", 48000, 0x60f),
+    kept = store.stream("b.wem", 48000);
+  store.claim("me", [{ stream: folded }, { stream: kept }]);
+  await store.until(() => folded.covers() && kept.covers());
+  assert.equal(folded.pieces.get(0).numberOfChannels, 2);
+  assert.equal(folded.pieces.get(0).length, 10);
+  close(frame(folded.pieces.get(0)), FOLDED);
+  assert.equal(kept.pieces.get(0), six, "no mask: as the browser decoded it");
 });
 
 test("a stream lists its pieces only as far as it is known", () => {

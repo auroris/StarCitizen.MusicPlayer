@@ -38,7 +38,7 @@ The **Game state** row always appears above the mixer, with **Reset** at the far
 - **Silence indicator:** When active values silence some or all layers, the **Game state** header reports the silent layer count.
 - **Play in Music Logic:** Appears for cues reachable from the global music hierarchy. Switches to [Music Logic mode](music-logic.md) and starts a log from the current game state at the point where the music system reaches the selected version.
 
-> **Playback scope:** The player reconstructs authored clips, static voice levels, inherited gain, clip volume and fade curves, clip looping past source length, and the low-pass and high-pass filters set on tracks and the objects above them (including the game states, game parameters, and clip automation that move them; a parameter that only drives a filter appears under **Game state** like any other). Pitch/speed modulation, bus processing, and effects are omitted, so tone can differ from in-game output.
+> **Playback scope:** The player reconstructs authored clips, static voice levels, inherited gain, clip volume and fade curves, clip looping past source length, and the low-pass and high-pass filters set on tracks and the objects above them (including the game states, game parameters, and clip automation that move them; a parameter that only drives a filter appears under **Game state** like any other). Where the game randomizes a track's or a parent's volume or filters within a range, each start of playback (Play, or a seek while playing) draws a new offset in that range and keeps it while that playback lasts; the layer meters show the level as heard, the fader's base level stays the authored one. Pitch/speed modulation, bus processing, and effects are omitted, so tone can differ from in-game output.
 
 ## Mixing desk and custom mixes
 
@@ -97,7 +97,7 @@ Click **↓ Export track** in the transport bar to render the active cue version
 
 ![Download dialog for Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1 showing format selection](images/download-dialog.png)
 
-Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, **Game state** values, takes, mutes, and solos. Single-recording downloads keep native format and channel count with the original mix; compressed presets downmix multichannel sources to stereo.
+Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, **Game state** values, takes, mutes, and solos. Recordings with more than two channels (5.1, 7.1.4) are folded to stereo the way Wwise folds them, in playback as in renders: the LFE channel is dropped, and the other channels are added to the left and right at Wwise's downmix gains. Single-recording downloads keep native format and channel count with the original mix; compressed presets downmix multichannel sources to stereo.
 
 | Format | Details |
 | --- | --- |

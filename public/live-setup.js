@@ -148,6 +148,8 @@ export function setupMusicLogic({
       // Audio that fails to load is a line in the listener's log (only ever
       // reported once the session below exists).
       onNote: (text) => session.note("segment", text),
+      // The seed of the log in force keys each voice's Randomizer draws.
+      seed: () => session.seed,
       onError,
     });
     const session = new make.MusicSession({

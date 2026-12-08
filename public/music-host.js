@@ -3,7 +3,7 @@
 // Player. It never decides musical timing: audio that is late starts late,
 // part-way in. Simulation time t lands on the audio clock at base + t / RATE.
 //
-//   new MusicHost({ player, nodes, segments, media, onError, onNote })
+//   new MusicHost({ player, nodes, segments, media, seed, onError, onNote })
 //   sync(voices, simNow)   every UI tick, with the engine's full voice list
 //   want(voices)           the voices about to come (a fork's, say): their
 //                          audio is decoded with that of the voices listed
@@ -42,9 +42,16 @@
 // player.settings, the game sync in force from player.sync. A game sync's
 // glides (parameters moving over time, MusicEngine.gameSync()) reach the
 // player with their times on the audio clock, as Player.gameSync expects.
+//
+// A voice's Randomizer offsets (Player.schedule) are drawn from the session's
+// seed (`seed`: a number, or a function giving the one in force) and the
+// voice's identity (random()), not from the engine's state: the same voice of
+// the same session gets the same offsets live, after a seek or an undo, from
+// a reloaded log and in a render, and the engine's schedule is untouched.
 import { Player, automate, refreshFaders } from "./engine.js";
 import { LIVE, RANK } from "./engine-ranks.js";
 import { MARGIN, toSeconds } from "./music-engine.js";
+import { keyed } from "./music-engine-catalog.js";
 import { silenceFrom } from "./music-engine-envelope.js";
 import { claimFrom, placement, renderSpan, renderSteps, swapStretches, timedSwap, trimSilence, voiceSync } from "./music-host-policy.js";
 import { hasAudio, switchTracks, takeOf } from "./music-logic.js";
@@ -74,8 +81,8 @@ function envelope(v) {
 }
 
 export class MusicHost {
-  constructor({ player, nodes = {}, segments = new Map(), media = {}, onError = (e) => console.error(e), onNote = () => {} }) {
-    Object.assign(this, { player, nodes, segments, media, onError, onNote });
+  constructor({ player, nodes = {}, segments = new Map(), media = {}, seed = 0, onError = (e) => console.error(e), onNote = () => {} }) {
+    Object.assign(this, { player, nodes, segments, media, seed, onError, onNote });
     this.base = 0;
     this.loads = new Map(); // segment|takes → { done, prepared, failed }
     this.sounding = new Map(); // voice id → { voice, segment, stopAt, stamp, swaps }
@@ -108,6 +115,15 @@ export class MusicHost {
   }
   seconds(t) {
     return this.base + toSeconds(t);
+  }
+  // The source of voice `v`'s Randomizer draws (Player.schedule): one keyed
+  // number per range, by the session's seed, the voice's id and piece (an id
+  // the engine gives once, and again to the same voice when it re-derives
+  // the music) and the range's key. Times are left out: a render counts them
+  // from elsewhere.
+  random(v) {
+    const seed = (typeof this.seed === "function" ? this.seed() : this.seed) >>> 0;
+    return (key) => keyed(seed, "r|" + v.id + "|" + v.segment + "|" + key)();
   }
 
   // ── Loading ────────────────────────────────────────────────────────────
@@ -352,9 +368,7 @@ export class MusicHost {
     const { start, offset } = at;
     this.played.add(v.id);
     const swaps = v.swaps ? this.given(v, load.prepared) : [];
-    const voice = v.swaps
-      ? this.player.schedule(load.prepared, start, offset, 0, {}, swaps)
-      : this.player.schedule(load.prepared, start, offset, 0, {});
+    const voice = this.player.schedule(load.prepared, start, offset, 0, {}, v.swaps ? swaps : undefined, this.random(v));
     this.sounding.set(v.id, {
       voice,
       segment: v.segment,
@@ -531,10 +545,10 @@ export class MusicHost {
         const v = step.voice,
           timed = (points) => points.map(([t, g, j]) => [at(t), g, j]);
         r.sync = voiceSync(v, running);
-        // Exports play what live playback does: the same voice, the same swaps.
-        const voice = v.swaps
-          ? r.schedule(prepared.get(keyOf(v)), at(v.start), toSeconds(v.offset), 0, {}, v.swaps.map((swap) => timedSwap(swap, at)))
-          : r.schedule(prepared.get(keyOf(v)), at(v.start), toSeconds(v.offset), 0, {});
+        // Exports play what live playback does: the same voice, the same
+        // swaps, the same Randomizer draws.
+        const swaps = v.swaps?.map((swap) => timedSwap(swap, at));
+        const voice = r.schedule(prepared.get(keyOf(v)), at(v.start), toSeconds(v.offset), 0, {}, swaps, this.random(v));
         automate(voice.master.gain, timed(envelope(v)), 0);
         r.sync = running;
       }

@@ -9,6 +9,7 @@ import { recordingReader } from "../extractor/archive-entry.js";
 import { workerRpc } from "../extractor/worker-rpc.js";
 import { EventEmitter } from "node:events";
 import { chunk, recording } from "./helpers/fake-wem.js";
+import { wavBytes } from "./helpers/fake-audio.js";
 
 const reader = (bytes, reads = []) => ({
   size: bytes.length,
@@ -130,6 +131,33 @@ test("decodePiece reads only the piece's bytes and returns exactly its frames", 
   assert.equal(data.readUInt32LE(40), 1500 * 4);
   assert.equal(data.readInt16LE(44), 500, "the frames before the piece are cut away");
   assert.equal(await decodePiece(reader(Buffer.from("not a recording")), 0, 10, decode), null);
+});
+
+test("a piece of a recording for speakers says in its WAV which speakers, as vgmstream's does not", async () => {
+  const bytes = recording();
+  // 5.1, its AkChannelConfig: six channels of type 1 (speakers), mask 0x60F.
+  bytes.writeUInt16LE(6, 20 + 2);
+  bytes.writeUInt32LE(((0x60f << 12) | (1 << 8) | 6) >>> 0, 20 + 20);
+  const layout = await vorbisLayout(reader(bytes).read, bytes.length);
+  assert.deepEqual([layout.channels, layout.mask], [6, 0x60f]);
+  const six = async (wem) => new Uint8Array(wavBytes(Array.from({ length: Buffer.from(wem).readUInt32LE(20 + 24) * 6 }, (_, k) => k), 6));
+  const { wav: out } = await decodePiece(reader(bytes), 4500, 10, six, layout);
+  const w = Buffer.from(out);
+  assert.equal(w.readUInt32LE(4), w.length - 8);
+  assert.equal(w.readUInt32LE(16), 40, "an extensible format");
+  assert.deepEqual([w.readUInt16LE(20), w.readUInt16LE(22), w.readUInt32LE(24), w.readUInt16LE(32), w.readUInt16LE(34)], [0xfffe, 6, 48000, 12, 16]);
+  assert.deepEqual([w.readUInt16LE(36), w.readUInt16LE(38), w.readUInt32LE(40)], [22, 16, 0x60f]);
+  assert.equal(w.toString("hex", 44, 60), "0100000000001000800000aa00389b71", "of PCM");
+  assert.equal(w.toString("latin1", 60, 64), "data");
+  assert.equal(w.readUInt32LE(64), 10 * 12);
+  assert.equal(w.readInt16LE(68), 500 * 6, "the frames before the piece are cut away");
+  // Not for speakers (anonymous, ambisonic): no mask, and a plain WAV.
+  bytes.writeUInt32LE(((0x60f << 12) | (2 << 8) | 6) >>> 0, 20 + 20);
+  const ambisonic = await vorbisLayout(reader(bytes).read, bytes.length);
+  assert.equal(ambisonic.mask, 0);
+  assert.equal(Buffer.from((await decodePiece(reader(bytes), 4500, 10, six, ambisonic)).wav).readUInt32LE(16), 16);
+  // Stereo stays a plain WAV, mask or not.
+  assert.equal(Buffer.from(cutWav(wav(100), 10, 5, 0x3)).readUInt32LE(16), 16);
 });
 
 test("layouts are remembered per recording, the oldest forgotten", async () => {

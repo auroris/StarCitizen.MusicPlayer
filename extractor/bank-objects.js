@@ -40,7 +40,9 @@ export const ACTION = {
   Seek: 30,
   PlayEvent: 33,
 };
-// Two codes the catalog names Trigger; which is which is unidentified here.
+// Trigger is 27 from bank version 150 on and was 29 before it (wwiser's
+// AkActionType). Star Citizen's version 154 music banks hold only 27s, and
+// most name a stinger's trigger.
 const TRIGGERS = [27, 29];
 export const actions = Object.fromEntries([
   ...Object.entries(ACTION).map(([name, code]) =>

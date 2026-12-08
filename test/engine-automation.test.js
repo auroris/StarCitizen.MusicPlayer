@@ -28,6 +28,14 @@ test("cutoffSweep holds still without movement, and follows a clip's automation 
   assert.equal(hz, cutoffHz("LPF", 40));
 });
 
+test("cutoffSweep adds a voice's Randomizer draws under any game sync", () => {
+  const nodes = { t: { pProps: { AkPropBundle: { pID: { value: "2", label: "LPF" }, pValue: "10" } }, pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { value: "2", label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "1", To: "30", Interp: { label: "Linear" } }] } } } } };
+  const f = { name: "LPF", chain: ["t"], when: 0, skip: 0, offset: 12.5 };
+  assert.deepEqual(cutoffSweep(f, {}, 1, nodes, {}), [[1, cutoffHz("LPF", 22.5), true]]);
+  assert.deepEqual(cutoffSweep(f, { parameters: { P: 1 } }, 2, nodes, {}), [[2, cutoffHz("LPF", 52.5), true]], "retuned, it keeps them");
+  assert.deepEqual(cutoffSweep({ ...f, offset: undefined }, {}, 1, nodes, {}), [[1, cutoffHz("LPF", 10)]].map((p) => [...p, true]), "none drawn");
+});
+
 test("moveFaders sends each fader the moves a game sync change makes", () => {
   const calls = [],
     fader = { follow: (...a) => calls.push(["follow", ...a]), set: (...a) => calls.push(["set", ...a]) };

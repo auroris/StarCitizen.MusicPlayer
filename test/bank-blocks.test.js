@@ -56,11 +56,11 @@ test("property bundles append plain then ranged entries under pProps", () => {
   assert.deepEqual(read(props, B.props()), {});
 });
 
-test("state property bundles use RTPC parameter names and float values", () => {
+test("state property bundles name properties as an object's own are named, with float values", () => {
   const n = read((r, o) => props(r, o, false, true), B.stateProps([[2, 12], [999, 1]]));
   assert.deepEqual(n.pProps, {
     AkPropBundle: [
-      { pID: label(2, "Pitch"), pValue: "12.0" },
+      { pID: label(2, "LPF"), pValue: "12.0" },
       { pID: label(999, "?"), pValue: "1.0" },
     ],
   });

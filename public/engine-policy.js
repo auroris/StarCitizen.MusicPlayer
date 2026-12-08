@@ -163,8 +163,10 @@ export function syncMoves({
 }
 
 // Layer gain before the user-controlled master: muted, soloed out, or the
-// manual level or the inherited and authored levels.
+// manual level or the inherited and authored levels, with the track's own
+// Randomizer draw for this voice (voice.offsets: Player.schedule; the
+// objects' above are in voice.inherited). A manual level replaces them all.
 export function layerGain(voice, id, { levels = {}, mutes = [], solos = [] } = {}, nodes = {}) {
   if (mutes.includes(id) || (solos.length && !solos.includes(id))) return 0;
-  return amplitude(levels[id] ?? (voice.inherited + authoredDb(id, nodes)));
+  return amplitude(levels[id] ?? (voice.inherited + authoredDb(id, nodes) + (voice.offsets?.[id]?.volume ?? 0)));
 }

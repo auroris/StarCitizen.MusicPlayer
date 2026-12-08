@@ -48,7 +48,7 @@ test("skip and list refuse to run past the object", () => {
 test("fields reads a layout into decimal text, labelling enum fields", () => {
   const r = new Reader(w().u32(5).s32(-2).s16(-3).u8(2).u32(99).id(-1).vari(300).f32(0.5).build());
   const out = r.fields(
-    "plain neg:s32 short:s16 sync:u8:AkSyncType curve:u32:AkCurveInterpolation rs:id:RSType param:vari:AkRTPC_ParameterID f:f32",
+    "plain neg:s32 short:s16 sync:u8:AkSyncType curve:u32:AkCurveInterpolation rs:id:RSType param:vari:AkPropID f:f32",
   );
   assert.deepEqual(out, {
     plain: "5",

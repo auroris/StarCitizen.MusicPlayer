@@ -8,7 +8,16 @@
 // decoded in order of rank, then the order the claim lists them. There is no
 // other limit and no other cache: what is kept is what the claims say.
 //
-//   stream(path)           the recording's Stream (decodes nothing by itself)
+//   stream(path, rate, mask)   the recording's Stream (decodes nothing by
+//                          itself); `mask` the speakers of its channels
+//
+// What is decoded is stereo or mono: a recording of more channels is folded
+// to stereo as it is decoded, as Wwise folds it (public/downmix.js), by the
+// mask the catalog gives or, failing that, the one in the piece's own WAV.
+// Without a mask that fits, it is kept as it is and the Web Audio graph folds
+// it at the output (public/engine.js): quad and 5.1 by Web Audio's rules
+// (5.1 as Wwise does, quad not), any other count by keeping its first two
+// channels.
 //   claim(owner, wants, rank)   wants: [{ stream, from, to, first }] in
 //                          seconds of the recording; `first` is decoded
 //                          first, then on to `to`, then `from` up to it
@@ -17,13 +26,15 @@
 //   until(test)            resolves with test()'s first result that is not
 //                          null, undefined or false; rejects when it throws
 import { pieceSource, readPiece } from "./recording-source.js";
+import { foldInterleaved, foldPlanes, stereoGains } from "./downmix.js";
 
 export const PIECE = 240000; // frames in a piece: five seconds at 48 kHz
 
 export class Stream {
-  constructor(path, rate) {
+  constructor(path, rate, mask) {
     this.path = path;
     this.rate = rate > 0 ? rate : 48000; // a guess until the first piece says
+    this.mask = mask; // Wwise's channel mask, when the catalog says
     this.total = null; // frames, once the first piece is in
     this.whole = false; // from a source that cannot cut: one piece, all of it
     this.pieces = new Map(); // index → AudioBuffer
@@ -65,25 +76,28 @@ export class Stream {
   }
 }
 
-// A 16-bit PCM WAV's channels, rate and interleaved samples.
+// A 16-bit PCM WAV's channels, rate and interleaved samples, and its channel
+// mask when it has one (WAVE_FORMAT_EXTENSIBLE; see cutWav in wem-pieces.js).
 export function readWav(bytes) {
   const view = new DataView(bytes);
-  let fmt, at, length;
+  let fmt, fmtSize, at, length;
   for (let p = 12; p + 8 <= view.byteLength && at == null; ) {
     const tag = String.fromCharCode(view.getUint8(p), view.getUint8(p + 1), view.getUint8(p + 2), view.getUint8(p + 3)),
       size = view.getUint32(p + 4, true);
-    if (tag === "fmt ") fmt = p + 8;
+    if (tag === "fmt ") [fmt, fmtSize] = [p + 8, size];
     if (tag === "data") [at, length] = [p + 8, Math.min(size, view.byteLength - p - 8)];
     p += 8 + size + (size & 1);
   }
   if (fmt == null || at == null || view.getUint16(fmt + 14, true) !== 16) throw Error("Unreadable audio piece");
   const channels = view.getUint16(fmt + 2, true),
     count = Math.floor(length / 2);
+  const extensible = fmtSize >= 40 && fmt + 24 <= view.byteLength && view.getUint16(fmt, true) === 0xfffe;
   return {
     channels,
     rate: view.getUint32(fmt + 4, true),
     frames: Math.floor(count / channels),
     samples: at % 2 ? new Int16Array(bytes.slice(at, at + count * 2)) : new Int16Array(bytes, at, count),
+    ...(extensible && { mask: view.getUint32(fmt + 20, true) }),
   };
 }
 
@@ -109,8 +123,10 @@ export class Recordings {
     this.held = new Set(); // streams with anything decoded or failed
     this.plan = []; // [stream, index] in the order to decode
   }
-  stream(path, rate) {
-    if (!this.streams.has(path)) this.streams.set(path, new Stream(path, rate));
+  // A path is one recording: its rate and mask are those it was first asked
+  // for with.
+  stream(path, rate, mask) {
+    if (!this.streams.has(path)) this.streams.set(path, new Stream(path, rate, mask));
     return this.streams.get(path);
   }
   claim(owner, wants = [], rank = 0) {
@@ -170,14 +186,30 @@ export class Recordings {
       for (let c = 0; c < channels; c++) all.copyToChannel(piece.getChannelData(c), c, index * PIECE);
     return all;
   }
-  // A piece's AudioBuffer from readWav()'s result.
-  make({ channels, rate, frames, samples }) {
-    const buffer = this.blank(channels, frames, rate);
+  // A piece's AudioBuffer from readWav()'s result: stereo when `mask` (else
+  // the WAV's own) says how to fold its channels; see the top of this file.
+  make({ channels, rate, frames, samples, mask: own }, mask) {
+    const gains = stereoGains(mask, channels) ?? stereoGains(own, channels);
+    const buffer = this.blank(gains ? 2 : channels, frames, rate);
+    if (gains) {
+      foldInterleaved(samples, gains, frames, 1 / 32768, [buffer.getChannelData(0), buffer.getChannelData(1)]);
+      return buffer;
+    }
     for (let c = 0; c < channels; c++) {
       const out = buffer.getChannelData(c);
       for (let i = 0, k = c; i < frames; i++, k += channels) out[i] = samples[k] / 32768;
     }
     return buffer;
+  }
+  // A whole decoded recording folded the same way, or as it is.
+  fold(buffer, mask) {
+    const channels = buffer.numberOfChannels,
+      gains = stereoGains(mask, channels);
+    if (!gains) return buffer;
+    const stereo = this.blank(2, buffer.length, buffer.sampleRate),
+      planes = Array.from({ length: channels }, (_, c) => buffer.getChannelData(c));
+    foldPlanes(planes, gains, [stereo.getChannelData(0), stereo.getChannelData(1)]);
+    return stereo;
   }
 
   // ── What to decode, what to drop ───────────────────────────────────────
@@ -244,9 +276,11 @@ export class Recordings {
         learned = stream.total !== piece.total || stream.rate !== pcm.rate;
         stream.rate = pcm.rate;
         stream.total = piece.total;
-        if (piece.frames > 0) stream.pieces.set(index, this.make(pcm));
+        if (piece.frames > 0) stream.pieces.set(index, this.make(pcm, stream.mask));
       } else {
-        const buffer = await this.decode(bytes);
+        // A whole recording comes as the browser decodes it, with no mask of
+        // its own: only the catalog's can fold it.
+        const buffer = this.fold(await this.decode(bytes), stream.mask);
         if (abort.signal.aborted) return;
         stream.whole = learned = true;
         stream.rate = buffer.sampleRate;

@@ -27,10 +27,12 @@ function join(parts) {
 }
 
 // Where a recording's frames are, or null when it cannot be cut (not Wwise
-// Vorbis, or without a seek table): { channels, rate, frames, fmt, setup,
-// at, bytes, end }. Seek point k starts frame at[k] with the packet at byte
-// bytes[k]; point 0 is the first packet. `end` is where the packets stop.
-// `size` is the recording's length in bytes, when known.
+// Vorbis, or without a seek table): { channels, rate, frames, mask, fmt,
+// setup, at, bytes, end }. Seek point k starts frame at[k] with the packet at
+// byte bytes[k]; point 0 is the first packet. `end` is where the packets
+// stop. `mask` is the speakers its channels are for (Wwise's channel mask), 0
+// when its channels are not speakers (anonymous, ambisonic). `size` is the
+// recording's length in bytes, when known.
 export async function vorbisLayout(read, size = Infinity) {
   let head = await read(0, Math.min(size, HEAD));
   if (head.length < 12 || tag(head, 0) !== "RIFF" || tag(head, 8) !== "WAVE") return null;
@@ -48,6 +50,8 @@ export async function vorbisLayout(read, size = Infinity) {
   const channels = data.getUint16(fmt.at + 2, true),
     rate = data.getUint32(fmt.at + 4, true),
     frames = data.getUint32(fmt.at + 24, true),
+    // AkChannelConfig: 8 bits of channel count, 4 of type (1: speakers), 20 of mask.
+    config = data.getUint32(fmt.at + 20, true),
     seek = data.getUint32(fmt.at + 40, true),
     audio = data.getUint32(fmt.at + 44, true),
     end = Math.min(size, body.at + body.length);
@@ -77,6 +81,7 @@ export async function vorbisLayout(read, size = Infinity) {
     channels,
     rate,
     frames,
+    mask: ((config >>> 8) & 15) === 1 ? config >>> 12 : 0,
     fmt: head.slice(fmt.at, fmt.at + 66),
     setup: head.slice(body.at + seek, body.at + audio),
     at: at.subarray(0, points),
@@ -134,8 +139,14 @@ export function pieceWem(layout, body, frames) {
   return join([head, layout.setup, body]);
 }
 
-// The frames [skip, skip + frames) of a PCM WAV, as a WAV of their own.
-export function cutWav(wav, skip, frames) {
+// KSDATAFORMAT_SUBTYPE_PCM, the sub-format of an extensible WAV of PCM.
+const PCM_GUID = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71];
+
+// The frames [skip, skip + frames) of a PCM WAV, as a WAV of their own. With
+// more than two channels and the speakers they are for (`mask`), the WAV says
+// so (WAVE_FORMAT_EXTENSIBLE), as vgmstream's own WAV does not: the player
+// folds such a piece to stereo by its speakers (public/downmix.js).
+export function cutWav(wav, skip, frames, mask = 0) {
   const data = view(wav);
   let fmt, body;
   for (let p = 12; p + 8 <= wav.length && !body; ) {
@@ -147,16 +158,26 @@ export function cutWav(wav, skip, frames) {
   if (!fmt || !body) throw Error("Decoded audio is not a WAV");
   const block = data.getUint16(fmt + 12, true);
   if (!block || body.length < (skip + frames) * block) throw Error("Decoded audio is incomplete");
-  const out = new Uint8Array(44 + frames * block),
+  const channels = data.getUint16(fmt + 2, true),
+    size = mask && channels > 2 ? 40 : 16,
+    at = 28 + size,
+    out = new Uint8Array(at + frames * block),
     head = view(out);
   ascii(out, 0, "RIFF");
-  head.setUint32(4, 36 + frames * block, true);
+  head.setUint32(4, at - 8 + frames * block, true);
   ascii(out, 8, "WAVEfmt ");
-  head.setUint32(16, 16, true);
+  head.setUint32(16, size, true);
   out.set(wav.subarray(fmt, fmt + 16), 20);
-  ascii(out, 36, "data");
-  head.setUint32(40, frames * block, true);
-  out.set(wav.subarray(body.at + skip * block, body.at + (skip + frames) * block), 44);
+  if (size === 40) {
+    head.setUint16(20, 0xfffe, true);
+    head.setUint16(36, 22, true);
+    head.setUint16(38, data.getUint16(fmt + 14, true), true);
+    head.setUint32(40, mask, true);
+    out.set(PCM_GUID, 44);
+  }
+  ascii(out, at - 8, "data");
+  head.setUint32(at - 4, frames * block, true);
+  out.set(wav.subarray(body.at + skip * block, body.at + (skip + frames) * block), at);
   return out;
 }
 
@@ -171,7 +192,7 @@ export async function decodePiece(recording, from, count, decode, layout) {
   const body = await recording.read(span.start, span.stop - span.start);
   const wav = await decode(pieceWem(layout, body, span.skip + span.frames));
   return {
-    wav: cutWav(wav, span.skip, span.frames),
+    wav: cutWav(wav, span.skip, span.frames, layout.mask),
     piece: { start: span.first + span.skip, frames: span.frames, total: layout.frames },
   };
 }

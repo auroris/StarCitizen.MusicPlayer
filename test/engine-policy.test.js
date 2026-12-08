@@ -88,6 +88,14 @@ test("layerGain mutes, solos and adds inherited volume only on automatic layers"
   near(layerGain(voice, "t2", undefined, nodes), amplitude(-6), "no mix");
 });
 
+test("layerGain adds the track's own Randomizer draw for the voice; a manual level replaces it", () => {
+  const nodes = { t1: volume(-6) };
+  const voice = { inherited: -6, offsets: { t1: { volume: -3, LPF: 20 } } };
+  near(layerGain(voice, "t1", {}, nodes), amplitude(-15), "inherited, authored and drawn");
+  near(layerGain(voice, "t1", { levels: { t1: -1 } }, nodes), amplitude(-1));
+  near(layerGain({ inherited: 0 }, "t1", {}, nodes), amplitude(-6), "no draws: authored only (the mixer's preview)");
+});
+
 // P drives b's volume: -96 dB at 0, full at 100.
 const rtpc = { pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, eScaling: { label: "dB" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "-1" }, { From: "100", To: "0" }] } } } };
 const states = (sync = "Immediate") => ({

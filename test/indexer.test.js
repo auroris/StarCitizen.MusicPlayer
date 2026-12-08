@@ -142,6 +142,28 @@ test("a recording made only of empty Vorbis packets is marked as silence", () =>
   assert.equal(media["7"].silent, true);
 });
 
+test("a recording with more than two channels is indexed with its speakers", () => {
+  // The fmt chunk's body starts 20 bytes in: its channel count at 2, its
+  // channel configuration (the speaker mask from bit 12) at 20.
+  const wide = Buffer.from(vorbisHeader([1, 126]));
+  wide.writeUInt16LE(6, 20 + 2);
+  wide.writeUInt32LE(0x60f << 12, 20 + 20);
+  const files = { "wide.wem": wide, "stereo.wem": vorbisHeader([1, 126]) };
+  const archive = {
+    read: (file) => files[file],
+    descriptor: () => ({ offset: 0, packed: 1, size: 1, method: 0 }),
+  };
+  const { media } = indexRecordings(
+    archive,
+    new Set(["6", "2"]),
+    { wem: new Map([["6", "wide.wem"], ["2", "stereo.wem"]]), embedded: new Map(), standalone: [] },
+    () => {},
+  );
+  assert.equal(media["6"].channels, 6);
+  assert.equal(media["6"].channelLayout, 0x60f, "5.1, for the fold to stereo");
+  assert.equal("channelLayout" in media["2"], false, "a stereo recording needs none");
+});
+
 test("embedded audio retains its bank offset and exports only the selected recording", () => {
   const wem = vorbisHeader();
   const bytes = Buffer.concat([Buffer.alloc(15), wem, Buffer.alloc(12)]);

@@ -68,8 +68,8 @@ export function pieceStore({ total = 3 * PIECE + 1000, totals = {}, lanes = 1 } 
   };
   const take = (k) => waiting.splice(k, 1)[0];
   const original = store.make.bind(store);
-  store.make = (pcm) => {
-    const buffer = original(pcm);
+  store.make = (pcm, ...rest) => {
+    const buffer = original(pcm, ...rest);
     buffer.length = made.frames;
     return buffer;
   };

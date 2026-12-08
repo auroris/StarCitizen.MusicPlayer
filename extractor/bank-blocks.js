@@ -51,7 +51,8 @@ export function props(r, n, range = false, state = false) {
     "pProps",
     "AkPropBundle",
     ids.map((id) => {
-      const label = enums[state ? "AkRTPC_ParameterID" : "AkPropID"][id] ?? "?";
+      // A state's properties are numbered like an object's own (see rtpc()).
+      const label = enums.AkPropID[id] ?? "?";
       const entry = {
         pID: {
           value: String(id),
@@ -66,10 +67,17 @@ export function props(r, n, range = false, state = false) {
     }),
   );
 }
+// ParamID is the property's AkPropID in bank version 154, not the separate
+// curve-parameter numbering of older banks (0 Volume, 1 LFE, 2 Pitch, 3 LPF,
+// 4 HPF) that wwiser still lists for it. Star Citizen's banks show it: the
+// curves on id 1 run over ±4800 (cents) and one is driven by a parameter
+// named Pitch; those on 2 and 3 accumulate as filters with values 0 to 100;
+// 12 is driven by Auxiliary_Send_Volume and 42 (Positioning_TypeBlend) runs 0
+// to 100 on distance. On an effect the id is the plug-in's own parameter.
 export function rtpc(r, n) {
   const curves = r.list(r.u16(), () => {
     const block = r.fields(
-      "RTPCID:id rtpcType:u8:AkRtpcType rtpcAccum:u8:AkRtpcAccum ParamID:vari:AkRTPC_ParameterID rtpcCurveID:id eScaling:u8:AkCurveScaling ulSize:u16",
+      "RTPCID:id rtpcType:u8:AkRtpcType rtpcAccum:u8:AkRtpcAccum ParamID:vari:AkPropID rtpcCurveID:id eScaling:u8:AkCurveScaling ulSize:u16",
     );
     group(block, "pRTPCMgr", "AkRTPCGraphPoint", graph(r, +block.ulSize));
     return block;

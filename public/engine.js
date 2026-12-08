@@ -17,7 +17,7 @@
 // clip timing, levels and meters (engine-levels.js), the decisions as plain
 // functions (engine-policy.js) and who claims audio at what rank
 // (engine-ranks.js).
-import { Fader, amplitude, ancestors, envelope, filterUse, groupDb, hasGameSync, mixedSync, parameterDb, syncAt, syncDb, writePoints } from "./wwise.js";
+import { Fader, amplitude, ancestors, envelope, filterUse, groupDb, hasGameSync, mixedSync, offsetSum, parameterDb, randomOffsets, syncAt, syncDb, writePoints } from "./wwise.js";
 import { cues, switchTracks, takeOf } from "./music-logic.js";
 import { RATE } from "./music-engine-catalog.js";
 import { PIECE, Recordings } from "./recordings.js";
@@ -97,9 +97,13 @@ export class Player {
     return { segment, takes: variants, clips };
   }
   // The clips one sub-track of a track plays (music-logic.js: takeClips),
-  // each with its timing, its automation and the stream of its recording.
+  // each with its timing, its automation and the stream of its recording
+  // (folded to stereo by its channel mask: recordings.js).
   clipsOf(track, take) {
-    return clipParts(track, take, this.nodes, this.media, (path, clip) => this.audio.stream(path, this.media[clip.sourceID]?.sampleRate));
+    return clipParts(track, take, this.nodes, this.media, (path, clip) => {
+      const m = this.media[clip.sourceID];
+      return this.audio.stream(path, m?.sampleRate, m?.channelLayout);
+    });
   }
   // One sub-track of a piece's track as a piece of its own, { segment,
   // clips }, for claim(), primed(), failure() and complete(): the audio a
@@ -216,11 +220,20 @@ export class Player {
   // sub-tracks play in turn, each through a gain of its own into the track's
   // one layer: `swaps` [{ track, take, out, in }] (times in context seconds,
   // in order; see swap()) say when it changes sub-track, and how the two fade.
-  schedule(prepared, start, offset = 0, fade = 0, mix = {}, swaps = []) {
+  // `random(key)` draws the voice's Randomizer offsets (wwise.js:
+  // randomOffsets), once, here: they hold for the voice's life, through
+  // every change of game sync. One draw per voice, for each track and each
+  // object above them with a range, is an assumption: the documentation says
+  // an object draws "when played", not what counts as a music track playing.
+  // Music Logic passes a source keyed by the voice (MusicHost.random); the
+  // Library's plays draw afresh.
+  schedule(prepared, start, offset = 0, fade = 0, mix = {}, swaps = [], random = Math.random) {
     const { segment, clips } = prepared,
       ctx = this.ctx,
       master = ctx.createGain();
     const volume = ctx.createGain();
+    const above = ancestors(segment.id, this.nodes),
+      offsets = randomOffsets([...(segment.tracks ?? []).map((t) => t.id), ...above], this.nodes, random);
     const v = {
       id: segment.id,
       segment,
@@ -231,7 +244,10 @@ export class Player {
       volume,
       faders: new Map(),
       stateFaders: new Map(),
-      inherited: inheritedDb(segment.id, this.nodes),
+      // The objects above the tracks: their authored volume and their
+      // draws; each track's own draw is layerGain()'s to add.
+      inherited: inheritedDb(segment.id, this.nodes) + offsetSum(offsets, above, "volume"),
+      offsets,
       mix,
       meters: new Map(),
       clipGains: new Map(),
@@ -389,23 +405,23 @@ export class Player {
   }
   // The low-pass and high-pass filters a clip plays through: what its track
   // and the objects above it are set to, with
-  // the offsets of the game's states and parameters and of the clip's own
-  // automation. Returns the node the clip feeds: the first filter, or `out`
-  // when it has none.
+  // the offsets of the game's states and parameters, of the voice's
+  // Randomizer draws and of the clip's own automation. Returns the node the
+  // clip feeds: the first filter, or `out` when it has none.
   filter(v, c, when, skip, out) {
     const chain = [c.track, ...ancestors(v.segment.id, this.nodes)];
     let first = out;
     for (const [name, type] of [...FILTERS].reverse()) {
       const uses = chain.map((id) => filterUse(id, this.nodes, name)),
         automation = c.sweeps?.[name];
-      if (!automation && !uses.some((u) => u.set || u.moves)) continue;
+      if (!automation && !uses.some((u) => u.set || u.moves || u.random)) continue;
       const node = this.ctx.createBiquadFilter();
       node.type = type;
       // Flat to the cutoff (Butterworth): Web Audio takes these two types' Q in dB.
       node.Q.value = 20 * Math.log10(Math.SQRT1_2);
       node.connect(first);
       first = node;
-      const f = { name, param: node.frequency, chain, automation, when, skip, moves: uses.some((u) => u.moves) };
+      const f = { name, param: node.frequency, chain, automation, when, skip, offset: offsetSum(v.offsets, chain, name), moves: uses.some((u) => u.moves) };
       v.filters.push(f);
       this.tune(f, this.sync, v.start);
     }
@@ -474,7 +490,7 @@ export class Player {
     if (!Number.isFinite(loopStart) || !Number.isFinite(loopEnd) || loopEnd <= loopStart)
       throw Error("Invalid loop range for this recording.");
     // A loop plays one buffer round: the whole recording, decoded and joined.
-    const stream = this.audio.stream(media.audio, media.sampleRate);
+    const stream = this.audio.stream(media.audio, media.sampleRate, media.channelLayout);
     this.audio.claim(this.owner, [{ stream }], RANK.library);
     await this.activate();
     await this.audio.until(() => {

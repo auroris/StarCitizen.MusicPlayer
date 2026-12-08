@@ -66,12 +66,14 @@ export function automate(param, points, now) {
 // A clip filter's cutoff from `from` on, as [time, hz, jump] points: where it
 // stands, then along the clip's automation and the game parameters still
 // gliding. `f` is { name, chain (the objects whose filter settings add up),
-// automation, when (the clip's start), skip }.
+// automation, when (the clip's start), skip, offset }: `offset` is the sum of
+// the chain's Randomizer draws for the voice, fixed for its life, so every
+// retune for a change of game sync keeps it.
 export function cutoffSweep(f, sync, from, nodes, settings) {
   const points = f.automation?.pArrayGraphPoints?.AkRTPCGraphPoint,
     hz = (t) => {
       const at = syncAt(sync, t);
-      let value = f.chain.reduce((sum, id) => sum + filterValue(id, nodes, at, settings, f.name), 0);
+      let value = f.chain.reduce((sum, id) => sum + filterValue(id, nodes, at, settings, f.name), f.offset ?? 0);
       if (points) value += evaluate(points, t - f.when + f.skip);
       return cutoffHz(f.name, value);
     };

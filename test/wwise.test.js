@@ -1,4 +1,4 @@
-import { PROPERTIES, cutoffHz, filterUse, filterValue, interpolate, propertyCurves, propertyUse, propertyValue, withParameterGlides, writePoints } from "../public/wwise.js";
+import { PROPERTIES, cutoffHz, filterUse, filterValue, interpolate, offsetSum, propertyCurves, propertyName, propertyRanges, propertyUse, propertyValue, randomOffsets, withParameterGlides, writePoints } from "../public/wwise.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Player } from "../public/engine.js";
@@ -258,12 +258,73 @@ test("a filter value adds what an object is set to, its states and its parameter
   assert.equal(value({}), 40);
   assert.equal(value({ groups: { G: "muffled" }, parameters: { P: 5 } }), 40 + 14 + 10);
   assert.equal(value({ groups: { G: "other" } }), 40);
+  // What an object is set to: a Randomizer's range is a separate, per-play
+  // contribution (randomOffsets), not part of it.
   assert.equal(value({}, "HPF"), 0, "a ranged property without a value is none");
   assert.equal(value({}, "LPF", "plain"), 0);
   assert.equal(value({}, "LPF", "missing"), 0);
   assert.deepEqual(filterUse("t", filtered, "LPF"), { set: true, moves: true });
   assert.deepEqual(filterUse("t", filtered, "HPF"), { set: false, moves: false });
   assert.deepEqual(filterUse("plain", filtered, "LPF"), { set: false, moves: false });
+});
+
+test("a Randomizer's range is read apart from the value, by property id, and drawn per play", () => {
+  // As the catalog has it: the value in one bundle, the range in another.
+  const nodes = {
+    t: { pProps: [{ AkPropBundle: { pID: { value: "3", label: "HPF" }, pValue: "40.0" } }, { AkPropBundle: { pID: { value: "3", label: "HPF" }, min: "-20.0", max: "10.0" } }] },
+    // Ranges only, one labelled by an older index's numbering (2 "Pitch"), and both volume names.
+    only: { pProps: { AkPropBundle: [
+      { pID: { value: "2", label: "Pitch" }, min: "-10", max: "15" },
+      { pID: { value: "0", label: "Volume" }, min: "-8", max: "0" },
+      { pID: { value: "5", label: "MakeUpGain" }, min: "-2", max: "2" },
+    ] } },
+    plain: { pProps: { AkPropBundle: { pID: { value: "2", label: "LPF" }, pValue: "5" } } },
+  };
+  assert.deepEqual(propertyRanges("t", nodes, "HPF"), [{ min: -20, max: 10 }]);
+  assert.equal(propertyValue("t", nodes, "HPF"), 40, "the value is what it is set to, the range none of it");
+  assert.deepEqual(propertyRanges("only", nodes, "LPF"), [{ min: -10, max: 15 }], "known by its id");
+  assert.deepEqual(filterUse("t", nodes, "HPF"), { set: true, moves: false, random: true });
+  assert.deepEqual(filterUse("only", nodes, "LPF"), { set: false, moves: false, random: true }, "only randomised, it still has the property");
+  assert.deepEqual(filterUse("plain", nodes, "LPF"), { set: true, moves: false });
+  // Uniform between min and max; each range a draw of its own, keyed.
+  const keys = [];
+  const offsets = randomOffsets(["only", "t", "plain", "missing"], nodes, (key) => (keys.push(key), 0.25));
+  assert.deepEqual(offsets, { only: { volume: -6 + -1, LPF: -3.75 }, t: { HPF: -12.5 } });
+  assert.deepEqual(keys, ["only|volume|0", "only|volume|1", "only|LPF|0", "t|HPF|0"]);
+  assert.equal(offsetSum(offsets, ["only", "t", "plain"], "volume"), -7);
+  assert.equal(offsetSum(offsets, ["t", "missing"], "HPF"), -12.5);
+  assert.equal(offsetSum(undefined, ["t"], "HPF"), 0);
+});
+
+test("a curve's and a state's property is known by its id, whatever an older index labelled it", () => {
+  // The game's own numbering (bank version 154): 0 Volume, 1 Pitch, 2 LPF,
+  // 3 HPF. An index made before the extractor knew it labels a curve's or a
+  // state's 2 "Pitch" and 3 "LPF"; one made since labels them LPF and HPF.
+  const curve = (value, label, to) => ({
+    RTPCID: "pressure", rtpcType: { label: "GameParameter" }, ParamID: { value, label },
+    pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: String(to), Interp: { label: "Linear" } }, { From: "1", To: "0", Interp: { label: "Constant" } }] },
+  });
+  const state = (value, label, pValue) => ({ ulStateID: "muffled", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { value, label }, pValue: String(pValue) } } } });
+  const node = (labels) => ({
+    pProps: { AkPropBundle: { pID: { value: "2", label: "LPF" }, pValue: "5.0" } },
+    pStateChunks: { AkStateGroupChunk: [
+      { ulStateGroupID: "G", pStates: { AkState: state("2", labels[0], 20) } },
+      { ulStateGroupID: "H", pStates: { AkState: state("3", labels[1], 14) } },
+    ] },
+    pRTPCMgr: { RTPC: [curve("2", labels[0], 39), curve("3", labels[1], 13), curve("1", labels[2], 1200)] },
+  });
+  const nodes = { old: node(["Pitch", "LPF", "LFE"]), made: node(["LPF", "HPF", "Pitch"]) };
+  const vacuum = { groups: { G: "muffled", H: "muffled" }, parameters: { pressure: 0 } };
+  for (const id of ["old", "made"]) {
+    assert.equal(filterValue(id, nodes, vacuum, {}, "LPF"), 5 + 20 + 39, id + ": its own, the state's and the curve's low-pass");
+    assert.equal(filterValue(id, nodes, vacuum, {}, "HPF"), 14 + 13, id + ": the state's and the curve's high-pass");
+    assert.equal(filterValue(id, nodes, { parameters: { pressure: 1 } }, {}, "LPF"), 5);
+    assert.deepEqual(filterUse(id, nodes, "HPF"), { set: false, moves: true });
+    assert.equal(propertyValue(id, nodes, "Pitch", { sync: vacuum }), 1200, id + ": id 1 is the pitch");
+  }
+  assert.equal(propertyName({ value: "5", label: "BusVolume" }), "MakeUpGain");
+  assert.equal(propertyName({ value: "7", label: "MakeUpGain" }), "", "an id that is not followed is no property here, whatever its label");
+  assert.equal(propertyName({ label: "LPF" }), "LPF", "with no id stored, the label stands");
 });
 
 test("any property is read by name: own setting, state offsets and parameter curves", () => {

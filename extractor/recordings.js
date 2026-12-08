@@ -141,6 +141,9 @@ export function indexRecordings(
         sampleRate: info.sampleRate,
         durationSeconds: info.durationSeconds,
         loopingInfo: info.loopingInfo,
+        // Its speakers, for folding to stereo (public/downmix.js): only a
+        // recording with more than two channels needs them.
+        ...(info.channels > 2 && info.channelLayout && { channelLayout: info.channelLayout }),
         ...(info.silent && { silent: true }),
       };
       if (artifacts) {

@@ -120,10 +120,20 @@ export function ancestors(id, nodes) {
 // (PROPERTIES). The volume and filter functions below are this read for
 // their names.
 const stateChunks = (node) => list(node?.pStateChunks?.AkStateGroupChunk);
+// The ids of the properties followed, as bank version 154 numbers them
+// (AkPropID). All three places number a property the same way: the game's
+// own data shows it (a curve on id 1 runs over ±4800 cents and is driven by a
+// parameter named Pitch; curves on 2 and 3 accumulate as filters, 0 to 100).
+// An index made before the extractor knew that labels a curve's or a
+// state's 2 "Pitch" and 3 "LPF", by the numbering of older banks, so a
+// property is known by its id wherever one was stored, and by its label only
+// where there is none.
+const PROPERTY_IDS = { 0: "Volume", 1: "Pitch", 2: "LPF", 3: "HPF", 5: "MakeUpGain" };
+export const propertyName = (e) => (e?.value == null ? e?.label : (PROPERTY_IDS[e.value] ?? ""));
 const named = (bundles, names) =>
   list(bundles)
     .flatMap((b) => list(b.AkPropBundle))
-    .filter((p) => list(names).includes(p.pID?.label));
+    .filter((p) => list(names).includes(propertyName(p.pID)));
 // A bundle's values of the property, added up; what is not a number counts 0.
 function bundleValue(bundles, names) {
   let value = 0;
@@ -141,13 +151,14 @@ export const propertyCurves = (node, names) =>
     .filter(
       (c) =>
         c.rtpcType?.label === "GameParameter" &&
-        list(names).includes(c.ParamID?.label),
+        list(names).includes(propertyName(c.ParamID)),
     );
 const PARTS = ["own", "states", "parameters"];
 // A property of object `id` as the game has it under `sync`: what the object
 // is set to ("own"), the offsets of the states it is in ("states") and its
 // game-parameter curves at the parameters' values ("parameters"), added up
-// in that order; `parts` picks which of them count.
+// in that order; `parts` picks which of them count. A Randomizer's range is
+// not among them: it is drawn per play (randomOffsets).
 export function propertyValue(id, nodes, names, { sync, settings, parts = PARTS } = {}) {
   const node = nodes[id];
   let value = parts.includes("own") ? bundleValue(node?.pProps, names) : 0;
@@ -162,19 +173,58 @@ export function propertyValue(id, nodes, names, { sync, settings, parts = PARTS 
       value += curveValue(curve, parameterValue(curve.RTPCID, sync, settings));
   return value;
 }
-// What of a property an object has at all: { set, moves }: a value of its
-// own other than 0, and states or curves that move it with the game sync.
+// What of a property an object has at all: { set, moves, random? }: a value
+// of its own other than 0, states or curves that move it with the game sync,
+// and (only when it has one) a Randomizer (propertyRanges).
 export function propertyUse(id, nodes, names) {
   const node = nodes[id],
     has = (bundles) => named(bundles, names).some((p) => Number(p.pValue));
   const moves =
     propertyCurves(node, names).length > 0 ||
     stateChunks(node).some((chunk) => list(chunk.pStates?.AkState).some((state) => has(state[BUNDLE]?.pProps)));
-  return { set: has(node?.pProps), moves };
+  const random = propertyRanges(id, nodes, names).some((r) => r.min || r.max);
+  return { set: has(node?.pProps), moves, ...(random && { random }) };
 }
 
+// ── Randomizers ──────────────────────────────────────────────────────────
+// An object's own setting may carry a Randomizer: a second entry of the
+// property in pProps with `min` and `max` offsets instead of a `pValue`.
+// It is no part of what the object is set to (propertyValue reads that):
+// each time the object plays, Wwise draws an offset between the two, for the
+// object and for each of its ascendants that has one, and adds their sum to
+// the property's final value, whatever its own setting, states and curves
+// make it ("Enhancing playback by randomizing property values"). Filters add
+// up here as everything else does.
+export const propertyRanges = (id, nodes, names) =>
+  named(nodes[id]?.pProps, names)
+    .filter((p) => p.min != null || p.max != null)
+    .map((p) => ({ min: Number(p.min) || 0, max: Number(p.max) || 0 }));
+// One play's draws for objects `ids` (a track and the objects above it):
+// { id: { volume, LPF, HPF } } for each property of PROPERTIES an object has
+// a range of. `random(key)` gives a number in [0, 1) for each range, keyed by
+// object, property and range ("id|LPF|0"), so a caller can make the same
+// draws again. The documentation does not say how an offset is spread
+// between min and max: a uniform draw is assumed.
+export function randomOffsets(ids, nodes, random = Math.random) {
+  const offsets = {};
+  for (const id of new Set(ids))
+    for (const [property, names] of Object.entries(PROPERTIES)) {
+      const ranges = propertyRanges(id, nodes, names);
+      if (!ranges.length) continue;
+      (offsets[id] ??= {})[property] = ranges.reduce(
+        (sum, { min, max }, i) => sum + min + (max - min) * random(id + "|" + property + "|" + i),
+        0,
+      );
+    }
+  return offsets;
+}
+// The sum of the draws of `ids` for one property.
+export const offsetSum = (offsets, ids, property) =>
+  ids.reduce((sum, id) => sum + (offsets?.[id]?.[property] ?? 0), 0);
+
 // A filter property of one object, "LPF" or "HPF" (0 to 100, and offsets to
-// it), as the game has it now, and whether the object has one at all.
+// it), as the game has it now, and whether the object has one at all (a
+// Randomizer's draw is the player's to add: randomOffsets).
 export const filterValue = (id, nodes, sync, settings, name) => propertyValue(id, nodes, name, { sync, settings });
 export const filterUse = (id, nodes, name) => propertyUse(id, nodes, name);
 // The cutoff frequency (Hz) of a Wwise low-pass or high-pass filter value,

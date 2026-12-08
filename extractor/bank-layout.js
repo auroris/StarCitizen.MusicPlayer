@@ -43,9 +43,11 @@ export const BASE = {
 // The aux bits flag that the four user auxiliary bus ids follow.
 export const HAS_AUX = 8;
 
-// AkBankSourceData: what follows the source id, 9 bytes. In the SDK's
-// AkMediaInformation that holds uInMemoryMediaSize u32 and uSourceBits u8;
-// the other 4 bytes, and the order of all 9, are unidentified here.
+// AkBankSourceData: what follows the source id, the rest of its
+// AkMediaInformation: cacheID u32 (the one each of the track's clips names
+// again), uInMemoryMediaSize u32, uSourceBits u8 (language specific, prefetch,
+// non-cachable, has source). As wwiser lists them, and as Star Citizen's
+// music tracks hold them.
 export const SOURCE_TAIL = 9;
 
 // CAkRanSeqCntr, between NodeBaseParams and eMode: sLoopCount, sLoopModMin,
@@ -60,6 +62,8 @@ export const RANSEQ_BITS = 1;
 // ulGroupID u32, ulDefaultSwitch u32, bIsContinuousValidation u8.
 export const SWITCH_BEFORE_CHILDREN = 10;
 
-// STMG: 10 bytes of project-wide voice settings before the state groups;
-// their fields are unidentified here.
+// STMG: the project-wide voice settings before the state groups:
+// uFilterBehavior u16, fVolumeThreshold f32 (dB), maxNumVoicesLimitInternal
+// u16, maxNumDangerousVirtVoicesLimitInternal u16. As wwiser lists them;
+// Star Citizen's Init.bnk reads 0, -60, 256 and 50 there.
 export const SETTINGS_HEADER = 10;

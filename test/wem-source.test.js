@@ -4,6 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { useWemRecordings, workerPool } from "../public/wem-source.js";
 import { localRecordingReader, pieceSource, readPiece, recordingBytes, setLocalRecordingReader, setPieceReader } from "../public/recording-source.js";
+import { Recordings } from "../public/recordings.js";
+import { blank, wavBytes } from "./helpers/fake-audio.js";
 
 class FakeWorker {
   static made = [];
@@ -99,4 +101,22 @@ test("the page reads .wem files through the workers, with their sizes, and Ogg f
   assert.deepEqual(await readPiece("sources/mods/JukeboxMusic/a.ogg", 0, 240000), { bytes: "fetched /data/sources/mods/JukeboxMusic/a.ogg" });
   assert.equal(await localRecordingReader("sources/mods/JukeboxMusic/a.ogg"), "fetched /data/sources/mods/JukeboxMusic/a.ogg");
   assert.equal(worker.posted.length, 2, "the workers are not asked for those");
+});
+
+test("a 5.1 piece from the workers arrives in the player as stereo", async (t) => {
+  t.after(() => (setPieceReader(null), setLocalRecordingReader(undefined)));
+  const media = { 7: { audio: "audio/7.wem", bytes: 1234, channels: 6, sampleRate: 48000, channelLayout: 0x60f } };
+  useWemRecordings(media, { size: 1, makeWorker: fresh() });
+  const store = new Recordings({ blank }),
+    stream = store.stream(media[7].audio, media[7].sampleRate, media[7].channelLayout);
+  store.claim("me", [{ stream }]);
+  await settle();
+  // FL FR C LFE SL SR
+  FakeWorker.made[0].answer({ wav: wavBytes([8192, 4096, 2048, 16384, 1024, 512], 6), piece: { start: 0, frames: 1, total: 1 } });
+  await store.until(() => stream.covers());
+  const piece = stream.pieces.get(0),
+    h = Math.SQRT1_2;
+  assert.equal(piece.numberOfChannels, 2);
+  assert.ok(Math.abs(piece.getChannelData(0)[0] - (8192 + h * 2048 + h * 1024) / 32768) < 1e-6);
+  assert.ok(Math.abs(piece.getChannelData(1)[0] - (4096 + h * 2048 + h * 512) / 32768) < 1e-6);
 });

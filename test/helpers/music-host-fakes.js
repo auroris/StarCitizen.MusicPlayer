@@ -142,13 +142,14 @@ export class FakePlayer {
   primed(prepared) {
     return !this.unprimed.has(prepared.segment.id) && !this.unprimed.has(prepared.sub);
   }
-  schedule(prepared, start, offset, fade, mix, swaps) {
+  schedule(prepared, start, offset, fade, mix, swaps, random) {
     if (prepared.segment.unplayable) throw Error("no nodes");
     const voice = {
       id: prepared.segment.id,
       takes: prepared.takes,
       start,
       offset,
+      random, // the source of its Randomizer draws
       ...(swaps && { swaps }),
       master: { gain: new Param() },
       volume: { gain: new Param() },
