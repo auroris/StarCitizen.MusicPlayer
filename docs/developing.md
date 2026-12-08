@@ -69,7 +69,7 @@ The stages, in order:
 
 The columns beside a stage's time count its reads of the archive (`reads`, `read MB`, `read ms`) and, for packed entries, decryption and decompression. The page's own rows (`open archive`, `find index`, `download index`, `build index`, `save index`, `start player`) bracket the worker's. The `index` note counts what the run met: XML files read and parsed, soundbanks, music soundbanks, recordings.
 
-Read counts matter more than megabytes in the web player. A `FileReaderSync` read is a round trip to the browser's own process: about 0.4 ms in Chromium whether it carries thirty bytes or sixty thousand, and about 1.5 ms per megabyte beyond that. So the archive is read in few, larger reads:
+Read counts matter more than megabytes in the web player. A `FileReaderSync` read is a round trip to the browser's own process: about 0.3 to 0.4 ms in Chromium whether it carries thirty bytes or sixty thousand, about 1.5 ms for a megabyte, and about 0.4 ms per megabyte once a read is tens of megabytes long. So the archive is read in few, larger reads:
 
 - an entry comes with its local header in one read (`readEntry` in `extractor/archive-entry.js`);
 - the XML files the scan is about to read are planned from the central directory, and those lying close together in the archive are read in one read (`extractor/gathered-reads.js`);
@@ -78,6 +78,27 @@ Read counts matter more than megabytes in the web player. A `FileReaderSync` rea
 If `scan` still shows about one read per XML file, the build has those files scattered through the archive; if `catalog` shows reads, see the `otherBanks` note.
 
 [Pending review](pending-review.md) lists the behaviour changes that were made without a real archive to check them against, and how to settle each with one.
+
+### Measuring without a real archive
+
+`test/perf/` holds scripts for timing the index and the web player's first visit where the game's archive is not at hand. They are run by hand and are not part of `npm test`; each says more at its top.
+
+| Script | What it does |
+| --- | --- |
+| `node test/perf/make-archive.js <folder>` | Writes a made-up `Data.p4k` shaped like the game's: 1.2 million entries, a 330 MB directory, 1,200 game-audio XML files, 800 soundbanks and 300 music recordings, about 1.1 GB in all. With `--small`, a 10 MB one whose two recordings really play. It never writes over an existing file. |
+| `node test/perf/first-visit.js <Data.p4k>` | Serves `dist/web` and times a first visit, in which the page builds its own index: the total, the profile's stages and a hash of the catalog. Open the address it prints, or pass `--firefox` to have it run headless Firefox on an empty profile. `--site`, `--port` and `--label` serve another checkout's build beside it. |
+| `node --expose-gc test/perf/directory.js` | Times reading a directory the size of the game's and what discovery makes of its names, with recordings made into names and with them kept by number, under Node's `Buffer` and the web worker's. |
+| `node test/perf/xml-scan.js` | Times the pieces of the scan stage on 20 MB of XML: the latin1 string, the expressions, the parse. |
+| `node test/perf/aes.js` | Times the web worker's AES by entry size, beside Node's own. |
+| `node --expose-gc test/perf/wasm-scan.js` | A trial of the directory scan in WebAssembly beside the same in script. Nothing in the index uses it. |
+
+To compare two versions of the code, build each in its own checkout (`npm run build`), serve each with `first-visit.js` on its own port, and run them by turns several times. Two builds that print the same catalog hash made the same catalog; for the CLI, compare the files `--index-only` writes. The desktop app's path is checked by `test/desktop-index.test.js`, which runs its install identification and index worker on a made-up install and compares the result with the CLI's snapshot.
+
+What these numbers are worth:
+
+- Timings of the same code differ by a fifth and more between runs on a machine that is doing anything else, so compare within one sitting and quote ranges.
+- The made-up archive has 300 music recordings where the game's music has about 1,700, each read once when indexed; how many XML files and soundbanks the game's archive holds, and what share of its names are recordings, are guesses. A real profile settles them.
+- The browser reads a fetched archive from its own store, not from a disk.
 
 ## Architecture and source map
 
