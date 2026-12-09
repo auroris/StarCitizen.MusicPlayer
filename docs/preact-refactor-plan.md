@@ -308,5 +308,5 @@ During phases 4 to 6 an island and an old view never share a container. An islan
 
 - Whether esbuild's incremental rebuild inside the Electron main process is fast enough on first request, or the desktop dev script should build before launch and watch.
 - The decodable Music Logic fixture of 8.2.
-- Where exactly `MusicSession` should bump its revision; `music-session-view.ts` builds the snapshot and is the place to look.
+- Decided 2026-12-09: the session revision, its `onChange` and the structural and moving snapshot split are done at the start of phase 6, with `useHeldList`, not in phase 3. In phase 3 the `live` store holds only the mode, whether Music Logic is mounted and the restored notice. Until phase 6 the old Music Logic view keeps redrawing from a whole snapshot at 80 ms while it sounds, never once per frame. When the revision is added, a Node test compares the structural snapshot before and after every public session method and across `tick()`, and fails if it changed without the revision changing.
 - Whether Electron under Playwright can run headless on the CI image, or the Electron flows stay a local and release-time check.
