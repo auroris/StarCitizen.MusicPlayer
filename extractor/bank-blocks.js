@@ -1,9 +1,12 @@
+// @ts-check
 // Sub-structures shared by HIRC node types: graph points, property bundles,
 // RTPC curves, state chunks, node base parameters, children and sources.
-import enums from "./bank-enums.json" with { type: "json" };
-import { append, group, singleton } from "./bank-reader.js";
+import { append, group, labels, singleton } from "./bank-reader.js";
 import { BASE, FX_SLOT, HAS_AUX, SOURCE_TAIL, STREAMED } from "./bank-layout.js";
+/** @import { Built, Reader } from "./bank-reader.js" */
+/** @import { Decimal, PropEntry } from "../types/catalog.js" */
 
+/** @param {Reader} r @param {number} count */
 export function graph(r, count) {
   return r.list(count, () =>
     r.fields("From:f32 To:f32 Interp:u32:AkCurveInterpolation"),
@@ -35,10 +38,14 @@ export const INT_PROPS = new Set([
   "Positioning_EnableAttenuation",
   "Positioning_Cone_AttenuationOnOff",
 ]);
+/** An object's property bundle, or with `range` its Randomizer ranges; with
+ * `state`, a state's (16-bit ids, floats only).
+ * @param {Reader} r @param {Built} n */
 export function props(r, n, range = false, state = false) {
   const ids = r.list(state ? r.u16() : r.u8(), () =>
     state ? r.u16() : r.u8(),
   );
+  /** @param {string} label @returns {Decimal} */
   const value = (label) => {
     if (state) return r.f32();
     if (ID_PROPS.has(label)) return r.id();
@@ -52,7 +59,8 @@ export function props(r, n, range = false, state = false) {
     "AkPropBundle",
     ids.map((id) => {
       // A state's properties are numbered like an object's own (see rtpc()).
-      const label = enums.AkPropID[id] ?? "?";
+      const label = labels.AkPropID[id] ?? "?";
+      /** @type {PropEntry} */
       const entry = {
         pID: {
           value: String(id),
@@ -76,6 +84,7 @@ export function props(r, n, range = false, state = false) {
 // distance. wwiser reads it the same way from its commit 33ba020 on
 // (https://github.com/bnnm/wwiser/issues/72); before that it printed the
 // older names. On an effect the id is the plug-in's own parameter.
+/** @param {Reader} r @param {Built} n */
 export function rtpc(r, n) {
   const curves = r.list(r.u16(), () => {
     const block = r.fields(
@@ -90,6 +99,7 @@ export function rtpc(r, n) {
 }
 // State properties stay inside their state: they only apply while the game
 // holds that state, so they must not be read as the node's own properties.
+/** @param {Reader} r @param {Built} n */
 export function states(r, n) {
   r.list(r.vari(), () => {
     r.vari();
@@ -120,17 +130,19 @@ export function states(r, n) {
 // effects or has slots, so the many with neither carry nothing. An object
 // that overrides uses its own list, even an empty one; the others inherit
 // their parent's.
+/** @param {Reader} r @param {Built} n */
 export function fx(r, n) {
   const override = r.u8(),
     count = r.u8();
   if (!override && !count) return;
+  /** @type {Built} */
   const p = { bIsOverrideParentFX: String(override), uNumFx: String(count) };
   if (count) {
     p.bBypassAll = String(r.u8());
     const slots = r.list(count, () => {
       const slot = r.fields("uFXIndex:u8 fxID:id"),
         bits = r.u8();
-      for (const [key, bit] of [["bBypass", FX_SLOT.bypass], ["bShareSet", FX_SLOT.shareSet], ["bRendered", FX_SLOT.rendered]])
+      for (const [key, bit] of /** @type {const} */ ([["bBypass", FX_SLOT.bypass], ["bShareSet", FX_SLOT.shareSet], ["bRendered", FX_SLOT.rendered]]))
         slot[key] = bits & bit ? "1" : "0";
       return slot;
     });
@@ -141,6 +153,7 @@ export function fx(r, n) {
 // NodeBaseParams: of it the catalog keeps the effect list, the parent, the
 // property bundles, the virtual voice behaviour, the state chunks and the
 // RTPC curves. The sizes stepped over are named in bank-layout.js.
+/** @param {Reader} r @param {Built} n */
 export function base(r, n) {
   fx(r, n);
   r.skip(BASE.metadataOverride);
@@ -168,6 +181,7 @@ export function base(r, n) {
   states(r, n);
   rtpc(r, n);
 }
+/** @param {Reader} r @param {Built} n */
 export function children(r, n) {
   const count = r.u32();
   n.Children = { ulNumChilds: String(count) };
@@ -182,6 +196,7 @@ export function children(r, n) {
 // hears of each source: `banked` says a bank may hold its recording, which a
 // source plug-in (Wwise Silence, Sine) does not have and a streamed source
 // keeps in a .wem file alone.
+/** @param {Reader} r @param {Built} n */
 export function source(r, n) {
   const plugin = r.u32();
   r.skip(1);

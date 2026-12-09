@@ -1,12 +1,16 @@
+// @ts-check
 // HIRC object dispatch: one body parser per object type.
-import enums from "./bank-enums.json" with { type: "json" };
-import { Reader, floating, group } from "./bank-reader.js";
+import { Reader, floating, group, labels } from "./bank-reader.js";
 import { base, children, graph, props, rtpc, source, states } from "./bank-blocks.js";
 import { PLUGIN, RANSEQ_BEFORE_MODE, RANSEQ_BITS, SWITCH_BEFORE_CHILDREN } from "./bank-layout.js";
 import {
   flattenPlaylist, music, playlist, segment, switchTree, track, transitions,
 } from "./bank-music.js";
+/** @import { Built } from "./bank-reader.js" */
+/** @import { Id } from "../types/catalog.js" */
 
+/** HIRC object types by number, without their "CAk".
+ * @type {Record<number, string>} */
 export const names = {
   2: "Sound",
   4: "Event",
@@ -49,6 +53,7 @@ export const actions = Object.fromEntries([
     [code, code === ACTION.ResetGameParameter ? "SetGameParameter" : name]),
   ...TRIGGERS.map((code) => [code, "Trigger"]),
 ]);
+/** @param {Reader} r @param {Built} n */
 export function parseAction(r, n) {
   const code = r.u16() >> 8;
   n.type = "CAkAction" + (actions[code] ?? code);
@@ -60,7 +65,7 @@ export function parseAction(r, n) {
   // first byte after the properties.
   if (code >= ACTION.Stop && code <= ACTION.Resume) {
     const curve = r.u8() & 31;
-    n.action.eFadeCurve = { value: String(curve), label: enums.AkCurveInterpolation[curve] ?? "?" };
+    n.action.eFadeCurve = { value: String(curve), label: labels.AkCurveInterpolation[curve] ?? "?" };
   }
   if (code === ACTION.SetState)
     Object.assign(
@@ -85,19 +90,23 @@ export function parseAction(r, n) {
     r.list(r.vari(), () => r.skip(5));
   }
 }
+/** @param {Reader} r @param {Built} n */
 export function parseEvent(r, n) {
   const ids = r.list(r.vari(), () => r.id());
   if (ids.length) n.actions = ids;
 }
+/** @param {Reader} r @param {Built} n */
 export function parseSegment(r, n) {
   music(r, n);
   segment(r, n);
 }
+/** @param {Reader} r @param {Built} n */
 export function parseMusicSwitch(r, n) {
   music(r, n);
   transitions(r, n);
   switchTree(r, n);
 }
+/** @param {Reader} r @param {Built} n */
 export function parseMusicRanSeq(r, n) {
   music(r, n);
   transitions(r, n);
@@ -105,10 +114,12 @@ export function parseMusicRanSeq(r, n) {
   playlist(r, n, 1);
   flattenPlaylist(n);
 }
+/** @param {Reader} r @param {Built} n */
 export function parseSound(r, n) {
   source(r, n);
   base(r, n);
 }
+/** @param {Reader} r @param {Built} n */
 export function parseRanSeq(r, n) {
   base(r, n);
   r.skip(RANSEQ_BEFORE_MODE);
@@ -122,15 +133,18 @@ export function parseRanSeq(r, n) {
     r.list(r.u16(), () => r.fields("ulPlayID:id weight:s32")),
   );
 }
+/** @param {Reader} r @param {Built} n */
 export function parseSwitch(r, n) {
   base(r, n);
   r.skip(SWITCH_BEFORE_CHILDREN);
   children(r, n);
 }
+/** @param {Reader} r @param {Built} n */
 export function parseActorMixer(r, n) {
   base(r, n);
   children(r, n);
 }
+/** @param {Reader} r @param {Built} n */
 export function parseLayer(r, n) {
   base(r, n);
   children(r, n);
@@ -144,6 +158,7 @@ export function parseLayer(r, n) {
     });
   });
 }
+/** @param {Reader} r @param {Built} n */
 export function parseAttenuation(r, n) {
   r.skip(1);
   if (r.u8() & 1) r.skip(20);
@@ -156,8 +171,10 @@ export function parseAttenuation(r, n) {
 }
 // The effect plug-ins whose parameter blocks are decoded (bank-layout.js
 // PLUGIN), under wwiser's names for the block and its fields.
-const EFFECTS = new Map([
+/** @type {Map<number, { id: number, size: number, read: (r: Reader) => [string, Built] }>} */
+const EFFECTS = new Map(/** @type {[{ id: number, size: number }, (r: Reader) => [string, Built]][]} */ ([
   [PLUGIN.parametricEQ, (r) => {
+    /** @type {Built} */
     const p = {};
     group(p, "Band", "EQModuleParams", r.list(PLUGIN.parametricEQ.bands, () =>
       r.fields("eFilterType:u32:AkFilterType fGain:f32 fFrequency:f32 fQFactor:f32 bOnOff:u8")));
@@ -171,7 +188,8 @@ const EFFECTS = new Map([
     "RTPC.modParams.phaseParams.fPhaseOffset:f32 RTPC.modParams.phaseParams.ePhaseMode:u32:AkFlangerPhaseMode " +
     "RTPC.modParams.phaseParams.fPhaseSpread:f32 RTPC.fOutputLevel:f32 RTPC.fWetDryMix:f32 " +
     "NonRTPC.bEnableLFO:u8 NonRTPC.bProcessCenter:u8 NonRTPC.bProcessLFE:u8")]],
-].map(([plugin, read]) => [plugin.id, { ...plugin, read }]));
+]).map(([plugin, read]) => [plugin.id, { ...plugin, read }]));
+/** @type {Record<number, string>} */
 const PLUGIN_NAMES = {
   [PLUGIN.parametricEQ.id]: "Wwise Parametric EQ",
   [PLUGIN.gain.id]: "Wwise Gain",
@@ -184,6 +202,7 @@ const PLUGIN_NAMES = {
 // time-based source plug-ins give a duration), the media list, the RTPC
 // curves, whose ParamID is the plug-in's own parameter index, the state
 // chunks and the plug-in property values.
+/** @param {Reader} r @param {Built} n */
 export function parseFx(r, n) {
   const plugin = r.u32(),
     size = r.u32(),
@@ -224,9 +243,15 @@ export const parsers = new Map([
 ]);
 // `onSource(id, banked)` hears of each recording the object plays
 // (bank-blocks.js source()).
+/**
+ * @param {number} type @param {Buffer} bytes @param {string} bank
+ * @param {(id: Id, banked: boolean) => void} [onSource]
+ * @returns {[Id, Built] | null}
+ */
 export function parseObject(type, bytes, bank, onSource) {
   const r = new Reader(bytes),
     id = r.id(),
+    /** @type {Built} */
     n = { type: "CAk" + names[type], bank };
   r.onSource = onSource;
   try {
@@ -245,7 +270,7 @@ export function parseObject(type, bytes, bank, onSource) {
         "/" +
         bytes.length +
         ": " +
-        e.message,
+        /** @type {Error} */ (e).message,
     );
   }
   if (n.media) n.media = [...new Set(n.media)];

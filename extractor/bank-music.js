@@ -1,12 +1,15 @@
+// @ts-check
 // Interactive-music structures: tracks, the shared music node prefix
 // (meter and stingers), segment markers, transition rules, playlists and
 // switch decision trees.
 import { append, group, singleton } from "./bank-reader.js";
 import { base, children, graph, source } from "./bank-blocks.js";
+/** @import { Built, Reader } from "./bank-reader.js" */
 
 const FADE =
   "transitionTime:s32 eFadeCurve:u32:AkCurveInterpolation iFadeOffset:s32";
 
+/** @param {Reader} r @param {Built} n */
 export function track(r, n) {
   r.list(r.u32(), () => source(r, n));
   r.skip(1);
@@ -52,6 +55,7 @@ export function track(r, n) {
   }
   Object.assign(n, r.fields("iLookAheadTime:s32"));
 }
+/** @param {Reader} r @param {Built} n */
 export function music(r, n) {
   r.skip(1);
   base(r, n);
@@ -71,6 +75,7 @@ export function music(r, n) {
   );
 }
 // What follows the music prefix in a segment: its length and markers.
+/** @param {Reader} r @param {Built} n */
 export function segment(r, n) {
   n.fDuration = r.d64();
   group(
@@ -82,12 +87,14 @@ export function segment(r, n) {
     ),
   );
 }
+/** @param {Reader} r @param {Built} n */
 export function transitions(r, n) {
   group(
     n,
     "pRules",
     "AkMusicTransitionRule",
     r.list(r.u32(), () => {
+      /** @type {Built} */
       const o = {};
       for (const [count, key] of [
         ["uNumSrc", "srcID"],
@@ -117,6 +124,7 @@ export function transitions(r, n) {
     }),
   );
 }
+/** @param {Reader} r @param {Built} n @param {number} count */
 export function playlist(r, n, count, depth = 0) {
   if (depth > 128) throw Error("Unsupported playlist depth");
   const items = r.list(count, () => {
@@ -130,9 +138,11 @@ export function playlist(r, n, count, depth = 0) {
 }
 // Appends every nested playlist level to the node's own pPlayList, after
 // the root, as the same objects the tree holds.
+/** @param {Built} n */
 export function flattenPlaylist(n) {
+  /** @param {Built} o */
   const collect = (o) => {
-    for (const child of [].concat(o.AkMusicRanSeqPlaylistItem))
+    for (const child of /** @type {Built[]} */ ([]).concat(o.AkMusicRanSeqPlaylistItem))
       if (child.pPlayList) {
         append(n, "pPlayList", child.pPlayList);
         collect(child.pPlayList);
@@ -140,6 +150,7 @@ export function flattenPlaylist(n) {
   };
   collect(n.pPlayList);
 }
+/** @param {Reader} r @param {Built} n */
 export function switchTree(r, n) {
   // "Continue to play on Switch change": off, a change of one of the
   // container's groups starts its music again, even where it picks the same.
@@ -158,6 +169,7 @@ export function switchTree(r, n) {
   const maxNodes = Math.floor(length / 12);
   let expanded = 0;
   const active = new Set();
+  /** @param {number} index @param {number} count @param {number} d @returns {{ Node: Built | Built[] }} */
   function level(index, count, d) {
     if (active.has(index) || (expanded += count) > Math.max(maxNodes * 4, 1024))
       throw Error("Invalid switch tree");

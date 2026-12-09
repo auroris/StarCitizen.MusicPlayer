@@ -103,7 +103,7 @@ export interface EventBinding {
 export interface EventAction extends Partial<ActionFields> {
   id: Id;
   /** The action object's type, or "unresolved" when no bank holds it. */
-  type: ActionType | "unresolved";
+  type: ObjectType | "unresolved";
 }
 
 /** A switch container's path that a state or switch the event sets selects. */
@@ -224,22 +224,78 @@ export type NodeType =
   | "CAkSound" | "CAkRanSeqCntr" | "CAkSwitchCntr" | "CAkActorMixer" | "CAkLayerCntr"
   | "CAkMusicSegment" | "CAkMusicTrack" | "CAkMusicSwitchCntr" | "CAkMusicRanSeqCntr";
 
-export type WwiseObject = EventObject | ActionObject | AudioNode | AttenuationObject | EffectObject;
+export type ObjectType =
+  | "CAkEvent" | ActionType | NodeType | "CAkAttenuation" | "CAkFxCustom" | "CAkFxShareSet";
 
-interface ObjectBase {
+/**
+ * Any object the catalog keeps. The player walks them generically (parents,
+ * children, property blocks), so this is one shape whose fields are each
+ * present only on the types that have them, as noted; `type` tells which.
+ * NodeBaseParams (bank-blocks.js base) gives every node of the actor-mixer
+ * and music hierarchies `parent` and may give the property, state, curve
+ * and effect blocks.
+ */
+export interface WwiseObject {
+  type: ObjectType;
   /** The soundbank's name, without folder or extension. */
   bank: string;
-}
 
-export interface EventObject extends ObjectBase {
-  type: "CAkEvent";
+  // Events
   actions?: Id[];
-}
+  // Actions
+  action?: ActionFields;
 
-export interface ActionObject extends ObjectBase {
-  type: ActionType;
-  action: ActionFields;
+  // Nodes
+  /** The one parent, as a list (wwiser's shape). */
+  parent?: [Id];
+  /** Recording ids: a sound's source, a track's sources and clips. */
+  media?: Id[];
+  eVirtualQueueBehavior?: Enum;
+  /** Nodes and actions. */
   pProps?: PropBundles;
+  /** Nodes and effects. */
+  pStateChunks?: { AkStateGroupChunk: OneOrMany<StateGroupChunk> };
+  /** Nodes, attenuations and effects. */
+  pRTPCMgr?: OneOrMany<RtpcManager>;
+  NodeInitialFxParams?: FxParams;
+
+  // Containers
+  Children?: { ulNumChilds: Decimal; ulChildID?: OneOrMany<Id> };
+  children?: Id[];
+  // Random and sequence containers (not music)
+  eMode?: Enum;
+  /** Random and sequence containers: their items; music tracks: their clip
+   * automation. */
+  pItems?: { AkPlaylistItem?: OneOrMany<{ ulPlayID: Id; weight: Decimal }> } & ClipAutomations;
+  // Music objects
+  AkMeterInfo?: MeterInfo;
+  pStingers?: { CAkStinger: OneOrMany<Stinger> };
+  /** Music segments; source plug-in effects (Sine, Silence). */
+  fDuration?: Decimal;
+  pArrayMarkers?: { AkMusicMarkerWwise: OneOrMany<Marker> };
+  // Music switch and random/sequence containers
+  pRules?: { AkMusicTransitionRule: OneOrMany<TransitionRule> };
+  // Music switch containers
+  bIsContinuePlayback?: Decimal;
+  pArguments?: { AkGameSync: OneOrMany<{ ulGroup: Id; eGroupType: Enum }> };
+  AkDecisionTree?: { pNodes: DecisionTree };
+  /** Music random/sequence containers: the root item, then every nested
+   * level after it (bank-music.js flattenPlaylist). */
+  pPlayList?: OneOrMany<{ AkMusicRanSeqPlaylistItem: OneOrMany<PlaylistItem> }>;
+  // Music tracks
+  pPlaylist?: { AkTrackSrcInfo: OneOrMany<Clip> };
+  eTrackType?: Enum<"Normal" | "Random" | "Sequence" | "Switch" | "?">;
+  iLookAheadTime?: Decimal;
+  SwitchParams?: TrackSwitchParams;
+  TransParams?: { srcFadeParams: Fade; eSyncType: Enum; uCueFilterHash: Decimal; destFadeParams: Fade };
+
+  // Effects (FxCustom, FxShareSet)
+  fxID?: Enum;
+  propertyValues?: { PluginPropertyValue: OneOrMany<{ propertyId: Decimal; rtpcAccum: Enum; fValue: Decimal }> };
+  AkParameterEQFXParams?: { Band?: { EQModuleParams: OneOrMany<EqBand> }; fOutputLevel: Decimal; bProcessLFE: Decimal };
+  AkGainFXParams?: { fFullbandGain: Decimal; fLFEGain: Decimal };
+  /** The Flanger's fields, under dotted wwiser names ("RTPC.fWetDryMix"). */
+  AkFlangerFXParams?: Record<string, Decimal | Enum>;
 }
 
 /** An action's own fields; which are present depends on its type. */
@@ -258,49 +314,6 @@ export interface ActionFields {
   max?: Decimal;
 }
 
-/** Any object of the actor-mixer or music hierarchy. Fields a type never
- * has are absent; NodeBaseParams (bank-blocks.js base) gives every one
- * `parent` and may give the property, state, curve and effect blocks. */
-export interface AudioNode extends ObjectBase {
-  type: NodeType;
-  /** The one parent, as a list (wwiser's shape). */
-  parent?: [Id];
-  /** Recording ids: a sound's source, a track's sources and clips. */
-  media?: Id[];
-  eVirtualQueueBehavior?: Enum;
-  pProps?: PropBundles;
-  pStateChunks?: { AkStateGroupChunk: OneOrMany<StateGroupChunk> };
-  pRTPCMgr?: OneOrMany<RtpcManager>;
-  NodeInitialFxParams?: FxParams;
-  // Containers
-  Children?: { ulNumChilds: Decimal; ulChildID?: OneOrMany<Id> };
-  children?: Id[];
-  // Random and sequence containers (not music)
-  eMode?: Enum;
-  pItems?: { AkPlaylistItem?: OneOrMany<{ ulPlayID: Id; weight: Decimal }> } & ClipAutomations;
-  // Music objects
-  AkMeterInfo?: MeterInfo;
-  pStingers?: { CAkStinger: OneOrMany<Stinger> };
-  // Music segments
-  fDuration?: Decimal;
-  pArrayMarkers?: { AkMusicMarkerWwise: OneOrMany<Marker> };
-  // Music switch and random/sequence containers
-  pRules?: { AkMusicTransitionRule: OneOrMany<TransitionRule> };
-  // Music switch containers
-  bIsContinuePlayback?: Decimal;
-  pArguments?: { AkGameSync: OneOrMany<{ ulGroup: Id; eGroupType: Enum }> };
-  AkDecisionTree?: { pNodes: DecisionTree };
-  // Music random/sequence containers: the root item, then every nested
-  // level after it (bank-music.js flattenPlaylist).
-  pPlayList?: OneOrMany<{ AkMusicRanSeqPlaylistItem: OneOrMany<PlaylistItem> }>;
-  // Music tracks
-  pPlaylist?: { AkTrackSrcInfo: OneOrMany<Clip> };
-  eTrackType?: Enum<"Normal" | "Random" | "Sequence" | "Switch" | "?">;
-  iLookAheadTime?: Decimal;
-  SwitchParams?: TrackSwitchParams;
-  TransParams?: { srcFadeParams: Fade; eSyncType: Enum; uCueFilterHash: Decimal; destFadeParams: Fade };
-}
-
 export interface ClipAutomations {
   AkClipAutomation?: OneOrMany<ClipAutomation>;
 }
@@ -310,26 +323,6 @@ export interface ClipAutomation {
   eAutoType: Enum<"Volume" | "LPF" | "HPF" | "FadeIn" | "FadeOut" | "?">;
   uNumPoints: Decimal;
   pArrayGraphPoints?: { AkRTPCGraphPoint: OneOrMany<GraphPoint> };
-}
-
-export interface AttenuationObject extends ObjectBase {
-  type: "CAkAttenuation";
-  pRTPCMgr?: OneOrMany<RtpcManager>;
-}
-
-/** An effect plug-in (FxCustom) or share set. */
-export interface EffectObject extends ObjectBase {
-  type: "CAkFxCustom" | "CAkFxShareSet";
-  fxID: Enum;
-  /** Source plug-ins (Sine, Silence) only. */
-  fDuration?: Decimal;
-  pRTPCMgr?: OneOrMany<RtpcManager>;
-  pStateChunks?: { AkStateGroupChunk: OneOrMany<StateGroupChunk> };
-  propertyValues?: { PluginPropertyValue: OneOrMany<{ propertyId: Decimal; rtpcAccum: Enum; fValue: Decimal }> };
-  AkParameterEQFXParams?: { Band?: { EQModuleParams: OneOrMany<EqBand> }; fOutputLevel: Decimal; bProcessLFE: Decimal };
-  AkGainFXParams?: { fFullbandGain: Decimal; fLFEGain: Decimal };
-  /** The Flanger's fields, under dotted wwiser names ("RTPC.fWetDryMix"). */
-  AkFlangerFXParams?: Record<string, Decimal | Enum>;
 }
 
 export interface EqBand {
