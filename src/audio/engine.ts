@@ -23,8 +23,8 @@ import type { Catalog, SegmentTrack, GameSyncSettings } from "../../types/catalo
 // functions (engine-policy.ts) and who claims audio at what rank
 // (engine-ranks.ts).
 import { Fader, amplitude, ancestors, effectSlots, envelope, filterUse, groupDb, hasGameSync, mixedSync, offsetSum, parameterDb, randomOffsets, syncAt, syncDb, writePoints } from "./wwise.ts";
-import { cues, switchTracks, takeOf } from "../../public/music-logic.ts";
-import { RATE } from "../../public/music-engine-catalog.ts";
+import { cues, switchTracks, takeOf } from "../music-logic/model.ts";
+import { RATE } from "../music-logic/engine/catalog.ts";
 import { PIECE, Recordings } from "./recordings.ts";
 import { authoredDb, clipNeed, clipRun, clipWindow, glidePoints, layerGain, stretchWindow, syncMoves } from "./engine-policy.ts";
 import { FILTERS, automate, cutoffSweep, effectSweep, moveFaders, refreshFaders } from "./engine-automation.ts";

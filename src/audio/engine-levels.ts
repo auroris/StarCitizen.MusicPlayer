@@ -7,7 +7,7 @@ import type { GameSync } from "./wwise.ts";
 // strips, read from a sounding voice or, with none, worked out from the same
 // clips at the transport cursor. Also the output meters.
 import { ancestors, envelope, syncAt, syncDb } from "./wwise.ts";
-import { takeClips, takeOf } from "../../public/music-logic.ts";
+import { takeClips, takeOf } from "../music-logic/model.ts";
 import { authoredDb, layerGain } from "./engine-policy.ts";
 import { FILTERS, clipAutomation, filterAutomation } from "./engine-automation.ts";
 

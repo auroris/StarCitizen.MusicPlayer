@@ -7,7 +7,7 @@ import type { Voice, EffectParameter, Filter, MixContext } from "../../types/pla
 // filters and its effects' parameters. Works on Faders and AudioParams;
 // makes no audio nodes.
 import { amplitude, cutoffHz, evaluate, filterValue, groupDb, list, parameterDb, syncAt, syncDb, writePoints } from "./wwise.ts";
-import { valueAt } from "../../public/music-engine-envelope.ts";
+import { valueAt } from "../music-logic/engine/envelope.ts";
 import { syncMoves } from "./engine-policy.ts";
 
 // The filters a clip may play through: [Wwise automation name, BiquadFilter type].

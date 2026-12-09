@@ -17,7 +17,7 @@ import type { Voice, Feed, Stretch, PreparedClip, ClipWindow } from "../../types
 // from" → { track, take, from, until, gain, feeds }) and `takeGains`
 // ("track|take" → { node, stamp }).
 import { takeStretches } from "./engine-policy.ts";
-import { takeOf } from "../../public/music-logic.ts";
+import { takeOf } from "../music-logic/model.ts";
 
 export const takeKey = (track: number, take: number) => track + "|" + take;
 

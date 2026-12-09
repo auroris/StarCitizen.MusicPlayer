@@ -1,9 +1,9 @@
-import type { MusicEngine, LoggedCommand } from "../public/music-engine.ts";
-import type { Catalog } from "../public/music-engine-catalog.ts";
-import type { choices } from "../public/music-advisor.ts";
+import type { MusicEngine, LoggedCommand } from "../src/music-logic/engine/engine.ts";
+import type { Catalog } from "../src/music-logic/engine/catalog.ts";
+import type { choices } from "../src/music-logic/advisor.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
-import type { SyncState } from "../public/music-session-sync.ts";
-import type { leaveBy } from "../public/music-session-points.ts";
+import type { SyncState } from "../src/music-logic/session/sync.ts";
+import type { leaveBy } from "../src/music-logic/session/points.ts";
 
 export type { LoggedCommand };
 export type RecordedVoice = ReturnType<MusicEngine["voices"]>[number];

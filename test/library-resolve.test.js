@@ -6,7 +6,7 @@ import {
   resolveChoice,
   takesFor,
 } from "../public/library-resolve.ts";
-import { resolve as resolveMusic } from "../public/music-logic.ts";
+import { resolve as resolveMusic } from "../src/music-logic/model.ts";
 
 test("directPart is a one-track, one-clip segment over a recording", () => {
   assert.deepEqual(directPart(7, "a/7.ogg", 2.5), {

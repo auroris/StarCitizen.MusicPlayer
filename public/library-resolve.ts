@@ -7,8 +7,8 @@ import type { Draft, PlayableSegment } from "../types/player.d.ts";
 // { cues, media, nodes, segments, settings } (settings: the game sync settings).
 import { selectedTakes } from "./mix-state.ts";
 import { followSwitches } from "../src/audio/wwise.ts";
-import { resolve as resolveMusic } from "./music-logic.ts";
-import { impliedSync, switchPath } from "./music-advisor.ts";
+import { resolve as resolveMusic } from "../src/music-logic/model.ts";
+import { impliedSync, switchPath } from "../src/music-logic/advisor.ts";
 
 // A one-track segment over a single recording.
 export function directPart(id: number | string, path: string, duration: number): PlayableSegment {

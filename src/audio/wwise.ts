@@ -17,7 +17,7 @@ import type {
   StateEntry,
   WwiseObject,
 } from "../../types/catalog.d.ts";
-import defaults from "../../public/music-engine-defaults.json" with { type: "json" };
+import defaults from "../music-logic/engine/defaults.json" with { type: "json" };
 
 /** The catalog's objects by id. */
 export type Nodes = Record<Id, WwiseObject>;

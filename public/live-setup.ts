@@ -10,8 +10,8 @@ import type { GameSync } from "../src/audio/wwise.ts";
 // stops the one left. Built on first use (setup mounts it at once), with the
 // view's actions going to the session through the controller's act().
 import { Player } from "../src/audio/engine.ts";
-import { MusicHost } from "./music-host.ts";
-import { MusicSession } from "./music-session.ts";
+import { MusicHost } from "../src/music-logic/host/host.ts";
+import { MusicSession } from "../src/music-logic/session/session.ts";
 import { createLiveView, removalStatus } from "./live-view.ts";
 import { createCueLookup, createLiveController } from "./live-controller.ts";
 import { switchPathNames } from "./library.ts";

@@ -5,7 +5,7 @@ import type { Nodes } from "../src/audio/wwise.ts";
 import { parameterSlider } from "./ui/parameter-slider.ts";
 import { el, button, clean } from "./ui.ts";
 import { syncControls } from "../src/audio/wwise.ts";
-import { silenceAt, silenceNote } from "./music-advisor.ts";
+import { silenceAt, silenceNote } from "../src/music-logic/advisor.ts";
 
 const trim = (value: number) => String(Number(value.toPrecision(4)));
 

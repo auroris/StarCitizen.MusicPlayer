@@ -20,7 +20,7 @@ import {
   meterUnit,
   syncTime,
 } from "../../../src/audio/wwise.ts";
-import { Catalog, RATE } from "../../../public/music-engine-catalog.ts";
+import { Catalog, RATE } from "../../../src/music-logic/engine/catalog.ts";
 
 test("distance from center uses the player default until explicitly set", () => {
   const settings = {

@@ -3,8 +3,8 @@
 // the property (wwise.js randomOffsets, Player.schedule, MusicHost.random).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MusicHost } from "../../../public/music-host.ts";
-import { fromSeconds as S } from "../../../public/music-engine.ts";
+import { MusicHost } from "../../../src/music-logic/host/host.ts";
+import { fromSeconds as S } from "../../../src/music-logic/engine/engine.ts";
 import { Player } from "../../../src/audio/engine.ts";
 import { amplitude, cutoffHz } from "../../../src/audio/wwise.ts";
 import { world } from "../../helpers/music-fixtures.js";

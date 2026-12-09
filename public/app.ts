@@ -26,7 +26,7 @@ import { buildLibrary } from "./library.ts";
 import { Player } from "../src/audio/engine.ts";
 import { fetchPiece, setPieceReader } from "../src/audio/recording-source.ts";
 import { syncAt } from "../src/audio/wwise.ts";
-import { initialSync, startEvents } from "./music-advisor.ts";
+import { initialSync, startEvents } from "../src/music-logic/advisor.ts";
 import { createLibraryDetail } from "./library-detail.ts";
 import { versionsPaneState } from "./versions-pane-state.ts";
 import { setupMusicLogic } from "./live-setup.ts";

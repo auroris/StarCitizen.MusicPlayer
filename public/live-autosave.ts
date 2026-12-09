@@ -1,12 +1,12 @@
-import type { MusicSession } from "./music-session.ts";
+import type { MusicSession } from "../src/music-logic/session/session.ts";
 import type { LoggedCommand } from "../types/music-session.d.ts";
 
 // Keeps the Music Logic session across reloads: its log, where the playhead
 // was and the changes held back (music-session-schedule.ts), per catalog, in
 // the browser's local storage. Storage that is full or unavailable only means
 // the session is not kept.
-import { logData, refused } from "./music-session-log.ts";
-import { Schedule } from "./music-session-schedule.ts";
+import { logData, refused } from "../src/music-logic/session/log.ts";
+import { Schedule } from "../src/music-logic/session/schedule.ts";
 
 const KEY = "sc-music.session:";
 
