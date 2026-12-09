@@ -5,10 +5,11 @@
 //   { type: "history", step: -1 | 1 }        Alt+Left / Alt+Right
 //   { type: "closePane" }                    Escape with the versions pane open
 //   { type: "stop" | "pause" | "play" }      Space
+//   { type: "begin" }                        Space or Enter in the track list
 //   { type: "variation", step: -1 | 1 }      [ and ], however the layout types them
 // state: { liveMode, dialogOpen, typing, activeTag, paneOpen, canBack,
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
-// playing }.
+// playing, inTrackList }.
 export function libraryKeyAction(e, state) {
   // The Library's keys belong to the Library; Music Logic has its own.
   if (state.liveMode) return null;
@@ -31,6 +32,12 @@ export function libraryKeyAction(e, state) {
     return { type: "variation", step: e.key === "[" ? -1 : 1 };
   }
   if (e.ctrlKey || e.altKey) return null;
+  // A track list row is a radio button, whose own Space only clicks it:
+  // that picks the track again, which restarts it when something plays and
+  // does nothing when nothing does. In the list, Space and Enter play the
+  // picked track from its start.
+  if ((e.code === "Space" || e.key === "Enter") && state.inTrackList && state.selected && state.audioAvailable)
+    return { type: "begin" };
   if (e.code === "Space" && state.selected && state.audioAvailable) {
     // Space belongs to a focused button, summary, track or version row, or slider.
     if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag)) return null;
@@ -78,6 +85,7 @@ export function libraryKeyHandler({
       looping: playback.looping(),
       auditioning: playback.auditioning(),
       playing: playback.playing(),
+      inTrackList: active?.tagName === "INPUT" && active.type === "radio" && Boolean(active.closest?.("#results")),
     });
     if (!action) return;
     e.preventDefault();
@@ -87,6 +95,7 @@ export function libraryKeyHandler({
     else if (action.type === "stop") playback.stop();
     else if (action.type === "pause") playback.pause();
     else if (action.type === "play") playback.play().catch((err) => onStatus(err.message));
+    else if (action.type === "begin") playback.play(0).catch((err) => onStatus(err.message));
     else if (action.type === "variation")
       selectVariation(adjacentVariation(selection.choices, selection.segment.id, action.step));
   };

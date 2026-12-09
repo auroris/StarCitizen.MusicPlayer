@@ -55,6 +55,13 @@ test("library keys: table of keys and guards", () => {
     ["Space needs audio", space(), { audioAvailable: false }, null],
     ["Space belongs to a focused button", space(), { activeTag: "BUTTON" }, null],
     ["Space belongs to a focused input", space(), { activeTag: "INPUT" }, null],
+    ["Space in the track list begins the track", space(), { activeTag: "INPUT", inTrackList: true }, { type: "begin" }],
+    ["Enter in the track list begins the track", key("Enter"), { activeTag: "INPUT", inTrackList: true }, { type: "begin" }],
+    ["Space in the track list begins it again while it plays", space(), { activeTag: "INPUT", inTrackList: true, playing: true }, { type: "begin" }],
+    ["Enter elsewhere does nothing", key("Enter"), {}, null],
+    ["the track list needs a selection", space(), { activeTag: "INPUT", inTrackList: true, selected: false }, null],
+    ["the track list needs audio", key("Enter"), { activeTag: "INPUT", inTrackList: true, audioAvailable: false }, null],
+    ["Ctrl+Enter in the track list does nothing", key("Enter", { ctrlKey: true }), { activeTag: "INPUT", inTrackList: true }, null],
     ["Space belongs to a focused summary", space(), { activeTag: "SUMMARY" }, null],
     ["Space ignores repeats", space({ repeat: true }), {}, null],
     ["Space is left to typing", space(), { typing: true }, null],
@@ -192,7 +199,7 @@ test("the Library's window listener hears keys bubbling from the focused control
         choices: ["a", "b", "c"],
         history: { canBack: () => false, canForward: () => false },
       },
-      playback: { looping: () => false, auditioning: () => false, playing: () => false, play: () => (done.push(["play"]), Promise.resolve()) },
+      playback: { looping: () => false, auditioning: () => false, playing: () => false, play: (at) => (done.push(at === 0 ? ["begin"] : ["play"]), Promise.resolve()) },
       panes: { open: true },
       audioAvailable: () => true,
       toggleSidebar: () => done.push(["sidebar"]),
@@ -211,7 +218,12 @@ test("the Library's window listener hears keys bubbling from the focused control
     search.type = "search";
     const fader = document.createElement("input");
     fader.type = "range";
-    panel.append(play, search, fader);
+    const results = document.createElement("div");
+    results.id = "results";
+    const row = document.createElement("input");
+    row.type = "radio";
+    results.append(row);
+    panel.append(play, search, fader, results);
     document.body.append(panel);
     const press = (node, key, extra = {}) =>
       node.dispatch("keydown", { key, code: key === " " ? "Space" : "", ...extra });
@@ -227,10 +239,13 @@ test("the Library's window listener hears keys bubbling from the focused control
     press(fader, "]");
     document.body.focus();
     press(document.body, " ");
+    row.focus();
+    assert.equal(press(row, " ").defaultPrevented, true, "Space on a track row is the list's");
+    press(row, "Enter");
     // A control that stops the key keeps it from the window.
     play.addEventListener("keydown", (e) => e.stopPropagation());
     play.focus();
     press(play, "Escape");
     press(document.body, "Escape");
-    assert.deepEqual(done, [["variation", "c"], ["sidebar"], ["variation", "c"], ["play"], ["closePane"]]);
+    assert.deepEqual(done, [["variation", "c"], ["sidebar"], ["variation", "c"], ["play"], ["begin"], ["begin"], ["closePane"]]);
   }));
