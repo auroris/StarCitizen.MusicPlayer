@@ -22,7 +22,7 @@ Two facts shape everything below:
 
 ## 2. Goals and limits
 
-- Same application, same behaviour, same look. This is a restructuring. No redesign rides along, and the existing element ids and class names are kept so the stylesheet, the smoke test and the documentation screenshots stay valid.
+- Same application and the same behaviour, with a GUI that is close to today's, not identical to it (Aleena, 2026-12-09: replacing the tangle needs some re-architecting, and close enough is preferred wherever architectural correctness requires it). Markup, ids, class names and small details of layout may change where a clean component or state boundary needs them to. What does not ride along is redesign for its own sake: a visible difference needs an architectural reason, and each phase lists the ones it made.
 - The UI conventions already decided stay as they are and become browser tests (section 8): selecting a track does not play it; Enter or a double-click plays from the start; Space is play/pause anywhere on the page; Up/Down step tracks and Left/Right step versions globally; a focused control keeps the keys it uses itself; switching tracks while playing starts the new one from 0:00.
 - Every step leaves all three hosts working and is small enough to merge on its own.
 - The engine, the Music Logic runtime and the extractor are out of scope except for being moved and, in two named places, given events instead of being polled.
@@ -84,7 +84,7 @@ Aleena's principle (2026-12-09): the point of Preact is to identify components, 
 ### 5.1 Rules
 
 - **Anything with a name is a component.** If a piece of the page has a class name that means something (`badge`, `kicker`, `clip-light`, `live-tick`, `var-row`), it is a component, even when it is one element. A component file that is five lines long is correct.
-- **Composition reproduces today's DOM.** A component renders the same tags, ids, classes, attributes and child order the imperative code builds now. Phase 0 records the settled DOM of each screen (normalized `outerHTML`) beside the screenshots, and every later phase compares against it. A deliberate difference is listed in the phase's description.
+- **Composition gives the GUI we have, closely.** Start from the tags and classes the imperative code builds now, since the stylesheet is written for them, and depart from them wherever the component boundary, the state model or correct semantics call for it: a wrapper dropped or added, an id replaced by a prop, state that lived in a checked radio moved into a store. Do not bend a component to preserve an accident of the old markup. Each phase lists its visible and structural departures so Aleena can look at them.
 - **One folder per component, holding all of its concerns:**
 
   ```
@@ -159,7 +159,7 @@ ui/
 
 ### 5.3 Converting a view
 
-Each conversion in phases 4 to 6 works from the leaves inward: list the named pieces the old view builds, make each a presentational component with its CSS moved beside it, compose them into the region's connected component, compare DOM and screenshots with the recorded ones, then delete the old module and its fake-DOM test in the same commit. A region is not converted in part.
+Each conversion in phases 4 to 6 works from the leaves inward: list the named pieces the old view builds, make each a presentational component with its CSS moved beside it, compose them into the region's connected component, run the behaviour flows, put before and after screenshots side by side for review, then delete the old module and its fake-DOM test in the same commit. A region is not converted in part.
 
 ## 6. State model
 
@@ -214,8 +214,8 @@ One `keydown` listener on `window` (`ui/shortcuts.ts`) replaces the two installe
 
 - In phase 2 `style.css` is cut at its existing section boundaries into files per region, plus `tokens.css` (the custom properties) and `base.css` (reset, typography, generic buttons and inputs). `ui/styles/index.css` imports them in today's source order and esbuild bundles them back into the one `style.css` the page links.
 - **The cut is a pure move.** A check concatenates the parts in import order and compares the result with the old file byte for byte, and the screenshot tests of section 8 confirm it in a browser. Because order is preserved, the cascade cannot change.
-- In phases 4 to 6, as each component is made, its rules move from the region file into the stylesheet in its own folder (section 5). That move can reorder rules, so it is checked by the DOM and screenshot comparison, not by bytes. When the last component of a region is made, the region file is empty and is deleted.
-- Class names stay global and keep their existing feature prefixes (`vm-`, `live-`, `var-`, `mix-`). No CSS modules and no CSS-in-JS: both would rename every class the smoke test and the screenshots depend on, and CSS-in-JS would need `style-src 'unsafe-inline'`.
+- In phases 4 to 6, as each component is made, its rules move from the region file into the stylesheet in its own folder (section 5), and may be rewritten where the component's markup changed. This is checked by the behaviour flows and by reviewing before and after screenshots, not by bytes. When the last component of a region is made, the region file is empty and is deleted.
+- Class names stay global, plain and prefixed by feature (`vm-`, `live-`, `var-`, `mix-`); a component may rename its own. No CSS modules and no CSS-in-JS: readable class names are worth keeping in the inspector and the smoke test, and CSS-in-JS would need `style-src 'unsafe-inline'`.
 - Cascade layers (`@layer base, controls, features`) and a tidy of the tokens are worth doing, but they change how rules win, so they come after the migration as their own reviewed step.
 - Preact applies `style` props through the CSSOM, which `style-src 'self'` permits. The first island that sets a style confirms this in Electron.
 
@@ -246,9 +246,9 @@ Before any view is touched, the flows are written against the current UI:
 - Music Logic: begin, pause, seek, choose, undo and redo, remove a line, save and load a log;
 - Manage versions and the export dialog;
 - focus and scroll survive every one of the above;
-- screenshots of about a dozen settled states, and the normalized DOM of each beside them (section 5.1).
+- screenshots of about a dozen settled states, kept as the "before" pictures.
 
-These tests are the definition of "no behaviour change". Each later phase must pass them unmodified, apart from selectors a phase is documented to change.
+These flows are the definition of "same behaviour", so they find elements the way a person does, by role, label and text, and never by id or class. Written that way they survive a change of markup, and each later phase must pass them unmodified. The screenshots are exact gates only for phases 1 and 2, where nothing should change at all. From phase 4 on they are a review aid: each phase shows before and after side by side, and the new pictures become the baseline once Aleena has accepted the differences.
 
 ### 8.4 Retiring the fake DOM
 
@@ -258,7 +258,7 @@ A `fake-dom` test file is deleted in the same commit that converts its view, and
 
 **Decision 3 (recommended):** a GitHub Actions workflow on push and pull request that runs `typecheck`, `npm test`, the build and the Playwright suite. It deploys nothing. Screenshot baselines are made and compared on the CI image only, since rendering differs between Windows and Linux; locally the screenshot assertions are skipped unless asked for.
 
-The manual smoke test against a real install stays as the pre-release check. Keeping ids and class names keeps it working.
+The manual smoke test against a real install stays as the pre-release check. Where a conversion changes markup it selects on, its selectors are updated in the same commit.
 
 ## 9. Migration order
 
@@ -270,7 +270,7 @@ Each phase is one branch, merged only with Aleena's OK, and leaves the three hos
 | 1. One renderer build | `build-renderer.ts`; the server and Electron load the bundle; the packaged app ships `dist/renderer`; closed `APP_FILE` list; worker CSP by emitted name. No source file moves, no UI change. | All suites; a packaged build launches; bundles for the web are unchanged apart from paths. |
 | 2. Moves | `public/` to `src/` by area; tests to `test/unit/`; the CSS cut. Pure moves only. | Byte check on the CSS; all suites; screenshots identical. |
 | 3. Stores under the old views | Add signals and the stores. The closure web in `app.ts` goes; the old imperative views are driven by `effect()`s instead of `onChange` callbacks. Split the loop into the pump and the frame clock; add `onEnded` and the session revision. No Preact components yet. | Store tests in Node; the characterization suite; a hidden-tab test that music keeps playing. |
-| 4. First islands | Preact enters: header, view switch, status line, track list, Manage versions, export dialog, the five controls. | Their `fake-dom` tests replaced; suite and screenshots. |
+| 4. First islands | Preact enters: header, view switch, status line, track list, Manage versions, export dialog, the five controls. | Their `fake-dom` tests replaced; flows pass; before and after screenshots reviewed. |
 | 5. Library detail | Transport, version bar, versions pane, game state, mixer, timeline. `view-state.ts` and the `render()` rebuild are deleted. | As above; focus and scroll tests pass with no restore code. |
 | 6. Music Logic | `useHeldList` first, with its tests; then top bar, log, options, history, "Where next", setup options. | As above, plus the manual smoke test on a real install. |
 | 7. Hosts and cleanup | The `Host` object; the web picker and desktop empty state as components; `index.html` reduced to the head and a root; delete `fake-dom`, `ui.ts`'s `$` and `el`, `live-dom.ts`. Update `docs/developing.md`. | All suites; a release build on both platforms. |
@@ -292,7 +292,7 @@ During phases 4 to 6 an island and an old view never share a container. An islan
 | Deploy staleness. A push to `main` rebuilds scmusic.auroris.net and breaks open sessions. | Unchanged rule: nothing reaches `main` without Aleena's OK. Phases are merged whole, never piecemeal. |
 | Preact 11 is current (11.3.0 on npm, with `@preact/signals` 2.11.4) and newer than most written guidance. | Implementers read the current Preact and signals documentation before phase 4 and pin exact versions. |
 | Screenshot tests flake across machines. | Baselines only from CI; animations disabled; only settled states are captured. |
-| Scope creep: fixing behaviour or restyling while converting. | The characterization suite must pass unmodified; anything else is a separate change, raised with Aleena. |
+| "Close enough" drifts into redesign, or a behaviour changes unnoticed. | Behaviour flows must pass unmodified; every visible or structural departure is listed with its architectural reason in the phase's description; anything without one is a separate change, raised with Aleena. |
 | Other branches conflict with the moves. | Phase 2 is done in one sitting with nothing else in flight, right after a merge to `main`. |
 
 ## 11. Open items for the implementing threads to verify
