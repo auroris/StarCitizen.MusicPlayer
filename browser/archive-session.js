@@ -2,8 +2,7 @@ import { readTail } from "../extractor/zip64-directory.cjs";
 import { INDEX_LAYOUT } from "../extractor/index-layout.cjs";
 import { parseCentralDirectory } from "../extractor/central-directory.js";
 import {
-  MAX_BYTES, RECORDINGS, gatherEntries, musicPath, peekEntry, prefetchEntries, readEntry, recordingDescriptor, recordingReader,
-  unpackEntry,
+  MAX_BYTES, RECORDINGS, indexableArchive, musicPath, recordingReader, unpackEntry,
 } from "../extractor/archive-entry.js";
 import { buildCatalogAsync } from "../extractor/catalog.js";
 import { profiler, staged } from "../extractor/profile.js";
@@ -96,34 +95,12 @@ export function archiveSession({ read, readAsync, digest, decrypt, inflater, dec
     // are made from them as they are asked for.
     const files = parseCentralDirectory(readAt(bounds.start, bounds.length), musicPath, RECORDINGS);
     profile.stage();
-    let gathered;
-    const entriesOf = (names) => names.map((name) => files.get(name)).filter(Boolean);
-    return (archive = {
-      build: null,
-      files,
-      descriptor: (name) => recordingDescriptor(files.get(name), file.size, gathered ?? readAt),
-      read: (name) => readEntry(files.get(name), file.size, gathered ?? readAt, unpack),
-      peek: (name) => peekEntry(files.get(name), file.size, gathered ?? readAt, unpack),
-      // A round of reads (rounds.js): entries that lie together are read
-      // together (gatherEntries), now with `readAsync`, until the function
-      // this answers with is called.
-      gather({ whole = [], heads = [] }) {
-        const mine = (gathered = gatherEntries(entriesOf(whole), file.size, readAt, entriesOf(heads)));
-        return () => {
-          if (gathered === mine) gathered = undefined;
-        };
-      },
-      ...(readingAsync && {
-        // Counted as a whole, so a stage says how long its reads made ahead
-        // kept it waiting, apart from what it did with the bytes.
-        prefetch: profile.count("prefetch", async ({ whole = [], heads = [] }) => {
-          const mine = (gathered = await prefetchEntries(entriesOf(whole), file.size, readAt, readingAsync, entriesOf(heads)));
-          return () => {
-            if (gathered === mine) gathered = undefined;
-          };
-        }),
-      }),
-    });
+    return (archive = indexableArchive({
+      files, size: file.size, readAt, readAsync: readingAsync, unpack,
+      // Counted as a whole, so a stage says how long its reads made ahead
+      // kept it waiting, apart from what it did with the bytes.
+      counted: (prefetch) => profile.count("prefetch", prefetch),
+    }));
   }
 
   // Whether recordings are where `map` says. It was made from another copy of

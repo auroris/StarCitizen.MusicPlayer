@@ -5,7 +5,6 @@ import { xml, serialize } from "./xml.js";
 import { musicPath } from "./archive-entry.js";
 import { wwiseId as hash } from "./fnv.js";
 import { skipLog } from "./skipped.js";
-import { runRounds } from "./rounds.js";
 const stem = (p) => path.posix.parse(p).name;
 // Banks, XML and OGG files with a music path, or named "init", are export sources.
 export const isSelectedSource = (file) =>
@@ -82,7 +81,6 @@ export function* discoverSteps(archive, artifacts, { verifyXml = null } = {}) {
   return find(archive, artifacts, paths, numbered, verifyXml);
 }
 
-export const discover = (archive, artifacts) => runRounds(discoverSteps(archive, artifacts), archive);
 
 function find(archive, artifacts, paths, numbered, verifyXml) {
   const sourcePaths = new Set(),

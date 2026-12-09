@@ -6,7 +6,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import { identify } from "../desktop/install.cjs";
 import { Archive, musicPath } from "../extractor/archive.js";
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalog } from "./helpers/steps.js";
 import { archiveSnapshot } from "../extractor/snapshot.js";
 import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "../public/index-snapshot.js";
 import { bank } from "./helpers/bank-builder.js";
@@ -43,7 +43,7 @@ test("the desktop app's index of an install is the snapshot the CLI writes of it
   const archive = new Archive(folder, musicPath);
   let cli;
   try {
-    cli = archiveSnapshot(archive, buildCatalog(archive).catalog);
+    cli = archiveSnapshot(archive, (await buildCatalog(archive)).catalog);
   } finally {
     archive.close();
   }

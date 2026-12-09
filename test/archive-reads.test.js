@@ -6,8 +6,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { Archive, musicPath } from "../extractor/archive.js";
 import { HEADER_ROOM, RECORDING_HEAD, locateEntry } from "../extractor/archive-entry.js";
-import { buildCatalog } from "../extractor/catalog.js";
-import { indexRecordings, inspectWem } from "../extractor/recordings.js";
+import { buildCatalog } from "./helpers/steps.js";
+import { inspectWem } from "../extractor/recordings.js";
+import { indexRecordings } from "./helpers/steps.js";
 import { archiveSnapshot } from "../extractor/snapshot.js";
 import { profiler, profileRows, staged } from "../extractor/profile.js";
 import { parseSnapshot } from "../public/index-snapshot.js";
@@ -36,7 +37,7 @@ function install(t, files, { filter = musicPath, profile, folder = "LIVE" } = {}
 const xml = Buffer.from("<a>" + "music ".repeat(400) + "</a>");
 const stored = Buffer.from("soundbank bytes ".repeat(50));
 
-test("an entry is read along with its local header, however it is packed", (t) => {
+test("an entry is read along with its local header, however it is packed", async (t) => {
   const files = [
     { name: "Data/Libs/GameAudio/a.xml", data: xml, zstd: true, encrypted: true },
     { name: "Data/Sounds/wwise/packed.bnk", data: stored, zstd: true },
@@ -59,7 +60,7 @@ test("an entry is read along with its local header, however it is packed", (t) =
   });
 });
 
-test("an entry whose data starts beyond the room allowed for its header takes a second read", (t) => {
+test("an entry whose data starts beyond the room allowed for its header takes a second read", async (t) => {
   const { archive, reads } = install(t, [
     { name: "Data/Sounds/wwise/far.bnk", data: stored, room: HEADER_ROOM + 100 },
     { name: "Data/Sounds/wwise/last.bnk", data: stored },
@@ -76,7 +77,7 @@ test("an entry whose data starts beyond the room allowed for its header takes a 
   assert.equal(reads.length, 1);
 });
 
-test("bytes read along with a local header are handed out only for whole ranges inside them", (t) => {
+test("bytes read along with a local header are handed out only for whole ranges inside them", async (t) => {
   const { archive, reads } = install(t, [{ name: "Data/Sounds/wwise/a.bnk", data: stored, room: 40 }]);
   const entry = archive.files.get("Data/Sounds/wwise/a.bnk");
   const { descriptor, readAt } = locateEntry(entry, archive.size, archive.readAt, 200);
@@ -97,7 +98,7 @@ test("bytes read along with a local header are handed out only for whole ranges 
   assert.equal(reads.length, 5, "both were put to the archive");
 });
 
-test("a recording is indexed from one read of its head, or two when its audio starts far in", (t) => {
+test("a recording is indexed from one read of its head, or two when its audio starts far in", async (t) => {
   // 100,000 packets: a megabyte of audio behind a 200 KB seek table.
   const long = recording({ packets: 100000 }),
     short = recording();
@@ -112,7 +113,7 @@ test("a recording is indexed from one read of its head, or two when its audio st
   }));
   const descriptors = { 1: archive.descriptor(PATHS.wem(1)), 2: archive.descriptor(PATHS.wem(2)) };
   reads.length = 0;
-  const { media, entries } = indexRecordings(
+  const { media, entries } = await indexRecordings(
     archive,
     new Set(["1", "2"]),
     { wem: new Map([["1", PATHS.wem(1)], ["2", PATHS.wem(2)]]), embedded: new Map(), standalone: [] },
@@ -120,13 +121,14 @@ test("a recording is indexed from one read of its head, or two when its audio st
   );
   assert.deepEqual(media, expected);
   assert.deepEqual(entries, { "audio/1.wav": descriptors[1], "audio/2.wav": descriptors[2] });
-  // The long one: its head, then the first packet's length. The short one: its head.
-  assert.equal(reads.length, 3);
+  // The heads are read ahead, both at once; as it goes, only the long one's
+  // first packet's length is read.
+  assert.equal(reads.length, 1);
   const read = reads.reduce((sum, [, length]) => sum + length, 0);
   assert.ok(read <= 2 * (30 + HEADER_ROOM + RECORDING_HEAD) + 4096, read + " bytes read of " + (long.length + short.length));
 });
 
-test("an archive that stops answering fails the index; a recording that is not one is only skipped", (t) => {
+test("an archive that stops answering fails the index; a recording that is not one is only skipped", async (t) => {
   const long = recording({ packets: 100000 });
   const { archive } = install(t, [
     { name: PATHS.wem(1), data: long },
@@ -136,25 +138,26 @@ test("an archive that stops answering fails the index; a recording that is not o
   ]);
   const ids = ["1", "2", "3", "4"];
   const sources = { wem: new Map(ids.map((id) => [id, PATHS.wem(id)])), embedded: new Map(), standalone: [] };
-  const { media, skipped } = indexRecordings(archive, new Set(ids), sources, () => {});
+  const { media, skipped } = await indexRecordings(archive, new Set(ids), sources, () => {});
   assert.deepEqual(Object.keys(media), ["1", "4"]);
   assert.deepEqual(skipped.map(({ reason, count, first }) => [reason, count, first]),
     [["Unsupported recording header", 2, "2"]]);
 
-  // The long recording's first packet lies beyond its head: a second read,
-  // which the archive (changed under the index, say) no longer answers.
+  // The long recording's first packet lies beyond its head, read ahead: a
+  // read as it goes, which the archive (changed under the index, say) no
+  // longer answers.
   const readAt = archive.readAt;
   let reads = 0;
   archive.readAt = (offset, length) => {
-    if (++reads === 2) throw Error("The archive changed while it was read");
+    if (++reads === 1) throw Error("The archive changed while it was read");
     return readAt(offset, length);
   };
-  assert.throws(() => indexRecordings(archive, new Set(ids), sources, () => {}), /The archive changed while it was read/);
+  await assert.rejects(async () => indexRecordings(archive, new Set(ids), sources, () => {}), /The archive changed while it was read/);
 });
 
 const DIALOGUE = "Data/Sounds/wwise/Dialogue.bnk";
 
-test("an index through the archive is the index of the same files read whole", (t) => {
+test("an index through the archive is the index of the same files read whole", async (t) => {
   const wem = recording({ packets: 3000 });
   const music = themeBank([{ media: 123, stream: 2 }]);
   const files = {
@@ -171,10 +174,10 @@ test("an index through the archive is the index of the same files read whole", (
     { name: DIALOGUE, data: files[DIALOGUE], room: 500 },
     { name: "Data/Objects/ship.xml", data: Buffer.from("<ship/>"), zstd: true },
   ], { profile });
-  const { catalog } = buildCatalog(archive, { report: staged(profile), note: profile.note });
+  const { catalog } = await buildCatalog(archive, { report: staged(profile), note: profile.note });
   profile.stage();
   const { entries, ...rest } = catalog,
-    { entries: wholeEntries, ...wholeRest } = buildCatalog(memoryArchive(files)).catalog;
+    { entries: wholeEntries, ...wholeRest } = (await buildCatalog(memoryArchive(files))).catalog;
   assert.deepEqual(rest, wholeRest);
   assert.deepEqual(Object.keys(entries), Object.keys(wholeEntries));
   assert.deepEqual(entries["audio/123.wav"], archive.descriptor(PATHS.wem(123)));
@@ -198,7 +201,7 @@ test("an index through the archive is the index of the same files read whole", (
   assert.ok(rows.desktop_media["read MB"] < 0.1);
 });
 
-test("game audio files that lie together in the archive are read in one read, apart in one each", (t) => {
+test("game audio files that lie together in the archive are read in one read, apart in one each", async (t) => {
   const audio = Array.from({ length: 40 }, (_, i) => ({
     name: `Data/Libs/GameAudio/SC_Ship_${String(i).padStart(2, "0")}.xml`, zstd: i % 3 !== 0, encrypted: i % 2 === 0,
     data: Buffer.from(`<ATLConfig><ATLTrigger atl_name="Play_Music_${i}"><WwiseEvent wwise_name="Play_Music_${i}"/></ATLTrigger>` +
@@ -211,17 +214,16 @@ test("game audio files that lie together in the archive are read in one read, ap
   ];
   // 100 KB of something else after each file is further than a read reaches across.
   const filler = (i) => ({ name: `Data/Objects/part_${i}.cgf`, data: Buffer.alloc(100 * 1024, 1) });
-  const index = (files) => {
+  const index = async (files) => {
     const profile = profiler();
     const { archive } = install(t, files, { profile });
-    const { catalog } = buildCatalog(archive, { report: staged(profile), note: profile.note });
+    const { catalog } = await buildCatalog(archive, { report: staged(profile), note: profile.note });
     profile.stage();
-    assert.equal(archive.gathered, null, "let go once the files are read");
     const rows = Object.fromEntries(profileRows(profile.report()).map((row) => [row.stage, row]));
     return { catalog, scan: rows.scan, notes: profile.report().notes };
   };
-  const together = index([...audio, ...rest]),
-    apart = index([...audio.flatMap((file, i) => [file, filler(i)]), ...rest]);
+  const together = await index([...audio, ...rest]),
+    apart = await index([...audio.flatMap((file, i) => [file, filler(i)]), ...rest]);
   assert.equal(together.notes.index.xmlRead, 41);
   assert.equal(together.scan.reads, 1);
   assert.equal(apart.scan.reads, 41);
@@ -232,11 +234,11 @@ test("game audio files that lie together in the archive are read in one read, ap
   assert.deepEqual(facts(together.catalog), facts(apart.catalog));
   assert.equal(together.catalog.events.length, 41);
   assert.equal(Object.keys(together.catalog.gameSync.names).length, 40);
-  const whole = buildCatalog(memoryArchive(Object.fromEntries([...audio, ...rest].map((file) => [file.name, file.data])))).catalog;
+  const whole = (await buildCatalog(memoryArchive(Object.fromEntries([...audio, ...rest].map((file) => [file.name, file.data]))))).catalog;
   assert.deepEqual(facts(together.catalog), facts(whole));
 });
 
-test("a recording a packed bank holds is indexed as a slice of that bank", (t) => {
+test("a recording a packed bank holds is indexed as a slice of that bank", async (t) => {
   const held = recording({ packets: 40 });
   const music = themeBank([{ media: 124, stream: 0 }], [[124, held]]);
   const files = { [PATHS.xml]: triggers, [PATHS.bank]: music, [DIALOGUE]: bank() };
@@ -246,8 +248,8 @@ test("a recording a packed bank holds is indexed as a slice of that bank", (t) =
     { name: DIALOGUE, data: files[DIALOGUE] },
   ]);
   const notes = {};
-  const { catalog } = buildCatalog(archive, { note: (name, value) => (notes[name] = value) });
-  const whole = buildCatalog(memoryArchive(files)).catalog;
+  const { catalog } = await buildCatalog(archive, { note: (name, value) => (notes[name] = value) });
+  const whole = (await buildCatalog(memoryArchive(files))).catalog;
   assert.deepEqual(catalog.media, whole.media);
   const entry = catalog.entries["audio/124.wav"],
     { start, length } = whole.entries["audio/124.wav"];
@@ -258,14 +260,14 @@ test("a recording a packed bank holds is indexed as a slice of that bank", (t) =
   assert.deepEqual(notes.otherBanks, { banks: 1, read: 1, soughtFor: ["124"] });
 });
 
-test("a snapshot of an install names its archive as the desktop app does, and reads back as an index", (t) => {
+test("a snapshot of an install names its archive as the desktop app does, and reads back as an index", async (t) => {
   const wem = recording();
   const { dir, archive, bytes } = install(t, [
     { name: PATHS.xml, data: triggers, zstd: true },
     { name: PATHS.bank, data: themeBank([{ media: 123, stream: 2 }]) },
     { name: PATHS.wem(123), data: wem },
   ], { folder: "ptu" });
-  const { catalog } = buildCatalog(archive);
+  const { catalog } = await buildCatalog(archive);
   // The central directory lies between the last entry and the ZIP64 record.
   const end = bytes.length - 22 - 20 - 56,
     start = Number(bytes.readBigUInt64LE(end + 48));
@@ -281,7 +283,7 @@ test("a snapshot of an install names its archive as the desktop app does, and re
     catalog,
   });
   fs.writeFileSync(path.join(dir, "build_manifest.id"), '{"Data":{"Version":"5.1.0","BuildId":"guid-1"}}');
-  const named = archiveSnapshot(archive, buildCatalog(archive).catalog);
+  const named = archiveSnapshot(archive, (await buildCatalog(archive)).catalog);
   assert.equal(named.archive.build, "guid-1");
   assert.equal(named.catalog.build, "5.1.0");
   // What the players import and the web player publishes.

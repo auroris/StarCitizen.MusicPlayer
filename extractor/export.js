@@ -2,7 +2,7 @@ import path from "node:path";
 import { scanBank } from "./bank.js";
 import { fileDifference, bankSignatures, diffSignatures } from "./bank-diff.js";
 import { isMusicSuiteBank } from "./music-suite.js";
-import { buildCatalog } from "./catalog.js";
+import { buildCatalogAsync } from "./catalog.js";
 import { json, exportArtifacts, recordingFile } from "./artifacts.js";
 import { musicRecords } from "./datacore.js";
 import { isDataCore, isGameplayScript } from "./research.js";
@@ -39,7 +39,7 @@ function gameplay(archive, out) {
 // (public/wem-source.js), so nothing is decoded here. Answers with what the
 // index skipped without failing (catalog.js).
 export async function exportCatalog(archive, other, out, report, keepResearch = false) {
-  const { catalog, recordings, sourcePaths, standalone, skipped } = buildCatalog(
+  const { catalog, recordings, sourcePaths, standalone, skipped } = await buildCatalogAsync(
     archive,
     { artifacts: exportArtifacts(out, keepResearch), report },
   );

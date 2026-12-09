@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { archiveSession } from "../browser/archive-session.js";
 import { aesCbcDecryptor } from "../browser/aes.js";
 import { Archive, musicPath } from "../extractor/archive.js";
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalog } from "./helpers/steps.js";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
@@ -89,7 +89,7 @@ test("an index built in the session is the desktop app's, and its recordings pla
   const s = session();
   await s.call("open", s.file);
   const catalog = await s.call("index");
-  assert.deepEqual(catalog, buildCatalog(onDisk(t, s.bytes)).catalog);
+  assert.deepEqual(catalog, (await buildCatalog(onDisk(t, s.bytes))).catalog);
   assert.deepEqual([...new Set(s.progress)], ["scan", "dump", "catalog", "desktop_media"]);
   assert.deepEqual(await s.stages(),
     ["locate", "hash", "parse", "scan", "dump", "catalog", "desktop_media"]);

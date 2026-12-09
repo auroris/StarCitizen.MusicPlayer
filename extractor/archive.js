@@ -3,7 +3,7 @@ import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
 import {
-  MAX_BYTES, RECORDINGS, gatherEntries, peekEntry, prefetchEntries, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+  MAX_BYTES, RECORDINGS, indexableArchive, recordingReader, unpackEntry,
 } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
 export { entryMetadata };
@@ -95,6 +95,15 @@ export class Archive {
       // By name, to read as a Map; recordings are made as they are asked for.
       this.files = parseCentralDirectory(bytes, filter, RECORDINGS);
       profile?.stage();
+      // descriptor(), read(), peek() and prefetch() as every host has them.
+      const fd = this.fd,
+        later = (offset, n) => readAsync(fd, offset, n);
+      const { descriptor, read, peek, prefetch } = indexableArchive({
+        // this.readAt asked for each time, so that a test may count reads.
+        files: this.files, size, readAt: (offset, n) => this.readAt(offset, n), unpack: this.unpack,
+        readAsync: this.countAsync ? this.countAsync(later) : later,
+      });
+      Object.assign(this, { descriptor, read, peek, prefetch });
     } catch (e) {
       this.close();
       throw e;
@@ -119,41 +128,6 @@ export class Archive {
   directoryHash() {
     const { start, length } = this.directory;
     return crypto.createHash("sha256").update(readAt(this.fd, start, length)).digest("hex");
-  }
-  descriptor(name) {
-    return recordingDescriptor(this.files.get(name), this.size, this.gathered ?? this.readAt);
-  }
-  // All of an entry, unpacked.
-  read(name) {
-    return readEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
-  }
-  // A round of reads (rounds.js): the entries `whole` names, when they are
-  // read whole, and the heads of those `heads` names, when they are peeked
-  // at, read in as few reads as their places in the archive allow
-  // (gatherEntries), until the function this answers with is called.
-  gather({ whole = [], heads = [] }) {
-    const gathered = (this.gathered = gatherEntries(this.entries(whole), this.size, this.readAt, this.entries(heads)));
-    return () => {
-      if (this.gathered === gathered) this.gathered = null;
-    };
-  }
-  // The same, the reads made now, several at once: a promise of that
-  // function.
-  async prefetch({ whole = [], heads = [] }) {
-    const fd = this.fd,
-      read = (offset, n) => readAsync(fd, offset, n);
-    const gathered = (this.gathered = await prefetchEntries(this.entries(whole), this.size, this.readAt,
-      this.countAsync ? this.countAsync(read) : read, this.entries(heads)));
-    return () => {
-      if (this.gathered === gathered) this.gathered = null;
-    };
-  }
-  entries(names) {
-    return names.map((name) => this.files.get(name)).filter(Boolean);
-  }
-  // An entry to read in part: { descriptor, recording() } (peekEntry).
-  peek(name) {
-    return peekEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
   }
   close() {
     if (this.fd == null) return;

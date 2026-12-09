@@ -89,7 +89,7 @@ export function profiler(now = () => performance.now()) {
   };
 }
 
-// A progress reporter (catalog.js buildCatalog's `report`) that starts a
+// A progress reporter (catalog.js buildCatalogAsync's `report`) that starts a
 // stage of `profile` at each new step before passing the progress on.
 export function staged(profile, report = () => {}) {
   let step;

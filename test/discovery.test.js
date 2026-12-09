@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { discover } from "../extractor/discovery.js";
+import { discover } from "./helpers/steps.js";
 
 const fakeArchive = (entries) => {
   const files = new Map(
@@ -15,8 +15,8 @@ const triggers = `<ATLConfig>
   <WwiseFile wwise_name="Media/1.wem"/>
 </ATLConfig>`;
 
-test("an unselected XML file without a root element is skipped", () => {
-  const { bindings } = discover(
+test("an unselected XML file without a root element is skipped", async () => {
+  const { bindings } = await discover(
     fakeArchive({
       "Data/Libs/GameAudio/Empty.xml": '<?xml version="1.0"?><!-- music -->',
       "Data/Libs/GameAudio/Blank.xml": "",
@@ -26,9 +26,8 @@ test("an unselected XML file without a root element is skipped", () => {
   assert.equal(bindings.size, 1);
 });
 
-test("a selected XML file without a root element still fails the index", () => {
-  assert.throws(
-    () =>
+test("a selected XML file without a root element still fails the index", async () => {
+  await assert.rejects(async () =>
       discover(
         fakeArchive({ "Data/Libs/GameAudio/Music.xml": '<?xml version="1.0"?>' }),
       ),
@@ -36,8 +35,8 @@ test("a selected XML file without a root element still fails the index", () => {
   );
 });
 
-test("only collected bank files referenced by music triggers join the banks", () => {
-  const { banks, sourcePaths } = discover(
+test("only collected bank files referenced by music triggers join the banks", async () => {
+  const { banks, sourcePaths } = await discover(
     fakeArchive({
       "Data/Libs/GameAudio/Ships.xml": triggers,
       "Data/Sounds/wwise/Extra.bnk": "",

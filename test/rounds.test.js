@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { Archive, musicPath } from "../extractor/archive.js";
-import { buildCatalog, buildCatalogAsync } from "../extractor/catalog.js";
-import { runRounds, runRoundsAsync } from "../extractor/rounds.js";
+import { buildCatalogAsync } from "../extractor/catalog.js";
+import { runRoundsAsync } from "../extractor/rounds.js";
+import { indexableArchive } from "../extractor/archive-entry.js";
 import { archiveSession } from "../browser/archive-session.js";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
@@ -34,6 +35,11 @@ function install(t, bytes) {
   fs.writeFileSync(path.join(dir, "Data.p4k"), bytes);
   return dir;
 }
+// The index read as it goes: no reads made ahead.
+const asItGoes = (archive) => {
+  archive.prefetch = undefined;
+  return buildCatalogAsync(archive);
+};
 // What an index of the archive in `dir` comes to: its catalog, or how it failed.
 async function outcome(dir, build) {
   let archive;
@@ -47,10 +53,9 @@ async function outcome(dir, build) {
   }
 }
 
-test("the rounds run the same steps: a generator's work and failure are the same under both drivers", async () => {
+test("each round is read ahead before its steps run, and let go when the next starts or the steps fail", async () => {
   const heard = [];
   const archive = {
-    gather: (round) => (heard.push(["gather", round]), () => heard.push(["let go"])),
     prefetch: async (round) => (heard.push(["prefetch", round]), () => heard.push(["let go"])),
   };
   function* steps(fail) {
@@ -59,21 +64,18 @@ test("the rounds run the same steps: a generator's work and failure are the same
     if (fail) throw Error("broken");
     return "done";
   }
-  assert.equal(runRounds(steps(), archive), "done");
   assert.equal(await runRoundsAsync(steps(), archive), "done");
-  assert.deepEqual(heard, [
-    ["gather", { whole: ["a"] }], ["let go"], ["gather", { heads: ["b"] }], ["let go"],
-    ["prefetch", { whole: ["a"] }], ["let go"], ["prefetch", { heads: ["b"] }], ["let go"],
-  ]);
+  assert.deepEqual(heard, [["prefetch", { whole: ["a"] }], ["let go"], ["prefetch", { heads: ["b"] }], ["let go"]]);
   heard.length = 0;
-  assert.throws(() => runRounds(steps(true), archive), /broken/);
   await assert.rejects(runRoundsAsync(steps(true), archive), /broken/);
-  assert.deepEqual(heard.filter(([what]) => what === "let go").length, 4, "let go when the steps fail too");
+  assert.deepEqual(heard.filter(([what]) => what === "let go").length, 2, "let go when the steps fail too");
+  // An archive that reads nothing ahead runs the same steps.
+  assert.equal(await runRoundsAsync(steps(), {}), "done");
 });
 
 test("an index whose reads are made ahead is the index read as it goes", async (t) => {
   const dir = install(t, p4k(files));
-  const sync = await outcome(dir, (archive) => buildCatalog(archive));
+  const sync = await outcome(dir, asItGoes);
   assert.ok(sync.catalog, sync.error);
   assert.ok(Object.keys(sync.catalog.media).length >= 5, "recordings of their own and from a bank");
   // Every round was made ahead: the reads asked for while the steps ran were
@@ -96,7 +98,7 @@ test("more recordings than a round holds are read ahead in several rounds, to th
     { name: PATHS.bank, data: themeBank(many.map(([id]) => ({ media: id }))), zstd: true },
     ...many.map(([id, data]) => ({ name: PATHS.wem(id), data })),
   ]));
-  const sync = await outcome(dir, (archive) => buildCatalog(archive));
+  const sync = await outcome(dir, asItGoes);
   assert.ok(sync.catalog, sync.error);
   assert.equal(Object.keys(sync.catalog.media).length, many.length);
   let readsAsked = 0,
@@ -132,7 +134,7 @@ test("a broken archive fails the same way, at the same place, whether its reads 
   let failed = 0;
   for (const broken of cases) {
     const dir = install(t, broken);
-    const sync = await outcome(dir, (a) => buildCatalog(a)),
+    const sync = await outcome(dir, asItGoes),
       ahead = await outcome(dir, (a) => buildCatalogAsync(a));
     assert.deepEqual(ahead, sync);
     if (sync.error) failed++;
@@ -142,11 +144,16 @@ test("a broken archive fails the same way, at the same place, whether its reads 
   // archive that cannot be read ahead indexes as it would have.
   const dir = install(t, bytes);
   const flaky = await outcome(dir, (a) => {
-    a.prefetch = (round) => Archive.prototype.prefetch.call(Object.assign(Object.create(a), { fd: -1 }), round)
-      .then((release) => release);
+    const { descriptor, read, peek, prefetch } = indexableArchive({
+      files: a.files, size: a.size, readAt: (offset, n) => a.readAt(offset, n), unpack: a.unpack,
+      readAsync: async () => {
+        throw Error("The archive could not be read ahead");
+      },
+    });
+    Object.assign(a, { descriptor, read, peek, prefetch });
     return buildCatalogAsync(a);
   });
-  assert.deepEqual(flaky, await outcome(dir, (a) => buildCatalog(a)));
+  assert.deepEqual(flaky, await outcome(dir, asItGoes));
 });
 
 test("the web worker's index with reads made ahead is the desktop app's", async (t) => {
@@ -154,7 +161,7 @@ test("the web worker's index with reads made ahead is the desktop app's", async 
   const dir = install(t, bytes);
   const asked = [];
   // Decryption as the app does it.
-  const desktop = await outcome(dir, (a) => buildCatalog(a));
+  const desktop = await outcome(dir, asItGoes);
   assert.ok(desktop.catalog);
   const { aesCbcDecryptor } = await import("../browser/aes.js");
   const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));

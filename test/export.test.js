@@ -74,9 +74,9 @@ test("recordings are exported as the game's own files, with what the player need
     bytes = wem(96000);
   const out = path.join(parent, "catalog");
   const { exportArtifacts, recordingFile } = await import("../extractor/artifacts.js");
-  const { indexRecordings } = await import("../extractor/recordings.js");
+  const { indexRecordings } = await import("./helpers/steps.js");
   const archive = { read: () => bytes, descriptor: () => ({ offset: 0, size: bytes.length }) };
-  const { media, recordings } = indexRecordings(archive, new Set(["7"]),
+  const { media, recordings } = await indexRecordings(archive, new Set(["7"]),
     { wem: new Map([["7", file]]), embedded: new Map(), standalone: [] }, () => {}, exportArtifacts(out, false));
   assert.equal(recordingFile("7"), "audio/7.wem");
   assert.deepEqual(fs.readFileSync(path.join(out, "audio", "7.wem")), bytes, "as the archive has it: nothing is decoded");

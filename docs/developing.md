@@ -72,7 +72,7 @@ The columns beside a stage's time count its reads of the archive (`reads`, `read
 Read counts matter more than megabytes in the web player. A `FileReaderSync` read is a round trip to the browser's own process: about 0.3 to 0.4 ms in Chromium whether it carries thirty bytes or sixty thousand, about 1.5 ms for a megabyte, and about 0.4 ms per megabyte once a read is tens of megabytes long. So the archive is read in few, larger reads:
 
 - an entry comes with its local header in one read (`readEntry` in `extractor/archive-entry.js`);
-- the XML files the scan is about to read are planned from the central directory, and those lying close together in the archive are read in one read (`extractor/gathered-reads.js`);
+- each round of the index (the XML files the scan reads, the music soundbanks, the recordings' heads; `extractor/rounds.js`) is planned from the central directory and read ahead, eight reads at once, those lying close together in the archive in one read (`extractor/gathered-reads.js`);
 - a recording's head comes with its local header in one read (`peekEntry`), and the audio the index only steps over is not read at all.
 
 If `scan` still shows about one read per XML file, the build has those files scattered through the archive; if `catalog` shows reads, see the `otherBanks` note.

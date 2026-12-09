@@ -7,9 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import { Archive, unpack } from "../extractor/archive.js";
 import { parseSoundbank } from "../extractor/soundbanks.js";
-import { inspectWem, indexRecordings } from "../extractor/recordings.js";
+import { inspectWem } from "../extractor/recordings.js";
+import { indexRecordings } from "./helpers/steps.js";
 import { scanBank, parseObject } from "../extractor/bank.js";
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalog } from "./helpers/steps.js";
 import { musicRecords } from "../extractor/datacore.js";
 
 function chunk(tag, payload) {
@@ -19,7 +20,7 @@ function chunk(tag, payload) {
   return Buffer.concat([header, payload]);
 }
 
-test("encrypted P4K frames discard alignment padding before selecting embedded audio", () => {
+test("encrypted P4K frames discard alignment padding before selecting embedded audio", async () => {
   const raw = Buffer.from("0123456789".repeat(100)),
     frame = Buffer.concat([
       zstdCompressSync(raw.subarray(0, 25)),
@@ -46,7 +47,7 @@ test("encrypted P4K frames discard alignment padding before selecting embedded a
   );
 });
 
-test("a Wwise state action retains both IDs used to resolve conditional branches", () => {
+test("a Wwise state action retains both IDs used to resolve conditional branches", async () => {
   const payload = Buffer.alloc(21);
   payload.writeUInt32LE(42);
   payload.writeUInt16LE(0x1204, 4);
@@ -110,7 +111,7 @@ function vorbisHeader(packets) {
     ]),
   );
 }
-test("Wwise Vorbis headers yield sample-accurate duration and exclusive loop end", () => {
+test("Wwise Vorbis headers yield sample-accurate duration and exclusive loop end", async () => {
   assert.deepEqual(inspectWem(vorbisHeader()), {
     channels: 2,
     channelLayout: 3,
@@ -122,14 +123,14 @@ test("Wwise Vorbis headers yield sample-accurate duration and exclusive loop end
   });
 });
 
-test("a recording made only of empty Vorbis packets is marked as silence", () => {
+test("a recording made only of empty Vorbis packets is marked as silence", async () => {
   assert.equal(inspectWem(vorbisHeader([1, 1, 1, 1])).silent, true);
   assert.equal(inspectWem(vorbisHeader([1, 1, 126, 1])).silent, false);
   const archive = {
     read: () => vorbisHeader([1, 1]),
     descriptor: () => ({ offset: 0, packed: 1, size: 1, method: 0 }),
   };
-  const { media } = indexRecordings(
+  const { media } = await indexRecordings(
     archive,
     new Set(["7"]),
     {
@@ -142,7 +143,7 @@ test("a recording made only of empty Vorbis packets is marked as silence", () =>
   assert.equal(media["7"].silent, true);
 });
 
-test("a recording with more than two channels is indexed with its speakers", () => {
+test("a recording with more than two channels is indexed with its speakers", async () => {
   // The fmt chunk's body starts 20 bytes in: its channel count at 2, its
   // channel configuration (the speaker mask from bit 12) at 20.
   const wide = Buffer.from(vorbisHeader([1, 126]));
@@ -153,7 +154,7 @@ test("a recording with more than two channels is indexed with its speakers", () 
     read: (file) => files[file],
     descriptor: () => ({ offset: 0, packed: 1, size: 1, method: 0 }),
   };
-  const { media } = indexRecordings(
+  const { media } = await indexRecordings(
     archive,
     new Set(["6", "2"]),
     { wem: new Map([["6", "wide.wem"], ["2", "stereo.wem"]]), embedded: new Map(), standalone: [] },
@@ -164,7 +165,7 @@ test("a recording with more than two channels is indexed with its speakers", () 
   assert.equal("channelLayout" in media["2"], false, "a stereo recording needs none");
 });
 
-test("embedded audio retains its bank offset and exports only the selected recording", () => {
+test("embedded audio retains its bank offset and exports only the selected recording", async () => {
   const wem = vorbisHeader();
   const bytes = Buffer.concat([Buffer.alloc(15), wem, Buffer.alloc(12)]);
   const entry = {
@@ -191,7 +192,7 @@ test("embedded audio retains its bank offset and exports only the selected recor
     standalone: [],
   };
   const writes = [];
-  const { media, entries, recordings } = indexRecordings(
+  const { media, entries, recordings } = await indexRecordings(
     archive,
     new Set(["42", "43", "unresolved"]),
     source,
@@ -215,7 +216,7 @@ test("embedded audio retains its bank offset and exports only the selected recor
   });
 });
 
-test("a recording in an unsupported format is skipped without failing the index", () => {
+test("a recording in an unsupported format is skipped without failing the index", async () => {
   const bad = vorbisHeader();
   bad.writeUInt16LE(2, 20);
   assert.throws(() => inspectWem(bad), /Unsupported Wwise recording format/);
@@ -226,7 +227,7 @@ test("a recording in an unsupported format is skipped without failing the index"
   };
   const progress = [],
     writes = [];
-  const { media, entries, recordings } = indexRecordings(
+  const { media, entries, recordings } = await indexRecordings(
     archive,
     new Set(["1", "2"]),
     {
@@ -247,7 +248,7 @@ test("a recording in an unsupported format is skipped without failing the index"
   assert.deepEqual(progress.at(-1), { step: "desktop_media", done: 2, total: 2 });
 });
 
-test("an embedded recording that runs past the bank's DATA chunk is skipped", () => {
+test("an embedded recording that runs past the bank's DATA chunk is skipped", async () => {
   const wem = vorbisHeader(),
     didx = Buffer.alloc(24);
   didx.writeUInt32LE(5);
@@ -267,7 +268,7 @@ test("an embedded recording that runs past the bank's DATA chunk is skipped", ()
   });
   assert.deepEqual([...embedded.keys()], ["5"]);
   embedded.set("6", { file: "bank", start: 8 + 24 + 8 + wem.length, length: wem.length });
-  const { media, entries } = indexRecordings(
+  const { media, entries } = await indexRecordings(
     {
       read: () => bank,
       descriptor: () => ({ offset: 0, packed: bank.length, size: bank.length, method: 0 }),
@@ -280,7 +281,7 @@ test("an embedded recording that runs past the bank's DATA chunk is skipped", ()
   assert.deepEqual(Object.keys(entries), ["audio/5.wav"]);
 });
 
-test("inspectWem handles odd-sized RIFF chunks and PCM recordings", () => {
+test("inspectWem handles odd-sized RIFF chunks and PCM recordings", async () => {
   const oddChunk = chunk("JUNK", Buffer.from("abc"));
   const fmt = Buffer.alloc(16);
   fmt.writeUInt16LE(1, 0); // PCM
@@ -314,7 +315,7 @@ test("inspectWem handles odd-sized RIFF chunks and PCM recordings", () => {
   assert.equal(inspectWem(makeWav(audibleData)).silent, false);
 });
 
-test("the archive build reads a manifest without Data as unknown, like install identification", (t) => {
+test("the archive build reads a manifest without Data as unknown, like install identification", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-build-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   // An empty ZIP64 directory: record, locator, end of central directory.
@@ -344,7 +345,7 @@ test("the archive build reads a manifest without Data as unknown, like install i
   archive.close();
 });
 
-test("unpack rejects truncated encrypted Zstandard frames and out-of-bounds embedded slices", () => {
+test("unpack rejects truncated encrypted Zstandard frames and out-of-bounds embedded slices", async () => {
   const encrypt = (plain) => {
     const padded = Buffer.alloc(Math.ceil(plain.length / 16) * 16);
     plain.copy(padded);
@@ -375,7 +376,7 @@ test("unpack rejects truncated encrypted Zstandard frames and out-of-bounds embe
   );
 });
 
-test("scanBank rejects truncated chunks and HIRC objects without RangeError", () => {
+test("scanBank rejects truncated chunks and HIRC objects without RangeError", async () => {
   assert.throws(() => scanBank(Buffer.from("BKHD")), /Invalid soundbank chunk/);
   assert.throws(
     () => scanBank(chunk("BKHD", Buffer.alloc(2)), { parseHierarchy: true }),
@@ -395,7 +396,7 @@ test("scanBank rejects truncated chunks and HIRC objects without RangeError", ()
   );
 });
 
-test("switchTree keeps early-terminating leaves with zero or out-of-range node IDs", () => {
+test("switchTree keeps early-terminating leaves with zero or out-of-range node IDs", async () => {
   // Minimal CAkMusicSwitchCntr (type 12) payload up to switchTree:
   // id(4) + music.skip(1) + base(31) + children(4) + AkMeterInfo(23) + pStingers(4) + pRules(4)
   const prefix = Buffer.alloc(4 + 1 + 31 + 4 + 23 + 4 + 4);
@@ -430,7 +431,7 @@ test("switchTree keeps early-terminating leaves with zero or out-of-range node I
   assert.equal(children[1].audioNodeId, String((2 << 16) | 2));
 });
 
-test("switchTree follows child indices when the leaf blocks are stored in reverse branch order", () => {
+test("switchTree follows child indices when the leaf blocks are stored in reverse branch order", async () => {
   const prefix = Buffer.alloc(4 + 1 + 31 + 4 + 23 + 4 + 4);
   const args = Buffer.alloc(1 + 4 + 8 + 2);
   args.writeUInt8(1, 0); // continue to play on switch change
@@ -459,7 +460,7 @@ test("switchTree follows child indices when the leaf blocks are stored in revers
   assert.equal(parsed.bIsContinuePlayback, "1");
 });
 
-test("musicRecords falls through from 32-byte to 36-byte records when the first probe is out of bounds", () => {
+test("musicRecords falls through from 32-byte to 36-byte records when the first probe is out of bounds", async () => {
   // Build a minimal 36-byte-record DataCore with 1 struct, 0 props, 0 enums, 0 maps, 1 record.
   const header = Buffer.alloc(120);
   header.writeUInt32LE(1, 16); // ns = 1
@@ -491,7 +492,7 @@ function fixtureArchive(files) {
   };
 }
 
-test("a relocated score keeps its cue and external recording while dialogue stays excluded", () => {
+test("a relocated score keeps its cue and external recording while dialogue stays excluded", async () => {
   const event = Buffer.alloc(9);
   let hash = 2166136261;
   for (const byte of Buffer.from("play_theme")) hash = Math.imul(hash, 16777619) ^ byte;
@@ -521,17 +522,17 @@ test("a relocated score keeps its cue and external recording while dialogue stay
       [music, bank], [media, vorbisHeader()],
       [dialogue, chunk("BKHD", Buffer.from([200, 0, 0, 0]))],
     ]));
-    const { catalog } = buildCatalog(archive);
+    const { catalog } = await buildCatalog(archive);
     assert.deepEqual(catalog.events.map(e => [e.name, e.directMedia]), [["Play_Theme", ["123"]]]);
     assert.deepEqual(catalog.entries[catalog.media["123"].audio], archive.descriptor(media));
   }
 });
 
-test("index diagnostics identify an incompatible bank and explain an empty library", () => {
+test("index diagnostics identify an incompatible bank and explain an empty library", async () => {
   const bank = chunk("BKHD", Buffer.from([200, 0, 0, 0]));
-  assert.throws(() => buildCatalog(fixtureArchive(new Map([["Campaign/Music.BNK", bank]]))),
+  await assert.rejects(async () => buildCatalog(fixtureArchive(new Map([["Campaign/Music.BNK", bank]]))),
     /Campaign\/Music\.BNK: Unsupported Wwise bank version 200/);
-  assert.throws(() => buildCatalog(fixtureArchive(new Map([
+  await assert.rejects(async () => buildCatalog(fixtureArchive(new Map([
     ["Campaign/Dialogue.BNK", bank], ["Campaign/1.WEM", Buffer.alloc(0)],
   ]))), /Banks found: 1\. Banks matching music rules: 0\. External recordings: 1/);
 });
