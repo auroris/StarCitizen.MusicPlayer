@@ -232,7 +232,7 @@ test("gain fader: a drag near unity snaps to exactly 0 dB when the base is on th
     }
   }));
 
-test("gain fader: a drag near unity snaps to exactly 0 dB when the base is below -96 dB off the grid", { todo: "public/ui/gain-fader.js: min = min(-96, base) puts the steps off 0 (bug)" }, () =>
+test("gain fader: a drag near unity snaps to exactly 0 dB when the base is below -96 dB off the grid", { todo: "src/ui/primitives/gain-fader.ts: min = min(-96, base) puts the steps off 0 (bug)" }, () =>
   withFakeDom(() => {
     // -96.3 dB: min becomes -96.3, so the steps run ..., -0.3, +0.2, ...
     const { input, levels } = unitySnap(-96.3);
@@ -240,7 +240,7 @@ test("gain fader: a drag near unity snaps to exactly 0 dB when the base is below
     assert.equal(input.value, "0", "the thumb sits on 0 dB");
   }));
 
-test("gain fader: right-click puts the thumb on 0 dB too when the base is below -96 dB off the grid", { todo: "public/ui/gain-fader.js: 0 dB is not a step when min is off the 0.5 dB grid (bug)" }, () =>
+test("gain fader: right-click puts the thumb on 0 dB too when the base is below -96 dB off the grid", { todo: "src/ui/primitives/gain-fader.ts: 0 dB is not a step when min is off the 0.5 dB grid (bug)" }, () =>
   withFakeDom(() => {
     const levels = [];
     const { input, value } = gainFader("Bass", { level: -96.3, base: -96.3, resettable: true, onLevel: (db) => levels.push(db) });

@@ -1,4 +1,4 @@
-// The store of decoded audio (public/recordings.js): what is claimed is
+// The store of decoded audio (src/audio/recordings.ts): what is claimed is
 // decoded, in order; what is not is dropped and its decoding called off.
 import test from "node:test";
 import assert from "node:assert/strict";

@@ -1,5 +1,5 @@
 // Who claims audio from the shared store, and in what order it decodes
-// (public/engine-ranks.js), and that each claimant claims under its own name.
+// (src/audio/engine-ranks.ts), and that each claimant claims under its own name.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LIVE, RANK } from "../../../src/audio/engine-ranks.ts";

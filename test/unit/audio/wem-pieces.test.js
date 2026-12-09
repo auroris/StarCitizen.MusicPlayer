@@ -1,4 +1,4 @@
-// Cutting a Wwise Vorbis recording into pieces (public/wem-pieces.js) and
+// Cutting a Wwise Vorbis recording into pieces (src/audio/wem-pieces.ts) and
 // reading a recording part by part (recordingReader), on a made-up recording:
 // its packets are not audio, so the decoder here is a stand-in that returns
 // as many frames as the piece's header asks for.

@@ -1,4 +1,4 @@
-// The Player (public/engine.js) on audio in pieces, live: when a voice is
+// The Player (src/audio/engine.ts) on audio in pieces, live: when a voice is
 // primed near a piece boundary, and how a switch track's stretches stop and
 // go on when their ends move.
 import test from "node:test";

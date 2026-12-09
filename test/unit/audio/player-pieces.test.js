@@ -1,5 +1,5 @@
-// The Player on audio that arrives in pieces (public/engine.js over
-// public/recordings.js): what it claims, when a voice may start, and how a
+// The Player on audio that arrives in pieces (src/audio/engine.ts over
+// src/audio/recordings.ts): what it claims, when a voice may start, and how a
 // clip's pieces are laid one after another on the audio clock.
 import test from "node:test";
 import assert from "node:assert/strict";

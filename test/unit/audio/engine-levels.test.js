@@ -1,4 +1,4 @@
-// Clip timing and layer levels (public/engine-levels.js): the mixer's strip
+// Clip timing and layer levels (src/audio/engine-levels.ts): the mixer's strip
 // reads the same clips with or without a voice playing.
 import test from "node:test";
 import assert from "node:assert/strict";

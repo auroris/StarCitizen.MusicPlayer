@@ -1,4 +1,4 @@
-// How a voice's faders and filters move (public/engine-automation.js).
+// How a voice's faders and filters move (src/audio/engine-automation.ts).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { automate, clipAutomation, cutoffSweep, filterAutomation, moveFaders } from "../../../src/audio/engine-automation.ts";

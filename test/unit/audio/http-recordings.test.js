@@ -1,4 +1,4 @@
-// The readers public/wem-worker.js keeps across requests (httpRecordings):
+// The readers src/workers/wem-worker.ts keeps across requests (httpRecordings):
 // a server that ignores ranges sends each file once, not once a piece.
 import test from "node:test";
 import assert from "node:assert/strict";

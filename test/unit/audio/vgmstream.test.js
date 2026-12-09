@@ -1,5 +1,5 @@
-// The decoder (public/vgmstream.js) and the web source of bytes for it
-// (public/http-recording.js): whatever a recording is read from, the decoder
+// The decoder (src/audio/vgmstream.ts) and the web source of bytes for it
+// (src/audio/http-recording.ts): whatever a recording is read from, the decoder
 // is handed the same { size, read } and asked the same thing.
 import test from "node:test";
 import assert from "node:assert/strict";

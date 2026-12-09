@@ -1,4 +1,4 @@
-// The page's side of an exported catalog's audio (public/wem-source.js): a
+// The page's side of an exported catalog's audio (src/audio/wem-source.ts): a
 // few workers, and the readers the rest of the player asks.
 import test from "node:test";
 import assert from "node:assert/strict";

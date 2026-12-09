@@ -1,4 +1,4 @@
-// The book-keeping of a switch track's stretches (public/engine-stretches.js)
+// The book-keeping of a switch track's stretches (src/audio/engine-stretches.ts)
 // over a stand-in for the player's audio graph.
 import test from "node:test";
 import assert from "node:assert/strict";

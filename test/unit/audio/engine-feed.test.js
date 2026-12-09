@@ -1,4 +1,4 @@
-// How a voice's clips get their audio (public/engine-feed.js), and how the
+// How a voice's clips get their audio (src/audio/engine-feed.ts), and how the
 // Player reports a voice that cannot be fed.
 import test from "node:test";
 import assert from "node:assert/strict";

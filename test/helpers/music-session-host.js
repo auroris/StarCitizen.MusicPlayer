@@ -1,4 +1,4 @@
-// A deterministic stand-in for public/music-host.js: it keeps the voice
+// A deterministic stand-in for src/music-logic/host/host.ts: it keeps the voice
 // records it is given, "starts" a committed one when it falls due and its
 // audio is ready (part-way if that is late), and records every call.
 import { RATE } from "../../src/music-logic/engine/engine.ts";

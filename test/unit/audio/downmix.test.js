@@ -1,4 +1,4 @@
-// Folding many channels to stereo as Wwise does (public/downmix.js).
+// Folding many channels to stereo as Wwise does (src/audio/downmix.ts).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { foldInterleaved, foldPlanes, stereoGains } from "../../../src/audio/downmix.ts";
