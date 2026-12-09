@@ -6,7 +6,7 @@
 import type { HistoryLine, RecordedVoice, SessionEntry } from "../../../types/music-session.d.ts";
 import type { GameSync } from "../../audio/wwise.ts";
 import type { MusicSession } from "./session.ts";
-import type { LiveSnapshot } from "../../../types/live.d.ts";
+import type { LiveMoving, LiveSnapshot, LiveStructure } from "../../../types/live.d.ts";
 import type { EngineNote } from "../engine/engine.ts";
 import { RATE, toSeconds as sec } from "../engine/engine.ts";
 import { SEGMENT, createPlaylist, resolve } from "../model.ts";
@@ -62,7 +62,32 @@ export function logKey(s: MusicSession) {
   return serials.get(tl) + ":" + tl.length + ":" + s.marks.length;
 }
 
-export function snapshot(s: MusicSession): LiveSnapshot {
+// Where entry `i` (`e`) has got to, in seconds into it: the current one at
+// the playhead, a past one where it stopped (or where its voice is while it
+// still sounds out).
+function entryPosition(s: MusicSession, e: SessionEntry, i: number, at: ReturnType<MusicSession["at"]>, t: number) {
+  const rec = s.record!.voice(e.voice);
+  let position = 0;
+  if (i === at.index) position = at.seconds;
+  else if (i < at.index)
+    position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
+  return clamp(position, 0, e.duration);
+}
+
+// The game state as heard at the playhead (an audition's, while one plays).
+function heardSync(s: MusicSession, t: number, sync: GameSync) {
+  const auditionSync = s.trial && (s.trial.told ? s.trial.after : s.trial.before);
+  if (auditionSync) return syncAt(auditionSync, s.p - s.trial!.epoch.offset);
+  const heard = s.timeline && s.record!.syncChanges.findLast((change) => change.at <= t);
+  return syncAt(heard?.sync ?? (s.timeline ? s.setupState : sync), t);
+}
+
+// What the view shows that changes only when something happens (an action,
+// an entry beginning or ending, a held change landing, a line joining a
+// history): everything but the positions and the levels as heard, which
+// moving() gives. Equal (as JSON) from one pump pass to the next while
+// nothing happens.
+export function structure(s: MusicSession): LiveStructure {
   const at = s.at(),
     t = s.timeline ? s.displayTime() : 0,
     playing = s.phase === "playing",
@@ -74,10 +99,6 @@ export function snapshot(s: MusicSession): LiveSnapshot {
     const rec = s.record!.voice(e.voice),
       selected = s.selectedOf(e),
       held = s.schedule.pickFor(i) != null;
-    let position = 0;
-    if (state === "current") position = at.seconds;
-    else if (state === "past")
-      position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
     const natural = e.playedOut || s.finishing?.index === i || done?.index === i;
     let fade = !natural && rec ? fadeStart(rec.points) : null;
     if (rec && fade != null && fade === rec.start && rec.fadeOutAt != null) fade = Math.min(fade, rec.fadeOutAt);
@@ -92,7 +113,6 @@ export function snapshot(s: MusicSession): LiveSnapshot {
       offset: list[i].zero - from,
       entry: e.entry,
       exit: e.exit,
-      position: clamp(position, 0, e.duration),
       state,
       fading: rec != null && fade != null && t >= fade && t < rec.stopAt,
       history: waits.length ? [...history, ...waits].sort((a, b) => a.at - b.at) : history,
@@ -112,12 +132,9 @@ export function snapshot(s: MusicSession): LiveSnapshot {
   const auditionSync = s.trial && (s.trial.told ? s.trial.after : s.trial.before);
   const sync = auditionSync ?? s.effective(),
     waiting = s.schedule.waiting();
-  const heard = s.timeline && s.record!.syncChanges.findLast((change) => change.at <= t);
-  const actual = auditionSync
-    ? syncAt(auditionSync, s.p - s.trial!.epoch.offset)
-    : syncAt(heard?.sync ?? (s.timeline ? s.setupState : sync), t);
   const roots = playing ? s.timeline!.engine.lanes().map((l) => l.root) : s.roots;
   const activeConditions = conditions(roots, s.nodes, sync, s.settings);
+  const { duration, marks } = overview(s, list);
   return {
     phase: s.phase,
     starting: starting(s),
@@ -130,13 +147,44 @@ export function snapshot(s: MusicSession): LiveSnapshot {
     canRedo: s.redos.length > 0,
     logKey: logKey(s),
     conditions: activeConditions.filter((c) => !s.settings.switchGroups?.[c.id]?.points?.length).map((c) => ({ ...c, waiting: waiting.has(c.id) })),
-    parameters: parameterList(s, activeConditions, sync).map((p) => ({ ...p, actual: parameterValue(p.id, actual, s.settings), waiting: waiting.has(p.id) })),
+    parameters: parameterList(s, activeConditions, sync).map((p) => ({ ...p, waiting: waiting.has(p.id) })),
     entries,
     nextTrackName: nextTrackName(s, current),
-    current: current ? { index: at.index, name: current.name, position: at.seconds, duration: current.duration } : null,
-    timeline: overview(s, list),
+    current: current ? { index: at.index, name: current.name, duration: current.duration } : null,
+    timeline: { duration, marks },
     canDownload: s.entries.length > 0 && !s.busy,
     busy: s.busy,
+  };
+}
+
+// What the view shows that moves because the clock runs: each entry's
+// position (by id), the current one's, the whole log's, and each game
+// parameter's level as heard (by id; `parameters` are the ids shown, from
+// structure()). Cheap enough for every frame.
+export function moving(s: MusicSession, parameters: readonly number[]): LiveMoving {
+  const at = s.at(),
+    t = s.timeline ? s.displayTime() : 0,
+    list = spans(s),
+    current = s.entries[at.index];
+  const sync = (s.trial && (s.trial.told ? s.trial.after : s.trial.before)) ?? s.effective(),
+    heard = heardSync(s, t, sync);
+  return {
+    entries: Object.fromEntries(s.entries.map((e, i) => [e.id, entryPosition(s, e, i, at, t)])),
+    current: current ? at.seconds : null,
+    timeline: overview(s, list).position,
+    parameters: Object.fromEntries(parameters.map((id) => [id, parameterValue(id, heard, s.settings)])),
+  };
+}
+
+// The two merged: what the logs, the tests and window.scMusic read.
+export function snapshot(s: MusicSession): LiveSnapshot {
+  const shape = structure(s), now = moving(s, shape.parameters.map((p) => p.id));
+  return {
+    ...shape,
+    entries: shape.entries.map((e) => ({ ...e, position: now.entries[e.id] })),
+    current: shape.current && { ...shape.current, position: now.current ?? 0 },
+    timeline: { ...shape.timeline, position: now.timeline },
+    parameters: shape.parameters.map((p) => ({ ...p, actual: now.parameters[p.id] })),
   };
 }
 

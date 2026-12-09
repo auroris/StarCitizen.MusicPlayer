@@ -37,3 +37,14 @@ export interface LiveSnapshot {
 }
 export interface PointedOption { index: number; id: string; when: string }
 export interface RemovalTrial { substantial: boolean; note: string; dropped: number }
+/** What the Music Logic view shows that changes only when something happens (session/view.ts structure()). */
+export type LiveStructure = Omit<LiveSnapshot, "entries" | "current" | "timeline" | "parameters"> & {
+  entries: Omit<LiveEntry, "position">[];
+  current: Omit<NonNullable<LiveSnapshot["current"]>, "position"> | null;
+  timeline: Omit<LiveSnapshot["timeline"], "position">;
+  parameters: Omit<LiveParameter, "actual">[];
+};
+/** What moves with the clock (session/view.ts moving()): positions by entry id, levels as heard by parameter id. */
+export interface LiveMoving {
+  entries: Record<string, number>; current: number | null; timeline: number; parameters: Record<number, number>;
+}
