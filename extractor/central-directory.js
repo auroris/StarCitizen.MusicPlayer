@@ -76,26 +76,29 @@ class PlacedEntries {
   }
 }
 
-// Parses central directory records into a name -> entry map (a Map's
-// reader: get, has, size, keys, values, entries; entries made as asked for). Backslashes are
-// normalized to "/", folders are skipped and only names passing filter are kept.
+// Reads an archive's central directory as a Map of name -> entry (one that
+// gets, has, size, keys, values, entries and loops as a Map does, its entries
+// made when asked for). Backslashes in names become "/", folders are left
+// out, and only names `filter` passes are kept.
 //
-// A filter may carry `bytes(dir, start, end)`: whether the name in those
-// bytes of the directory could be one it keeps (name-test.js makes filters
-// that do). A name it turns away is passed over as bytes, never made into a
-// string, which is most of what a game's directory holds. The filter itself
-// still has the last word on every name that gets through.
+// The records are walked and checked in WebAssembly (directory-walk.c, by
+// way of directory-walk.js). A filter may carry a name-test.js byte test
+// (`filter.bytes`, with its tables): the walk then runs it, and a name it
+// turns away is passed over as bytes, never made into a string, which is most
+// of what a game's directory holds. The filter itself still has the last word
+// on every name that gets through. Without a byte test, every record comes
+// back, and the filter decides on each.
 //
 // `numbered` (".wem", say) goes a step further for the names the byte test
-// keeps that are a number and that ending: those are not made at all. Their
-// records are only checked, and each is noted by its number
-// (numbered-names.js), a name and an entry being made of it when it is asked
-// for. What is answered then reads as the Map does, and says the same; it
-// holds on to `dir` to do so. The filter is not asked about such a name, so
-// its byte test must say exactly what the filter would, as name-test.js's
-// does; under a filter with no byte test nothing is kept by number. Nor is
-// it in a directory of more than four gigabytes, where a record's place
-// would not fit the 32 bits it is kept in.
+// keeps that are a number and that ending: the walk tells those apart, and
+// they are not made at all, only noted by their number (numbered-names.js),
+// a name and an entry being made of one when it is asked for. What is
+// answered then reads as the Map does, and says the same; it holds on to
+// `dir` to do so. The filter is not asked about such a name, so its byte
+// test must say exactly what the filter would, as name-test.js's does; under
+// a filter with no byte test nothing is kept by number. Nor is anything in a
+// directory of more than four gigabytes, where a record's place would not
+// fit the 32 bits it is kept in.
 export function parseCentralDirectory(dir, filter = () => true, { numbered } = {}) {
   // Each record's entry, made when it is first asked for (p4k-entry.js
   // entryView), one for each record.
