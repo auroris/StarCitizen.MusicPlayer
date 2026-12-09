@@ -6,7 +6,7 @@ Browse music cues in a Star Citizen build, audition Wwise game-state mixing, bui
 
 ## Browse and filter the library
 
-The left sidebar lists playable cues indexed from the active build. Selecting a cue opens its default arrangement; clicking the active cue restarts playback from `0:00`.
+The left sidebar lists playable cues indexed from the active build. Clicking a cue, or moving to it with the arrow keys, selects it and opens its default arrangement without playing it (a cue that was playing stops). Double-click a cue, or press `Enter` in the list, to play it from `0:00`.
 
 In the web player, copy the address bar to share the selected song and variation. Songs in the newest published snapshot have readable `/song/` URLs with Discord previews. Other builds can share local-only selections using hash links. Recipients open an archive or snapshot to browse the linked variation.
 
@@ -112,7 +112,7 @@ Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, *
 | Shortcut | Action |
 | --- | --- |
 | `Space` | Play/pause (or stop an active recording audition or embedded loop) |
-| `Space` / `Enter` (in the track list) | Play the picked track from `0:00` |
+| `Enter` / double-click (in the track list) | Play the selected cue from `0:00` |
 | `[` / `]` | Previous / next version in the active cue (also where the layout types them with `AltGr` or `Option`) |
 | `Alt+←` / `Alt+→` | Back / forward in cue and version history |
 | `Ctrl+B` (`Cmd+B`) | Toggle track list sidebar |

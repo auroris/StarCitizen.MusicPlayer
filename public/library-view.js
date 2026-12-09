@@ -118,7 +118,8 @@ export function renderLibrary(cues, selected, choose, changes = new Map(), added
       state.rows.set(q, row);
     }
     row.radio.checked = selected === q;
-    // click, not change: clicking the selected track again restarts it.
+    // click, not change: the caller decides what picking the picked track
+    // again means.
     row.radio.onclick = () => Promise.resolve().then(() => choose(q)).catch(err => status(err.message));
     frag.append(row.node);
   }

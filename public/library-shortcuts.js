@@ -5,7 +5,7 @@
 //   { type: "history", step: -1 | 1 }        Alt+Left / Alt+Right
 //   { type: "closePane" }                    Escape with the versions pane open
 //   { type: "stop" | "pause" | "play" }      Space
-//   { type: "begin" }                        Space or Enter in the track list
+//   { type: "begin" }                        Enter in the track list
 //   { type: "variation", step: -1 | 1 }      [ and ], however the layout types them
 // state: { liveMode, dialogOpen, typing, activeTag, paneOpen, canBack,
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
@@ -32,15 +32,14 @@ export function libraryKeyAction(e, state) {
     return { type: "variation", step: e.key === "[" ? -1 : 1 };
   }
   if (e.ctrlKey || e.altKey) return null;
-  // A track list row is a radio button, whose own Space only clicks it:
-  // that picks the track again, which restarts it when something plays and
-  // does nothing when nothing does. In the list, Space and Enter play the
-  // picked track from its start.
-  if ((e.code === "Space" || e.key === "Enter") && state.inTrackList && state.selected && state.audioAvailable)
-    return { type: "begin" };
-  if (e.code === "Space" && state.selected && state.audioAvailable) {
-    // Space belongs to a focused button, summary, track or version row, or slider.
-    if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag)) return null;
+  if (!state.selected || !state.audioAvailable) return null;
+  // As in a media player: in the track list, Enter plays the selected track
+  // from its start, and Space is play/pause there as anywhere. A track row
+  // is a radio button, whose own Space would only click it.
+  if (e.key === "Enter" && state.inTrackList) return { type: "begin" };
+  if (e.code === "Space") {
+    // Space belongs to a focused button, summary, version row, or slider.
+    if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag) && !state.inTrackList) return null;
     if (state.looping || state.auditioning) return { type: "stop" };
     return { type: state.playing ? "pause" : "play" };
   }

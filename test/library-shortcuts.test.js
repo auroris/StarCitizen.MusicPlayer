@@ -55,9 +55,10 @@ test("library keys: table of keys and guards", () => {
     ["Space needs audio", space(), { audioAvailable: false }, null],
     ["Space belongs to a focused button", space(), { activeTag: "BUTTON" }, null],
     ["Space belongs to a focused input", space(), { activeTag: "INPUT" }, null],
-    ["Space in the track list begins the track", space(), { activeTag: "INPUT", inTrackList: true }, { type: "begin" }],
+    ["Space in the track list plays", space(), { activeTag: "INPUT", inTrackList: true }, { type: "play" }],
+    ["Space in the track list pauses", space(), { activeTag: "INPUT", inTrackList: true, playing: true }, { type: "pause" }],
     ["Enter in the track list begins the track", key("Enter"), { activeTag: "INPUT", inTrackList: true }, { type: "begin" }],
-    ["Space in the track list begins it again while it plays", space(), { activeTag: "INPUT", inTrackList: true, playing: true }, { type: "begin" }],
+    ["Enter in the track list begins it again while it plays", key("Enter"), { activeTag: "INPUT", inTrackList: true, playing: true }, { type: "begin" }],
     ["Enter elsewhere does nothing", key("Enter"), {}, null],
     ["the track list needs a selection", space(), { activeTag: "INPUT", inTrackList: true, selected: false }, null],
     ["the track list needs audio", key("Enter"), { activeTag: "INPUT", inTrackList: true, audioAvailable: false }, null],
@@ -240,12 +241,12 @@ test("the Library's window listener hears keys bubbling from the focused control
     document.body.focus();
     press(document.body, " ");
     row.focus();
-    assert.equal(press(row, " ").defaultPrevented, true, "Space on a track row is the list's");
+    assert.equal(press(row, " ").defaultPrevented, true, "Space on a track row is play/pause");
     press(row, "Enter");
     // A control that stops the key keeps it from the window.
     play.addEventListener("keydown", (e) => e.stopPropagation());
     play.focus();
     press(play, "Escape");
     press(document.body, "Escape");
-    assert.deepEqual(done, [["variation", "c"], ["sidebar"], ["variation", "c"], ["play"], ["begin"], ["begin"], ["closePane"]]);
+    assert.deepEqual(done, [["variation", "c"], ["sidebar"], ["variation", "c"], ["play"], ["play"], ["begin"], ["closePane"]]);
   }));
