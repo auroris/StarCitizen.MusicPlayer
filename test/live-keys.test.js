@@ -263,7 +263,7 @@ test("Escape in the Where next window stays there: the document never sees it", 
     assert.deepEqual(reached, ["Escape"], "an Escape elsewhere still does");
   }));
 
-test("a focused quick option keeps focus when the music moves on and its row redraws", { todo: "public/live-view.js buildOptions() replaces the row's buttons when the key badges go, dropping focus to <body> (bug)" }, () =>
+test("a focused quick option keeps focus when the music moves on and its row redraws", () =>
   withFakeDom(() => {
     const view = createLiveView({ onChoose() {} });
     document.body.append(view.element);

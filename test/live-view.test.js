@@ -822,3 +822,120 @@ test("destroy takes the view's keys off the document and cancels its timers", ()
     space();
     assert.deepEqual(plays, ["play"], "the document's keys no longer reach it");
   }));
+
+test("Game Inputs hold still while the listener is at work in them, then catch up", () =>
+  withFakeDom(() => {
+    const calls = [];
+    const view = createLiveView({ onParameter: (id, value) => calls.push([id, value]) });
+    document.body.append(view.element);
+    const cond = (id, name) => ({ id, name, value: "", valueName: "", relevant: true, options: [{ id: "A", name: "One" }] });
+    const param = (id, name) => ({ id, name, min: 0, max: 1, value: 0.5, initial: 0 });
+    const snapshot = (conditions, parameters) => ({
+      phase: "playing", entries: [], current: null, startEvents: [], startEvent: "", conditions, parameters,
+    });
+    const grid = view.element.find((n) => n.classList.contains("live-conditions"));
+    const labels = () => grid.children.map((n) => n.title.split(" · ")[0]);
+    const control = (label) => view.element.find((n) => n.getAttribute("aria-label") === label);
+
+    view.update(snapshot([cond("G", "Mode")], [param("p", "Speed"), param("q", "Danger")]));
+    assert.deepEqual(labels(), ["Mode", "Speed", "Danger"]);
+    const speed = control("Speed");
+
+    // The listener takes hold of a slider; the engine then wants another
+    // condition first, and the track switch drops the slider's neighbour.
+    grid.dispatch("pointerenter");
+    speed.dispatch("pointerdown");
+    view.update(snapshot([cond("G", "Mode"), cond("H", "Place")], [param("p", "Speed")]));
+    assert.deepEqual(labels(), ["Mode", "Speed", "Danger", "Place"], "nothing moves; the new one goes on the end");
+    assert.equal(control("Speed"), speed, "the slider in use is the same node");
+    assert.ok(grid.children[2].classList.contains("gone"), "what went stays, marked");
+    view.update(snapshot([cond("G", "Mode")], [param("p", "Pace")]));
+    assert.equal(grid.children[1].querySelector("input"), speed, "not rebuilt for a new name mid-drag");
+
+    // Let go, but still over the grid: it holds while the pointer is there.
+    speed.dispatch("pointerup");
+    view.update(snapshot([cond("G", "Mode"), cond("H", "Place")], [param("p", "Speed")]));
+    assert.deepEqual(labels(), ["Mode", "Speed", "Danger", "Place"]);
+    // The pointer leaves: the grid catches up at once, without a new snapshot.
+    grid.dispatch("pointerleave");
+    assert.deepEqual(labels(), ["Mode", "Place", "Speed"]);
+    assert.ok(grid.children.every((n) => !n.classList.contains("gone")));
+    assert.equal(control("Speed"), speed, "kept: patched, not rebuilt");
+    view.destroy();
+  }));
+
+test("an open select holds the grid until it is chosen from or left", () =>
+  withFakeDom(() => {
+    const view = createLiveView({ onCondition: () => {} });
+    document.body.append(view.element);
+    const cond = (id, name, options = [{ id: "A", name: "One" }]) => ({ id, name, value: "", valueName: "", relevant: true, options });
+    const snapshot = (conditions) => ({
+      phase: "playing", entries: [], current: null, startEvents: [], startEvent: "", conditions, parameters: [],
+    });
+    const grid = view.element.find((n) => n.classList.contains("live-conditions"));
+    const select = () => view.element.find((n) => n.getAttribute("aria-label") === "Mode");
+    view.update(snapshot([cond("F", "Ship"), cond("G", "Mode")]));
+    const mode = select();
+    // Pressed open; the pointer may stray over the list, outside the grid.
+    mode.dispatch("pointerdown");
+    mode.dispatch("pointerup");
+    view.update(snapshot([cond("G", "Mode", [{ id: "A", name: "One" }, { id: "B", name: "Two" }])]));
+    assert.equal(select(), mode, "an open select is not rebuilt for new options");
+    assert.equal(grid.children[1].title, "Mode", "nor moved when one before it goes");
+    mode.dispatch("change");
+    assert.notEqual(select(), mode, "chosen: the grid catches up");
+    assert.equal(select().children.length, 3);
+    assert.equal(grid.children.length, 1);
+    view.destroy();
+  }));
+
+test("a key pressed in the grid holds it a moment", (t) =>
+  withFakeDom(() => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const view = createLiveView({});
+    document.body.append(view.element);
+    const cond = (id, name) => ({ id, name, value: "", valueName: "", relevant: true, options: [{ id: "A", name: "One" }] });
+    const snapshot = (conditions) => ({
+      phase: "playing", entries: [], current: null, startEvents: [], startEvent: "", conditions, parameters: [],
+    });
+    const grid = view.element.find((n) => n.classList.contains("live-conditions"));
+    view.update(snapshot([cond("F", "Ship"), cond("G", "Mode")]));
+    grid.children[1].querySelector("select").dispatch("keydown", { key: "ArrowDown" });
+    view.update(snapshot([cond("G", "Mode")]));
+    assert.equal(grid.children.length, 2);
+    t.mock.timers.tick(1500);
+    assert.equal(grid.children.length, 1);
+    view.destroy();
+  }));
+
+test("a slider whose rail moves mid-drag gives no value the listener did not choose", () =>
+  withFakeDom(() => {
+    const calls = [];
+    const view = createLiveView({ onParameter: (id, value) => calls.push(value) });
+    document.body.append(view.element);
+    view.update({
+      phase: "playing", entries: [], current: null, startEvents: [], startEvent: "", conditions: [],
+      parameters: [{ id: "p", name: "Speed", min: 0, max: 100, value: 20, initial: 0 }],
+    });
+    const input = view.element.find((n) => n.getAttribute("aria-label") === "Speed");
+    let rail = { left: 100, width: 200 };
+    input.getBoundingClientRect = () => ({ ...rail, top: 0, height: 10 });
+    input.dispatch("pointerdown");
+    input.value = "30";
+    input.oninput();
+    // The page reflows: a scrollbar narrows the grid under the pointer.
+    rail = { left: 100, width: 180 };
+    input.value = "100";
+    input.oninput();
+    assert.deepEqual(calls, [30], "the jump is not passed on");
+    assert.equal(Number(input.value), 30, "the rail shows the last value chosen");
+    rail = { left: 100, width: 200 };
+    input.value = "40";
+    input.oninput();
+    assert.deepEqual(calls, [30], "nor anything else until the drag ends");
+    input.dispatch("pointerup");
+    input.value = "50";
+    input.oninput();
+    assert.deepEqual(calls, [30, 50], "a new hold works again");
+    view.destroy();
+  }));

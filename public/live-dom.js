@@ -25,10 +25,30 @@ export function place(box, nodes) {
 }
 
 // One node per item, rebuilt when its signature changes, patched otherwise.
-export function keyed(box) {
+// While `held()` says the listener is at work in the box, nothing in it is
+// rebuilt, taken away or moved: items still there are patched, new ones go
+// on the end, and those that went stay in place, classed "gone", until the
+// next render after the hold ends sorts the box out.
+export function keyed(box, held = () => false) {
   const cache = new Map();
   return (items, keyOf, sigOf, build, patch) => {
     const seen = new Set();
+    if (held()) {
+      for (const item of items) {
+        const key = keyOf(item);
+        seen.add(key);
+        let hit = cache.get(key);
+        if (!hit) {
+          hit = build(item);
+          hit.sig = sigOf(item);
+          cache.set(key, hit);
+          box.append(hit.node);
+        }
+        patch(hit, item);
+      }
+      for (const [key, hit] of cache) hit.node.classList.toggle("gone", !seen.has(key));
+      return;
+    }
     const nodes = items.map((item) => {
       const key = keyOf(item),
         sig = sigOf(item);
@@ -39,11 +59,72 @@ export function keyed(box) {
         hit.sig = sig;
         cache.set(key, hit);
       }
+      hit.node.classList.remove("gone");
       patch(hit, item);
       return hit.node;
     });
     for (const key of cache.keys()) if (!seen.has(key)) cache.delete(key);
     place(box, nodes);
+  };
+}
+
+// Whether the listener is at work on a control in `box`: the pointer over it
+// or pressed in it, one of its selects open, or a key pressed in it within
+// the last `linger` ms. `settled` is called each time all of that has ended,
+// so whatever was held back can land.
+export function watchUse(box, settled, linger = 1500) {
+  let over = false,
+    pressed = false,
+    open = null,
+    typing = null;
+  const busy = () => over || pressed || open != null || typing != null;
+  const check = () => {
+    if (!busy()) settled();
+  };
+  const isSelect = (t) => t?.tagName === "SELECT";
+  box.addEventListener("pointerenter", () => (over = true));
+  box.addEventListener("pointerleave", () => {
+    over = false;
+    check();
+  });
+  box.addEventListener("pointerdown", (ev) => {
+    pressed = true;
+    // A second press on an open select closes it.
+    if (isSelect(ev.target)) open = open === ev.target ? null : ev.target;
+  });
+  const surface = box.ownerDocument?.defaultView;
+  const up = () => {
+    if (!pressed) return;
+    pressed = false;
+    check();
+  };
+  surface?.addEventListener("pointerup", up, true);
+  surface?.addEventListener("pointercancel", up, true);
+  box.addEventListener("keydown", (ev) => {
+    if (isSelect(ev.target) && ["Escape", "Enter", "Tab"].includes(ev.key)) open = null;
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      typing = null;
+      check();
+    }, linger);
+  });
+  const shut = (ev) => {
+    if (ev.target !== open) return;
+    open = null;
+    check();
+  };
+  box.addEventListener("change", shut);
+  box.addEventListener("focusout", shut);
+  return {
+    get busy() {
+      return busy();
+    },
+    dispose() {
+      clearTimeout(typing);
+      typing = null;
+      surface?.removeEventListener("pointerup", up, true);
+      surface?.removeEventListener("pointercancel", up, true);
+    },
   };
 }
 

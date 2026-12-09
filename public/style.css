@@ -2470,6 +2470,12 @@ body:not(:has(#mode-live:checked)) > #live,
   display: grid;
 }
 
+/* No longer used by the music, kept in place while the listener is at work
+   in the grid; it goes once they are done. */
+.live-cond.gone {
+  opacity: 0.45;
+}
+
 .live-param output {
   flex: none;
   font: var(--mono);
