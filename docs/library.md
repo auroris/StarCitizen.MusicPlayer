@@ -109,12 +109,15 @@ Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, *
 
 ## Keyboard shortcuts
 
+These work anywhere on the Library page, as in a media player. A focused control keeps the keys it uses itself: the search box and drop-downs keep every key, sliders and other option groups keep the arrow keys, and buttons keep `Space` and `Enter`.
+
 | Shortcut | Action |
 | --- | --- |
 | `Space` | Play/pause (or stop an active recording audition or embedded loop) |
-| `Enter` / double-click (in the track list) | Play the selected cue from `0:00` |
+| `Enter` / double-click a track | Play the selected cue from `0:00` |
+| `↑` / `↓` | Select the track above / below in the list (selecting does not play) |
+| `←` / `→` | Previous / next version of the selected cue; nothing when it has one version |
 | `[` / `]` | Previous / next version in the active cue (also where the layout types them with `AltGr` or `Option`) |
-| `←` / `→` (in the track list) | Previous / next version of the selected cue; nothing when it has one version |
 | `Alt+←` / `Alt+→` | Back / forward in cue and version history |
 | `Ctrl+B` (`Cmd+B`) | Toggle track list sidebar |
 | `Esc` | Clear active Versions pane search, or close the pane |

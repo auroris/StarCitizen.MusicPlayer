@@ -7,6 +7,7 @@ import {
   EXTRAS_VALUE,
   renderLibrary,
   selectLibraryCue,
+  stepTrack,
 } from "../public/library-view.js";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
@@ -191,4 +192,28 @@ test("renderLibrary reuses rows while typing and leaves an unchanged list alone"
     global.choices = ["a", "b"];
     renderLibrary([global], null, choose);
     assert.equal(dom.results.querySelector(".badge").textContent, "2v", "a cue given versions shows them");
+  }));
+
+test("stepTrack selects the track above or below as a click does, without wrapping, and moves a row's focus", () =>
+  withFakeDom(async () => {
+    const dom = libraryDom();
+    const chosen = [];
+    renderLibrary(cues, null, (q) => chosen.push(q.id));
+    const radios = dom.results.querySelectorAll("input");
+    stepTrack(-1);
+    await Promise.resolve();
+    assert.deepEqual(chosen, ["pyro"], "Up with none selected takes the last");
+    stepTrack(1);
+    assert.deepEqual(chosen, ["pyro"], "the list does not wrap");
+    radios[2].focus();
+    stepTrack(-1);
+    await Promise.resolve();
+    assert.deepEqual(chosen, ["pyro", "nyx"]);
+    assert.equal(radios[1].checked, true);
+    assert.equal(document.activeElement, radios[1], "a focused row hands the focus on");
+    document.body.focus();
+    stepTrack(-1);
+    await Promise.resolve();
+    assert.deepEqual(chosen, ["pyro", "nyx", "global"]);
+    assert.equal(document.activeElement, document.body, "focus elsewhere stays put");
   }));

@@ -66,6 +66,23 @@ export function filterLibrary(cues, { query = "", region = "", addedOnly = false
   );
 }
 
+// Up and Down, wherever the focus is: select the track above or below the
+// selected one in the list as shown (the first or last where none is), as a
+// click on its row does, and bring it into view. The list does not wrap. A
+// focused track row hands the focus on to the new one.
+export function stepTrack(step) {
+  const rows = [...$("#results")?.querySelectorAll("input") ?? []];
+  if (!rows.length) return;
+  const at = rows.findIndex((row) => row.checked);
+  const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + step))];
+  if (next === rows[at]) return;
+  const focused = rows.includes(document.activeElement);
+  next.checked = true;
+  next.click();
+  if (focused) next.focus();
+  next.closest("label")?.scrollIntoView?.({ block: "nearest" });
+}
+
 export function selectLibraryCue(q) {
   const radio = $(`#results input[value="${CSS.escape(String(q.id))}"]`);
   if (radio) radio.checked = true;

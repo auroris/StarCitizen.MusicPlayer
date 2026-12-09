@@ -15,7 +15,7 @@ import {
   takesFor,
 } from "./library-resolve.js";
 import { libraryDiff } from "./index-snapshot.js";
-import { regionFor, regionOptions, renderLibrary, selectLibraryCue } from "./library-view.js";
+import { regionFor, regionOptions, renderLibrary, selectLibraryCue, stepTrack } from "./library-view.js";
 import { createDownloads, exportDialogElements } from "./downloads.js";
 import { buildLibrary } from "./library.js";
 import { Player } from "./engine.js";
@@ -198,6 +198,7 @@ function setupShortcuts(toggleSidebar) {
     closeVersionsPane: detail.closeVersionsPane,
     selectVariation: detail.selectVariation,
     adjacentVariation,
+    stepTrack,
     typingTarget,
     onStatus: status,
   }));
