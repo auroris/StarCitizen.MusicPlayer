@@ -213,7 +213,9 @@ The "hold still while the listener is using it" behaviour of `live-dom.ts` (`key
 
 ### 6.5 Hosts
 
-Host differences are spread through the page today (`window.desktopMusic` checks in four modules, the `data-static-build` attribute, `browser/start.ts` appending its own buttons into `#detail`). They gather into one `Host` object, built by `browser/start.ts`, the desktop entry or the local-server entry and handed to `createAppState`: how the catalog arrives, the piece reader, whether versions can be managed, whether page links are used, whether an archive must be picked. The web's archive picker and the desktop's empty state become components shown for `catalog.status`. This is the last phase; until then the existing entry code keeps working beside the islands.
+Host differences are spread through the page today (`window.desktopMusic` checks in four modules, the `data-static-build` attribute, `browser/start.ts` appending its own buttons into `#detail`). They gather into one `Host` object, built by `browser/start.ts`, the desktop entry or the local-server entry and handed to `createAppState`: how the catalog arrives, the piece reader, whether versions can be managed, whether page links are used, whether an archive must be picked. The web's archive picker and the desktop's empty state become components shown for `catalog.status`. The full `Host` object is the last phase; until then the existing entry code keeps working beside the islands.
+
+One part comes forward to phase 4 (decided 2026-12-09), because host code writes the status line and the Manage versions button before the app starts: each entry builds `createAppState()` first, mounts the `Header`, and passes that state to the app through an exported `start(state)` in place of a side-effect import. Host code then calls `state.status.say()` and a small `shell` store (Manage versions shown and enabled, `openVersions`) and never writes a node an island owns.
 
 ### 6.6 Keyboard
 
