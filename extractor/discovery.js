@@ -1,4 +1,5 @@
-import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.js";
+import { declaredNames, triggerEvents, referencedFiles, READ_ELEMENTS } from "./game-audio-xml.js";
+import { xmlScanner } from "./xml-kernel.js";
 import { isCryXml } from "./cryxml.js";
 import path from "node:path";
 import { xml, serialize } from "./xml.js";
@@ -25,10 +26,38 @@ export const referencedBank = (file, names) =>
 const lookedInto = (file, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
   lower.endsWith(".xml") && (selected || lower.includes("/gameaudio/"));
 
-// Words of which an XML file must hold at least one to be worth parsing: the
-// union of the two tests find() makes, with no case, so that it can only turn
-// away a file both would.
+// What makes an XML file worth parsing: the music words, in any case, for
+// its triggers; or the elements that declare names (game-audio-xml.js), as
+// written, for its names. As expressions, and as the same words for
+// xml-kernel.c (group 0 the first, group 1 the second).
+const MUSICAL = /music|jukebox|soundtrack|piano/i,
+  NAMED = /Wwise(?:State|Switch|Rtpc)/;
+// Their union, with no case, which can only turn away a file both would.
 const MAYBE = /music|jukebox|soundtrack|piano|wwise(?:state|switch|rtpc)/i;
+export const XML_WORDS = [
+  ...["music", "jukebox", "soundtrack", "piano"].map((word) => ({ word, group: 0, anyCase: true })),
+  ...["WwiseState", "WwiseSwitch", "WwiseRtpc"].map((word) => ({ word, group: 1, anyCase: false })),
+];
+
+// What find() asks of an XML file it reads: whether it holds the music words
+// and the naming ones, and for one worth parsing, its elements as far as
+// xml-kernel.c is sure of them (`root`), else null for extractor/xml.js to
+// read. Without WebAssembly, or when export artifacts are wanted (which need
+// whole trees), everything is xml.js's, with the words tested on the text.
+function looker(artifacts) {
+  const scanner = artifacts ? null : xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS });
+  if (!scanner)
+    return (bytes, selected) => {
+      const text = bytes.toString("latin1");
+      // Most files have neither: one pass over the text turns those away.
+      if (!selected && !MAYBE.test(text)) return { musical: false, named: false, root: null };
+      return { musical: selected || MUSICAL.test(text), named: NAMED.test(text), root: null };
+    };
+  return (bytes, selected) => {
+    const found = scanner.scan(bytes, selected ? true : "found");
+    return { musical: selected || (found.groups & 1) !== 0, named: (found.groups & 2) !== 0, root: found.root() };
+  };
+}
 
 // Which file is the recording an id names, where the archive keeps its
 // recordings by number and their names were never gone through: of the files
@@ -94,6 +123,7 @@ function find(archive, artifacts, paths, numbered) {
   // reading and unpacking it, testing its text, parsing it, and going
   // through what it declares.
   const xmlMs = { read: 0, test: 0, parse: 0, walk: 0 };
+  const look = looker(artifacts);
   let clock = performance.now();
   const lap = (part) => {
     const now = performance.now();
@@ -120,23 +150,14 @@ function find(archive, artifacts, paths, numbered) {
     clock = performance.now();
     const bytes = archive.read(file);
     lap("read");
-    const text = bytes.toString("latin1");
     xmlRead++;
-    // Most files have neither: one pass over the text turns those away, and
-    // a file that may have either is tested for each as before.
-    if (!selected && !MAYBE.test(text)) {
-      lap("test");
-      continue;
-    }
-    const musical = selected || /music|jukebox|soundtrack|piano/i.test(text);
     // Bank IDs for states, switches and game parameters are hashes of the
     // names these files declare, so they are the only source of readable names.
-    const named = /Wwise(?:State|Switch|Rtpc)/.test(text);
+    let { musical, named, root } = look(bytes, selected);
     lap("test");
     if (!musical && !named) continue;
-    let root;
     try {
-      root = xml(bytes);
+      root ??= xml(bytes);
       lap("parse");
     } catch (e) {
       if (selected) throw e;

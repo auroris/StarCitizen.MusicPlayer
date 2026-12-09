@@ -6,17 +6,16 @@
 // it is not sure of is allowed; one where the two differ never is.
 //
 //   node test/perf/xml-kernel/differential.js <install folder>...
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Archive, musicPath } from "../../../extractor/archive.js";
 import { isSelectedSource } from "../../../extractor/discovery.js";
 import { xml } from "../../../extractor/xml.js";
 import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
-import { xmlKernel, pruned } from "./kernel.js";
+import { xmlScanner, pruned } from "../../../extractor/xml-kernel.js";
 
-import { WORDS, TAGS } from "./words.js";
-const here = path.dirname(fileURLToPath(import.meta.url));
+import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
+import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.js";
 
 // Everything a comparison looks at, as one string: attrs as entries, so a
 // prototype-less object compares as the plain one it stands for, and
@@ -30,7 +29,7 @@ const uses = (root) => JSON.stringify({
 });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const kernel = xmlKernel(readFileSync(path.join(here, "kernel.wasm")), { words: WORDS, tags: TAGS });
+  const kernel = xmlScanner({ words: WORDS, tags: TAGS });
   let failed = 0;
   for (const install of process.argv.slice(2)) {
     const archive = new Archive(install, musicPath);

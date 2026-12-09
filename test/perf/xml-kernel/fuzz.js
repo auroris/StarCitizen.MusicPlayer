@@ -10,16 +10,13 @@
 // spaces, a BOM, PIs, a second root, unclosed and mismatched tags), as text
 // and as CryXML. Each is then spoiled: cut short, bytes flipped, a token put
 // in. With an install, real files from it are spoiled the same way.
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { xml } from "../../../extractor/xml.js";
 import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
-import { xmlKernel, pruned } from "./kernel.js";
-import { WORDS, TAGS } from "./words.js";
+import { xmlScanner, pruned } from "../../../extractor/xml-kernel.js";
+import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
+import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.js";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const kernel = xmlKernel(readFileSync(path.join(here, "kernel.wasm")), { words: WORDS, tags: TAGS });
+const kernel = xmlScanner({ words: WORDS, tags: TAGS });
 let seed = 12345;
 const random = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32);
 const pick = (list) => list[Math.floor(random() * list.length)];

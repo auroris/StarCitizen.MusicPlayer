@@ -46,9 +46,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!values.serve) {
     const { xml } = await import("../../../extractor/xml.js");
     const uses = await import("../../../extractor/game-audio-xml.js");
-    const { xmlKernel } = await import("./kernel.js");
-    const { WORDS, TAGS } = await import("./words.js");
-    const kernel = xmlKernel(readFileSync(path.join(here, "kernel.wasm")), { words: WORDS, tags: TAGS });
+    const { xmlScanner } = await import("../../../extractor/xml-kernel.js");
+    const { XML_WORDS } = await import("../../../extractor/discovery.js");
+    const kernel = xmlScanner({ words: XML_WORDS, tags: uses.READ_ELEMENTS });
     const w = ways({ xml, ...uses, latin1: (b) => b.toString("latin1"), kernel });
     const rows = { script: [], kernel: [] };
     let same = true;
@@ -71,13 +71,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 import { xml } from "${importRoot}/extractor/xml.js";
 import * as uses from "${importRoot}/extractor/game-audio-xml.js";
 import { latin1 } from "${importRoot}/browser/latin1.js";
-import { xmlKernel } from "${importRoot}/test/perf/xml-kernel/kernel.js";
-import { WORDS, TAGS } from "${importRoot}/test/perf/xml-kernel/words.js";
+import { xmlScanner } from "${importRoot}/extractor/xml-kernel.js";
+import { XML_WORDS } from "${importRoot}/extractor/discovery.js";
+import { READ_ELEMENTS } from "${importRoot}/extractor/game-audio-xml.js";
 import { ways } from "${importRoot}/test/perf/xml-kernel/ways.js";
-self.onmessage = async ({ data: { wasm, blob, index, rounds } }) => {
+self.onmessage = async ({ data: { blob, index, rounds } }) => {
   const all = Buffer.from(blob);
   const files = index.map(([name, start, end, selected]) => ({ name, bytes: all.subarray(start, end), selected }));
-  const kernel = xmlKernel(wasm, { words: WORDS, tags: TAGS });
+  const kernel = xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS });
   const w = ways({ xml, ...uses, latin1, kernel });
   const rows = { script: [], kernel: [] }, outs = {};
   for (let round = 0; round < rounds; round++)
@@ -98,11 +99,11 @@ self.onmessage = async ({ data: { wasm, blob, index, rounds } }) => {
     let at = 0;
     const index = files.map((f) => [f.name, at, (at += f.bytes.length), f.selected]);
     const page = `<!doctype html><meta charset=utf-8><pre id=out>Running…</pre><script type=module>
-const [wasm, blob, index] = await Promise.all([fetch("/kernel.wasm").then((r) => r.arrayBuffer()), fetch("/blob").then((r) => r.arrayBuffer()), fetch("/index").then((r) => r.json())]);
+const [blob, index] = await Promise.all([fetch("/blob").then((r) => r.arrayBuffer()), fetch("/index").then((r) => r.json())]);
 const worker = new Worker("/worker.js");
 worker.onmessage = ({ data }) => fetch("/result", { method: "POST", body: JSON.stringify({ ...data, browser: navigator.userAgent.match(/(Firefox|Chrome)\\/[\\d.]+/)?.[0] }) }).then(() => (out.textContent = "done"));
 worker.onerror = (e) => fetch("/result", { method: "POST", body: JSON.stringify({ error: e.message }) });
-worker.postMessage({ wasm, blob, index, rounds: ${Number(values.rounds)} }, [blob]);
+worker.postMessage({ blob, index, rounds: ${Number(values.rounds)} }, [blob]);
 </script>`;
     http.createServer((req, res) => {
       if (req.method === "POST") {
@@ -114,7 +115,6 @@ worker.postMessage({ wasm, blob, index, rounds: ${Number(values.rounds)} }, [blo
         });
         return;
       }
-      if (req.url === "/kernel.wasm") return res.writeHead(200, { "content-type": "application/wasm" }).end(readFileSync(path.join(here, "kernel.wasm")));
       if (req.url === "/blob") return res.writeHead(200).end(blob);
       if (req.url === "/index") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(index));
       if (req.url === "/worker.js") return res.writeHead(200, { "content-type": "text/javascript" }).end(built.outputFiles[0].text);

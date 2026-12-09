@@ -17,7 +17,8 @@
     "smoke": "node test/smoke/desktop.js",
     "build": "node browser/build.js",
     "build:catalog": "node browser/build-catalog.js",
-    "build:decoder": "node browser/bundle-decoder.js"
+    "build:decoder": "node browser/bundle-decoder.js",
+    "build:xml-kernel": "node extractor/build-xml-kernel.js"
   },
   "engines": {
     "node": ">=24.0.0"

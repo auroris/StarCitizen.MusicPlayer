@@ -383,3 +383,25 @@ The two web hosts are `browser/web-hosts.js`, which the page asks for once. Ever
 On a published or first visit the index is saved after the player starts, not before: Chrome published visit 1,683–2,039 ms against 1,748–1,878 before, Firefox 1,773–2,376 against 1,991–2,581 (three each, by turns; the save itself is 230–383 ms after).
 
 XML step 1, one test for the union of the two content tests before either (`MAYBE` in `discovery.js`): the text test in Chrome 198–242 ms against 216–296, Firefox 208–247 against 230–277, CLI 45–53 against 55–66; catalogs unchanged.
+
+### The XML kernel
+
+`extractor/xml-kernel.c`, built with clang into WebAssembly (`npm run build:xml-kernel`, which writes `extractor/xml-kernel-wasm.js`; the build is committed, so nothing else needs a compiler), does what the scan asks of an XML file in one pass over its bytes: which of the content words it holds, and for a file worth parsing, only the elements `game-audio-xml.js` reads, as offsets that `extractor/xml-kernel.js` makes into nodes. The words and the element names come in as tables (`XML_WORDS` in `discovery.js`, `READ_ELEMENTS` in `game-audio-xml.js`). It walks CryXML with every check `readCryXml` makes, and reads text XML only within a strict subset pinned to fast-xml-parser 5.12.1 (the comment at its head lists it). Anything else, broken or merely unusual, it is not sure of, and `extractor/xml.js` reads it as before, failing where it always did. Export artifacts, which need whole trees, use the parsers throughout.
+
+How it was checked, and must be again after any change to it or to fast-xml-parser (`test/perf/xml-kernel/`):
+
+- `differential.js`: every XML file the scan looks into in LIVE (2,422) and PTU (2,460), all parsed both ways. No disagreement in the words or in the elements, nor in what `declaredNames`, `triggerEvents` and `referencedFiles` make of them (6,730 names, 62,643 triggers and 2,398 files on LIVE). Not sure of 12 files in each, 0.07% of the bytes, none of them a file the index parses.
+- `fuzz.js`: made-up text and CryXML with what the parser treats specially (entities, comments, CDATA, duplicate and padded attributes, wide spaces, the names it refuses or renames, nesting 90 to 300 deep), and real files spoiled. No disagreement in 88,000. The kernel before the reserved-name and depth rules failed it.
+- `test/xml-kernel.test.js`: the rules one by one, and the words against the expressions over every byte value.
+
+Catalogs: the CLI's `--index-only` files, the desktop index worker's catalog and the web player's catalog hash are the same as before on both archives. Measured by turns, three each:
+
+| | Before (`0f7c514`) | With the kernel |
+| --- | --- | --- |
+| CLI `scan` | 507–537 ms | 342–349 ms |
+| Chrome 158 `scan`, PTU first visit | 1,019–1,128 | 687–804 |
+| Firefox 162 `scan` | 839–871 | 511–517 |
+| Chrome first visit | 3,844–4,302 | 3,584–3,988 |
+| Firefox first visit | 3,636–3,775 | 3,399–3,550 |
+
+What the scan does with the files once read fell from about 0.5 s to 0.14 s in Chrome (the `xmlMs` note); what is left of it is mostly waiting on the reads ahead (about 0.5 s in Chrome) and unpacking.
