@@ -1,17 +1,20 @@
-import type { Player } from "../../audio/engine.ts";
-import type { Mix } from "../../../types/player.d.ts";
-import type { PlaybackState } from "../../../types/library-ui.d.ts";
-import { localRecordingReader, recordingBlob } from "../../audio/recording-source.ts";
-// Library playback: the transport over the Library's Player (segments and
+import type { Player } from "../audio/engine.ts";
+import type { Mix } from "../../types/player.d.ts";
+import type { PlaybackState } from "../../types/library-ui.d.ts";
+import { signal } from "@preact/signals-core";
+import { localRecordingReader, recordingBlob } from "../audio/recording-source.ts";
+// The playback store, the Library's playback: the transport over the Library's Player (segments and
 // loops) and an Audio element for auditioning a raw recording. Owns the
 // position, the loading flag, the audition and the run counter that drops
 // stale async continuations; the selection is read through getSelection().
+// `news` changes whenever what the transport shows may have changed (playing,
+// loading, pausing, stopping, a position reset), so an effect can redraw.
 //
 // Audio is decoded for the track selected and no other. Selecting one calls
 // off whatever was being decoded; once the listener has rested on it for a
 // moment (CUE_DELAY) its opening is decoded, so that Play starts at once, and
 // Play decodes the rest while it sounds.
-import { TransportPosition } from "../../audio/transport.ts";
+import { TransportPosition } from "../audio/transport.ts";
 
 export const CUE_DELAY = 250; // ms on a track before its opening is decoded
 
@@ -24,22 +27,23 @@ export function loopPlayhead(age: number, loopStart: number, loopEnd: number) {
     : loopStart + ((age - loopEnd) % span);
 }
 
-export function createLibraryPlayback({
+export function createPlayback({
   getPlayer,
   getSelection,
   mix,
   makeAudio = (url) => new Audio(url),
-  onChange,
   onStatus,
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
 }: {
   getPlayer: () => Player; getSelection: () => PlaybackState; mix: () => Mix;
-  makeAudio?: (url: string) => HTMLAudioElement; onChange: () => void; onStatus: (text: string) => void;
+  makeAudio?: (url: string) => HTMLAudioElement; onStatus: (text: string) => void;
   setTimeout?: (fn: () => void, ms: number) => ReturnType<typeof globalThis.setTimeout>;
   clearTimeout?: (timer: ReturnType<typeof globalThis.setTimeout> | undefined) => void;
 }) {
   const cursor = new TransportPosition();
+  const news = signal(0);
+  const onChange = () => news.value++;
   let busy = false,
     audition: HTMLAudioElement | null = null,
     auditionUrl: string | null = null,
@@ -267,6 +271,7 @@ export function createLibraryPlayback({
   }
 
   return {
+    news,
     running,
     playing,
     looping,

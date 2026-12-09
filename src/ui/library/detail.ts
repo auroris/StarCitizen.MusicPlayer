@@ -11,7 +11,7 @@
 // lookups bound to the catalog; `getLinks()` and `getLive()` the page links
 // and Music Logic, once there; `onShowTracks()` shows the track list;
 // `openDownload(options)` opens the export dialog; `onStatus(text)` is the
-// status line; `onRendered()` follows every full render.
+// status line. mount() keeps the panel drawn from the stores' signals.
 import type { Panes, ResolveChoice, ImpliedFor, PlayerCatalog, Playback, Selection } from "../../../types/library-ui.d.ts";
 import type { Takes } from "../../../types/player.d.ts";
 import type { SegmentTrack } from "../../../types/catalog.d.ts";
@@ -40,6 +40,7 @@ import { parameterValue, syncAt, withParameterGlides } from "../../audio/wwise.t
 import { gameSyncView } from "./game-sync-view.ts";
 import { selectionDownload } from "../../export/library-download.ts";
 import { $, el } from "../primitives/ui.ts";
+import { effect, untracked } from "@preact/signals-core";
 
 export function createLibraryDetail({
   catalog,
@@ -55,16 +56,15 @@ export function createLibraryDetail({
   onShowTracks = () => {},
   openDownload,
   onStatus,
-  onRendered = () => {},
 }: {
   catalog: PlayerCatalog; getPlayer: () => Player; selection: Selection; playback: Playback; panes: Panes;
   resolve: ResolveChoice; impliedFor: ImpliedFor; takes: () => Takes;
   getLinks?: () => ReturnType<typeof libraryLinks> | null;
   getLive?: () => { playFromLibrary?: () => void; session?: { libraryStart: (id: number, sync: GameSync) => unknown } } | null | undefined;
   onShowTracks?: () => void; openDownload: (options: NonNullable<ReturnType<typeof selectionDownload>> | { name: string; path: string; channels?: number }) => void;
-  onStatus: (text: string) => void; onRendered?: () => void;
+  onStatus: (text: string) => void;
 }) {
-  const solos = new Set<number>();
+  const solos = selection.solos;
   let libraryTransport: ReturnType<typeof transportView> | null = null,
     gameStateView: ReturnType<typeof gameSyncView> | null = null,
     wasActive = false;
@@ -85,17 +85,13 @@ export function createLibraryDetail({
 
   function openVersionsPane(tab: "cue" | "shared") {
     panes.toggle(tab);
-    applyVersionsPaneState();
-    render();
     if (panes.open && panes.tab === "cue") {
       $("#versions-pane .var-row:has(:checked)")?.scrollIntoView({ block: "nearest" });
     }
   }
 
   function closeVersionsPane() {
-    if (!panes.close()) return;
-    applyVersionsPaneState();
-    render();
+    panes.close();
   }
 
   // The listener moved a state or game parameter. Playing layers follow it on
@@ -246,7 +242,6 @@ export function createLibraryDetail({
       open: panes.timelineOpen,
       onToggleOpen: (open) => {
         panes.setTimelineOpen(open);
-        render();
       },
       onSeek: seekTo,
       listen: playback.listen,
@@ -371,7 +366,7 @@ export function createLibraryDetail({
           expandedShared: selection.expandedShared,
           filter: selection.varFilter,
           onSelectTab: (tab) => {
-            if (panes.selectTab(tab)) render();
+            panes.selectTab(tab);
           },
           onClose: closeVersionsPane,
           onSelect: selectVariation,
@@ -386,7 +381,17 @@ export function createLibraryDetail({
     }
     refreshLayerLevels();
     view.restore();
-    onRendered();
+  }
+
+  // Draws the panel again whenever the selection or playback says there is
+  // news, or a pane opens, closes or changes tab. Returns the effect's stop.
+  function mount() {
+    let first = true;
+    return effect(() => {
+      void [selection.news.value, playback.news.value, panes.open, panes.tab, panes.timelineOpen];
+      if (first) first = false;
+      else untracked(render);
+    });
   }
 
   async function changeVariation(id: ChoiceId | null | undefined) {
@@ -443,13 +448,12 @@ export function createLibraryDetail({
   }
 
   return {
+    mount,
     render,
     tick,
     currentMix,
     applyGameSync,
     selectVariation,
     closeVersionsPane,
-    // A new segment starts with no layer soloed.
-    clearSolos: () => solos.clear(),
   };
 }

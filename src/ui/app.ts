@@ -8,8 +8,8 @@ import type { GameSync } from "../audio/wwise.ts";
 import type { LibraryCue, ChoiceId } from "../catalog/library.ts";
 import { libraryLinks } from "./library/links.ts";
 import { adjacentVariation } from "../catalog/variation-state.ts";
-import { createLibraryPlayback } from "./library/playback.ts";
-import { createLibrarySelection } from "./library/selection.ts";
+import { createPlayback } from "../state/playback.ts";
+import { createLibrary } from "../state/library.ts";
 import { focusKind, libraryKeyHandler } from "./library/shortcuts.ts";
 import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "./shell/media-session.ts";
 import { createSidebar } from "./shell/sidebar.ts";
@@ -60,12 +60,11 @@ const { prefs: appPrefs, panes, browse } = state;
 const status = state.status.say;
 effect(() => writeStatus(state.status.said.value.text));
 
-const playback: Playback = createLibraryPlayback({
+const playback: Playback = createPlayback({
   getPlayer: () => player,
   getSelection: () => selection,
   mix: () => detail.currentMix(),
   makeAudio: (url) => new Audio(url),
-  onChange: () => detail.render(),
   onStatus: status,
 });
 
@@ -86,7 +85,7 @@ function takes(
   );
 }
 
-const selection: Selection = createLibrarySelection({
+const selection: Selection = createLibrary({
   catalog,
   getPlayer: () => player,
   resolve,
@@ -94,13 +93,17 @@ const selection: Selection = createLibrarySelection({
   takes,
   playback,
   makeAudio: () => new Audio(),
-  onSegment: (cue, variation) => {
-    links?.record(cue, variation);
-    detail.clearSolos();
-  },
-  onSelectCue: selectLibraryCue,
-  onChange: () => detail.render(),
   onStatus: status,
+});
+// The track list checks the selected cue; a segment opened goes into the
+// page's address.
+effect(() => {
+  const cue = selection.selectedCue.value;
+  if (cue) untracked(() => selectLibraryCue(cue));
+});
+effect(() => {
+  const opened = selection.segmentNews.value;
+  if (opened) untracked(() => links?.record(opened.cue, opened.id));
 });
 const { choose } = selection;
 
@@ -118,8 +121,8 @@ const detail = createLibraryDetail({
   onShowTracks: () => toggleSidebarFn?.(false),
   openDownload,
   onStatus: status,
-  onRendered: () => updateMediaSession(),
 });
+detail.mount();
 
 // A click or Up/Down selects a track: while something plays, the new track
 // plays from its start; otherwise nothing starts. Enter or a double-click
@@ -178,6 +181,11 @@ function updateMediaSession() {
 
 function setupMediaSession() {
   if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
+  // The OS controls follow what the panel shows.
+  effect(() => {
+    void [selection.news.value, playback.news.value];
+    untracked(updateMediaSession);
+  });
   mediaSession = createMediaSession({
     mediaSession: navigator.mediaSession,
     MediaMetadata: typeof MediaMetadata !== "undefined" ? MediaMetadata : null,

@@ -1,10 +1,11 @@
 import test from "node:test";
+import { signal } from "@preact/signals-core";
 import assert from "node:assert/strict";
 import { withFakeDom } from "../../helpers/fake-dom.js";
 import { memoryStorage } from "../../helpers/memory-storage.js";
 import { prefs } from "../../../src/state/prefs.ts";
 import { createLibraryDetail } from "../../../src/ui/library/detail.ts";
-import { createLibrarySelection } from "../../../src/ui/library/selection.ts";
+import { createLibrary } from "../../../src/state/library.ts";
 import { createPanes } from "../../../src/state/panes.ts";
 
 const clip = (sourceID) => ({ sourceID, trackID: "0", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: 2000 });
@@ -24,7 +25,7 @@ function library({ paneOpen = false } = {}) {
     cues, segments, nodes: {}, media: { m1: { audio: "a.wav", durationSeconds: 2 } },
     baseline: { groups: {}, parameters: {} }, audioAvailable: true,
   };
-  const calls = { resolves: 0, ticks: 0, mixes: [], rendered: 0, seeks: [], gameSync: [] };
+  const calls = { resolves: 0, ticks: 0, mixes: [], seeks: [], gameSync: [] };
   const player = {
     sync: { groups: {}, parameters: {} },
     settings: {},
@@ -40,7 +41,7 @@ function library({ paneOpen = false } = {}) {
   const playback = {
     position: () => 0, duration: () => 2, elapsed: () => 0, playhead: () => 1,
     running: () => false, auditioning: () => false, looping: () => false, playing: () => false,
-    busy: () => false, storedPosition: () => 0,
+    busy: () => false, storedPosition: () => 0, news: signal(0),
     stop() {}, toggle() {}, listen() {}, loop() {}, setPosition() {}, settleGlides() {},
     seek: (s) => calls.seeks.push(s),
     applyMix: (changed) => calls.mixes.push(changed),
@@ -50,16 +51,13 @@ function library({ paneOpen = false } = {}) {
   const panes = createPanes(prefs(memoryStorage()));
   if (paneOpen) panes.toggle("cue");
   let detail;
-  const selection = createLibrarySelection({
+  const selection = createLibrary({
     catalog,
     getPlayer: () => player,
     resolve,
     impliedFor: () => null,
     takes: () => ({}),
     playback,
-    onSegment: () => detail.clearSolos(),
-    onSelectCue() {},
-    onChange: () => detail.render(),
     onStatus() {},
   });
   detail = createLibraryDetail({
@@ -73,8 +71,8 @@ function library({ paneOpen = false } = {}) {
     takes: () => ({}),
     openDownload: (options) => calls.download = options,
     onStatus: (text) => calls.status = text,
-    onRendered: () => calls.rendered++,
   });
+  detail.mount();
   return { detail, selection, cues, player, playback, panes, calls, setTick: (r) => (tickResult = r) };
 }
 
@@ -85,7 +83,6 @@ test("with nothing selected the detail panel and Versions pane are empty", () =>
     detail.render();
     assert.equal(document.querySelector("#detail").children.length, 0);
     assert.equal(document.querySelector("#versions-pane").inert, true);
-    assert.equal(calls.rendered, 0, "the media controls are left as they are");
   }));
 
 test("a selection renders transport, version bar, game state, desk and timeline", () =>
@@ -97,7 +94,6 @@ test("a selection renders transport, version bar, game state, desk and timeline"
     assert.ok(panel.querySelector(".mix-desk"));
     assert.ok(panel.querySelector(".timeline-section"));
     assert.equal(panel.querySelector(".mix-desk").children.length, 2, "one layer and the master");
-    assert.equal(calls.rendered, 1);
   }));
 
 test("renders of the same cue describe its versions once", () =>

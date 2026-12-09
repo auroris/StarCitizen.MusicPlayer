@@ -1,6 +1,18 @@
 import test from "node:test";
+import { effect } from "@preact/signals-core";
 import assert from "node:assert/strict";
-import { CUE_DELAY, createLibraryPlayback, loopPlayhead } from "../../../src/ui/library/playback.ts";
+import { CUE_DELAY, createPlayback, loopPlayhead } from "../../../src/state/playback.ts";
+
+// Logs "render" each time the playback has news, as the detail panel's
+// effect draws it again.
+function renders(playback, log) {
+  let first = true;
+  effect(() => {
+    void playback.news.value;
+    if (first) first = false;
+    else log.push("render");
+  });
+}
 
 // Promise with its settle functions, for holding a play() open.
 function deferred() {
@@ -76,7 +88,7 @@ function setup({ selection = {}, player = new LocalPlayer() } = {}) {
     ...selection,
   };
   let mixes = 0;
-  const playback = createLibraryPlayback({
+  const playback = createPlayback({
     getPlayer: () => player,
     getSelection: () => sel,
     mix: () => ({ n: ++mixes }),
@@ -85,9 +97,9 @@ function setup({ selection = {}, player = new LocalPlayer() } = {}) {
       audios.push(audio);
       return audio;
     },
-    onChange: () => log.push("render"),
     onStatus: (text) => log.push("status:" + text),
   });
+  renders(playback, log);
   return { playback, player, log, audios, sel };
 }
 
@@ -189,14 +201,14 @@ test("stop clears the audition, position and loading flag", async () => {
 
 test("stop renders only with a selection, and works before the player exists", () => {
   const log = [];
-  const playback = createLibraryPlayback({
+  const playback = createPlayback({
     getPlayer: () => undefined,
     getSelection: () => ({ selected: undefined }),
     mix: () => ({}),
     makeAudio: () => new LocalAudio(),
-    onChange: () => log.push("render"),
     onStatus: (text) => log.push("status:" + text),
   });
+  renders(playback, log);
   playback.stop();
   assert.deepEqual(log, ["status:Stopped"]);
   assert.equal(playback.running(), false);
@@ -437,11 +449,10 @@ function cueing(selection = {}) {
   player.cue = (segment, variants, at) => calls.push(["cue", segment.id, variants, at]);
   player.uncue = () => calls.push(["uncue"]);
   const sel = { selected: { id: "cue" }, segment: { id: "seg", durationMs: 10000 }, variants: { a: "take" }, ...selection };
-  const playback = createLibraryPlayback({
+  const playback = createPlayback({
     getPlayer: () => player,
     getSelection: () => sel,
     mix: () => ({}),
-    onChange() {},
     onStatus() {},
     setTimeout: (fn, ms) => timers.push({ fn, ms, live: true }) - 1,
     clearTimeout: (id) => timers[id] && (timers[id].live = false),

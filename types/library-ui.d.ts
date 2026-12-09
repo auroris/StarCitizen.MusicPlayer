@@ -2,8 +2,8 @@ import type { Catalog, GameSyncSettings } from "./catalog.d.ts";
 import type { Draft, PlayableSegment, Takes } from "./player.d.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
 import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
-import type { createLibraryPlayback } from "../src/ui/library/playback.ts";
-import type { createLibrarySelection } from "../src/ui/library/selection.ts";
+import type { createPlayback } from "../src/state/playback.ts";
+import type { createLibrary } from "../src/state/library.ts";
 
 export interface PlayerCatalog {
   cues: LibraryCue[];
@@ -24,6 +24,6 @@ export interface PlaybackState {
   metadata: Promise<boolean> | null;
   variants: Takes;
 }
-export type Playback = ReturnType<typeof createLibraryPlayback>;
-export type Selection = ReturnType<typeof createLibrarySelection>;
+export type Playback = ReturnType<typeof createPlayback>;
+export type Selection = ReturnType<typeof createLibrary>;
 export type { Panes } from "../src/state/panes.ts";

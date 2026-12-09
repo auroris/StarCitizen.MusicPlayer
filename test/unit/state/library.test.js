@@ -1,6 +1,7 @@
 import test from "node:test";
+import { effect } from "@preact/signals-core";
 import assert from "node:assert/strict";
-import { createLibrarySelection } from "../../../src/ui/library/selection.ts";
+import { createLibrary } from "../../../src/state/library.ts";
 import { emptyVariationFilter } from "../../../src/catalog/variation-state.ts";
 
 const seg = (id, sources) => ({
@@ -59,7 +60,7 @@ function setup({ playing = false, audioAvailable = true, implied = {} } = {}) {
       log.push(["position", at]);
     },
   };
-  const selection = createLibrarySelection({
+  const selection = createLibrary({
     catalog,
     getPlayer: () => player,
     resolve(id) {
@@ -77,10 +78,22 @@ function setup({ playing = false, audioAvailable = true, implied = {} } = {}) {
       audios.push(audio);
       return audio;
     },
-    onSegment: () => log.push(["segment"]),
-    onSelectCue: (q) => log.push(["selectCue", q.id]),
-    onChange: () => log.push(["render"]),
     onStatus: (text) => log.push(["status", text]),
+  });
+  // What the app's effects see: the cue checked in the track list, a segment
+  // opened, and news for the detail panel.
+  effect(() => {
+    const cue = selection.selectedCue.value;
+    if (cue) log.push(["selectCue", cue.id]);
+  });
+  effect(() => {
+    if (selection.segmentNews.value) log.push(["segment"]);
+  });
+  let first = true;
+  effect(() => {
+    void selection.news.value;
+    if (first) first = false;
+    else log.push(["render"]);
   });
   return {
     selection,
@@ -120,12 +133,12 @@ test("choosing a cue opens its first segment from the baseline's implied state",
   assert.deepEqual(selection.variants, { base: "a1", custom: false });
   assert.deepEqual(log, [
     ["stop"],
+    ["selectCue", "A"],
     ["implied", "a1", baseline],
     ["gameSync", implied.a1],
     ["position", 0],
     ["segment"],
     ["render"],
-    ["selectCue", "A"],
     ["status", ""],
   ]);
 });
@@ -328,7 +341,8 @@ test("choosing while playing restarts on the new segment without an extra render
   const { selection, cues, log } = setup({ playing: true });
   selection.choose(cues[0]);
   assert.equal(log.some((e) => e[0] === "render"), false);
-  assert.deepEqual(log.slice(-3), [["selectCue", "A"], ["status", ""], ["play", 0]]);
+  assert.deepEqual(log.slice(-2), [["status", ""], ["play", 0]]);
+  assert.deepEqual(log.slice(0, 2), [["stop"], ["selectCue", "A"]], "the track list follows at once");
 });
 
 test("choosing a file-only cue while playing plays once the recording loads", () => {
@@ -340,7 +354,8 @@ test("choosing a file-only cue while playing plays once the recording loads", ()
 test("choosing a cue with nothing to play while playing stops and renders", () => {
   const { selection, cues, log } = setup({ playing: true });
   selection.choose(cues[3]);
-  assert.deepEqual(log.slice(-3), [["selectCue", "E"], ["status", ""], ["render"]]);
+  assert.deepEqual(log.slice(-2), [["status", ""], ["render"]]);
+  assert.deepEqual(log.slice(0, 2), [["stop"], ["selectCue", "E"]]);
   assert.equal(log.some((e) => e[0] === "play"), false);
 });
 

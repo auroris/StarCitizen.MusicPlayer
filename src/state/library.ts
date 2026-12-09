@@ -1,19 +1,25 @@
-import type { PlayerCatalog, TakesFor, ResolveChoice, ImpliedFor, Playback } from "../../../types/library-ui.d.ts";
-import type { LibraryCue, ChoiceId } from "../../catalog/library.ts";
-import type { Player } from "../../audio/engine.ts";
-import type { PlayableSegment, Takes, Draft } from "../../../types/player.d.ts";
-import { localRecordingReader, recordingBlob } from "../../audio/recording-source.ts";
-// The Library's selection: the cue, its choices and the segment open, the
+import type { PlayerCatalog, TakesFor, ResolveChoice, ImpliedFor, Playback } from "../../types/library-ui.d.ts";
+import type { LibraryCue, ChoiceId } from "../catalog/library.ts";
+import type { Player } from "../audio/engine.ts";
+import type { PlayableSegment, Takes, Draft } from "../../types/player.d.ts";
+import { signal } from "@preact/signals-core";
+import { localRecordingReader, recordingBlob } from "../audio/recording-source.ts";
+// The library store, the Library's selection: the cue, its choices and the segment open, the
 // per-[cue, segment] mix drafts, the takes playing, the cue/version history,
 // and the view state that resets with them (Versions filter and search,
 // shared-cue groups). `catalog` is a live view
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
-import { createNavHistory, emptyVariationFilter } from "../../catalog/variation-state.ts";
-import { forgetCues, matchingCues } from "../../catalog/other-cues.ts";
-import { directPart } from "../../catalog/library-resolve.ts";
+//
+// Signals for effects: `selectedCue` (the cue selected), `segmentNews` (a
+// segment was opened: { cue, id }), and `news`, which changes whenever the
+// detail panel should be drawn again. `solos` (the layers soloed) belongs to
+// the segment open and empties with each one.
+import { createNavHistory, emptyVariationFilter } from "../catalog/variation-state.ts";
+import { forgetCues, matchingCues } from "../catalog/other-cues.ts";
+import { directPart } from "../catalog/library-resolve.ts";
 
-export function createLibrarySelection({
+export function createLibrary({
   catalog,
   getPlayer,
   resolve,
@@ -21,14 +27,10 @@ export function createLibrarySelection({
   takes,
   playback,
   makeAudio = () => new Audio(),
-  onSegment,
-  onSelectCue,
-  onChange,
   onStatus,
 }: {
   catalog: PlayerCatalog; getPlayer: () => Player; resolve: ResolveChoice; impliedFor: ImpliedFor; takes: TakesFor; playback: Playback;
-  makeAudio?: () => HTMLAudioElement; onSegment: (cue: LibraryCue, id?: ChoiceId) => void;
-  onSelectCue: (cue: LibraryCue) => void; onChange: () => void; onStatus: (text: string) => void;
+  makeAudio?: () => HTMLAudioElement; onStatus: (text: string) => void;
 }) {
   let selected: LibraryCue,
     segment: PlayableSegment | null | undefined,
@@ -42,6 +44,11 @@ export function createLibrarySelection({
   const expandedShared = new Set<ChoiceId>();
   const varFilter = emptyVariationFilter();
   const drafts = new Map<string, Draft>();
+  const solos = new Set<number>();
+  const selectedCue = signal<LibraryCue | undefined>(undefined),
+    segmentNews = signal<{ cue: LibraryCue; id?: ChoiceId } | null>(null),
+    news = signal(0);
+  const onChange = () => news.value++;
 
   function getSharedCues() {
     if (!selected || !segment) return [];
@@ -80,6 +87,7 @@ export function createLibrarySelection({
     );
     playback.stop();
     selected = q;
+    selectedCue.value = q;
     metadata = null;
     sharedQuery = "";
     expandedShared.clear();
@@ -124,7 +132,6 @@ export function createLibrarySelection({
         }).catch(() => audio.dispatchEvent(new Event("error")));
       } else audio.src = "/data/" + q.audio;
     }
-    onSelectCue(q);
     onStatus("");
     if (wasPlaying && (segment || metadata)) {
       playback.play(0).catch((e) => onStatus(e.message));
@@ -153,7 +160,8 @@ export function createLibrarySelection({
     if (implied && JSON.stringify(implied) !== JSON.stringify(player.sync))
       player.gameSync(implied);
     playback.setPosition(0);
-    onSegment(selected, id);
+    solos.clear();
+    segmentNews.value = { cue: selected, id };
     const key = JSON.stringify([selected.id, id]);
     draft = drafts.get(key) ?? {
       levels: {},
@@ -169,6 +177,10 @@ export function createLibrarySelection({
   }
 
   return {
+    selectedCue,
+    segmentNews,
+    news,
+    solos,
     get selected() {
       return selected;
     },
