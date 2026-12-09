@@ -29,8 +29,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Install the test browsers
-        run: npx playwright install --with-deps chromium firefox
+      # PulseAudio gives Firefox an audio device (a null sink): with none, its
+      # audio clock does not move and nothing plays.
+      - name: Install the test browsers, and a sound server for Firefox
+        run: |
+          npx playwright install --with-deps chromium firefox
+          sudo apt-get install -y --no-install-recommends pulseaudio
       # The desktop app needs a display.
       - name: Browser tests in Chromium, and the desktop app from source
         run: xvfb-run -a npx playwright test --project=chromium --project=desktop
@@ -38,7 +42,9 @@ jobs:
       # should not use up the job's time.
       - name: Browser tests in Firefox
         if: success() || failure()
-        run: npx playwright test --project=firefox --max-failures=10
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          npx playwright test --project=firefox --max-failures=10
       - name: Pack the Linux desktop app, unsigned and unwrapped
         if: success() || failure()
         run: npm run build:renderer && npx electron-builder --linux dir --x64 --publish never
