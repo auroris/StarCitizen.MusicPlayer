@@ -18,7 +18,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -32,11 +32,18 @@ jobs:
       - name: Install the test browsers
         run: npx playwright install --with-deps chromium firefox
       # The desktop app needs a display.
-      - name: Browser tests
-        run: xvfb-run -a npx playwright test
+      - name: Browser tests in Chromium, and the desktop app from source
+        run: xvfb-run -a npx playwright test --project=chromium --project=desktop
+      # Firefox on its own, stopping early: a fault that fails every test
+      # should not use up the job's time.
+      - name: Browser tests in Firefox
+        if: success() || failure()
+        run: npx playwright test --project=firefox --max-failures=10
       - name: Pack the Linux desktop app, unsigned and unwrapped
+        if: success() || failure()
         run: npm run build:renderer && npx electron-builder --linux dir --x64 --publish never
       - name: Desktop tests on the packaged app
+        if: success() || failure()
         run: xvfb-run -a npx playwright test --project=desktop
         env:
           SC_DESKTOP_APP: dist/linux-unpacked/star-citizen-music-player
