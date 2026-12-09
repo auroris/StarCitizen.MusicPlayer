@@ -2,6 +2,10 @@ import { list } from "./wwise.js";
 import { spaced, valueLabel } from "./value-names.js";
 // Re-exported for the modules that still import them from here.
 export { spaced, valueLabel };
+
+// The location group of recordings the game plays only in part, tied to no
+// place.
+export const OTHER_MUSIC = "Other music";
 // Values nearly every path passes through, so they tell entries apart poorly.
 const ROUTINE = new Set([
   "pu",
@@ -326,7 +330,7 @@ function underusedRecordings(cues, segments, nodes, media) {
     const usedSeconds = covered / 1000;
     if (usedSeconds > 0 && usedSeconds < duration * 0.5)
       result.push({ id: key, name: name + " · " + id, choices: [key],
-        locations: new Set(["SC Music"]), sourceCueName: name, usedSeconds, duration });
+        locations: new Set([OTHER_MUSIC]), sourceCueName: name, usedSeconds, duration });
   }
   return result;
 }

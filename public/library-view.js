@@ -1,4 +1,5 @@
 import { $, clean, clock, el, status } from "./ui.js";
+import { OTHER_MUSIC } from "./library.js";
 
 
 // The cues by the name each row shows: case and accents aside, numbers in
@@ -16,22 +17,19 @@ function sortedByName(cues) {
   return sorted;
 }
 
-// The location group of recordings the game plays only in part. "All
-// locations" leaves them out; picking the group shows them.
-export const SC_MUSIC = "SC Music";
-
-// The location group to pick so a cue can be seen.
-export const regionFor = (q) => (q?.locations.has(SC_MUSIC) ? SC_MUSIC : "");
+// The location group to pick so a cue can be seen: "All locations" leaves
+// out Other music.
+export const regionFor = (q) => (q?.locations.has(OTHER_MUSIC) ? OTHER_MUSIC : "");
 
 // The cues the track list shows, by name: only added/changed ones when asked,
-// in the region picked (any but SC Music when none is), whose name or
+// in the region picked (any but Other music when none is), whose name or
 // locations contain the search text.
 export function filterLibrary(cues, { query = "", region = "", addedOnly = false, changes = new Map() } = {}) {
   const input = String(query).trim().toLowerCase();
   return sortedByName(cues).filter(
     (q) =>
       (!addedOnly || changes.has(q.id)) &&
-      (region ? q.locations.has(region) : !q.locations.has(SC_MUSIC)) &&
+      (region ? q.locations.has(region) : !q.locations.has(OTHER_MUSIC)) &&
       (!input ||
         (q.name + " " + [...q.locations].join(" "))
           .toLowerCase()

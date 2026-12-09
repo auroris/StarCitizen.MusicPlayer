@@ -39,14 +39,14 @@ test("filterLibrary lists cues by name, numbers in order, and leaves the catalog
   assert.deepEqual(list.map((q) => q.id), ["b10", "a", "b2", "e"]);
 });
 
-test("filterLibrary leaves SC Music out of all locations, and shows it when picked", () => {
-  const part = cue("part:1", "Calm · 1", ["SC Music"]);
+test("filterLibrary leaves Other music out of all locations, and shows it when picked", () => {
+  const part = cue("part:1", "Calm · 1", ["Other music"]);
   const list = [...cues, part];
   const ids = (opts) => filterLibrary(list, opts).map((q) => q.id);
   assert.deepEqual(ids({}), ["global", "nyx", "pyro"]);
   assert.deepEqual(ids({ query: "calm" }), ["nyx"]);
-  assert.deepEqual(ids({ region: "SC Music" }), ["part:1"]);
-  assert.equal(regionFor(part), "SC Music");
+  assert.deepEqual(ids({ region: "Other music" }), ["part:1"]);
+  assert.equal(regionFor(part), "Other music");
   assert.equal(regionFor(cues[0]), "");
   assert.equal(regionFor(null), "");
 });
