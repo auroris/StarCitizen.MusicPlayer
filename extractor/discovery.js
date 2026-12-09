@@ -45,10 +45,11 @@ export const XML_WORDS = [
 // read. Without WebAssembly, or when export artifacts are wanted (which need
 // whole trees), everything is xml.js's, with the words tested on the text.
 //
-// With `verify`, every file is also looked at the old way, and a file where
-// the two differ fails the index, naming it (`npm run extract -- --snapshot`
-// verifies, and so does SC_MUSIC_VERIFY_XML=1). `scanner` is for tests.
-export function looker(artifacts, { verify = false, scanner = artifacts ? null : xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) } = {}) {
+// With `verify`, a reader of whole trees to judge by (xml-oracle.js, which
+// `npm run extract -- --snapshot` and SC_MUSIC_VERIFY_XML=1 pass), every file
+// is also looked at the old way, and a file where the two differ fails the
+// index, naming it. `scanner` is for tests.
+export function looker(artifacts, { verify = null, scanner = artifacts ? null : xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) } = {}) {
   const byText = (bytes, selected) => {
     const text = bytes.toString("latin1");
     // Most files have neither: one pass over the text turns those away.
@@ -67,15 +68,26 @@ export function looker(artifacts, { verify = false, scanner = artifacts ? null :
       throw Error(`The XML kernel and the parser differ on ${file}: ${why}. Index without it (an older build) and report this.`);
     };
     if (mine.musical !== theirs.musical || mine.named !== theirs.named) differ("the words found");
+    if (!mine.musical && !mine.named) return mine;
+    let full, refused;
+    try {
+      full = verify(bytes);
+    } catch (error) {
+      refused = error;
+    }
     if (mine.root) {
-      let full;
-      try {
-        full = xml(bytes);
-      } catch (error) {
-        differ("the parser refuses it (" + error.message + ")");
-      }
+      if (refused) differ("the parser refuses it (" + refused.message + ")");
       const why = sameElements(mine.root, full, READ_ELEMENTS);
       if (why) differ(why);
+    } else if (!refused && !isCryXml(bytes)) {
+      // The kernel refused it: what it says is wrong must be.
+      let mineError;
+      try {
+        xml(bytes);
+      } catch (error) {
+        mineError = error;
+      }
+      if (mineError) differ("the kernel refuses it (" + mineError.message + ")");
     }
     return mine;
   };

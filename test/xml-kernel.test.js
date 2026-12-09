@@ -4,6 +4,7 @@ import { xmlScanner, pruned } from "../extractor/xml-kernel.js";
 import { XML_WORDS } from "../extractor/discovery.js";
 import { READ_ELEMENTS, declaredNames, triggerEvents, referencedFiles } from "../extractor/game-audio-xml.js";
 import { xml } from "../extractor/xml.js";
+import { oracleXml } from "../extractor/xml-oracle.js";
 
 // The kernel against extractor/xml.js and the scan's expressions. The real
 // archives' every XML file and a fuzzer are in test/perf/xml-kernel/; these
@@ -21,7 +22,7 @@ const uses = (root) => JSON.stringify({
 function agrees(bytes) {
   const root = scanner.scan(bytes, true).root();
   if (!root) return null;
-  const full = xml(bytes);
+  const full = oracleXml(bytes);
   assert.equal(shape(root), shape(pruned(full, READ_ELEMENTS)));
   assert.equal(uses(root), uses(full));
   return root;
@@ -113,44 +114,70 @@ test("the words found are the expressions' over every byte around them", () => {
   assert.equal(scanner.scan(Buffer.from(""), false).groups, 0);
 });
 
-test("a file outside the subset is the parser's, never the kernel's", () => {
-  const notSure = [
-    "<r>x&amp;y<WwiseFile wwise_name=\"a\"/></r>",
-    "<r><WwiseFile wwise_name=\"a&amp;b\"/></r>",
-    "<r><!-- c --><WwiseFile wwise_name=\"a\"/></r>",
-    "<r><![CDATA[x]]></r>",
-    "<!DOCTYPE r><r/>",
-    "<r><?pi?></r>",
-    "<r><WwiseFile wwise_name='a'/></r>",
-    "<r><WwiseFile wwise_name = \"a\"/></r>",
-    "<r><WwiseFile wwise_name=\" a\"/></r>",
-    "<r><WwiseFile wwise_name=\"a \"/></r>",
-    "<r><WwiseFile wwise_name=\"a\nb\"/></r>",
-    "<r><WwiseFile wwise_name=\"a>b\"/></r>",
-    "<r><WwiseFile wwise_name=\"a\" wwise_name=\"b\"/></r>",
-    "<r><WwiseFile wwise_name/></r>",
-    "<r><WwiseFile wwise_name=\"a\"/></r>",
-    "<r><constructor/></r>",
-    "<r><prototype/></r>",
-    "<r><ATLTrigger toString=\"1\"/></r>",
-    "<r><a __proto__=\"1\"/></r>",
-    "<r><a __x=\"1\"/></r>",
-    "<r><a></b></r>",
-    "<r><a>",
-    "<r/><r/>",
-    "<r/>text",
-    "text<r/>",
-    "<r>" + "<a>".repeat(64) + "</a>".repeat(64) + "</r>",
-    "",
-    "CryXmlB",
-  ];
-  for (const doc of notSure) assert.equal(scanner.scan(Buffer.from(doc), true).root(), null, JSON.stringify(doc));
-  // Just inside the limits.
-  assert.ok(agrees(Buffer.from("<r>" + "<a>".repeat(62) + "<WwiseFile wwise_name=\"x\"/>" + "</a>".repeat(62) + "</r>")));
-  assert.ok(agrees(Buffer.from("<r><WwiseFile wwise_name=\"a é b\" _x=\"1\" toStrin=\"2\"/></r>")));
+test("entities, references, comments, CDATA and either quote are read as the parser reads them", () => {
+  for (const doc of [
+    "<r>x&amp;y<WwiseFile wwise_name=\"a&amp;b &lt;c&gt; &quot;d&quot; &apos;e&apos;\"/></r>",
+    "<r><WwiseFile wwise_name=\"&#77;&#x75;sic &#x1F3B5;\"/></r>",
+    "<r><!-- a comment, with <tags> in it --><WwiseFile wwise_name=\"a\"/><![CDATA[<x>&]]></r>",
+    "<!-- before --><?xml version=\"1.0\"?><r><WwiseFile wwise_name='single'/></r><!-- after -->\n",
+    "<r><WwiseFile wwise_name = \"spaced\" /></r>",
+    "<r><ATLTrigger toString=\"1\" atl_name=\"t\"><WwiseEvent wwise_name=\"e\"/></ATLTrigger></r>",
+    "<r>" + "<a>".repeat(200) + "<WwiseFile wwise_name=\"deep\"/>" + "</a>".repeat(200) + "</r>",
+    "<r><WwiseFile wwise_name=\"é and ünïcödé\"/></r>",
+  ]) {
+    const found = scanner.scan(Buffer.from(doc), true);
+    assert.equal(found.error, null, doc);
+    const root = found.root();
+    // Names the parser renames, and depths it refuses, it may disagree on.
+    assert.equal([...referencedFiles(root)].length + [...triggerEvents(root)].length, 1, doc);
+    // fast-xml-parser leaves character references as they are, where XML
+    // reads them as the characters they stand for.
+    if (!/toString|<a>|&#/.test(doc)) assert.ok(agrees(Buffer.from(doc)), doc);
+  }
+  const [name] = referencedFiles(scanner.scan(Buffer.from(
+    "<r><WwiseFile wwise_name=\"a&amp;b &lt;c&gt; &#77;\tline\r\nend\"/></r>"), true).root());
+  assert.equal(name, "a&b <c> M line end");
 });
 
-test("CryXML the reader refuses is the parser's, never the kernel's", () => {
+test("a text file that is not XML is an error, saying what", () => {
+  const wrong = {
+    "<r><a></b></r>": /closing tag of another element/,
+    "<r><a>": /ends inside something/,
+    "<r/><r/>": /outside the root/,
+    "<r/>text": /outside the root/,
+    "text<r/>": /outside the root/,
+    "<!DOCTYPE r><r/>": /DOCTYPE/,
+    "<r>&nope;</r>": /no entity/,
+    "<r a=\"&#0;\"/>": /no entity/,
+    "<r a=\"x\" a=\"y\"/>": /twice/,
+    "<r a=x/>": /without quotes/,
+    "<r a=\"<\"/>": /without quotes, or with </,
+    "<r><!-- open": /ends inside something/,
+    "<r><![CDATA[ open": /ends inside something/,
+    "<1r/>": /name missing/,
+    "": /no root element/,
+    "<?xml version=\"1.0\"?>": /no root element/,
+    ["<r>" + "<a>".repeat(1100) + "</a>".repeat(1100) + "</r>"]: /nested too deep/,
+  };
+  for (const [doc, why] of Object.entries(wrong)) {
+    const found = scanner.scan(Buffer.from(doc), true);
+    assert.match(found.error ?? "", why, doc.slice(0, 40));
+    assert.equal(typeof found.errorAt, "number");
+    assert.equal(found.root(), null);
+    assert.throws(() => xml(Buffer.from(doc)), why);
+  }
+});
+
+test("xml() reads every element, its attributes and its text, without fast-xml-parser", () => {
+  const doc = "<root id=\"abc\"><second></second><first>hello &amp; more</first><!-- c --><third a='1'/></root>";
+  const tree = xml(Buffer.from(doc));
+  assert.equal(tree.tag, "root");
+  assert.deepEqual(tree.attrs, { id: "abc" });
+  assert.deepEqual(tree.children.map((c) => [c.tag, c.text, c.attrs]), [["second", "", {}], ["first", "hello & more", {}], ["third", "", { a: "1" }]]);
+  assert.deepEqual(tree, oracleXml(Buffer.from(doc)));
+});
+
+test("CryXML the reader refuses is cryxml.js's to say, never the kernel's", () => {
   const good = cryxml({ tag: "r", children: [{ tag: "WwiseFile", attrs: { wwise_name: "x" } }] });
   assert.ok(agrees(good));
   const spoiled = [
@@ -178,7 +205,7 @@ test("verifying, a file where the kernel and the parser differ fails the index, 
   const { looker } = await import("../extractor/discovery.js");
   const bytes = Buffer.from(TRIGGERS);
   // Agreeing, as the real kernel does.
-  const real = looker(undefined, { verify: true })(bytes, false, "Data/Libs/GameAudio/a.xml");
+  const real = looker(undefined, { verify: oracleXml })(bytes, false, "Data/Libs/GameAudio/a.xml");
   assert.ok(real.root);
   // A kernel that lost an attribute, and one that missed a word.
   const lying = (change) => ({
@@ -194,10 +221,10 @@ test("verifying, a file where the kernel and the parser differ fails the index, 
       return root;
     },
   }));
-  assert.throws(() => looker(undefined, { verify: true, scanner: lost })(bytes, false, "Data/Libs/GameAudio/a.xml"),
+  assert.throws(() => looker(undefined, { verify: oracleXml, scanner: lost })(bytes, false, "Data/Libs/GameAudio/a.xml"),
     /The XML kernel and the parser differ on Data\/Libs\/GameAudio\/a\.xml: the elements read/);
   const deaf = lying(() => ({ groups: 0 }));
-  assert.throws(() => looker(undefined, { verify: true, scanner: deaf })(bytes, false, "b.xml"), /differ on b\.xml: the words found/);
+  assert.throws(() => looker(undefined, { verify: oracleXml, scanner: deaf })(bytes, false, "b.xml"), /differ on b\.xml: the words found/);
   // Not verifying, the same kernel is taken at its word.
   assert.equal(looker(undefined, { scanner: deaf })(bytes, false, "b.xml").musical, false);
 });

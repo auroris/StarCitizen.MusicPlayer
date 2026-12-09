@@ -25,7 +25,6 @@
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
-    "fast-xml-parser": "5.12.1",
     "fflate": "0.8.3"
   },
   "devDependencies": {
@@ -34,6 +33,7 @@
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
+    "fast-xml-parser": "5.12.1",
     "path-browserify": "^1.0.1"
   },
   "main": "desktop/main.cjs",

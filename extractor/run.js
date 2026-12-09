@@ -29,7 +29,8 @@ async function main() {
       if (indexOnly || snapshot) {
         // A snapshot is published: its XML is read both ways, and a difference
         // fails it (discovery.js, looker).
-        const verifyXml = Boolean(snapshot) || process.env.SC_MUSIC_VERIFY_XML === "1";
+        const verifyXml = snapshot || process.env.SC_MUSIC_VERIFY_XML === "1"
+          ? (await import("./xml-oracle.js")).oracleXml : null;
         result = await buildCatalogAsync(archive, { report, note: profile?.note, verifyXml });
         profile?.stage("write");
         const json = JSON.stringify(snapshot ? archiveSnapshot(archive, result.catalog) : result.catalog);

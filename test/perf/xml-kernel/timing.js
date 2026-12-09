@@ -44,7 +44,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const install = positionals[0];
   const files = await load(install);
   if (!values.serve) {
-    const { xml } = await import("../../../extractor/xml.js");
+    const { oracleXml: xml } = await import("../../../extractor/xml-oracle.js");
     const uses = await import("../../../extractor/game-audio-xml.js");
     const { xmlScanner } = await import("../../../extractor/xml-kernel.js");
     const { XML_WORDS } = await import("../../../extractor/discovery.js");
@@ -68,7 +68,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const importRoot = root.replaceAll("\\", "/");
     const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "xml-timing-"));
     await fs.writeFile(path.join(temporary, "worker.js"), `
-import { xml } from "${importRoot}/extractor/xml.js";
+import { oracleXml as xml } from "${importRoot}/extractor/xml-oracle.js";
 import * as uses from "${importRoot}/extractor/game-audio-xml.js";
 import { latin1 } from "${importRoot}/browser/latin1.js";
 import { xmlScanner } from "${importRoot}/extractor/xml-kernel.js";

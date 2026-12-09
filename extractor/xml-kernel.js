@@ -1,19 +1,23 @@
 import wasm from "./xml-kernel-wasm.js";
 import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.js";
 
-// What the index reads of an XML file, from xml-kernel.c: which of the
-// content words it holds and, for one to be parsed, only the elements asked
-// for, as nodes as extractor/xml.js makes them ({ tag, attrs, children,
-// text }).
+// An XML file read by xml-kernel.c: which of the content words it holds and,
+// for one to be parsed, its elements as nodes ({ tag, attrs, children,
+// text }): only those asked for (the index), or all of them, with their text
+// (extractor/xml.js).
 //
 //   const scanner = xmlScanner({ words, tags });   null without WebAssembly
 //   const found = scanner.scan(bytes, parse);      parse: true, "found" (if
-//                                                  any word was), or false
+//                                                  any word was), "all"
+//                                                  (every element), or false
 //     found.groups     which groups of words the file holds (a bit each)
 //     found.root()     its elements as nodes under a root of tag "", or null
-//                      when the kernel is not sure of the file: it is then
-//                      for extractor/xml.js, which says what is wrong if
-//                      anything is
+//                      when it was not parsed, or is CryXML the kernel is not
+//                      sure of (readCryXml then says what is wrong)
+//     found.error      for a text file that is not XML, what is wrong, as a
+//                      message (the same for every file wrong the same way,
+//                      so that the skipped are counted together), and
+//                      found.errorAt the byte where; null otherwise
 //
 // words: [{ word, group, anyCase }]; tags: the element names wanted.
 //
@@ -22,8 +26,24 @@ import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.
 // meets them in document order while only a direct child is a child. The
 // nodes hold strings, not the file's bytes.
 const SCRATCH = 512 * 1024;
-const NOT_SURE = 1,
-  PARSED = 0;
+const PARSED = 0,
+  ERROR = 3,
+  ESCAPED = 0x80000000;
+// What an ERROR was (E_ codes in xml-kernel.c).
+const ERRORS = [, "the file ends inside something", "text or an element outside the root", "a name missing",
+  "a broken tag", "an attribute value without quotes, or with <", "an attribute twice in one tag",
+  "an & that is no entity", "a closing tag of another element", "a DOCTYPE", "elements nested too deep",
+  "too much to read", "no root element"];
+const NAMED = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+// Bytes the kernel marked ESCAPED, as XML reads them: line ends as one LF,
+// and in an attribute value each tab and line end as a space; then the
+// entities and character references.
+function decode(text, value) {
+  text = text.replace(/\r\n?/g, "\n");
+  if (value) text = text.replace(/[\t\n]/g, " ");
+  return text.replace(/&(?:#x([0-9a-fA-F]+)|#([0-9]+)|(lt|gt|amp|quot|apos));/g, (_, hex, dec, name) =>
+    name ? NAMED[name] : String.fromCodePoint(parseInt(hex ?? dec, hex ? 16 : 10)));
+}
 
 function table(entries, row) {
   const parts = [Uint8Array.of(entries.length), ...entries.map(row)];
@@ -47,10 +67,11 @@ export function xmlScanner({ words, tags }) {
   at.out = at.scratch + SCRATCH;
   let cap = 0, input = 0;
   function room(length) {
-    // Out: a head and the records, never more numbers than the input has
-    // bytes (an attribute is four numbers, and at least five bytes of text or
-    // eight of a CryXML table). Short of room, the kernel is not sure.
-    const wantCap = Math.max(1024, length + 16);
+    // Out: a head and the records, never more than two numbers for each
+    // byte of the input (an element is eight numbers and at least four bytes,
+    // "<a/>", or a CryXML node of 28; an attribute four numbers and at least
+    // five bytes, or a CryXML pair of eight).
+    const wantCap = Math.max(1024, 2 * length + 16);
     if (wantCap > cap || input + length > memory.buffer.byteLength) {
       cap = Math.max(cap, wantCap);
       input = at.out + cap * 4;
@@ -66,7 +87,8 @@ export function xmlScanner({ words, tags }) {
     scan(bytes, parse) {
       room(bytes.length);
       new Uint8Array(memory.buffer).set(bytes, input);
-      const n = exports.scan(input, bytes.length, at.words, at.tags, at.out, cap, parse === true ? 2 : parse === "found" ? 1 : 0, at.scratch, SCRATCH);
+      const mode = parse === "all" ? 3 : parse === true ? 2 : parse === "found" ? 1 : 0;
+      const n = exports.scan(input, bytes.length, at.words, at.tags, at.out, cap, mode, at.scratch, SCRATCH);
       const out = new Uint32Array(memory.buffer, at.out, n).slice();
       const groups = out[0], status = out[1], cry = out[3] === 1;
       return {
@@ -74,25 +96,37 @@ export function xmlScanner({ words, tags }) {
         parsed: status !== 2,
         sure: status === PARSED,
         cry,
-        records: out.subarray(4),
-        root: () => status === PARSED ? tree(bytes, out.subarray(4), out[2], cry, tags) : null,
+        error: status === ERROR ? `Invalid XML: ${ERRORS[out[4]] ?? "unreadable"}` : null,
+        errorAt: status === ERROR ? out[5] : null,
+        records: out.subarray(6),
+        root: () => status === PARSED ? tree(bytes, out.subarray(6), out[2], cry, tags, mode === 3) : null,
       };
     },
   };
 }
 
-// The nodes of the records, under a root of tag "".
-export function tree(bytes, records, count, cry, tags) {
+// The nodes of the records, under a root of tag "". Their text only with
+// `all`: the index reads none.
+export function tree(bytes, records, count, cry, tags, all = false) {
+  const string = (at, length, value) => {
+    const text = bytes.toString("utf8", at, at + (length & ~ESCAPED));
+    return length & ESCAPED ? decode(text, value) : text;
+  };
   const root = { tag: "", attrs: {}, children: [], text: "" };
   const nodes = [];
   for (let r = 0, p = 0; r < count; r++) {
-    const tag = records[p], ancestor = records[p + 1], direct = records[p + 2], n = records[p + 3];
-    p += 4;
-    const attrs = cry ? Object.create(null) : {};
+    const tag = records[p], ancestor = records[p + 1], direct = records[p + 2], n = records[p + 7];
+    const node = {
+      tag: tag === 0xffffffff ? string(records[p + 3], records[p + 4]) : tags[tag],
+      attrs: cry ? Object.create(null) : {},
+      children: [],
+      text: all && records[p + 6] ? string(records[p + 5], records[p + 6], false) : "",
+    };
+    p += 8;
     for (let a = 0; a < n; a++, p += 4)
-      attrs[bytes.toString("utf8", records[p], records[p] + records[p + 1])] =
-        bytes.toString("utf8", records[p + 2], records[p + 2] + records[p + 3]);
-    const node = { tag: tags[tag], attrs, children: [], text: "" };
+      Object.defineProperty(node.attrs, string(records[p], records[p + 1]), {
+        value: string(records[p + 2], records[p + 3], true), enumerable: true, writable: true, configurable: true,
+      });
     nodes.push(node);
     const holder = ancestor === 0xffffffff ? root : nodes[ancestor];
     if (direct || holder === root) holder.children.push(node);

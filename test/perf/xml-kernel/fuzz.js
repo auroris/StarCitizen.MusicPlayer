@@ -1,7 +1,11 @@
-// The kernel against extractor/xml.js on made-up and spoiled files: wherever
-// the kernel is sure, the parser must succeed and agree, element for element
-// and in what game-audio-xml.js makes of them; and the words it finds must
-// always be the expressions' (discovery.js).
+// The XML kernel on made-up and spoiled files, which must always come back,
+// with records that are whole and point only inside the file, and with the
+// words the expressions find (discovery.js). Where it reads a file, it is
+// also compared with fast-xml-parser (xml-oracle.js), and where they differ
+// it is counted, not failed: the two read some things differently by design
+// (character references, names the parser renames, deep nesting). On the
+// game's real files, test/perf/xml-kernel/differential.js allows no
+// difference at all.
 //
 //   node test/perf/xml-kernel/fuzz.js [count] [install folder]
 //
@@ -10,7 +14,7 @@
 // spaces, a BOM, PIs, a second root, unclosed and mismatched tags), as text
 // and as CryXML. Each is then spoiled: cut short, bytes flipped, a token put
 // in. With an install, real files from it are spoiled the same way.
-import { xml } from "../../../extractor/xml.js";
+import { oracleXml as xml } from "../../../extractor/xml-oracle.js";
 import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
 import { xmlScanner, pruned } from "../../../extractor/xml-kernel.js";
 import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
@@ -151,31 +155,46 @@ function spoil(bytes) {
   }
 }
 
-const tally = { files: 0, sure: 0, sureText: 0, differ: 0, wordsDiffer: 0 };
+const tally = { files: 0, sure: 0, sureText: 0, differ: 0, wordsDiffer: 0, broken: 0 };
+// How many records the numbers hold, walked as the kernel lays them out.
+function countOf(r) {
+  let k = 0;
+  for (let p = 0; p + 8 <= r.length; k++) p += 8 + 4 * r[p + 7];
+  return k;
+}
 function check(bytes, label) {
   tally.files++;
   const t = bytes.toString("latin1");
   const groups = (/music|jukebox|soundtrack|piano/i.test(t) ? 1 : 0) + (/Wwise(?:State|Switch|Rtpc)/.test(t) ? 2 : 0);
-  const found = kernel.scan(bytes, true);
-  if (found.groups !== groups) {
-    tally.wordsDiffer++;
-    console.log("WORDS DIFFER", label, found.groups, groups);
-  }
-  if (!found.sure) return;
-  tally.sure++;
-  if (!found.cry) tally.sureText++;
-  let full;
-  try {
-    full = xml(bytes);
-  } catch (error) {
-    tally.differ++;
-    console.log("DIFFER, the parser failed:", label, error.message, JSON.stringify(t.slice(0, 300)));
-    return;
-  }
-  const mine = found.root();
-  if (shape(mine) !== shape(pruned(full, TAGS)) || uses(mine) !== uses(full)) {
-    tally.differ++;
-    console.log("DIFFER:", label, JSON.stringify(t.slice(0, 300)));
+  for (const mode of [true, "all"]) {
+    const found = kernel.scan(bytes, mode);
+    if (found.groups !== groups) {
+      tally.wordsDiffer++;
+      console.log("WORDS DIFFER", label, found.groups, groups);
+    }
+    if (!found.sure) continue;
+    // Whole records, inside the file, each ancestor an earlier record.
+    const r = found.records, count = r.length && found.root() ? countOf(r) : 0;
+    for (let k = 0, p = 0; k < count; k++) {
+      const ok = (at, length) => at + (length & 0x7fffffff) <= bytes.length;
+      if ((r[p + 1] !== 0xffffffff && r[p + 1] >= k) || !ok(r[p + 3], r[p + 4]) || !ok(r[p + 5], r[p + 6])) tally.broken++;
+      const n = r[p + 7];
+      p += 8;
+      for (let a = 0; a < n; a++, p += 4) if (!ok(r[p], r[p + 1]) || !ok(r[p + 2], r[p + 3])) tally.broken++;
+      if (p > r.length) tally.broken++;
+    }
+    if (mode !== true) continue;
+    tally.sure++;
+    if (!found.cry) tally.sureText++;
+    let full;
+    try {
+      full = xml(bytes);
+    } catch {
+      tally.differ++;
+      continue;
+    }
+    const mine = found.root();
+    if (shape(mine) !== shape(pruned(full, TAGS)) || uses(mine) !== uses(full)) tally.differ++;
   }
 }
 
@@ -210,4 +229,4 @@ if (process.argv[3]) {
   archive.close();
 }
 console.log(JSON.stringify(tally));
-process.exitCode = tally.differ + tally.wordsDiffer ? 1 : 0;
+process.exitCode = tally.broken + tally.wordsDiffer ? 1 : 0;

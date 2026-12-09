@@ -1,11 +1,11 @@
 import { isCryXml, readCryXml } from "./cryxml.js";
-import { XMLParser } from "fast-xml-parser";
-const parser = new XMLParser({
-  preserveOrder: true,
-  ignoreAttributes: false,
-  attributeNamePrefix: "",
-  parseTagValue: false,
-});
+import { xmlScanner } from "./xml-kernel.js";
+
+// An XML file as a tree of { tag, attrs, children, text }: CryXML by
+// cryxml.js, text XML by xml-kernel.c, every element with its attributes and
+// its first run of text. A text file that is not XML throws, saying what and
+// where; so does one read without WebAssembly, which the kernel needs.
+let scanner;
 const escape = (s) =>
   String(s)
     .replaceAll("&", "&amp;")
@@ -14,22 +14,11 @@ const escape = (s) =>
     .replaceAll(">", "&gt;");
 export function xml(bytes) {
   if (isCryXml(bytes)) return readCryXml(bytes);
-  function convert(entries) {
-    return entries
-      .filter((e) => !Object.keys(e)[0].startsWith("?") && !("#text" in e))
-      .map((e) => {
-        const tag = Object.keys(e)[0];
-        return {
-          tag,
-          attrs: e[":@"] ?? {},
-          children: convert(e[tag]),
-          text: e[tag].find((x) => "#text" in x)?.["#text"] ?? "",
-        };
-      });
-  }
-  const root = convert(parser.parse(bytes))[0];
-  if (!root) throw Error("XML document has no root element");
-  return root;
+  scanner ??= xmlScanner({ words: [], tags: [] });
+  if (!scanner) throw Error("Reading XML needs WebAssembly, which this player does not have.");
+  const found = scanner.scan(bytes, "all");
+  if (found.error) throw Error(found.error);
+  return found.root().children[0];
 }
 export function* elements(node) {
   yield node;
