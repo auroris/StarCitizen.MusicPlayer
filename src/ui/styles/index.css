@@ -9,8 +9,11 @@
 @import "./controls.css";
 @import "./authoring-desk.css";
 @import "./transport.css";
+@import "../primitives/SeekBar/SeekBar.css";
 @import "./variations.css";
+@import "../primitives/Segmented/Segmented.css";
 @import "./mixer.css";
+@import "../primitives/LevelMeter/LevelMeter.css";
 @import "./timeline.css";
 @import "./dialogs.css";
 @import "./game-state.css";

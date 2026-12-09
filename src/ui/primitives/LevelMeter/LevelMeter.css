@@ -1,0 +1,26 @@
+/* A level meter: one channel's peak, as a filling column. */
+.meter-col {
+  width: 6px;
+  height: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.meter-fill {
+  width: 100%;
+  height: 0%;
+  background: linear-gradient(to top, #2791d9, var(--cyan));
+  transition: height 60ms linear;
+}
+
+.meter-fill.hot {
+  background: var(--amber);
+}
+
+.meter-fill.clip {
+  background: var(--red);
+}

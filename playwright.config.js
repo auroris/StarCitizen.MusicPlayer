@@ -16,8 +16,10 @@ const PORT = Number(process.env.SC_BROWSER_PORT ?? 4280);
 // The local catalog server (server.ts) on the same made-up archive.
 export const LOCAL_PORT = PORT + 1;
 export default defineConfig({
-  testDir: "test/browser",
-  testMatch: "**/*.spec.js",
+  // The flows in test/browser, and the component pages' specs, each in its
+  // component's folder (test/browser/component-page.js).
+  testDir: ".",
+  testMatch: ["test/browser/**/*.spec.js", "src/ui/**/*.spec.ts"],
   outputDir: "test-results",
   globalSetup: "./test/browser/global-setup.js",
   timeout: 60_000,
@@ -47,10 +49,10 @@ export default defineConfig({
   ],
   projects: [
     // The desktop app, which launches itself (desktop.spec.js).
-    { name: "desktop", testMatch: "desktop.spec.js" },
+    { name: "desktop", testMatch: "test/browser/desktop.spec.js" },
     {
       name: "chromium",
-      testIgnore: "desktop.spec.js",
+      testIgnore: "test/browser/desktop.spec.js",
       use: {
         ...devices["Desktop Chrome"], viewport: { width: 1400, height: 900 },
         launchOptions: { args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] },
@@ -58,7 +60,7 @@ export default defineConfig({
     },
     {
       name: "firefox",
-      testIgnore: "desktop.spec.js",
+      testIgnore: "test/browser/desktop.spec.js",
       use: {
         ...devices["Desktop Firefox"], viewport: { width: 1400, height: 900 },
         launchOptions: {

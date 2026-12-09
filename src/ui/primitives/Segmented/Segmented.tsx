@@ -1,0 +1,41 @@
+// A segmented choice: radios (one id) or checkboxes (`multiple`, a list of
+// ids) drawn as a row of buttons. `value` says what is chosen; a pick calls
+// `onPick` with the new choice, and the owner decides whether it stands.
+import { useId } from "preact/hooks";
+import { checkOptions, isChosen, type SegmentOption } from "./model.ts";
+
+interface Common {
+  label: string;
+  options: readonly SegmentOption[];
+  class?: string;
+  /** Options that cannot be chosen now. */
+  disabled?: readonly string[];
+}
+type Props = Common & (
+  | { multiple?: false; value: string; onPick: (value: string) => void }
+  | { multiple: true; value: readonly string[]; onPick: (value: string[]) => void }
+);
+
+export function Segmented(props: Props) {
+  const { label, options, value, disabled = [], multiple = false } = props;
+  checkOptions(options);
+  const name = useId();
+  function pick(id: string, checked: boolean) {
+    if (props.multiple) props.onPick(options.map(([option]) => option).filter((option) => (option === id ? checked : props.value.includes(option))));
+    else props.onPick(id);
+  }
+  return (
+    <div class={"seg-group segmented" + (props.class ? " " + props.class : "")} role={multiple ? "group" : "radiogroup"} aria-label={label}>
+      {options.map(([id, text, hint]) => (
+        <label class="seg-btn" title={hint} key={id}>
+          <input
+            type={multiple ? "checkbox" : "radio"} name={name} value={id}
+            checked={isChosen(value, id)} disabled={disabled.includes(id)}
+            onChange={(event) => pick(id, event.currentTarget.checked)}
+          />
+          <span>{text}</span>
+        </label>
+      ))}
+    </div>
+  );
+}

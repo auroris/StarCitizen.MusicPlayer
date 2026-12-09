@@ -1,4 +1,7 @@
 import { el } from "./ui.ts";
+import { railFill, railMoved as moved, railText } from "./ParameterSlider/model.ts";
+
+// The imperative slider, for the views not yet made components (ParameterSlider/).
 
 interface Rail { name: string; min: number; max: number; initial: number; value: number; actual?: number }
 
@@ -16,10 +19,7 @@ export function parameterSlider(parameter: Rail, change: (value: number | null, 
   // under the pointer, often an extreme one. Once it has moved, the drag
   // gives no more values; the listener lets go and takes hold again.
   let start: DOMRect | undefined, good: string, shifted: boolean;
-  const railMoved = () => {
-    const now = input.getBoundingClientRect();
-    return Math.abs(now.left - start!.left) > 0.5 || Math.abs(now.width - start!.width) > 0.5;
-  };
+  const railMoved = () => moved(start!, input.getBoundingClientRect());
   const release = () => {
     drag?.abort();
     drag = undefined;
@@ -42,7 +42,7 @@ export function parameterSlider(parameter: Rail, change: (value: number | null, 
   });
   input.addEventListener("change", () => { if (!drag) release(); });
   function show(number: number) {
-    const text = String(Number(number.toPrecision(4)));
+    const text = railText(number);
     if (value.textContent !== text) value.textContent = text;
   }
   input.oninput = () => {
@@ -67,9 +67,7 @@ export function parameterSlider(parameter: Rail, change: (value: number | null, 
       if (Number(input.value) !== p.value || input.value === "") input.value = String(p.value);
       show(p.value);
     }
-    const span = Number(input.max) - Number(input.min);
-    const fraction = span > 0 ? Math.min(1, Math.max(0, (actual - Number(input.min)) / span)) : 0;
-    input.style.backgroundSize = (fraction * 100) + "% 3px, 100% 3px";
+    input.style.backgroundSize = railFill(actual, Number(input.min), Number(input.max));
   }
   update(parameter, parameter.actual);
   return { input, value, update };

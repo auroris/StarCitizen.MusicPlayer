@@ -1,4 +1,5 @@
 import { el, button } from "./ui.ts";
+import { checkOptions } from "./Segmented/model.ts";
 
 let nextGroup = 0;
 
@@ -7,7 +8,7 @@ type Segmented<V> = HTMLDivElement & { set(value: V): void };
 export function segmented(label: string, options: readonly (readonly string[])[], pick: (value: string) => void, settings?: { multiple?: false }): Segmented<string>;
 export function segmented(label: string, options: readonly (readonly string[])[], pick: (value: string[]) => void, settings: { multiple: true }): Segmented<string[]>;
 export function segmented(label: string, options: readonly (readonly string[])[], pick: ((value: string) => void) | ((value: string[]) => void), { multiple = false } = {}) {
-  if (options.length < 2) throw new RangeError("Segmented controls require at least two options");
+  checkOptions(options);
   const group = el("div", "", "seg-group segmented");
   group.setAttribute("role", multiple ? "group" : "radiogroup");
   group.setAttribute("aria-label", label);

@@ -80,19 +80,6 @@
   to { transform: rotate(1turn); }
 }
 
-.seek-slider {
-  appearance: none;
-  flex: 1;
-  min-width: 80px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  background: linear-gradient(var(--cyan), var(--cyan)) left center / 0 4px no-repeat,
-              linear-gradient(#42515a, #42515a) center / 100% 4px no-repeat;
-  accent-color: var(--cyan);
-  cursor: pointer;
-}
-
 .seek-spacer {
   flex: 1;
   font: var(--mono);

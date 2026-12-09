@@ -1,7 +1,8 @@
-import { clock, el } from "./ui.ts";
+import { el } from "./ui.ts";
+import { playedFill, seekMax, timeLabel } from "./SeekBar/model.ts";
 
-export const timeLabel = (position: number, duration: number) =>
-  clock(position) + " / " + clock(duration);
+// The imperative seek bar, for the views not yet made components (SeekBar/).
+export { timeLabel };
 
 export function seekBar(label: string, onSeek: (seconds: number) => void, track?: HTMLElement) {
   const input = el("input", "", "seek-slider");
@@ -22,8 +23,7 @@ export function seekBar(label: string, onSeek: (seconds: number) => void, track?
     input.addEventListener(event, release);
 
   function paintTrack() {
-    const percent = Number(input.max) > 0 ? 100 * Number(input.value) / Number(input.max) : 0;
-    (track ?? input).style.backgroundSize = percent + "% 4px, 100% 4px";
+    (track ?? input).style.backgroundSize = playedFill(Number(input.value), Number(input.max));
   }
   input.oninput = () => {
     paintTrack();
@@ -36,7 +36,7 @@ export function seekBar(label: string, onSeek: (seconds: number) => void, track?
 
   function update(position: number, duration: number) {
     if (dragging) return false;
-    const max = String(Math.max(0, duration || 0));
+    const max = seekMax(duration);
     if (input.max !== max) input.max = max;
     if (Math.abs(Number(input.value) - position) > 0.005) input.value = String(position);
     paintTrack();

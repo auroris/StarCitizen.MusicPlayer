@@ -11,8 +11,9 @@ import { RENDERER_DIR, RENDERER_BUNDLES, RENDERER_STATIC } from "../desktop/rend
 import { isEntryPoint } from "../extractor/entry-point.ts";
 
 // tsconfig.json is for the type checker alone: esbuild would otherwise take
-// its "strict" as a reason to add "use strict" to every bundled module.
-const tsconfigRaw = {};
+// its "strict" as a reason to add "use strict" to every bundled module. Only
+// its JSX settings are given: components are .tsx, rendered by Preact.
+export const tsconfigRaw = { compilerOptions: { jsx: "react-jsx", jsxImportSource: "preact" } } as const;
 
 export interface PageOptions {
   /** The page's entry module. */
