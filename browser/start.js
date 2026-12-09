@@ -110,8 +110,15 @@ input.onchange = () => {
   if (file) openArchive(file);
 };
 
-async function openArchive(file) {
-  manage.disabled = button.disabled = true;
+// The archive being opened, which a later one called off: an archive reopened
+// by itself leaves the picker usable, and one picked meanwhile goes instead.
+let underway;
+async function openArchive(file, { reopened = false } = {}) {
+  underway?.close();
+  let client, gone = false;
+  const mine = (underway = { close: () => ((gone = true), client?.close()) });
+  manage.disabled = true;
+  button.disabled = !reopened;
   status.textContent = "";
   const card = document.querySelector("#index-card");
   const stage = document.querySelector("#index-stage");
@@ -123,7 +130,6 @@ async function openArchive(file) {
   const labels = { scan: "Finding music references", dump: "Reading soundbanks",
     catalog: "Linking music cues", desktop_media: "Indexing recordings" };
   const timing = profiler();
-  let client;
   try {
     client = host.connect(({ step, done, total }) => {
       progress.advance(step, done, total);
@@ -157,6 +163,9 @@ async function openArchive(file) {
       const { wav, piece } = await client.call("piece", { path, from, frames });
       return { bytes: wav, piece };
     }, 1);
+    if (gone) return;
+    // Past here it is the player's, and nothing calls it off.
+    underway = undefined;
     timing.stage("start player");
     await launch(data.catalog, data.archive, true, data.channel);
     // Saved for the next visit once the player has started: this visit does
@@ -179,11 +188,15 @@ async function openArchive(file) {
     if (profiling) await printProfile(client, timing, source);
   } catch (error) {
     client?.close();
-    status.textContent = error.message;
+    if (!gone) status.textContent = error.message;
   } finally {
+    if (underway === mine) underway = undefined;
     progress.stop();
-    card.hidden = true;
-    manage.disabled = button.disabled = false;
+    // A later archive's opening has the card and the buttons now.
+    if (!gone) {
+      card.hidden = true;
+      manage.disabled = button.disabled = false;
+    }
   }
 }
 
@@ -202,7 +215,7 @@ if (requested && db) {
 // handle that no longer opens anything is let go, and the picker is the way.
 async function reopenKept() {
   const file = await host.reopen(kept);
-  if (file) return openArchive(file);
+  if (file) return openArchive(file, { reopened: true });
   const again = document.createElement("button");
   again.className = "archive-picker";
   again.textContent = "Reopen " + (kept.name || "Data.p4k");
