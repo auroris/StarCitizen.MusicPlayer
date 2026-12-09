@@ -103,3 +103,7 @@ export function describeVersionEntry(
     subtitle,
   };
 }
+
+// A game version's label, "LIVE / 4.1.0", skipping what is unknown.
+export const gameVersionLabel = (channel: string | null | undefined, build: string | null | undefined) =>
+  [channel, build].filter(value => value != null && value !== "").join(" / ");

@@ -1,14 +1,14 @@
-import { snapshot } from "../../catalog/index-snapshot.ts";
-import { versionStore } from "../../catalog/version-store.ts";
-import { versionDialog } from "../versions/version-dialog.ts";
-import { storedActive, versionManagerState } from "../../state/version-manager.ts";
+import { snapshot } from "../catalog/index-snapshot.ts";
+import { versionStore } from "../catalog/version-store.ts";
+import { versionDialog } from "../state/version-dialog.ts";
+import { storedActive, versionManagerState } from "../state/version-manager.ts";
 import { resolveStartup } from "./desktop-startup.ts";
-import { prefs } from "../../state/prefs.ts";
+import { prefs } from "../state/prefs.ts";
 
-import type { DesktopMusic, InstallSource } from "../../../types/hosts.d.ts";
-import type { Shell } from "../../state/shell.ts";
-import type { CatalogStore } from "../../state/catalog.ts";
-import type { ActiveVersion } from "../../catalog/version-store.ts";
+import type { DesktopMusic, InstallSource } from "../../types/hosts.d.ts";
+import type { Shell } from "../state/shell.ts";
+import type { CatalogStore } from "../state/catalog.ts";
+import type { ActiveVersion } from "../catalog/version-store.ts";
 // Indexes the install, telling the catalog store how it goes (the index card).
 async function indexInstall(api: DesktopMusic, source: InstallSource, catalog: Pick<CatalogStore, "index">) {
   const steps: Record<string, string> = {

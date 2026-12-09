@@ -39,7 +39,7 @@ import { computed, effect, signal, untracked } from "@preact/signals-core";
 import type { LiveUI } from "./live/MusicLogic/context.ts";
 import { setupMusicLogic } from "./live/setup.ts";
 import { installShortcuts } from "./shortcuts.ts";
-import { gameVersionLabel } from "./shell/app-catalog.ts";
+import { gameVersionLabel } from "../catalog/version-list.ts";
 import { startPump } from "../audio/pump.ts";
 import { createFrameClock } from "./frame.ts";
 import { typingTarget } from "./primitives/ui.ts";

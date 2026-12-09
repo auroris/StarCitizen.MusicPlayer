@@ -4,13 +4,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Imports under src/ point one way: ui may import state and the domain areas;
-// state may import the domain areas; the domain areas import neither state
-// nor ui (docs/preact-refactor-plan.md, section 4).
+// Imports under src/ point one way: ui may import state, the hosts and the
+// domain areas; the hosts may import state and the domain areas; state may
+// import the domain areas; the domain areas import neither state, hosts nor
+// ui (docs/preact-refactor-plan.md, section 4).
 const SRC = fileURLToPath(new URL("../../src/", import.meta.url));
 const DOMAIN = new Set(["audio", "music-logic", "catalog", "export", "workers"]);
-const FORBIDDEN = { state: new Set(["ui"]) };
-for (const area of DOMAIN) FORBIDDEN[area] = new Set(["state", "ui"]);
+const FORBIDDEN = { hosts: new Set(["ui"]), state: new Set(["ui", "hosts"]) };
+for (const area of DOMAIN) FORBIDDEN[area] = new Set(["state", "hosts", "ui"]);
 
 // Every relative specifier a module names: static, type-only, re-exported
 // and dynamic imports alike.

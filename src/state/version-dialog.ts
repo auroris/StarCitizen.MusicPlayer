@@ -1,14 +1,14 @@
 // Manage versions' actions, over its store (state/version-manager.ts). The
 // dialog's props go to shell.versionManager, for the app to draw. Built by
 // host code before the app: the desktop app's startup, or the web player's.
-import { encodeSnapshot, readSnapshot } from "../../catalog/index-snapshot.ts";
-import { downloadBlob } from "../../export/downloads.ts";
-import { DESKTOP_WORDING, type ManagerActions, type ManagerWording, type VersionManagerProps } from "./VersionManager/types.ts";
+import { encodeSnapshot, readSnapshot } from "../catalog/index-snapshot.ts";
+import { downloadBlob } from "../export/downloads.ts";
+import { DESKTOP_WORDING, type ManagerActions, type ManagerWording, type VersionManagerProps } from "./version-manager.ts";
 
-import type { VersionStore, VersionInfo } from "../../catalog/version-store.ts";
-import type { versionManagerState } from "../../state/version-manager.ts";
-import type { Compare } from "../../../types/hosts.d.ts";
-import type { Shell } from "../../state/shell.ts";
+import type { VersionStore, VersionInfo } from "../catalog/version-store.ts";
+import type { versionManagerState } from "./version-manager.ts";
+import type { Compare } from "../../types/hosts.d.ts";
+import type { Shell } from "./shell.ts";
 type Action = () => unknown;
 
 // `shell` is given the way to open the dialog, for the header. `wording`:

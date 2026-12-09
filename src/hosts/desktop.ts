@@ -7,7 +7,7 @@ import { fetchPiece } from "../audio/recording-source.ts";
 export const createDesktopHost = (): Host => ({
   kind: "desktop",
   async loadCatalog(state) {
-    const { desktopCatalog } = await import("../ui/shell/desktop-catalog.ts");
+    const { desktopCatalog } = await import("./desktop-catalog.ts");
     const host = await desktopCatalog(state.shell, state.catalog, state.status.say);
     const { events, media, objects: nodes, segments: segmentList, gameSync, channel, build, setupComparison, audioAvailable } = host;
     return { events, media, nodes, segmentList, gameSync, channel, build, setupComparison, audioAvailable };

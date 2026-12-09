@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chooseStartup, openInstall, resolveStartup } from "../../../src/ui/shell/desktop-startup.ts";
+import { chooseStartup, openInstall, resolveStartup } from "../../../src/hosts/desktop-startup.ts";
 import { identityKey } from "../../../src/catalog/index-snapshot.ts";
 
 const hash = (c) => c.repeat(64);

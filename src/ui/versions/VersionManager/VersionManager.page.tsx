@@ -4,7 +4,7 @@ import { show } from "../../testing/page.tsx";
 import { createShell } from "../../../state/shell.ts";
 import { prefs } from "../../../state/prefs.ts";
 import { versionManagerState } from "../../../state/version-manager.ts";
-import { versionDialog } from "../version-dialog.ts";
+import { versionDialog } from "../../../state/version-dialog.ts";
 import { VersionManager } from "./VersionManager.tsx";
 import "../../styles/index.css";
 

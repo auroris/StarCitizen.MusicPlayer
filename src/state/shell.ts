@@ -5,7 +5,7 @@
 // says whether Music Logic is shown, and `switchView` changes it once Music
 // Logic can run (null until then: the switch offers the Library only).
 // `versionManager` holds the Manage versions dialog's props once the host
-// has the dialog (ui/versions/version-dialog.ts), for the app to draw it.
+// has the dialog (state/version-dialog.ts), for the app to draw it.
 import { signal } from "@preact/signals-core";
 import type { VersionManagerProps } from "./version-manager.ts";
 

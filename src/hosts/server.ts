@@ -3,7 +3,7 @@
 // page links. The site, built with SONG_SITE true, has song pages to follow
 // and serves the encoder's WebAssembly compressed.
 import type { Host } from "../../types/hosts.d.ts";
-import { loadServedCatalog } from "../ui/shell/app-catalog.ts";
+import { loadServedCatalog } from "./server-catalog.ts";
 
 declare const SONG_SITE: boolean | undefined;
 const songSite = typeof SONG_SITE !== "undefined" && SONG_SITE;

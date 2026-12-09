@@ -175,7 +175,7 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
   };
 }
 
-// What the dialog's parts ask of their owner (ui/versions/version-dialog.ts),
+// What the dialog's parts ask of their owner (state/version-dialog.ts),
 // the words a host may change, and what the app draws the dialog with once
 // the host has it (shell.versionManager).
 export interface ManagerActions {
@@ -200,3 +200,10 @@ export interface VersionManagerProps {
   actions: ManagerActions;
   wording: ManagerWording;
 }
+// What the desktop app's add buttons and empty library say.
+export const DESKTOP_WORDING: ManagerWording = {
+  addInstall: "+ Add install…",
+  addInstallTitle: "Choose a Star Citizen folder containing Data.p4k",
+  emptyAddInstall: "+ Add game installation…",
+  emptyCopy: "Choose a Star Citizen installation folder to play audio and use Music Logic, or import a shared index to browse tracks and compare builds.",
+};

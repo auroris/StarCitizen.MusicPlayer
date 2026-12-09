@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CATALOG_UNAVAILABLE, gameVersionLabel, loadServedCatalog } from "../../../src/ui/shell/app-catalog.ts";
+import { CATALOG_UNAVAILABLE, loadServedCatalog } from "../../../src/hosts/server-catalog.ts";
+import { gameVersionLabel } from "../../../src/catalog/version-list.ts";
 
 test("the game version names what is known", () => {
   assert.equal(gameVersionLabel("LIVE", "4.1"), "LIVE / 4.1");
