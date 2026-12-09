@@ -10,6 +10,7 @@ import { buildCatalog } from "./helpers/steps.js";
 import { inspectWem } from "../extractor/recordings.js";
 import { indexRecordings } from "./helpers/steps.js";
 import { archiveSnapshot } from "../extractor/snapshot.js";
+import { musicFingerprint } from "../extractor/music-fingerprint.js";
 import { profiler, profileRows, staged } from "../extractor/profile.js";
 import { parseSnapshot } from "../public/index-snapshot.js";
 import { bank } from "./helpers/bank-builder.js";
@@ -271,19 +272,18 @@ test("a snapshot of an install names its archive as the desktop app does, and re
   // The central directory lies between the last entry and the ZIP64 record.
   const end = bytes.length - 22 - 20 - 56,
     start = Number(bytes.readBigUInt64LE(end + 48));
-  const directory = createHash("sha256").update(bytes.subarray(start, end)).digest("hex");
-  assert.equal(archive.directoryHash(), directory);
-  // It is known by its size and its tail: here, all of it, being so small.
-  const hash = createHash("sha256").update(bytes.subarray(Math.max(0, bytes.length - 65664))).digest("hex");
-  assert.equal(archive.tailHash(), hash);
-  assert.deepEqual(archiveSnapshot(archive, catalog), {
+  // It is known by its size, the count of its files and its directory's
+  // length, and checked by its music.
+  const music = await musicFingerprint(catalog.entries, (offset, length) => bytes.subarray(offset, offset + length),
+    (data) => createHash("sha256").update(data).digest());
+  assert.deepEqual(await archiveSnapshot(archive, catalog), {
     format: "sc-music-index", version: 1,
-    archive: { layout: 9, build: null, size: bytes.length, hash, directory },
+    archive: { layout: 10, build: null, size: bytes.length, files: 3, directorySize: end - start, music },
     channel: "PTU",
     catalog,
   });
   fs.writeFileSync(path.join(dir, "build_manifest.id"), '{"Data":{"Version":"5.1.0","BuildId":"guid-1"}}');
-  const named = archiveSnapshot(archive, (await buildCatalog(archive)).catalog);
+  const named = await archiveSnapshot(archive, (await buildCatalog(archive)).catalog);
   assert.equal(named.archive.build, "guid-1");
   assert.equal(named.catalog.build, "5.1.0");
   // What the players import and the web player publishes.

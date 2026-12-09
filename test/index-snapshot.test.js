@@ -31,11 +31,31 @@ test("indexes of every layout from 5 load, with effect lists from 8; others are 
     data.archive.layout = layout;
     assert.equal(parseSnapshot(JSON.stringify(data)).archive.layout, layout);
   }
-  for (const layout of [4, 10]) {
+  for (const layout of [4, 11]) {
     const data = fixture();
     data.archive.layout = layout;
     assert.throws(() => parseSnapshot(JSON.stringify(data)), /unsupported/);
   }
+});
+
+test("from layout 10 an index names its archive by its end records, and may keep its music's fingerprint", () => {
+  const data = fixture();
+  data.archive = { layout: 10, build: "build-id", size: 4096, files: 3, directorySize: 40 };
+  assert.deepEqual(parseSnapshot(JSON.stringify(data)).archive, data.archive);
+  assert.equal(identityKey(data.archive), JSON.stringify([10, "build-id", 4096, 3, 40]));
+  data.archive.music = "c".repeat(64);
+  assert.equal(parseSnapshot(JSON.stringify(data)).archive.music, data.archive.music);
+  for (const archive of [
+    { ...data.archive, music: "x" },
+    { ...data.archive, files: undefined },
+    { ...data.archive, directorySize: -1 },
+    { ...data.archive, hash: "a".repeat(64) },
+  ])
+    assert.throws(() => parseSnapshot(JSON.stringify({ ...data, archive })), /unsupported/);
+  // One of layout 9 still needs its tail's hash.
+  const older = fixture();
+  older.archive = { layout: 9, build: null, size: 4096, files: 3, directorySize: 40 };
+  assert.throws(() => parseSnapshot(JSON.stringify(older)), /unsupported/);
 });
 
 test("index imports recognize gzip by content and accept nameless blobs", async () => {

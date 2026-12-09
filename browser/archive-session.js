@@ -8,13 +8,12 @@ import { buildCatalogAsync } from "../extractor/catalog.js";
 import { profiler, staged } from "../extractor/profile.js";
 
 // What the archive worker does with the file it is handed, apart from being a
-// worker. How bytes are read, hashed, decrypted, decompressed and decoded is
+// worker. How bytes are read, decrypted, decompressed and decoded is
 // passed in, so the same steps run under Node in tests:
 //
 //   read(file, offset, length)   those bytes of the file, at once
 //   readAsync(file, offset, length)  optional: a promise of them, for reads
 //                                made ahead of a round, several at once
-//   digest(bytes)                a promise of their SHA-256
 //   decrypt(bytes)               an encrypted entry's bytes, decrypted
 //   inflater()                   a promise of (bytes, size) => decompressed
 //   decoder()                    a promise of the audio decoder (vgmstream.js)
@@ -22,12 +21,10 @@ import { profiler, staged } from "../extractor/profile.js";
 //
 // handle({ method, value }) answers the page's calls:
 //
-//   open     the file → what identifies it, { layout, build, size, hash }:
-//            its size and the SHA-256 of its tail, one read of 64 KB
-//            (zip64-directory.cjs readTail). Enough to know which index is
-//            its own; nothing else is read.
-//   bounds   → where the open archive's directory lies, { start, length },
-//            for the page to have it hashed elsewhere and an index checked
+//   open     the file → what identifies it, { layout, build, size, files,
+//            directorySize }: its size and what its end records say, one
+//            read of 64 KB (zip64-directory.cjs readTail). Enough to know
+//            which index may be its own; nothing else is read.
 //   mount    an index's `entries`, made here from this archive before → none
 //   adopt    `entries` made elsewhere from the same archive → whether they
 //            hold here, and are mounted
@@ -40,7 +37,7 @@ import { profiler, staged } from "../extractor/profile.js";
 // The directory is parsed and the decompressor loaded only for `index`: a
 // mounted index holds where every recording is, and the music is stored as
 // it is.
-export function archiveSession({ read, readAsync, digest, decrypt, inflater, decoder, report = () => {} }) {
+export function archiveSession({ read, readAsync, decrypt, inflater, decoder, report = () => {} }) {
   const profile = profiler();
   const counted = {
     decrypt: profile.count("decrypt", decrypt),
@@ -76,12 +73,10 @@ export function archiveSession({ read, readAsync, digest, decrypt, inflater, dec
     decoder().catch(() => {});
     try {
       profile.stage("locate");
-      const { tail, start, length } = readTail(value.size, reading);
+      const { start, length, files } = readTail(value.size, reading);
       fits(start, length);
-      profile.stage("hash");
-      const hash = Buffer.from(await digest(tail)).toString("hex");
       [file, readAt, readingAsync, bounds] = [value, reading, readsAsync, { start, length }];
-      return { layout: INDEX_LAYOUT, build: null, size: value.size, hash };
+      return { layout: INDEX_LAYOUT, build: null, size: value.size, files, directorySize: length };
     } finally {
       profile.stage();
     }
@@ -136,7 +131,6 @@ export function archiveSession({ read, readAsync, digest, decrypt, inflater, dec
     if (method === "open") return open(value);
     if (method === "profile") return profile.report();
     if (!file) throw Error("No archive is open");
-    if (method === "bounds") return { ...bounds };
     if (method === "index") {
       const mine = file;
       inflate = await inflater();

@@ -4,37 +4,57 @@ import { buildLibrary } from "./library.js";
 // them). One made before 8 has no effect lists, so its music plays without
 // the game's insert effects. One made before 9 names its archive by the hash
 // of its directory, so no archive opened now is ever its own: it loads as a
-// saved version, and is never mounted.
-export const LAYOUTS = [5, 6, 7, 8, 9];
+// saved version, and is never mounted; so is one made before 10, which names
+// it by the hash of its tail.
+export const LAYOUTS = [5, 6, 7, 8, 9, 10];
+
+// An archive is known by its size and what its end records say: the count of
+// its files and the length of its directory (zip64-directory.cjs readTail),
+// wherever it is opened. Copies of one build share them, though the launcher
+// may have rewritten files that are not music in one of them; an index made
+// from one is checked against another by the music it finds there
+// (extractor/music-fingerprint.js), in the background. The build beside them
+// is the game build's id, which the desktop app reads from the install's
+// build_manifest.id and the web player, handed only Data.p4k, learns from a
+// published index of the same archive or does without. Before layout 10 an
+// archive was its size and the SHA-256 of its tail (`hash`), which such
+// indexes still carry.
+const fields = (a) => (a.hash !== undefined ? [a.size, a.hash] : [a.size, a.files, a.directorySize]);
 
 // Install keys include the local folder. Only the other fields identify the index.
 export function archiveIdentity(key) {
-  const [layout, , build, size, hash] = JSON.parse(key);
-  return { layout, build, size, hash };
+  const [layout, , build, ...rest] = JSON.parse(key);
+  return identityFrom(layout, build, rest);
 }
 
-export function identityKey({ layout, build, size, hash }) {
-  return JSON.stringify([layout, build, size, hash]);
+export function identityKey(archive) {
+  return JSON.stringify([archive.layout, archive.build, ...fields(archive)]);
+}
+
+function identityFrom(layout, build, [size, a, b]) {
+  if (!natural(size)) return null;
+  if (typeof a === "string" && b === undefined) return { layout, build, size, hash: a };
+  return natural(a) && natural(b) ? { layout, build, size, files: a, directorySize: b } : null;
 }
 
 // The identity an id was made from (identityKey), or null for anything else.
 export function identityOf(id) {
   try {
-    const [layout, build, size, hash] = JSON.parse(id);
-    return natural(size) && typeof hash === "string" ? { layout, build, size, hash } : null;
+    const [layout, build, ...rest] = JSON.parse(id);
+    return identityFrom(layout, build, rest);
   } catch {
     return null;
   }
 }
 
-// Whether two identities are of one archive. An archive is known by its size
-// and the SHA-256 of its tail (its last 64 KB, which hold the directory's end
-// records; zip64-directory.cjs readTail), wherever it is opened: an index made
-// from it holds for any copy of it, byte offsets and all. The build beside
-// them is the game build's id, which the desktop app reads from the install's
-// build_manifest.id and the web player, handed only Data.p4k, learns from a
-// published index of the same archive or does without.
-export const sameArchive = (a, b) => a.size === b.size && a.hash === b.hash;
+// Whether two identities are of one archive.
+export const sameArchive = (a, b) => {
+  const x = fields(a), y = fields(b);
+  return x.length === y.length && x.every((value, i) => value === y[i]);
+};
+
+// A few characters that tell apart archives no build names.
+export const archiveTag = (archive) => archive.hash?.slice(0, 8) ?? (archive.size / 2 ** 30).toFixed(1) + " GB";
 
 export function snapshot(source, catalog) {
   return { format: "sc-music-index", version: 1, archive: archiveIdentity(source.key),
@@ -89,8 +109,9 @@ export function parseSnapshot(text) {
   const data = JSON.parse(text);
   const { archive, catalog } = data ?? {};
   if (data?.format !== "sc-music-index" || data.version !== 1 || !LAYOUTS.includes(archive?.layout) ||
-      !natural(archive.size) || !/^[a-f0-9]{64}$/.test(archive.hash) ||
-      !(archive.directory === undefined || /^[a-f0-9]{64}$/.test(archive.directory)) ||
+      !natural(archive.size) || !identityOf(identityKey(archive)) ||
+      (archive.layout >= 10 ? archive.hash !== undefined : !/^[a-f0-9]{64}$/.test(archive.hash)) ||
+      ![archive.directory, archive.music].every((hash) => hash === undefined || /^[a-f0-9]{64}$/.test(hash)) ||
       !(archive.build === null || typeof archive.build === "string" || natural(archive.build)) ||
       typeof data.channel !== "string" || !object(catalog) ||
       !(catalog.build === null || typeof catalog.build === "string") ||

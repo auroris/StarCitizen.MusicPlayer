@@ -7,9 +7,10 @@ import { archiveClient } from "./archive-client.js";
 // in how the archive is had:
 //
 //   connect(report)   the archive worker's client
-//   hashDirectory(file, { start, length })  a promise of the SHA-256 (hex)
-//                     of that stretch of the file, made by a worker of its
-//                     own (hash-worker.js), for the background check
+//   fingerprint(file, entries)  a promise of the fingerprint of the music
+//                     where an index's `entries` say it is in the file
+//                     (extractor/music-fingerprint.js), made by a worker of
+//                     its own (music-worker.js), for the background check
 //   pick()            a promise of the File the person picks with the
 //                     browser's file picker, which gives a handle that can be
 //                     kept, or null if they call it off; `pick` is null where
@@ -33,12 +34,13 @@ export function webHost(scope = globalThis) {
     connect(report) {
       return archiveClient(new scope.Worker(new URL("./archive-worker.js", import.meta.url)), report);
     },
-    hashDirectory(file, { start, length }) {
-      const worker = new scope.Worker(new URL("./hash-worker.js", import.meta.url));
+    fingerprint(file, entries) {
+      const worker = new scope.Worker(new URL("./music-worker.js", import.meta.url));
       return new Promise((resolve, reject) => {
-        worker.onmessage = ({ data }) => (data?.hash ? resolve(data.hash) : reject(Error(data?.error ?? "No hash")));
-        worker.onerror = () => reject(Error("The hash worker stopped"));
-        worker.postMessage({ file, start, length });
+        worker.onmessage = ({ data }) =>
+          data?.fingerprint ? resolve(data.fingerprint) : reject(Error(data?.error ?? "No fingerprint"));
+        worker.onerror = () => reject(Error("The music check worker stopped"));
+        worker.postMessage({ file, entries });
       }).finally(() => worker.terminate());
     },
     // Null where there is no picker that keeps a handle: the page's file

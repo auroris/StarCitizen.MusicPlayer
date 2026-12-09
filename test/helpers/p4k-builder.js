@@ -97,6 +97,7 @@ export function* p4kPieces(files, { spare = 20 } = {}) {
     locator = Buffer.alloc(20),
     end = Buffer.alloc(22);
   zip64.writeUInt32LE(0x06064b50);
+  zip64.writeBigUInt64LE(BigInt(records.length), 32);
   zip64.writeBigUInt64LE(BigInt(length), 40);
   zip64.writeBigUInt64LE(BigInt(at), 48);
   locator.writeUInt32LE(0x07064b50);

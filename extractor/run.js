@@ -33,7 +33,7 @@ async function main() {
           ? (await import("./xml-oracle.js")).judge : null;
         result = await buildCatalogAsync(archive, { report, note: profile?.note, verifyXml });
         profile?.stage("write");
-        const json = JSON.stringify(snapshot ? archiveSnapshot(archive, result.catalog) : result.catalog);
+        const json = JSON.stringify(snapshot ? await archiveSnapshot(archive, result.catalog) : result.catalog);
         fs.writeFileSync(stage, snapshot && /\.gz$/i.test(dest) ? zlib.gzipSync(json) : json);
       } else {
         if (compare)

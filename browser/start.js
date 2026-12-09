@@ -1,9 +1,9 @@
 import { browserVersions } from "./versions.js";
 import { webHost } from "./web-hosts.js";
 import { archiveIndex } from "./archive-index.js";
-import { CHECK_DELAY, checkDirectory, checkDue, distrustedIds } from "./directory-check.js";
+import { CHECK_DELAY, checkDue, checkMusic, distrustedIds } from "./music-check.js";
 import { publishedList, publishedSnapshot } from "./published.js";
-import { identityKey } from "../public/index-snapshot.js";
+import { archiveTag, identityKey } from "../public/index-snapshot.js";
 import { versionStore } from "../public/version-store.js";
 import { indexProgress } from "../public/index-progress.js";
 import { setLocalRecordingReader, setPieceReader } from "../public/recording-source.js";
@@ -89,17 +89,16 @@ async function openSaved(id) {
 async function launch(catalog, identity, available, channel = "Data.p4k") {
   detail.replaceChildren();
   await versions?.activate(identityKey(identity), available);
-  window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + identity.hash.slice(0, 8),
+  window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + archiveTag(identity),
     audioAvailable: available, setupComparison: versions?.setupComparison };
   return import("../public/app.js");
 }
 
-async function checkLater({ client, file, data, id, source }) {
+async function checkLater({ file, data, id, source }) {
   try {
     const saved = await db.get(id);
-    const { result, ms, row } = await checkDirectory({
-      hashDirectory: host.hashDirectory, bounds: () => client.call("bounds"),
-      file, data: saved ?? data, id, source, db, row: installRow,
+    const { result, ms, row } = await checkMusic({
+      fingerprint: host.fingerprint, file, data: saved ?? data, id, source, db, row: installRow,
     });
     installRow = row;
     [cachedId, kept] = [row.id, row.handle];
@@ -167,9 +166,9 @@ async function openArchive(file, { reopened = false } = {}) {
     const id = await saveIndex(file, data, save);
     timing.stage();
     if (profiling) await printProfile(client, timing, source);
-    // A few seconds on, the directory's hash checks the index (directory-check.js).
+    // A few seconds on, the music where the index says it is checks it (music-check.js).
     if (db && checkDue(installRow, id, file))
-      setTimeout(() => checkLater({ client, file, data, id, source }), CHECK_DELAY);
+      setTimeout(() => checkLater({ file, data, id, source }), CHECK_DELAY);
   } catch (error) {
     client?.close();
     if (!gone) status.textContent = error.message;

@@ -19,10 +19,11 @@ test("directory bounds accept empty and large directories and reject invalid hea
   assert.throws(() => directoryBounds(header, 100), /Invalid ZIP64 directory/);
   header.writeUInt32LE(0x06064b50);
   assert.throws(() => directoryBounds(header.subarray(0, 55), 100), /Invalid ZIP64 directory/);
-  assert.deepEqual(directoryBounds(header, 100), { start: 0, length: 0 });
+  assert.deepEqual(directoryBounds(header, 100), { start: 0, length: 0, files: 0 });
   const start = 2 ** 32 + 3;
   header.writeBigUInt64LE(BigInt(start), 48);
   header.writeBigUInt64LE(7n, 40);
-  assert.deepEqual(directoryBounds(header, start + 7), { start, length: 7 });
+  header.writeBigUInt64LE(1399137n, 32);
+  assert.deepEqual(directoryBounds(header, start + 7), { start, length: 7, files: 1399137 }, "with the count of files listed");
   assert.throws(() => directoryBounds(header, start + 6), /bounds/);
 });

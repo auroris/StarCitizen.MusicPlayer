@@ -7,7 +7,7 @@ import { archiveSession } from "./archive-session.js";
 import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
 // The worker around browser/archive-session.js: the file is read with
-// FileReaderSync, its tail hashed by the browser, and entries decrypted
+// FileReaderSync and entries decrypted
 // (browser/aes.js), decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
 // runtime the build put in front of this script. The decompressor and the
 // decoder are asked for when an archive is opened and load once; a failed
@@ -46,7 +46,6 @@ const session = archiveSession({
   read: (file, offset, length) => Buffer.from(reader.readAsArrayBuffer(file.slice(offset, offset + length))),
   // For the reads of a round, made ahead of it several at once (rounds.js).
   readAsync: async (file, offset, length) => Buffer.from(await file.slice(offset, offset + length).arrayBuffer()),
-  digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
   decrypt(data) {
     decrypt ??= aesCbcDecryptor(key);
     return Buffer.from(decrypt(data).buffer);

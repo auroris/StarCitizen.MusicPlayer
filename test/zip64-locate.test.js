@@ -17,14 +17,14 @@ function archive() {
 test("locating the directory reads the tail, then the ZIP64 header", () => {
   const bytes = archive(), reads = [];
   const read = (offset, length) => (reads.push([offset, length]), bytes.subarray(offset, offset + length));
-  assert.deepEqual(locateDirectory(bytes.length, read), { start: 0, length: 1 });
+  assert.deepEqual(locateDirectory(bytes.length, read), { start: 0, length: 1, files: 0 });
   assert.deepEqual(reads, [[0, 99], [1, 56]]);
 });
 
 test("async readers get a promise with the same bounds and errors", async () => {
   const bytes = archive();
   const read = async (offset, length) => bytes.subarray(offset, offset + length);
-  assert.deepEqual(await locateDirectory(bytes.length, read), { start: 0, length: 1 });
+  assert.deepEqual(await locateDirectory(bytes.length, read), { start: 0, length: 1, files: 0 });
   const broken = Buffer.from(bytes);
   broken.writeUInt32LE(0, 57);
   await assert.rejects(locateDirectory(broken.length, async (o, n) => broken.subarray(o, o + n)), /Missing ZIP64/);

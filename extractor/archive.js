@@ -83,10 +83,11 @@ export class Archive {
     try {
       const size = this.size = fs.fstatSync(this.fd).size;
       profile?.stage("locate");
-      const { tail, start, length } = readTail(size, this.readAt);
+      const { start, length, files } = readTail(size, this.readAt);
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
-      this.tail = tail;
-      this.directory = { start, length };
+      // Where the directory lies, and how many files it lists: with the size,
+      // what names the archive (public/index-snapshot.js).
+      this.directory = { start, length, files };
       profile?.stage("directory");
       const bytes = this.readAt(start, length);
       profile?.stage("parse");
@@ -115,17 +116,6 @@ export class Archive {
       if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
       throw error;
     }
-  }
-  // The SHA-256 of the archive's tail, which with its size says which archive
-  // this is wherever it is opened (desktop/install.cjs hashes the same bytes).
-  tailHash() {
-    return crypto.createHash("sha256").update(this.tail).digest("hex");
-  }
-  // The SHA-256 of the central directory, which the players check an index
-  // known by its tail against, in the background (`directory` in a snapshot).
-  directoryHash() {
-    const { start, length } = this.directory;
-    return crypto.createHash("sha256").update(readAt(this.fd, start, length)).digest("hex");
   }
   close() {
     if (this.fd == null) return;

@@ -1,8 +1,8 @@
-import { LAYOUTS, identityKey, snapshot, storedSnapshotCues } from "./index-snapshot.js";
+import { LAYOUTS, archiveTag, identityKey, snapshot, storedSnapshotCues } from "./index-snapshot.js";
 
 export function versionSummary(data) {
   const build = String(
-    data.catalog.build ?? data.archive.build ?? data.archive.hash.slice(0, 8),
+    data.catalog.build ?? data.archive.build ?? archiveTag(data.archive),
   );
   return {
     id: identityKey(data.archive),
