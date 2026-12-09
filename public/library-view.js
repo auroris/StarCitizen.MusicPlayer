@@ -1,14 +1,37 @@
 import { $, clean, clock, el, status } from "./ui.js";
 
 
-// The cues the track list shows: only added/changed ones when asked, in the
-// region picked, whose name or locations contain the search text.
+// The cues by the name each row shows: case and accents aside, numbers in
+// order (2 before 10). Sorted once for each list of cues; the catalog keeps its
+// own order.
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const byName = new WeakMap();
+function sortedByName(cues) {
+  let sorted = byName.get(cues);
+  if (!sorted) {
+    const shown = new Map(cues.map((q) => [q, clean(q.name)]));
+    sorted = [...cues].sort((a, b) => collator.compare(shown.get(a), shown.get(b)));
+    byName.set(cues, sorted);
+  }
+  return sorted;
+}
+
+// The location group of recordings the game plays only in part. "All
+// locations" leaves them out; picking the group shows them.
+export const SC_MUSIC = "SC Music";
+
+// The location group to pick so a cue can be seen.
+export const regionFor = (q) => (q?.locations.has(SC_MUSIC) ? SC_MUSIC : "");
+
+// The cues the track list shows, by name: only added/changed ones when asked,
+// in the region picked (any but SC Music when none is), whose name or
+// locations contain the search text.
 export function filterLibrary(cues, { query = "", region = "", addedOnly = false, changes = new Map() } = {}) {
   const input = String(query).trim().toLowerCase();
-  return cues.filter(
+  return sortedByName(cues).filter(
     (q) =>
       (!addedOnly || changes.has(q.id)) &&
-      (!region || q.locations.has(region)) &&
+      (region ? q.locations.has(region) : !q.locations.has(SC_MUSIC)) &&
       (!input ||
         (q.name + " " + [...q.locations].join(" "))
           .toLowerCase()

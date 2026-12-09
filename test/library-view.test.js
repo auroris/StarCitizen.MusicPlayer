@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   filterLibrary,
+  regionFor,
   renderLibrary,
   selectLibraryCue,
 } from "../public/library-view.js";
@@ -22,13 +23,32 @@ const cues = [
 test("filterLibrary narrows by added cues, region and name or location text", () => {
   const changes = new Map([["pyro", { newCue: true, recordings: [] }]]);
   const ids = (opts) => filterLibrary(cues, opts).map((q) => q.id);
-  assert.deepEqual(ids({}), ["nyx", "pyro", "global"]);
+  assert.deepEqual(ids({}), ["global", "nyx", "pyro"]);
   assert.deepEqual(ids({ query: "  CALM " }), ["nyx"], "trimmed and case-blind");
   assert.deepEqual(ids({ query: "stanton" }), ["pyro"], "locations are searched too");
   assert.deepEqual(ids({ region: "Nyx" }), ["nyx"]);
   assert.deepEqual(ids({ region: "Nyx", query: "pyro" }), []);
   assert.deepEqual(ids({ addedOnly: true, changes }), ["pyro"]);
-  assert.deepEqual(ids({ addedOnly: false, changes }), ["nyx", "pyro", "global"]);
+  assert.deepEqual(ids({ addedOnly: false, changes }), ["global", "nyx", "pyro"]);
+});
+
+test("filterLibrary lists cues by name, numbers in order, and leaves the catalog's order alone", () => {
+  const list = [cue("b10", "Combat_10"), cue("a", "ambient"), cue("b2", "MUS_combat_2"), cue("e", "Émeute")];
+  const names = filterLibrary(list).map((q) => q.name);
+  assert.deepEqual(names, ["ambient", "MUS_combat_2", "Combat_10", "Émeute"], "by the name shown, prefix dropped");
+  assert.deepEqual(list.map((q) => q.id), ["b10", "a", "b2", "e"]);
+});
+
+test("filterLibrary leaves SC Music out of all locations, and shows it when picked", () => {
+  const part = cue("part:1", "Calm · 1", ["SC Music"]);
+  const list = [...cues, part];
+  const ids = (opts) => filterLibrary(list, opts).map((q) => q.id);
+  assert.deepEqual(ids({}), ["global", "nyx", "pyro"]);
+  assert.deepEqual(ids({ query: "calm" }), ["nyx"]);
+  assert.deepEqual(ids({ region: "SC Music" }), ["part:1"]);
+  assert.equal(regionFor(part), "SC Music");
+  assert.equal(regionFor(cues[0]), "");
+  assert.equal(regionFor(null), "");
 });
 
 function libraryDom(search = "", region = "") {
@@ -59,18 +79,18 @@ test("renderLibrary lists the matching cues with their badges", () =>
     renderLibrary(cues, cues[1], (q) => chosen.push(q.id), changes);
     assert.equal(dom.count.textContent, "3");
     const rows = dom.results.querySelectorAll("label.result");
-    assert.deepEqual(rows.map((r) => r.querySelector(".result-name").textContent), ["Nyx Calm", "Pyro Combat", "Global Music"]);
-    assert.equal(rows[0].title, "MUS_Nyx_Calm");
-    assert.deepEqual(rows[0].querySelectorAll(".badge").map((b) => b.textContent), ["New cue", "+2 rec"]);
-    assert.equal(rows[0].querySelectorAll(".badge")[1].title, "New recordings: r1, r2");
-    const pyroBadges = rows[1].querySelectorAll(".badge");
+    assert.deepEqual(rows.map((r) => r.querySelector(".result-name").textContent), ["Global Music", "Nyx Calm", "Pyro Combat"]);
+    assert.equal(rows[1].title, "MUS_Nyx_Calm");
+    assert.deepEqual(rows[1].querySelectorAll(".badge").map((b) => b.textContent), ["New cue", "+2 rec"]);
+    assert.equal(rows[1].querySelectorAll(".badge")[1].title, "New recordings: r1, r2");
+    const pyroBadges = rows[2].querySelectorAll(".badge");
     assert.deepEqual(pyroBadges.map((b) => [b.textContent, b.title]), [
       ["3v", "3 versions in this cue"],
     ]);
-    assert.equal(rows[2].querySelector(".result-badges"), null, "no empty badge strip");
+    assert.equal(rows[0].querySelector(".result-badges"), null, "no empty badge strip");
     assert.equal(dom.results.querySelector("input:checked").value, "pyro");
     assert.equal(dom.results.scrollTop, 40, "the list keeps its scroll position");
-    rows[0].querySelector("input").onclick();
+    rows[1].querySelector("input").onclick();
     return Promise.resolve().then(() => assert.deepEqual(chosen, ["nyx"]));
   }));
 
@@ -108,7 +128,7 @@ test("renderLibrary reuses rows while typing and leaves an unchanged list alone"
     const choose = () => {};
     const changes = new Map();
     renderLibrary(cues, cues[0], choose, changes);
-    const [nyx, pyro] = dom.results.querySelectorAll("label.result");
+    const [, nyx, pyro] = dom.results.querySelectorAll("label.result");
     dom.search.value = "pyro";
     renderLibrary(cues, cues[0], choose, changes);
     assert.deepEqual(dom.results.querySelectorAll("label.result"), [pyro], "narrowed, with the same row");
@@ -116,11 +136,11 @@ test("renderLibrary reuses rows while typing and leaves an unchanged list alone"
     dom.search.value = "";
     renderLibrary(cues, cues[0], choose, changes);
     const rows = dom.results.querySelectorAll("label.result");
-    assert.equal(rows[0], nyx);
+    assert.equal(rows[1], nyx);
     assert.equal(dom.results.querySelector("input:checked").value, "nyx");
     // The same query and results: nothing is rebuilt, but the check follows the selection.
-    rows[1].querySelector("input").checked = true;
-    rows[0].querySelector("input").checked = false;
+    rows[2].querySelector("input").checked = true;
+    rows[1].querySelector("input").checked = false;
     dom.count.textContent = "untouched";
     renderLibrary(cues, cues[0], choose, changes);
     assert.equal(dom.count.textContent, "untouched");
@@ -131,9 +151,9 @@ test("renderLibrary reuses rows while typing and leaves an unchanged list alone"
     assert.deepEqual(dom.results.querySelectorAll("input:checked").map((i) => i.value), ["pyro"]);
     renderLibrary(cues, cues[1], choose, new Map([["nyx", { newCue: true, recordings: [] }]]));
     const rebuilt = dom.results.querySelectorAll("label.result");
-    assert.notEqual(rebuilt[0], nyx, "a new comparison rebuilds the row it marks");
-    assert.equal(rebuilt[1], pyro);
-    assert.deepEqual(rebuilt[0].querySelectorAll(".badge").map((b) => b.textContent), ["New cue"]);
+    assert.notEqual(rebuilt[1], nyx, "a new comparison rebuilds the row it marks");
+    assert.equal(rebuilt[2], pyro);
+    assert.deepEqual(rebuilt[1].querySelectorAll(".badge").map((b) => b.textContent), ["New cue"]);
     const global = cue("g", "Grown", [], []);
     renderLibrary([global], null, choose);
     global.choices = ["a", "b"];
