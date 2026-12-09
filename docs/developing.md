@@ -36,6 +36,26 @@ Catalog format v2 writes Wwise IDs and numeric fields as JSON numbers. Their sha
 
 `browser/build.js` passes esbuild an empty `tsconfigRaw`, so the checker's settings never change the bundles.
 
+### Browser tests
+
+```sh
+npm run test:browser                          # builds dist/web, then runs every flow in Chromium and Firefox
+npx playwright test --project=chromium        # one browser, on the last build
+npx playwright test conventions               # one file
+```
+
+`test/browser/` drives the real player in real browsers with Playwright. The flows are the definition of the player's behaviour: the conventions (selecting does not play, Enter or a double-click plays from the start, Space is play/pause, Up/Down step tracks, Left/Right step versions, a focused control keeps its keys), the track list, versions, history and page links, the mixer and game state, Music Logic, and the dialogs. They find elements the way a person does, by role, label and text, never by id or class, so they outlast changes of markup.
+
+- **Hosts:** the web player is served from `dist/web` (`serve.js`) and opens the made-up archive through its own file input. The local catalog server (`server.ts`) runs on the same archive's exported catalog (`serve-local.js`). The desktop app is not driven here; `npm run smoke` covers it on a real install.
+- **Fixture:** `test/browser/fixture/archive.js` writes a small `Data.p4k` into `test-results/` before each run. Beside a lone sound (Theme) it holds one interactive-music cue: a switch over the state group Situation picks Calm (a looping playlist of two segments, so two versions) or Combat (its own segment, then Calm's first, once). Each segment has two layers; Calm's first layer is 6 dB down in Combat and its second follows the game parameter Intensity. Every recording is a tone the decoder really plays.
+- **Audio** is asserted, not heard: the flows read what the transport shows. Chromium runs with `--mute-audio`, Firefox at zero volume, both with autoplay allowed.
+- A test marked `test.fail` records a known bug; it starts failing (and so passing the run no longer) the day the bug is fixed, and the mark comes off then.
+- The browsers are the ones Playwright installs (`npx playwright install chromium firefox`), at the version `@playwright/test` pins.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: `npm run typecheck`, `npm test`, `npm run build` and the browser tests in Chromium and Firefox. It deploys nothing. A failed run keeps the Playwright report and traces as an artifact.
+
 ### Desktop smoke test
 
 ```sh
