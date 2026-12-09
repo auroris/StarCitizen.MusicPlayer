@@ -1,0 +1,28 @@
+// The renderer as the desktop app and the local server serve it: the files
+// the renderer build writes (browser/build-renderer.ts), by the name each is
+// served at, and nothing else. The packaged app ships them in RENDERER_DIR;
+// run from a checkout, both hosts build them from source instead.
+//
+// No esbuild here: the packaged app imports this module, and ships no
+// development dependency.
+// Not under dist/: electron-builder writes its own output there, and leaves
+// that folder out of the app it packs.
+export const RENDERER_DIR = "renderer";
+
+// The scripts the build bundles, by served name, with their source.
+export const RENDERER_SCRIPTS: Readonly<Record<string, string>> = Object.freeze({
+  "app.js": "public/app.ts",
+  "wem-worker.js": "public/wem-worker.ts",
+  "encode-worker.js": "public/encode-worker.ts",
+});
+// The files the build copies as they are, from public/.
+export const RENDERER_STATIC = Object.freeze([
+  "index.html",
+  "style.css",
+  "manifest.webmanifest",
+  "icons/player.svg",
+  "icons/player-180.png",
+  "icons/player-192.png",
+  "icons/player-512.png",
+]);
+export const RENDERER_FILES = Object.freeze([...Object.keys(RENDERER_SCRIPTS), ...RENDERER_STATIC]);

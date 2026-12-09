@@ -26,7 +26,7 @@ import {
   isAppFrame,
 } from "./app-routes.ts";
 
-import { rendererScript } from "./renderer-source.ts";
+import type { RendererSource } from "../browser/build-renderer.ts";
 
 const audioService = createAudioService();
 const root = path.resolve(import.meta.dirname, ".."),
@@ -106,13 +106,21 @@ app.whenReady().then(async () => {
   if (!app.hasSingleInstanceLock()) return;
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
+  // Packaged, the app serves the renderer build it ships (renderer/). Run
+  // from a checkout, it builds the renderer from source in memory, again for
+  // each page load (browser/build-renderer.ts), so a reload shows an edit.
+  const renderer: RendererSource | null = app.isPackaged
+    ? null
+    : await (await import("../browser/build-renderer.ts")).rendererSource({ root });
   protocol.handle("scmusic", async (req) => {
     try {
       const route = resolveAppRequest(req.url, root);
       if (route.status !== undefined) return new Response(null, { status: route.status });
       if (route.kind === "audio") return await audioService.audio(req, route.name, route.piece);
-      if (route.target.endsWith(".ts")) {
-        return new Response(await rendererScript(route.target), { headers: {
+      if (route.kind === "renderer" && renderer) {
+        const bytes = await renderer.file(route.file);
+        if (!bytes) return new Response(null, { status: 404 });
+        return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: {
           "Content-Type": route.contentType, "Content-Security-Policy": route.csp, ...NOSNIFF,
         } });
       }

@@ -30,7 +30,7 @@ Runs `node --test "test/*.test.js"` against lightweight fixtures (no Star Citize
 npm run typecheck
 ```
 
-The checker runs in strict mode across the application, CLI, desktop app, and workers. Node 24 runs the TypeScript sources directly. Use erasable syntax and import types with `import type`. The dev server and Electron strip types when serving renderer modules. The static builds bundle the same sources as JavaScript.
+The checker runs in strict mode across the application, CLI, desktop app, and workers. Node 24 runs the TypeScript sources directly. Use erasable syntax and import types with `import type`. Every host runs the same renderer build (`browser/build-renderer.ts`): the static web player and the exported catalog site bundle it at build time, the packaged desktop app ships it in `renderer/` (`npm run build:renderer`), and the local server and the desktop app run from a checkout build it in memory, again on each page load, so a reload shows an edit. The files they serve are a closed list, `desktop/renderer-files.ts`.
 
 Catalog format v2 writes Wwise IDs and numeric fields as JSON numbers. Their shared definitions, `Id` and `Decimal`, live in `types/catalog.d.ts`. JSON object keys and synthetic Library choices such as `part:123` still use text.
 
@@ -46,7 +46,7 @@ npx playwright test conventions               # one file
 
 `test/browser/` drives the real player in real browsers with Playwright. The flows are the definition of the player's behaviour: the conventions (selecting does not play, Enter or a double-click plays from the start, Space is play/pause, Up/Down step tracks, Left/Right step versions, a focused control keeps its keys), the track list, versions, history and page links, the mixer and game state, Music Logic, and the dialogs. They find elements the way a person does, by role, label and text, never by id or class, so they outlast changes of markup.
 
-- **Hosts:** the web player is served from `dist/web` (`serve.js`) and opens the made-up archive through its own file input. The local catalog server (`server.ts`) runs on the same archive's exported catalog (`serve-local.js`). The desktop app is not driven here; `npm run smoke` covers it on a real install.
+- **Hosts:** the web player is served from `dist/web` (`serve.js`) and opens the made-up archive through its own file input. The local catalog server (`server.ts`) runs on the same archive's exported catalog (`serve-local.js`). The desktop app (`desktop.spec.js`, project `desktop`) is launched from the checkout with a temporary profile that names the made-up install, and driven over the DevTools protocol; with `SC_DESKTOP_APP` set to a packaged app's executable (`npx electron-builder --linux dir`), that is launched instead. On Linux it needs a display: `xvfb-run -a npx playwright test`. `npm run smoke` remains the check on a real install.
 - **Fixture:** `test/browser/fixture/archive.js` writes a small `Data.p4k` into `test-results/` before each run. Beside a lone sound (Theme) it holds one interactive-music cue: a switch over the state group Situation picks Calm (a looping playlist of two segments, so two versions) or Combat (its own segment, then Calm's first, once). Each segment has two layers; Calm's first layer is 6 dB down in Combat and its second follows the game parameter Intensity. Every recording is a tone the decoder really plays.
 - **Audio** is asserted, not heard: the flows read what the transport shows. Chromium runs with `--mute-audio`, Firefox at zero volume, both with autoplay allowed.
 - A test marked `test.fail` records a known bug; it starts failing (and so passing the run no longer) the day the bug is fixed, and the mark comes off then.
@@ -54,7 +54,7 @@ npx playwright test conventions               # one file
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request: `npm run typecheck`, `npm test`, `npm run build` and the browser tests in Chromium and Firefox. It deploys nothing. A failed run keeps the Playwright report and traces as an artifact.
+`.github/workflows/ci.yml` runs on every push and pull request: `npm run typecheck`, `npm test`, `npm run build`, the browser tests in Chromium and Firefox and on the desktop app from source, then packs the Linux app unsigned (`electron-builder --linux dir`) and runs the desktop tests on it. It deploys nothing. A failed run keeps the Playwright report and traces as an artifact.
 
 ### Desktop smoke test
 
@@ -193,7 +193,7 @@ npm run release:windows   # Windows x64 portable executable
 npm run release:linux     # Linux x86-64 AppImage
 ```
 
-Packages bundle Electron, `desktop/`, `public/`, `extractor/`, and the installed decoder, `.extract-tools/vgm-wasm-<version>/` (see `DECODER_VERSION` in `extractor/decoder.ts`).
+Both scripts build the renderer into `renderer/` first (`npm run build:renderer`). Packages bundle Electron, `desktop/`, `extractor/`, the renderer build, the three front-end modules the main process loads (`test/build-renderer.test.js` checks that list against what it loads), and the installed decoder, `.extract-tools/vgm-wasm-<version>/` (see `DECODER_VERSION` in `extractor/decoder.ts`). The renderer build is not under `dist/` because electron-builder writes there and leaves that folder out of what it packs.
 
 ### Automated desktop release workflow
 

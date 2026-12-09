@@ -1,6 +1,6 @@
 import { DATA_CSP, NOSNIFF, SERVER_TYPES, cspFor, rangeResponse } from "./desktop/http-policy.ts";
 import { resolveServerRequest } from "./server-routes.ts";
-import { rendererSource, rendererScript } from "./desktop/renderer-source.ts";
+import type { RendererSource } from "./browser/build-renderer.ts";
 import http from "node:http";
 import { createReadStream } from "node:fs";
 import { stat, realpath } from "node:fs/promises";
@@ -31,8 +31,25 @@ function decoderFiles(folder = installedDecoder) {
   };
 }
 
-interface ServerOptions { catalog: string; root?: string; decoder?: typeof installedDecoder }
-export function createHandler({ catalog, root = defaultRoot, decoder }: ServerOptions): http.RequestListener {
+// The renderer (desktop/renderer-files.ts) built from the checkout's sources in
+// memory, made again for each page load (browser/build-renderer.ts).
+// `dispose()` stops the build, which otherwise keeps the process running.
+function rendererFiles(root: string) {
+  let source: Promise<RendererSource> | undefined;
+  return {
+    async file(name: string) {
+      source ??= import("./browser/build-renderer.ts").then(({ rendererSource }) => rendererSource({ root }));
+      return (await source).file(name);
+    },
+    async dispose() {
+      await (await source)?.dispose();
+    },
+  };
+}
+type RendererFiles = Pick<RendererSource, "file"> & { dispose?(): Promise<unknown> };
+
+interface ServerOptions { catalog: string; root?: string; decoder?: typeof installedDecoder; renderer?: RendererFiles }
+export function createHandler({ catalog, root = defaultRoot, decoder, renderer = rendererFiles(root) }: ServerOptions): http.RequestListener {
   const decoderAsset = decoderFiles(decoder);
   return async (req, res) => {
     try {
@@ -55,27 +72,34 @@ export function createHandler({ catalog, root = defaultRoot, decoder }: ServerOp
         res.end(req.method === "HEAD" ? undefined : bytes);
         return;
       }
-      const base = await realpath(route.base);
-      const file = await realpath(path.resolve(base, route.kind === "public" ? rendererSource(route.name) : route.name));
-      const relative = path.relative(base, file);
-      if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw Error();
-      const info = await stat(file);
-      if (!info.isFile()) throw Error();
+      let file = "", held: Buffer | null = null, size: number;
+      if (route.kind === "renderer") {
+        const bytes = await renderer.file(route.name);
+        if (!bytes) throw Error();
+        held = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        size = held.length;
+      } else {
+        const base = await realpath(route.base);
+        file = await realpath(path.resolve(base, route.name));
+        const relative = path.relative(base, file);
+        if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw Error();
+        const info = await stat(file);
+        if (!info.isFile()) throw Error();
+        size = info.size;
+      }
       const headers = {
         "Content-Type":
-          SERVER_TYPES[path.extname(file).toLowerCase()] || "application/octet-stream",
+          SERVER_TYPES[path.extname(route.name).toLowerCase()] || "application/octet-stream",
         "Accept-Ranges": "bytes",
         ...NOSNIFF,
         "Content-Security-Policy": route.kind === "data" ? DATA_CSP : cspFor(route.name),
       };
-      const script = route.kind === "public" && file.endsWith(".ts") ? Buffer.from(await rendererScript(file)) : null;
-      const size = script?.length ?? info.size;
       const range = rangeResponse(req.method, req.headers.range, size);
       Object.assign(headers, range.headers);
       if (range.status === 416) return res.writeHead(416, headers).end();
       res.writeHead(range.status, headers);
       if (req.method === "HEAD" || !size) res.end();
-      else if (script) res.end(script.subarray(range.start, range.end + 1));
+      else if (held) res.end(held.subarray(range.start, range.end + 1));
       else {
         const stream = createReadStream(file, { start: range.start, end: range.end });
         res.on("close", () => stream.destroy());
@@ -88,8 +112,11 @@ export function createHandler({ catalog, root = defaultRoot, decoder }: ServerOp
   };
 }
 
-export function createServer(options: ServerOptions) {
-  return http.createServer(createHandler(options));
+// The server, which stops building the renderer when it closes.
+export function createServer({ root = defaultRoot, renderer = rendererFiles(root), ...options }: ServerOptions) {
+  const server = http.createServer(createHandler({ ...options, root, renderer }));
+  server.on("close", () => void renderer.dispose?.());
+  return server;
 }
 
 if (isEntryPoint(import.meta.url)) {

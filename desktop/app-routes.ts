@@ -1,11 +1,12 @@
-import { rendererSource } from "./renderer-source.ts";
 import path from "node:path";
 import { APP_TYPES, ENCODER_DIR, cspFor } from "./http-policy.ts";
+import { RENDERER_DIR, RENDERER_FILES } from "./renderer-files.ts";
 
 // Pure routing for the scmusic://player protocol; main.ts does the fs/net work.
 const APP_HOST = "player",
   APP_ORIGIN = "scmusic://" + APP_HOST;
-const APP_FILE = /^(?:[\w-]+\.(?:html|[jt]s|css)|ui\/[\w-]+\.[jt]s|encoder\/ffmpeg-core\.(?:wasm|js))$/;
+// What the app serves: the renderer build's files and the encoder's two.
+const APP_FILE = Object.freeze([...RENDERER_FILES, "encoder/ffmpeg-core.wasm", "encoder/ffmpeg-core.js"]);
 
 // Throws URIError for malformed audio names and TypeError for unparsable URLs; see statusForError.
 function resolveAppRequest(url: string, root: string) {
@@ -18,12 +19,12 @@ function resolveAppRequest(url: string, root: string) {
     return { kind: "audio" as const, name: decodeURIComponent(u.pathname.slice(6)), ...(piece && { piece }) };
   }
   const file = u.pathname.slice(1) || "index.html";
-  if (file !== "music-engine-defaults.json" && !APP_FILE.test(file)) return { status: 404 };
+  if (!APP_FILE.includes(file)) return { status: 404 };
   const target = file.startsWith("encoder/")
     ? path.join(root, ENCODER_DIR, path.basename(file))
-    : path.join(root, "public", rendererSource(file));
+    : path.join(root, RENDERER_DIR, file);
   return {
-    kind: "file" as const,
+    kind: file.startsWith("encoder/") ? "file" as const : "renderer" as const,
     target,
     file,
     contentType: APP_TYPES[path.extname(file)],

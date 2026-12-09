@@ -9,6 +9,7 @@ import {
   isAppFrame,
 } from "../desktop/app-routes.ts";
 import { APP_CSP, WORKER_CSP } from "../desktop/http-policy.ts";
+import { RENDERER_FILES } from "../desktop/renderer-files.ts";
 
 const root = path.resolve("/app");
 const resolve = (p) => resolveAppRequest(APP_ORIGIN + p, root);
@@ -40,26 +41,23 @@ test("a /data/ request may ask for some frames of the recording only", () => {
   assert.deepEqual(resolve("/data/audio/7.wav?other=1"), { kind: "audio", name: "audio/7.wav" });
 });
 
-test("app routes serve allowlisted public files", () => {
+test("app routes serve the renderer build's files, and only those", () => {
   assert.deepEqual(resolve("/"), {
-    kind: "file",
-    target: path.join(root, "public", "index.html"),
+    kind: "renderer",
+    target: path.join(root, "renderer", "index.html"),
     file: "index.html",
     contentType: "text/html",
     csp: APP_CSP,
   });
-  assert.equal(resolve("/ui/live-view.js").target, path.join(root, "public", "ui", "live-view.ts"));
-  assert.equal(resolve("/ui/live-view.js").contentType, "text/javascript");
+  for (const file of RENDERER_FILES)
+    assert.equal(resolve("/" + file).target, path.join(root, "renderer", file), file);
+  assert.equal(resolve("/app.js").contentType, "text/javascript");
   assert.equal(resolve("/style.css").contentType, "text/css");
-  assert.deepEqual(resolve("/music-engine-defaults.json"), {
-    kind: "file",
-    target: path.join(root, "public", "music-engine-defaults.json"),
-    file: "music-engine-defaults.json",
-    contentType: "application/json",
-    csp: APP_CSP,
-  });
   assert.equal(resolve("/encode-worker.js").csp, WORKER_CSP);
-  assert.equal(resolve("/Encode-Worker.js").csp, WORKER_CSP);
+  assert.equal(resolve("/wem-worker.js").csp, WORKER_CSP);
+  // The sources are not served.
+  for (const p of ["/app.ts", "/ui/seek-bar.js", "/library.js", "/music-engine-defaults.json", "/Encode-Worker.js"])
+    assert.equal(status(p), 404, p);
 });
 
 test("app routes remap the encoder into the ffmpeg package", () => {
@@ -89,8 +87,8 @@ test("app routes reject traversal, nesting and unknown files", () => {
     "/a.b.js",
   ])
     assert.equal(status(p), 404, p);
-  // Dot segments resolve inside the URL parser, so this lands on public/x.js.
-  assert.equal(resolve("/ui/../x.js").target, path.join(root, "public", "x.ts"));
+  // Dot segments resolve inside the URL parser, so this asks for /app.js.
+  assert.equal(resolve("/ui/../app.js").target, path.join(root, "renderer", "app.js"));
 });
 
 test("statusForError maps errors to protocol statuses", () => {

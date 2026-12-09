@@ -14,24 +14,26 @@ const route = (url, { host = "127.0.0.1:4173", method = "GET" } = {}) =>
 
 test("server routes accept only local Host headers", () => {
   for (const host of ["127.0.0.1", "127.0.0.1:4173", "localhost", "LOCALHOST:80", "LocalHost"])
-    assert.equal(route("/", { host }).kind, "public", host);
+    assert.equal(route("/", { host }).kind, "renderer", host);
   assert.deepEqual(resolveServerRequest({ method: "GET", url: "/" }, { root, catalog }), { status: 403 });
   for (const host of ["", "example.com", "127.0.0.2", "localhost.evil", "localhost:", "localhost:abc", "evil.com:127.0.0.1", "[::1]"])
     assert.deepEqual(route("/", { host }), { status: 403 }, String(host));
 });
 
 test("server routes allow only GET and HEAD", () => {
-  assert.equal(route("/", { method: "HEAD" }).kind, "public");
+  assert.equal(route("/", { method: "HEAD" }).kind, "renderer");
   for (const method of ["POST", "PUT", "DELETE", "OPTIONS", "get"])
     assert.deepEqual(route("/", { method }), { status: 405 }, method);
   // Host is checked before method.
   assert.deepEqual(route("/", { host: "evil", method: "POST" }), { status: 403 });
 });
 
-test("server routes pick the public folder and default document", () => {
-  assert.deepEqual(route("/"), { kind: "public", base: path.join(root, "public"), name: "index.html" });
-  assert.deepEqual(route("/ui/x.js?v=1"), { kind: "public", base: path.join(root, "public"), name: "ui/x.js" });
-  assert.equal(route("/a%20b.js").name, "a b.js");
+test("server routes serve the renderer's files, the page by default, and nothing else", () => {
+  assert.deepEqual(route("/"), { kind: "renderer", name: "index.html" });
+  assert.deepEqual(route("/app.js?v=1"), { kind: "renderer", name: "app.js" });
+  assert.deepEqual(route("/icons/player.svg"), { kind: "renderer", name: "icons/player.svg" });
+  for (const url of ["/app.ts", "/ui/x.js", "/library.js", "/a%20b.js", "/secret.json", "/icons/other.png"])
+    assert.deepEqual(route(url), { status: 404 }, url);
   assert.throws(() => route("/%E0%A4%A"), URIError);
 });
 
@@ -42,13 +44,13 @@ test("server routes map encoder files into the ffmpeg package", () => {
       base: path.join(root, "node_modules/@ffmpeg/core/dist/umd"),
       name: file,
     });
-  assert.equal(route("/encoder/other.js").kind, "public");
+  assert.deepEqual(route("/encoder/other.js"), { status: 404 });
 });
 
 test("server routes send the two decoder files to the handler, which makes them", () => {
   assert.deepEqual(route("/decoder/vgmstream-runtime.js"), { kind: "decoder", name: "vgmstream-runtime.js" });
   assert.deepEqual(route("/decoder/vgmstream-cli.wasm"), { kind: "decoder", name: "vgmstream-cli.wasm" });
-  assert.equal(route("/decoder/vgmstream-cli.js").kind, "public");
+  assert.deepEqual(route("/decoder/vgmstream-cli.js"), { status: 404 });
 });
 
 test("server routes allowlist catalog data", () => {
@@ -76,8 +78,8 @@ test("server routes allowlist catalog data", () => {
   ])
     assert.deepEqual(route("/data/" + name), { status: 404 }, name);
   // Dot segments resolve in the URL parser, so these never reach the catalog.
-  assert.deepEqual(route("/data/%2e%2e/secret.json"), { kind: "public", base: path.join(root, "public"), name: "secret.json" });
-  assert.equal(route("/data/../../x.json").kind, "public");
+  assert.deepEqual(route("/data/%2e%2e/secret.json"), { status: 404 });
+  assert.deepEqual(route("/data/../../app.js"), { kind: "renderer", name: "app.js" });
 });
 
 async function fixture(t, options = {}) {
@@ -124,15 +126,16 @@ test("server handler serves public files and catalog data with policy headers", 
   assert.equal(index.headers["accept-ranges"], "bytes");
   assert.match(index.headers["content-security-policy"], /frame-ancestors 'none'/);
   assert.match((await request("/encode-worker.js")).headers["content-security-policy"], /wasm-unsafe-eval/);
-  const empty = await request("/encode-worker.js");
-  assert.equal(empty.headers["content-length"], "0");
+  const worker = await request("/encode-worker.js");
+  assert.equal(Number(worker.headers["content-length"]), Buffer.byteLength(worker.body));
 
-  for (const url of ["/app.js", "/app.ts"]) {
-    const script = await request(url);
-    assert.equal(script.headers["content-type"], "text/javascript");
-    assert.match(script.body, /export const volume\s*= 1/);
-    assert.equal(Number(script.headers["content-length"]), Buffer.byteLength(script.body));
-  }
+  // The page is built from the checkout's source (browser/build-renderer.ts).
+  const script = await request("/app.js");
+  assert.equal(script.headers["content-type"], "text/javascript");
+  assert.match(script.body, /volume = 1/);
+  assert.doesNotMatch(script.body, /: number/);
+  assert.equal(Number(script.headers["content-length"]), Buffer.byteLength(script.body));
+  assert.equal((await request("/app.ts")).status, 404);
   const json = await request("/data/catalog.json");
   assert.equal(json.body, "{\"a\":1}");
   assert.equal(json.headers["content-security-policy"], "default-src 'none'");
@@ -148,6 +151,15 @@ test("server handler serves public files and catalog data with policy headers", 
   const bad = await request("/data/audio/a.wav", { headers: { Range: "bytes=50-" } });
   assert.equal(bad.status, 416);
   assert.equal(bad.headers["content-range"], "bytes */10");
+});
+
+test("the server builds the page again for each page load, so an edit shows on reload", async (t) => {
+  const { appRoot, request } = await fixture(t);
+  assert.match((await request("/app.js")).body, /volume = 1/);
+  await fs.writeFile(path.join(appRoot, "public", "app.ts"), "export const volume: number = 2;");
+  assert.match((await request("/app.js")).body, /volume = 1/, "not between loads");
+  assert.equal((await request("/")).status, 200);
+  assert.match((await request("/app.js")).body, /volume = 2/);
 });
 
 test("server handler rejects foreign hosts, methods, escapes and missing files", async (t) => {

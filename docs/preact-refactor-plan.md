@@ -33,7 +33,7 @@ Two facts shape everything below:
 
 - A shared `browser/build-renderer.ts` bundles the page entry, the workers and the stylesheet. The web build already does exactly this; the function is lifted out of `browser/build.js` and reused.
 - `server.ts` and unpackaged Electron call it on start and rebuild on request through an esbuild context (incremental, tens of milliseconds), with source maps. Edit, reload, see the change, as today.
-- The packaged desktop app ships a prebuilt `dist/renderer/` in place of `public/**/*`. `npm run desktop`, `release:windows` and `release:linux` build it first.
+- The packaged desktop app ships a prebuilt `renderer/` in place of `public/**/*`. `npm run desktop`, `release:windows` and `release:linux` build it first.
 - `APP_FILE` becomes a closed list of the files the build emits. That is a tighter allow-list than today's pattern, and it no longer has to know the source tree's directories.
 - Preact and signals are development dependencies, bundled. The packaged app gains no runtime dependency.
 - `.tsx` files hold rendering only. Anything worth a unit test (state, view models, key handling) lives in plain `.ts`, which Node keeps running directly, so `npm test` needs no loader. Erasable-syntax TypeScript remains the rule for every `.ts` file.
@@ -76,6 +76,14 @@ Rules for the move:
 - Under `ui/` every component has its own folder holding its view, stylesheet, model and tests (section 5).
 - Imports point one way: `ui` may import `state`; `state` may import `audio`, `music-logic`, `catalog`, `export`; none of those import `state` or `ui`. A small test walks the import graph and fails on a back-reference.
 - `browser/`, `desktop/`, `extractor/` and `types/` stay where they are.
+
+Where the not-yet-converted front end goes in phase 2 (decided 2026-12-09, on the implementer's question):
+
+- Under `src/ui/`, **a flat file is unconverted code and a folder is a component.** Today's imperative views and their controllers move as flat files into their feature (`src/ui/shell/`, `library/`, `live/`, `versions/`), the five controls and `ui.ts` into `src/ui/primitives/`, and `app.ts` and `app-loop.ts` to `src/ui/` itself. No component folder (`App/` included) is created before the component exists. The flat files disappear one by one in phases 3 to 7, so what is left to convert can be read off the tree.
+- Controllers that phase 3 turns into stores stay beside their views until then. A module goes to `src/state/` in phase 2 only if it already imports nothing from `ui` and touches no DOM: `mix-state`, `prefs`, `versions-pane-state`, `version-manager-state`, `variation-state`, `live-autosave`, if they pass that test.
+- Pure models already tested in Node (`live-view-model`, `variation-model`) go to their feature folder as flat files and become a component's `model.ts` when that component is made.
+- The import-direction test covers the domain areas and `state/` from phase 2; the flat files in `ui/` are exempt until they are converted.
+- The renderer build is written to `renderer/` (ignored by git), not `dist/renderer/`: electron-builder writes to `dist/` and leaves it out of what it packs.
 
 ## 5. Components
 
@@ -268,7 +276,7 @@ Each phase is one branch, merged only with Aleena's OK, and leaves the three hos
 | Phase | Work | Proof |
 | --- | --- | --- |
 | 0. Ground | Merge `ts-refactor` into `main` (Aleena). Add Playwright, the fixtures, the characterization flows of 8.3, and CI. | The new suite passes on the current UI in both browsers. |
-| 1. One renderer build | `build-renderer.ts`; the server and Electron load the bundle; the packaged app ships `dist/renderer`; closed `APP_FILE` list; worker CSP by emitted name. No source file moves, no UI change. | All suites; a packaged build launches; bundles for the web are unchanged apart from paths. |
+| 1. One renderer build | `build-renderer.ts`; the server and Electron load the bundle; the packaged app ships `renderer/`; closed `APP_FILE` list; worker CSP by emitted name. No source file moves, no UI change. | All suites; a packaged build launches; bundles for the web are unchanged apart from paths. |
 | 2. Moves | `public/` to `src/` by area; tests to `test/unit/`; the CSS cut. Pure moves only. | Byte check on the CSS; all suites. |
 | 3. Stores under the old views | Add signals and the stores. The closure web in `app.ts` goes; the old imperative views are driven by `effect()`s instead of `onChange` callbacks. Split the loop into the pump and the frame clock; add `onEnded` and the session revision. No Preact components yet. | Store tests in Node; the characterization suite; a hidden-tab test that music keeps playing. |
 | 4. First islands | Preact enters: header, view switch, status line, track list, Manage versions, export dialog, the five controls. | Their `fake-dom` tests replaced; flows pass. |

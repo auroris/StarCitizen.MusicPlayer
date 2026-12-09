@@ -3,6 +3,7 @@ import { copySiteScript } from "./site-assets.ts";
 import { SITE_ORIGIN } from "./site-origin.ts";
 import { randomUUID } from "node:crypto";
 import { build } from "esbuild";
+import { pageOptions } from "./build-renderer.ts";
 import { cp, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { bundleEncoder } from "./bundle-encoder.ts";
 import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
@@ -62,15 +63,16 @@ for (const name of (await readdir("snapshots")).sort()) {
 await writeFile(out + "/snapshot-list.json", JSON.stringify([...registered.values()]));
 await writeSongPages(out, playerHtml, latest?.snapshot.catalog, SITE_ORIGIN);
 const routes = path.resolve(out, "song-routes.js");
-await build({
-  entryPoints: ["browser/start.ts"], outfile: assetDir + "/player.js",
-  bundle: true, format: "esm", minify: true, tsconfigRaw,
+// The renderer's page (build-renderer.ts), entered by the web player's own
+// start, with the song routes just written bundled in.
+await build(pageOptions({
+  entry: "browser/start.ts", outfile: assetDir + "/player.js", external: [],
   plugins: [{
     name: "song-routes",
     setup(builder) {
       builder.onResolve({ filter: /^\/song-routes\.js$/ }, () => ({ path: routes }));
     },
   }],
-});
+}));
 await unlink(routes);
 await cp("browser/pages-headers", out + "/_headers");

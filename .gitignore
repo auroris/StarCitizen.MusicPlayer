@@ -24,3 +24,4 @@ catalog/
 # Browser tests
 test-results/
 playwright-report/
+/renderer/

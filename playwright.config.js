@@ -1,5 +1,7 @@
 // The browser tests (test/browser/, docs/developing.md "Browser tests"): the
-// built web player in Chromium and Firefox, opened on a made-up archive.
+// built web player in Chromium and Firefox, and the desktop app, opened on a
+// made-up archive. On Linux the desktop app needs a display: run under
+// xvfb-run -a.
 //
 //   npm run test:browser                       builds, then runs every test
 //   npx playwright test --project=chromium     one browser, on the last build
@@ -40,8 +42,11 @@ export default defineConfig({
     },
   ],
   projects: [
+    // The desktop app, which launches itself (desktop.spec.js).
+    { name: "desktop", testMatch: "desktop.spec.js" },
     {
       name: "chromium",
+      testIgnore: "desktop.spec.js",
       use: {
         ...devices["Desktop Chrome"], viewport: { width: 1400, height: 900 },
         launchOptions: { args: ["--autoplay-policy=no-user-gesture-required", "--mute-audio"] },
@@ -49,6 +54,7 @@ export default defineConfig({
     },
     {
       name: "firefox",
+      testIgnore: "desktop.spec.js",
       use: {
         ...devices["Desktop Firefox"], viewport: { width: 1400, height: 900 },
         launchOptions: {

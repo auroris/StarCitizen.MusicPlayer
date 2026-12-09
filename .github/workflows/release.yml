@@ -54,6 +54,9 @@ jobs:
       # Windows builds in two passes, so that both executables are signed: the application inside the portable
       # download, then the download itself. Azure trusts the main branch alone, so a run from another branch builds
       # them unsigned.
+      - name: Build the renderer the app ships
+        if: matrix.platform == 'windows'
+        run: npm run build:renderer
       - name: Pack the Windows application
         if: matrix.platform == 'windows'
         run: npx electron-builder --win dir --x64 --publish never
