@@ -188,7 +188,7 @@ test("an index through the archive is the index of the same files read whole", (
   assert.deepEqual(report.stages.map((row) => row.stage),
     ["locate", "directory", "parse", "scan", "dump", "catalog", "desktop_media"]);
   const rows = Object.fromEntries(profileRows(report).map((row) => [row.stage, row]));
-  assert.equal(rows.locate.reads, 2);
+  assert.equal(rows.locate.reads, 1, "the tail, which holds the ZIP64 end record too");
   assert.equal(rows.directory.reads, 1);
   assert.equal(rows.scan.reads, 1, "the trigger file, header and all");
   assert.equal(rows.scan.decrypts, 1);
@@ -269,11 +269,14 @@ test("a snapshot of an install names its archive as the desktop app does, and re
   // The central directory lies between the last entry and the ZIP64 record.
   const end = bytes.length - 22 - 20 - 56,
     start = Number(bytes.readBigUInt64LE(end + 48));
-  const hash = createHash("sha256").update(bytes.subarray(start, end)).digest("hex");
-  assert.equal(archive.directoryHash(), hash);
+  const directory = createHash("sha256").update(bytes.subarray(start, end)).digest("hex");
+  assert.equal(archive.directoryHash(), directory);
+  // It is known by its size and its tail: here, all of it, being so small.
+  const hash = createHash("sha256").update(bytes.subarray(Math.max(0, bytes.length - 65664))).digest("hex");
+  assert.equal(archive.tailHash(), hash);
   assert.deepEqual(archiveSnapshot(archive, catalog), {
     format: "sc-music-index", version: 1,
-    archive: { layout: 8, build: null, size: bytes.length, hash },
+    archive: { layout: 9, build: null, size: bytes.length, hash, directory },
     channel: "PTU",
     catalog,
   });

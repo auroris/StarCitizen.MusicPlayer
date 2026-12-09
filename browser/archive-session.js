@@ -1,4 +1,4 @@
-import { locateDirectory } from "../extractor/zip64-directory.cjs";
+import { readTail } from "../extractor/zip64-directory.cjs";
 import { INDEX_LAYOUT } from "../extractor/index-layout.cjs";
 import { parseCentralDirectory } from "../extractor/central-directory.js";
 import {
@@ -16,13 +16,6 @@ import { profiler, staged } from "../extractor/profile.js";
 //   readAsync(file, offset, length)  optional: a promise of them, for reads
 //                                made ahead of a round, several at once
 //   digest(bytes)                a promise of their SHA-256
-//   hashRange(file, offset, length)  optional: a promise of { hash, times }:
-//                                the SHA-256 of those bytes, read and
-//                                hashed somewhere else (the web worker's
-//                                helper) so that this thread is free
-//                                meanwhile, and how long that took
-//                                ({ read, digest } in ms) for the profile;
-//                                or null, to have them read and hashed here
 //   decrypt(bytes)               an encrypted entry's bytes, decrypted
 //   inflater()                   a promise of (bytes, size) => decompressed
 //   decoder()                    a promise of the audio decoder (vgmstream.js)
@@ -30,14 +23,12 @@ import { profiler, staged } from "../extractor/profile.js";
 //
 // handle({ method, value }) answers the page's calls:
 //
-//   open     the file → what identifies it, { layout, build, size, hash }.
-//            Only its directory is read and hashed: enough to know which
-//            index is its own. With `hashRange`, the directory is read and
-//            hashed elsewhere and not here, and `index` may be called while
-//            the hash is made: the page does when it knows no index it has
-//            could be this archive's (archive-index.js). Without it, the
-//            directory is read here, and `index` may be called while it is
-//            hashed: it then parses the bytes read for the hash.
+//   open     the file → what identifies it, { layout, build, size, hash }:
+//            its size and the SHA-256 of its tail, one read of 64 KB
+//            (zip64-directory.cjs readTail). Enough to know which index is
+//            its own; nothing else is read.
+//   bounds   → where the open archive's directory lies, { start, length },
+//            for the page to have it hashed elsewhere and an index checked
 //   mount    an index's `entries`, made here from this archive before → none
 //   adopt    `entries` made elsewhere from the same archive → whether they
 //            hold here, and are mounted
@@ -50,19 +41,19 @@ import { profiler, staged } from "../extractor/profile.js";
 // The directory is parsed and the decompressor loaded only for `index`: a
 // mounted index holds where every recording is, and the music is stored as
 // it is.
-export function archiveSession({ read, readAsync, digest, hashRange, decrypt, inflater, decoder, report = () => {} }) {
+export function archiveSession({ read, readAsync, digest, decrypt, inflater, decoder, report = () => {} }) {
   const profile = profiler();
   const counted = {
     decrypt: profile.count("decrypt", decrypt),
     inflate: profile.count("inflate", (bytes, size) => inflate(bytes, size)),
   };
-  let file, readAt, readingAsync, bounds, directory, archive, entries, inflate;
+  let file, readAt, readingAsync, bounds, archive, entries, inflate;
   const unpack = (bytes, entry) => unpackEntry(bytes, entry, counted.decrypt, counted.inflate);
 
   async function open(value) {
     // Nothing of an archive opened before outlasts this, whether or not the
     // new one opens: one that does not leaves no archive open.
-    file = readAt = readingAsync = bounds = directory = archive = entries = undefined;
+    file = readAt = readingAsync = bounds = archive = entries = undefined;
     const fits = (offset, length) => {
       if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
           length < 0 || length > MAX_BYTES || offset > value.size - length)
@@ -80,43 +71,20 @@ export function archiveSession({ read, readAsync, digest, hashRange, decrypt, in
       if (bytes.length !== length) throw Error("Incomplete archive read");
       return bytes;
     });
-    // What an index and the first recording played will want is fetched while
-    // the directory is read. A failure waits for whoever asks in earnest.
+    // What an index and the first recording played will want is fetched now.
+    // A failure waits for whoever asks in earnest.
     inflater().catch(() => {});
     decoder().catch(() => {});
-    // The stage this has under way; an index started meanwhile ends it and
-    // starts its own, which this then leaves alone.
-    let mine;
-    const stage = (name) => profile.stage((mine = name));
     try {
-      stage("locate");
-      const found = locateDirectory(value.size, reading);
-      let hash;
-      fits(found.start, found.length);
-      const from = performance.now();
-      const elsewhere = hashRange?.(value, found.start, found.length);
-      if (elsewhere) {
-        // Open from here: `index` may run while the hash is made.
-        [file, readAt, readingAsync, bounds] = [value, reading, readsAsync, found];
-        stage("hash");
-        const answer = await elsewhere;
-        hash = answer.hash;
-        profile.note("hash", { ms: performance.now() - from, bytes: found.length, ...answer.times });
-      } else {
-        stage("directory");
-        const bytes = reading(found.start, found.length);
-        // Open from here too: where the browser's digest leaves this thread
-        // free (Firefox), `index` parses while it runs.
-        [file, readAt, readingAsync, bounds, directory] = [value, reading, readsAsync, found, bytes];
-        stage("hash");
-        hash = await digest(bytes);
-      }
-      return { layout: INDEX_LAYOUT, build: null, size: value.size, hash: Buffer.from(hash).toString("hex") };
-    } catch (error) {
-      if (file === value) file = readAt = readingAsync = bounds = directory = archive = entries = undefined;
-      throw error;
+      profile.stage("locate");
+      const { tail, start, length } = readTail(value.size, reading);
+      fits(start, length);
+      profile.stage("hash");
+      const hash = Buffer.from(await digest(tail)).toString("hex");
+      [file, readAt, readingAsync, bounds] = [value, reading, readsAsync, { start, length }];
+      return { layout: INDEX_LAYOUT, build: null, size: value.size, hash };
     } finally {
-      profile.end(mine);
+      profile.stage();
     }
   }
 
@@ -126,8 +94,7 @@ export function archiveSession({ read, readAsync, digest, hashRange, decrypt, in
     profile.stage("parse");
     // The entries hold on to the directory's bytes from here on: recordings
     // are made from them as they are asked for.
-    const files = parseCentralDirectory(directory ?? readAt(bounds.start, bounds.length), musicPath, RECORDINGS);
-    directory = null;
+    const files = parseCentralDirectory(readAt(bounds.start, bounds.length), musicPath, RECORDINGS);
     profile.stage();
     let gathered;
     const entriesOf = (names) => names.map((name) => files.get(name)).filter(Boolean);
@@ -186,14 +153,13 @@ export function archiveSession({ read, readAsync, digest, hashRange, decrypt, in
 
   function mount(map) {
     entries = map;
-    // An index is in hand: the directory will not be parsed.
-    directory = null;
   }
 
   async function handle({ method, value }) {
     if (method === "open") return open(value);
     if (method === "profile") return profile.report();
     if (!file) throw Error("No archive is open");
+    if (method === "bounds") return { ...bounds };
     if (method === "index") {
       const mine = file;
       inflate = await inflater();

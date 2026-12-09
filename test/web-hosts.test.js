@@ -44,21 +44,29 @@ function handle(allowed, asked = allowed, file = { name: "Data.p4k" }) {
   };
 }
 
-test("in Chromium a helper beside the archive worker hashes; elsewhere the archive worker is alone", () => {
-  const chromium = browser({ chromium: true });
-  const helped = webHost(chromium.scope).connect(() => {});
-  assert.deepEqual(chromium.workers.map((w) => w.url.split("/").pop()), ["archive-worker.js", "hash-worker.js"]);
-  assert.deepEqual(chromium.workers[0].sent, [{ helper: { name: "port1" } }]);
-  assert.deepEqual(chromium.workers[1].sent, [{ port: { name: "port2" } }]);
-  helped.close();
-  assert.ok(chromium.workers.every((w) => w.terminated));
-
-  const other = browser();
-  webHost(other.scope).connect(() => {});
-  assert.deepEqual(other.workers.map((w) => w.url.split("/").pop()), ["archive-worker.js"]);
-  assert.deepEqual(other.workers[0].sent, []);
-  assert.equal(webHost(other.scope).name, "web");
-  assert.equal(webHost(chromium.scope).name, "chromium");
+test("every browser has one archive worker; the directory is hashed by a worker of its own, let go after", async () => {
+  for (const picker of [undefined, async () => []]) {
+    const b = browser({ picker });
+    const host = webHost(b.scope);
+    const client = host.connect(() => {});
+    assert.deepEqual(b.workers.map((w) => w.url.split("/").pop()), ["archive-worker.js"]);
+    client.close();
+    assert.ok(b.workers[0].terminated);
+    const file = { name: "Data.p4k" };
+    const hashing = host.hashDirectory(file, { start: 10, length: 20 });
+    const hasher = b.workers[1];
+    assert.equal(hasher.url.split("/").pop(), "hash-worker.js");
+    assert.deepEqual(hasher.sent, [{ file, start: 10, length: 20 }]);
+    hasher.onmessage({ data: { hash: "ab".repeat(32) } });
+    assert.equal(await hashing, "ab".repeat(32));
+    assert.ok(hasher.terminated);
+    const failing = host.hashDirectory(file, { start: 0, length: 1 });
+    b.workers[2].onmessage({ data: { error: "Incomplete archive read" } });
+    await assert.rejects(failing, /Incomplete archive read/);
+    assert.ok(b.workers[2].terminated);
+  }
+  assert.equal(webHost(browser().scope).name, "web");
+  assert.equal(webHost(browser({ picker: async () => [] }).scope).name, "chromium");
 });
 
 test("without a file picker there is nothing to pick or reopen with, and nothing kept", async () => {

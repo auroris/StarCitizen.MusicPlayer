@@ -3,11 +3,13 @@ import { archiveClient } from "./archive-client.js";
 // The two ways the web player runs, beside the desktop app's and the CLI's
 // (docs/loader-design.md, "The pipeline"). The page asks for one at start
 // (webHost) and nothing else asks which browser it is in. Both share the
-// archive worker, its reads and browser/archive-session.js; they differ in
-// how the archive is had and in who hashes its directory:
+// archive worker, its reads and browser/archive-session.js; they differ only
+// in how the archive is had:
 //
-//   connect(report)   the archive worker's client, with the hash helper
-//                     beside it or not
+//   connect(report)   the archive worker's client
+//   hashDirectory(file, { start, length })  a promise of the SHA-256 (hex)
+//                     of that stretch of the file, made by a worker of its
+//                     own (hash-worker.js), for the background check
 //   pick()            a promise of the File the person picks with the
 //                     browser's file picker, which gives a handle that can be
 //                     kept, or null if they call it off; `pick` is null where
@@ -20,29 +22,24 @@ import { archiveClient } from "./archive-client.js";
 //                     `ask` (from a click) may ask for leave to read it; without
 //                     it, only a file already allowed is opened.
 //
-// Choices by capability where there is one: showOpenFilePicker says whether
-// a file can be kept. The hash helper goes by engine, since nothing says
-// whether a digest holds its thread: only in Chromium (navigator.userAgentData
-// is Chromium's alone) does it, so only there does a helper read and hash the
-// directory while the archive worker parses. Elsewhere the archive worker
-// reads it once and hashes it itself, parsing meanwhile; in Firefox two
-// workers reading the directory at once take as long as reading it twice.
+// Whether a file can be kept is told by showOpenFilePicker, which only
+// Chromium has.
 export function webHost(scope = globalThis) {
   const keeps = typeof scope.showOpenFilePicker === "function";
-  const helped = Boolean(scope.navigator?.userAgentData);
   // The handle each picked File came from, for handle(file).
   const handles = new WeakMap();
   return {
-    name: helped ? "chromium" : "web",
+    name: keeps ? "chromium" : "web",
     connect(report) {
-      const worker = new scope.Worker(new URL("./archive-worker.js", import.meta.url));
-      const client = archiveClient(worker, report);
-      if (!helped) return client;
-      const helper = new scope.Worker(new URL("./hash-worker.js", import.meta.url)),
-        { port1, port2 } = new scope.MessageChannel();
-      helper.postMessage({ port: port2 }, [port2]);
-      worker.postMessage({ helper: port1 }, [port1]);
-      return { ...client, close: () => (helper.terminate(), client.close()) };
+      return archiveClient(new scope.Worker(new URL("./archive-worker.js", import.meta.url)), report);
+    },
+    hashDirectory(file, { start, length }) {
+      const worker = new scope.Worker(new URL("./hash-worker.js", import.meta.url));
+      return new Promise((resolve, reject) => {
+        worker.onmessage = ({ data }) => (data?.hash ? resolve(data.hash) : reject(Error(data?.error ?? "No hash")));
+        worker.onerror = () => reject(Error("The hash worker stopped"));
+        worker.postMessage({ file, start, length });
+      }).finally(() => worker.terminate());
     },
     // Null where there is no picker that keeps a handle: the page's file
     // input is then the way.

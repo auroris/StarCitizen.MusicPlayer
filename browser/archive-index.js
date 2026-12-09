@@ -8,7 +8,7 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 //   "built"      one built now from the archive.
 //
 // An index is an archive's own when it was made from an archive of the same
-// size and directory hash (sameArchive), by a player of the same index
+// size and tail hash (sameArchive), by a player of the same index
 // layout: an older layout lacks what this player reads, so it is built anew,
 // as the desktop app does. `archive` is what the worker's `open` answered,
 // { layout, build, size, hash }.
@@ -29,14 +29,9 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 //   download(row) a promise of one published index
 //   onStage(stage, row)  hears "published" before a download and "index"
 //                before a build
-//   indexing     a promise of the catalog the worker was asked to build
-//                before `archive` was known, when indexFor() said no index
-//                could be the archive's own: it is the one answered with
-export async function archiveIndex({ archive, client, db, cachedId, published, download, indexing, onStage = () => {} }) {
-  if (indexing) {
-    onStage("index");
-    return built(archive, await indexing);
-  }
+//   distrusted   ids of published indexes this browser found were not their
+//                archive's after all (directory-check.js): never used
+export async function archiveIndex({ archive, client, db, cachedId, published, download, distrusted = new Set(), onStage = () => {} }) {
   const own = (id) => {
     const known = identityOf(id);
     return known && sameArchive(known, archive) ? known : null;
@@ -64,7 +59,7 @@ export async function archiveIndex({ archive, client, db, cachedId, published, d
     // Usable or not, it says which build the archive is.
     if (known.build != null && typeof row.channel === "string" && typeof row.build === "string")
       named ??= { row, known };
-    if (known.layout !== archive.layout) continue;
+    if (known.layout !== archive.layout || distrusted.has(row.id)) continue;
     try {
       onStage("published", row);
       const data = await download(row);
@@ -94,23 +89,4 @@ function built(archive, catalog, named) {
     source: "built",
     save: true,
   };
-}
-
-// Whether an index must be built for an archive of `size` bytes: when no
-// index this browser keeps (`db`) and none this site publishes has that size,
-// none can be the archive's own (an index is an archive's own only when size
-// and directory hash agree), and the page asks the worker for one at once,
-// while the directory is still being hashed. Any index of that size, of any
-// layout, saved here or not, and an answer that never comes are each taken
-// as "maybe": the page then waits for the hash and archiveIndex() decides,
-// as it always has. A list that cannot be had counts as empty, as
-// archiveIndex() takes it.
-export async function indexNeeded(size, { db, published }) {
-  try {
-    const saved = db ? (await db.versions()).map((row) => row.id) : [];
-    const rows = await published().then((list) => (Array.isArray(list) ? list : []), () => []);
-    return ![...saved, ...rows.map((row) => row?.id)].some((id) => identityOf(id)?.size === size);
-  } catch {
-    return false;
-  }
 }

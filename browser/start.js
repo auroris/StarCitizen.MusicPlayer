@@ -1,6 +1,7 @@
 import { browserVersions } from "./versions.js";
 import { webHost } from "./web-hosts.js";
-import { archiveIndex, indexNeeded } from "./archive-index.js";
+import { archiveIndex } from "./archive-index.js";
+import { CHECK_DELAY, checkDirectory, checkDue, distrustedIds } from "./directory-check.js";
 import { publishedList, publishedSnapshot } from "./published.js";
 import { identityKey } from "../public/index-snapshot.js";
 import { versionStore } from "../public/version-store.js";
@@ -55,10 +56,11 @@ button.onclick = host.pick
       }
     }
   : () => input.click();
-let db, cachedId, kept;
+let db, cachedId, kept, installRow;
 try {
   db = await versionStore();
-  ({ id: cachedId, handle: kept } = (await db.installs()).find(row => row.folder === "browser") ?? {});
+  installRow = (await db.installs()).find(row => row.folder === "browser");
+  ({ id: cachedId, handle: kept } = installRow ?? {});
 } catch {
   status.textContent = "Browser storage unavailable. You can still open an archive.";
 }
@@ -90,6 +92,24 @@ async function launch(catalog, identity, available, channel = "Data.p4k") {
   window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + identity.hash.slice(0, 8),
     audioAvailable: available, setupComparison: versions?.setupComparison };
   return import("../public/app.js");
+}
+
+async function checkLater({ client, file, data, id, source }) {
+  try {
+    const saved = await db.get(id);
+    const { result, ms, row } = await checkDirectory({
+      hashDirectory: host.hashDirectory, bounds: () => client.call("bounds"),
+      file, data: saved ?? data, id, source, db, row: installRow,
+    });
+    installRow = row;
+    [cachedId, kept] = [row.id, row.handle];
+    if (profiling) console.log("Archive check: " + JSON.stringify({ result, ms, check: row.check }));
+    if (result === "miss")
+      status.textContent = "This Data.p4k is not the archive its index was made from. Open it again to index it anew.";
+  } catch (error) {
+    // Checked another time: the index stays as it is.
+    if (profiling) console.warn("Archive check failed", error);
+  }
 }
 
 // The page's stages beside the worker's, as a table and as one line to copy.
@@ -139,16 +159,10 @@ async function openArchive(file, { reopened = false } = {}) {
     const listed = publishedList({ signal: AbortSignal.timeout(LIST_WAIT) });
     listed.catch(() => {});
     timing.stage("open archive");
-    const opening = client.call("open", file);
-    // When no index could be this archive's, the worker is asked for one now,
-    // to build while the directory is hashed.
-    const needed = indexNeeded(file.size, { db, published: () => listed });
-    const indexing = needed.then((yes) => (yes ? client.call("index") : undefined));
-    indexing.catch(() => {});
-    const archive = await opening;
+    const archive = await client.call("open", file);
     timing.stage("find index");
     const { data, source, save } = await archiveIndex({
-      archive, client, db, cachedId, indexing: (await needed) ? indexing : undefined,
+      archive, client, db, cachedId, distrusted: distrustedIds(),
       published: () => listed,
       download: (row) => publishedSnapshot(row, { signal: AbortSignal.timeout(SNAPSHOT_WAIT) }),
       onStage(name, row) {
@@ -175,17 +189,24 @@ async function openArchive(file, { reopened = false } = {}) {
     // The handle to reopen the file with next time, where this browser gives
     // one; kept on the install row, beside which index is its own.
     const handle = host.handle(file);
-    const install = { folder: "browser", id, ...(handle && { handle }) };
+    // What the row knew of this index's check stays with it.
+    const same = installRow?.id === id ? installRow : {};
+    const install = { ...same, folder: "browser", id, ...(handle ? { handle } : { handle: undefined }) };
+    if (!handle) delete install.handle;
     if (db && (save || handle !== kept)) {
       try {
         if (save) await db.save(data, install);
         else await db.install(install);
+        installRow = install;
         [cachedId, kept] = [id, handle];
         if (save) await versions?.activate(id, true);
       } catch { status.textContent = "Index could not be saved for the next visit."; }
     }
     timing.stage();
     if (profiling) await printProfile(client, timing, source);
+    // A few seconds on, the directory's hash checks the index (directory-check.js).
+    if (db && checkDue(installRow, id, file))
+      setTimeout(() => checkLater({ client, file, data, id, source }), CHECK_DELAY);
   } catch (error) {
     client?.close();
     if (!gone) status.textContent = error.message;

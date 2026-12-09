@@ -1,4 +1,4 @@
-import { locateDirectory } from "./zip64-directory.cjs";
+import { readTail } from "./zip64-directory.cjs";
 import { parseBuildManifest } from "./build-manifest.cjs";
 import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
@@ -85,8 +85,9 @@ export class Archive {
     try {
       const size = this.size = fs.fstatSync(this.fd).size;
       profile?.stage("locate");
-      const { start, length } = locateDirectory(size, this.readAt);
+      const { tail, start, length } = readTail(size, this.readAt);
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
+      this.tail = tail;
       this.directory = { start, length };
       profile?.stage("directory");
       const bytes = this.readAt(start, length);
@@ -108,9 +109,13 @@ export class Archive {
       throw error;
     }
   }
-  // The SHA-256 of the central directory, which with the archive's size says
-  // which archive this is wherever it is opened (desktop/install.cjs hashes
-  // the same bytes).
+  // The SHA-256 of the archive's tail, which with its size says which archive
+  // this is wherever it is opened (desktop/install.cjs hashes the same bytes).
+  tailHash() {
+    return crypto.createHash("sha256").update(this.tail).digest("hex");
+  }
+  // The SHA-256 of the central directory, which the players check an index
+  // known by its tail against, in the background (`directory` in a snapshot).
   directoryHash() {
     const { start, length } = this.directory;
     return crypto.createHash("sha256").update(readAt(this.fd, start, length)).digest("hex");

@@ -29,22 +29,21 @@ Every host runs the same steps from `extractor/`, in rounds (`extractor/rounds.j
 
 | Stage | What it does |
 | --- | --- |
-| `locate` | The ZIP64 end records: two small reads |
-| `directory`, `hash` | The central directory read whole, and its SHA-256: with the size, the archive's identity (index layout 8). All a saved or published index costs |
-| `parse` | The directory walked in WebAssembly (`directory-scan.js`), names tested as bytes (`name-test.js`); recordings kept by number (`numbered-names.js`), other kept entries by place (`PlacedEntries`), each made into an entry view (`p4k-entry.js`) when first asked for |
+| `locate`, `hash` | The archive's last 64 KB read once (`readTail` in `zip64-directory.cjs`): where the directory lies, and with the size, the SHA-256 of those bytes is the archive's identity (index layout 9). All a saved or published index costs |
+| `parse` | The directory read whole and walked in WebAssembly (`directory-scan.js`), names tested as bytes (`name-test.js`); recordings kept by number (`numbered-names.js`), other kept entries by place (`PlacedEntries`), each made into an entry view (`p4k-entry.js`) when first asked for |
 | `scan` | The game-audio XML read (one round), tested for words and parsed for triggers and names (`discovery.js`, `xml-kernel.c`) |
 | `dump`, `catalog` | The music soundbanks (one round), the cue graph; the other banks only if a recording is still missing |
 | `desktop_media` | Each recording's head (rounds of 512), for its format, length, loops and silence |
 
 | Host | The archive | Reads | Hash of the directory |
 | --- | --- | --- | --- |
-| Desktop app | An install folder (`desktop/install.cjs`) | Node | `identify`, streamed through Node's SHA-256 |
-| CLI, local server | An install folder | Node | Only for `--snapshot` |
+| Desktop app | An install folder (`desktop/install.cjs`) | Node | In the background, once an index is mounted or made (`directoryCheck` in `install-service.cjs`) |
+| CLI, local server | An install folder | Node | Only for `--snapshot`, which keeps it as `directory` |
 | Published music site | No archive: an exported catalog's recordings over HTTP | | |
-| Web, Chromium | Picked with `showOpenFilePicker`; its handle kept with the install and reopened on the next visit, at once if still allowed, else with one click; the file input otherwise | The archive worker, 8 at once | A helper worker reads and hashes it while the archive worker parses |
-| Web, other browsers | The file input, each visit | The same | The archive worker reads it once and hashes it, parsing meanwhile |
+| Web, Chromium | Picked with `showOpenFilePicker`; its handle kept with the install and reopened on the next visit, at once if still allowed, else with one click; the file input otherwise | The archive worker, 8 at once | In the background, by a worker of its own (`directory-check.js`) |
+| Web, other browsers | The file input, each visit | The same | The same |
 
-The two web hosts are `browser/web-hosts.js`, which the page asks for once; nothing else asks which browser it is in. `extractor/` and `browser/archive-session.js` are the same for every host.
+The two web hosts are `browser/web-hosts.js`, which the page asks for once; they differ only in how they get the file. `extractor/` and `browser/archive-session.js` are the same for every host.
 
 ## What was built, and what decided it
 
@@ -60,28 +59,26 @@ Chrome 158 first visit to PTU: 8,526–9,094 ms before the rounds and the early 
 
 Names the index has no use for are turned away while still bytes; the records are walked and their names tested in a WebAssembly module assembled in script (`directory-scan.js`, `wasm-module.js`); the 120,000 recordings are kept as places and numbers, and every kept entry is a view made when first asked for. CLI `parse` 245–257 ms for 1.4 million entries.
 
-### Hashing: a helper only where the digest holds its thread
+### Identity: the tail, and the directory checked afterwards
 
-`test/perf/digest-overlap.js` on LIVE, five rounds each:
+An archive is its size and the SHA-256 of its last 64 KB (65,664 bytes, which hold the directory's end records), read once in every host (index layout 9). An index no longer waits on the 463 MB directory being read and hashed: a saved or published index is mounted as soon as the tail is in, once a sample of its recordings is found where it says. A few seconds after the player starts, the directory is read and hashed by a worker of its own and compared with `directory`, the hash each index keeps: once for each saved index, and again only when the file's last-modified time changes (a changed time never stops an index opening, so a copied or touched archive still opens at once). An index built here gets its `directory` then. One that differs is counted on the install row with both hashes and in the `?profile` output, removed, distrusted if it was published, and the person is asked to open the archive again. The desktop app does the same once an install's index is mounted or made, keeping the hash and the modification time beside its recorded entries, and forgets an index that differs. The CLI's `--snapshot` writes both hashes. Old saved indexes (layout 8 and before) load as versions but are never mounted.
 
-| | Chrome 158 | Firefox 162 |
-| --- | --- | --- |
-| `digest` alone / `parse` alone | 408–430 / 308–315 ms | 424–483 / 318–380 ms |
-| The digest asked for, then the parse | 726–751 | 501–539 |
-| 300 ms of arithmetic with the digest | 698–739 | 467–517 |
-| Read, hash, parse in one worker | 1,237–1,257 | 1,463–1,514 |
-| A helper sent a copy | 1,021–1,113 | 1,274–1,391 |
-| A helper reading its own copy | 942–1,050 | 2,253–2,316 |
+PTU, by turns, three runs each, against `6ffca83` (directory hashed first):
 
-Chromium's digest holds the thread that asks for it, so a helper that reads the directory itself is the fastest there. Firefox's runs beside the worker's own work, and two workers reading the same `File` at once take about as long as reading it twice. So the helper runs only where `navigator.userAgentData` exists (Chromium; chosen by engine, since nothing says whether a digest holds its thread), and elsewhere the archive worker reads once and parses while it hashes. Firefox first visit: 3,752–4,215 ms, against 4,002–4,169 with the helper and 4,941–5,407 with the archive worker posting a copy to it, which was dropped. The double read's cost varies with the machine's state (the helper's own read was 0.85–0.97 s in one sitting and 2.2–2.4 s in another); one read is never worse.
+| | Before | Tail identity | Background check, after |
+| --- | --- | --- | --- |
+| Chrome 158, saved visit | 1,359–1,399 ms | 664–678 ms | 722–800 ms |
+| Chrome 158, published visit | 1,581–1,710 | 911–932 | |
+| Firefox 162, saved visit | 1,480–1,595 | 662–669 | 824–839 |
+| Firefox 162, published visit | 1,792–1,986 | 940–948 | |
 
-### Starting the index while the directory is hashed
+The catalog hash was the same in every run, and the CLI's and the desktop worker's catalogs are still byte for byte `2ffd75e`'s.
 
-When no saved or published index has the archive's size, none can be its own (`indexNeeded` in `browser/archive-index.js`), and the page asks for the index at once. A saved or published visit reads and makes nothing more than before.
+This replaced two earlier answers to the cost of the hash. One read the directory in a helper worker beside the archive worker in Chromium, whose digest holds the thread that asks for it (`test/perf/digest-overlap.js`: in Chrome a helper reading its own copy took 942–1,050 ms against 1,237–1,257 for read, hash and parse in one worker; in Firefox, whose digest leaves its worker free and where two workers reading one `File` at once take twice as long, 2,253–2,316 against 1,463–1,514). The other mounted a saved index when the SHA-256 of the end records matched, with the size and last-modified time, and hashed afterwards: Chrome saved visit 669–819 ms. The tail identity does the same for published indexes too, and in every host.
 
 ### Published indexes at the current layout
 
-LIVE 4.10.201.48085 and PTU 5.0.204.12554 are published at layout 8, so a first visit to either downloads its index. The old LIVE snapshot (layout 6) had LIVE's size and so held back the early start without ever being usable.
+LIVE 4.10.201.48085 and PTU 5.0.204.12554 are published at layout 9, so a first visit to either downloads its index, found by the tail alone.
 
 ### Saving the index after the player starts
 
@@ -124,20 +121,19 @@ PTU, by turns, three runs each:
 
 | | Chrome 158 | Firefox 162 |
 | --- | --- | --- |
-| Saved here | 1,563–1,637 ms | 1,444–1,492 ms |
-| Published | 1,683–2,039 | 1,773–2,376 |
+| Saved here | 664–678 ms | 662–669 ms |
+| Published | 911–932 | 940–948 |
 | First, building | 3,584–3,988 | 3,399–3,550 |
 
-A saved visit is the directory read and hashed (811–903 ms), the saved index read from IndexedDB (198–289) and the player started (289–360). A published one adds the download (412–449). On a first visit in Chrome, `scan` is mostly waiting on its reads ahead (about 0.5 s for about 1,860 reads) and `desktop_media` is about 0.85–1.2 s of 3,600 reads.
+A saved visit is now mostly the saved index read from IndexedDB (about 0.2–0.3 s) and the player started (about 0.3 s); a published one adds the download (about 0.4 s). The first-visit figures are from before the tail identity, which saves them the wait on the hash too. On a first visit in Chrome, `scan` is mostly waiting on its reads ahead (about 0.5 s for about 1,860 reads) and `desktop_media` is about 0.85–1.2 s of 3,600 reads.
 
-The CLI, which the desktop index worker runs: `directory` 139–148 ms, `parse` 245–257, `scan` 342–349, `dump` 176–206, `catalog` 78–89, `desktop_media` 212–256. The desktop app's `identify` hashes the directory in 246–267 ms first.
+The CLI, which the desktop index worker runs: `directory` 139–148 ms, `parse` 245–257, `scan` 342–349, `dump` 176–206, `catalog` 78–89, `desktop_media` 212–256. The desktop app's `identify` now reads and hashes 64 KB.
 
 ## Open
 
-- **Identity hint (the maintainer's decision).** On a saved visit, mount the index this browser made at once when the file's name, size and last-modified time match its install row, check plausibility, and verify the directory hash in the background, rebuilding and saying so on a mismatch. It would remove about 0.85 s of a 1.5 s saved visit; it changes how an archive is trusted.
 - **Chrome's permission prompts** for a kept file handle, checked by hand.
 - **A WebAssembly-only directory walk** in the players, the script walk kept as the tests' reference. Low priority.
-- **A streamed directory** parsed as it lands (up to about 0.35 s in Chrome), and the **desktop app reading the directory once** (about 0.15 s). Small.
+- **A streamed directory** parsed as it lands (up to about 0.35 s in Chrome). Small.
 - Chrome's wait on the XML reads ahead (about 0.5 s) is left alone until there is an idea with numbers.
 
 ## Checking a change

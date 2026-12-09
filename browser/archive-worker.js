@@ -6,10 +6,8 @@ import { fetched, lazy } from "../extractor/lazy.js";
 import { archiveSession } from "./archive-session.js";
 
 // The worker around browser/archive-session.js: the file is read with
-// FileReaderSync, its directory read again and hashed by the browser in a
-// helper beside this worker (hash-worker.js) where the page starts one, and
-// decrypted (browser/aes.js),
-// decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
+// FileReaderSync, its tail hashed by the browser, and entries decrypted
+// (browser/aes.js), decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
 // runtime the build put in front of this script. The decompressor and the
 // decoder are asked for when an archive is opened and load once; a failed
 // load is tried again by the next request, as in public/wem-worker.js.
@@ -48,21 +46,6 @@ const session = archiveSession({
   // For the reads of a round, made ahead of it several at once (rounds.js).
   readAsync: async (file, offset, length) => Buffer.from(await file.slice(offset, offset + length).arrayBuffer()),
   digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
-  // The directory, read and hashed by the helper the page started beside
-  // this worker (hash-worker.js). Without one (all but Chromium, start.js), the
-  // session reads it once and hashes it here, and parses it meanwhile.
-  hashRange(file, start, length) {
-    if (!helper) return null;
-    const id = ++asked;
-    return new Promise((resolve, reject) => {
-      helper.onmessage = ({ data }) => {
-        if (data.id !== id) return;
-        if (data.error) reject(Error(data.error));
-        else resolve(data);
-      };
-      helper.postMessage({ id, file, start, length });
-    });
-  },
   decrypt(data) {
     decrypt ??= aesCbcDecryptor(key);
     return Buffer.from(decrypt(data).buffer);
@@ -72,15 +55,7 @@ const session = archiveSession({
   report: (progress) => postMessage({ progress }),
 });
 
-// The port to the helper, which the page sends before anything else.
-let helper,
-  asked = 0;
-
 self.onmessage = async ({ data }) => {
-  if (data?.helper) {
-    helper = data.helper;
-    return;
-  }
   try {
     const result = await session.handle(data);
     const sent = result?.wav ?? result;

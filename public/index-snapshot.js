@@ -2,8 +2,10 @@ import { buildLibrary } from "./library.js";
 
 // The index layouts that still load (desktop/install.cjs installKey numbers
 // them). One made before 8 has no effect lists, so its music plays without
-// the game's insert effects.
-export const LAYOUTS = [5, 6, 7, 8];
+// the game's insert effects. One made before 9 names its archive by the hash
+// of its directory, so no archive opened now is ever its own: it loads as a
+// saved version, and is never mounted.
+export const LAYOUTS = [5, 6, 7, 8, 9];
 
 // Install keys include the local folder. Only the other fields identify the index.
 export function archiveIdentity(key) {
@@ -26,7 +28,8 @@ export function identityOf(id) {
 }
 
 // Whether two identities are of one archive. An archive is known by its size
-// and the hash of its central directory, wherever it is opened: an index made
+// and the SHA-256 of its tail (its last 64 KB, which hold the directory's end
+// records; zip64-directory.cjs readTail), wherever it is opened: an index made
 // from it holds for any copy of it, byte offsets and all. The build beside
 // them is the game build's id, which the desktop app reads from the install's
 // build_manifest.id and the web player, handed only Data.p4k, learns from a
@@ -87,6 +90,7 @@ export function parseSnapshot(text) {
   const { archive, catalog } = data ?? {};
   if (data?.format !== "sc-music-index" || data.version !== 1 || !LAYOUTS.includes(archive?.layout) ||
       !natural(archive.size) || !/^[a-f0-9]{64}$/.test(archive.hash) ||
+      !(archive.directory === undefined || /^[a-f0-9]{64}$/.test(archive.directory)) ||
       !(archive.build === null || typeof archive.build === "string" || natural(archive.build)) ||
       typeof data.channel !== "string" || !object(catalog) ||
       !(catalog.build === null || typeof catalog.build === "string") ||

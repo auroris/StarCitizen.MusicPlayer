@@ -7,9 +7,30 @@ function hash(value) {
 }
 
 // Only the main process records a digest, using the local index worker's result.
+// Beside it, `directory`: the hash of the archive's directory and the
+// archive's modification time when it was last checked (install-service.cjs
+// checkDirectory).
 function entryDigest(directory, key) {
   const file = path.join(directory, hash(key));
+  const checked = file + ".directory";
   return {
+    async directory() {
+      try {
+        return JSON.parse(await fs.readFile(checked, "utf8"));
+      } catch (error) {
+        if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
+        throw error;
+      }
+    },
+    async recordDirectory(value) {
+      await fs.mkdir(directory, { recursive: true });
+      await fs.writeFile(checked, JSON.stringify(value));
+    },
+    // The install's index is no longer trusted: the next mount fails, and the
+    // renderer indexes anew.
+    async forget() {
+      await Promise.all([file, checked].map((f) => fs.rm(f, { force: true })));
+    },
     async record(entries) {
       await fs.mkdir(directory, { recursive: true });
       await fs.writeFile(file, hash(JSON.stringify(entries)));

@@ -24,7 +24,8 @@ function directoryBounds(header, archiveSize) {
 
 const then = (value, next) => (typeof value?.then === "function" ? value.then(next) : next(value));
 
-// Tail -> ZIP64 locator -> header -> directory bounds. read(offset, length)
+// Tail -> ZIP64 locator -> header -> directory bounds (readTail, below, says
+// the same and keeps the tail). read(offset, length)
 // may return bytes or a promise of bytes; the result follows suit.
 function locateDirectory(archiveSize, read) {
   const tailSize = Math.min(archiveSize, ZIP_TAIL_SIZE);
@@ -33,4 +34,21 @@ function locateDirectory(archiveSize, read) {
       directoryBounds(header, archiveSize)));
 }
 
-module.exports = { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds, locateDirectory };
+// The archive's tail, read once, and what it says: its bytes (`tail`, the
+// last ZIP_TAIL_SIZE of the archive or all of a smaller one), whose SHA-256
+// with the archive's size is the archive's identity (index layout 9), and
+// where its directory lies ({ start, length }). The ZIP64 end record is read
+// from the tail when it lies there, as in the game's archives, else on its
+// own. read(offset, length) may return bytes or a promise of bytes; the
+// result follows suit.
+function readTail(archiveSize, read) {
+  const tailSize = Math.min(archiveSize, ZIP_TAIL_SIZE);
+  const from = archiveSize - tailSize;
+  return then(read(from, tailSize), (tail) => {
+    const at = zip64HeaderOffset(tail, archiveSize);
+    const header = at >= from && at + ZIP64_HEADER_SIZE <= archiveSize ? tail.subarray(at - from, at - from + ZIP64_HEADER_SIZE) : null;
+    return then(header ?? read(at, ZIP64_HEADER_SIZE), (bytes) => ({ tail, ...directoryBounds(bytes, archiveSize) }));
+  });
+}
+
+module.exports = { ZIP64_HEADER_SIZE, ZIP_TAIL_SIZE, zip64HeaderOffset, directoryBounds, locateDirectory, readTail };

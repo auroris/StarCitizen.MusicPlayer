@@ -66,7 +66,11 @@ test("the desktop app's index of an install is the snapshot the CLI writes of it
   });
   assert.deepEqual([...new Set(steps)], ["scan", "dump", "catalog", "desktop_media"]);
   const desktop = snapshot(found, catalog);
-  assert.equal(JSON.stringify(desktop), JSON.stringify(cli), "byte for byte, as it would be written");
+  // The CLI's also holds the directory's hash, which the desktop app makes in
+  // the background (install-service.cjs); the rest is the same.
+  const { directory, ...named } = cli.archive;
+  assert.match(directory, /^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(desktop), JSON.stringify({ ...cli, archive: named }), "byte for byte, as it would be written");
   // And it is an index either player takes back.
-  assert.deepEqual(parseSnapshot(JSON.stringify(desktop)).archive, cli.archive);
+  assert.deepEqual(parseSnapshot(JSON.stringify(desktop)).archive, named);
 });

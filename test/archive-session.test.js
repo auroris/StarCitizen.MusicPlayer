@@ -30,10 +30,9 @@ const contents = [
 // what the decoder was asked for, and `loads` what was loaded: the
 // decompressor and the decoder.
 const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));
-function session(bytes = p4k(contents), { hashRange, digest, reads = [] } = {}) {
+function session(bytes = p4k(contents), { digest, reads = [] } = {}) {
   const decoded = [], progress = [], loads = [];
   const { handle } = archiveSession({
-    hashRange,
     read: (file, offset, length) => (reads.push([offset, length]), file.bytes.subarray(offset, offset + length)),
     digest: digest ?? (async (data) => createHash("sha256").update(data).digest()),
     decrypt: (data) => Buffer.from(aes(data).buffer),
@@ -70,12 +69,18 @@ function onDisk(t, bytes) {
   return archive;
 }
 
-test("opening an archive reads and hashes its directory, and nothing more", async (t) => {
-  const s = session();
+test("opening an archive reads and hashes its tail, and nothing more", async (t) => {
+  const reads = [],
+    s = session(undefined, { reads });
   const identity = await s.call("open", s.file);
-  assert.deepEqual(identity, { layout: 8, build: null, size: s.bytes.length, hash: onDisk(t, s.bytes).directoryHash() });
+  assert.deepEqual(identity, { layout: 9, build: null, size: s.bytes.length, hash: onDisk(t, s.bytes).tailHash() });
   const { stages } = await s.call("profile");
-  assert.deepEqual(stages.map((row) => [row.stage, row.read?.calls]), [["locate", 2], ["directory", 1], ["hash", undefined]]);
+  assert.deepEqual(stages.map((row) => [row.stage, row.read?.calls]), [["locate", 1], ["hash", undefined]]);
+  // The tail is the whole of an archive this small; the directory is not read
+  // apart from it, and `bounds` says where it is, for a hash made elsewhere.
+  assert.deepEqual(reads, [[0, s.bytes.length]]);
+  const { start, length } = onDisk(t, s.bytes).directory;
+  assert.deepEqual(await s.call("bounds"), { start, length });
   // The decompressor and the decoder are asked for at once, for whoever needs them.
   assert.deepEqual(s.loads.sort(), ["decoder", "inflater"]);
 });
@@ -87,7 +92,7 @@ test("an index built in the session is the desktop app's, and its recordings pla
   assert.deepEqual(catalog, buildCatalog(onDisk(t, s.bytes)).catalog);
   assert.deepEqual([...new Set(s.progress)], ["scan", "dump", "catalog", "desktop_media"]);
   assert.deepEqual(await s.stages(),
-    ["locate", "directory", "hash", "parse", "scan", "dump", "catalog", "desktop_media"]);
+    ["locate", "hash", "parse", "scan", "dump", "catalog", "desktop_media"]);
   assert.deepEqual((await s.call("profile")).notes.otherBanks, { banks: 1, read: 0, soughtFor: [] });
 
   const entry = catalog.entries["audio/123.wav"];
@@ -111,7 +116,7 @@ test("a mounted index plays without the directory being parsed", async () => {
   await s.call("open", s.file);
   assert.equal(await s.call("mount", entries), undefined);
   assert.deepEqual(Buffer.from(await s.call("read", "audio/123.wav")), wem.subarray(0, 16));
-  assert.deepEqual(await s.stages(), ["locate", "directory", "hash"]);
+  assert.deepEqual(await s.stages(), ["locate", "hash"]);
   await assert.rejects(s.call("read", "audio/9.wav"), { message: "Unknown recording" });
   await assert.rejects(s.call("piece", { path: "__proto__" }), { message: "Unknown recording" });
   await assert.rejects(s.call("nonsense", "audio/123.wav"), { message: "Unknown recording" });
@@ -137,9 +142,9 @@ test("an index made from another copy of the archive is adopted only if its reco
   // Three looks, each one read of twelve bytes (the standalone track is not
   // looked at): no parse, no index.
   const { stages } = await s.call("profile");
-  assert.deepEqual(stages.map((row) => row.stage), ["locate", "directory", "hash", "adopt", "adopt", "adopt"]);
-  assert.deepEqual(stages.slice(3).map((row) => row.read.calls), [1, 1, 1]);
-  assert.deepEqual((await s.call("index")).entries, entries, "even once the directory was let go");
+  assert.deepEqual(stages.map((row) => row.stage), ["locate", "hash", "adopt", "adopt", "adopt"]);
+  assert.deepEqual(stages.slice(2).map((row) => row.read.calls), [1, 1, 1]);
+  assert.deepEqual((await s.call("index")).entries, entries, "and the index can still be built");
 });
 
 test("a recording packed in the archive loads the decompressor before it is read", async () => {
@@ -199,86 +204,12 @@ test("adopting looks at recordings the indexer checked, not at standalone tracks
   assert.equal(await (await opened(high)).call("adopt", highEntries), true);
 });
 
-// A helper that hashes on request, when the test lets it: `release()` lets
-// the hash be made, `fail(message)` has it fail.
-function helper() {
-  const asked = [];
-  let resolve, reject;
-  const pending = new Promise((yes, no) => ([resolve, reject] = [yes, no]));
-  return {
-    asked,
-    hashRange: (file, start, length) => {
-      asked.push([start, length]);
-      return pending.then(() => ({
-        hash: createHash("sha256").update(file.bytes.subarray(start, start + length)).digest(),
-        times: { read: 1, digest: 2 },
-      }));
-    },
-    release: () => resolve(),
-    fail: (message) => reject(Error(message)),
-  };
-}
-
-test("with a helper, opening reads no directory here, and an index may be built while it hashes", async (t) => {
-  const h = helper(),
-    s = session(undefined, { hashRange: h.hashRange });
-  const opening = s.call("open", s.file);
-  // Asked before the hash is in: built from the directory read now.
-  const catalog = await s.call("index");
-  assert.deepEqual(catalog, buildCatalog(onDisk(t, s.bytes)).catalog);
-  h.release();
-  const identity = await opening;
-  assert.deepEqual(identity, { layout: 8, build: null, size: s.bytes.length, hash: onDisk(t, s.bytes).directoryHash() });
-  const { start, length } = onDisk(t, s.bytes).directory;
-  assert.deepEqual(h.asked, [[start, length]]);
-  const { stages, notes } = await s.call("profile");
-  assert.deepEqual(stages.map((row) => [row.stage, row.read?.calls]).slice(0, 3), [["locate", 2], ["hash", undefined], ["parse", 1]]);
-  assert.equal(notes.hash.bytes, length);
-  assert.deepEqual([notes.hash.read, notes.hash.digest], [1, 2]);
-  // And the recordings it found play.
-  const { wav } = await s.call("piece", { path: "audio/123.wav", from: 0, frames: 10 });
-  assert.deepEqual(Buffer.from(wav), wem.subarray(0, 16));
-});
-
-test("with no helper at hand, the directory is read once, and an index may be built while it is hashed here", async (t) => {
-  let release;
-  const reads = [],
-    held = new Promise((resolve) => (release = resolve));
-  const s = session(undefined, {
-    reads,
-    hashRange: () => null,
-    digest: async (data) => (await held, createHash("sha256").update(data).digest()),
-  });
-  const opening = s.call("open", s.file);
-  const catalog = await s.call("index");
-  assert.deepEqual(catalog, buildCatalog(onDisk(t, s.bytes)).catalog);
-  release();
-  assert.equal((await opening).hash, onDisk(t, s.bytes).directoryHash());
-  const { start, length } = onDisk(t, s.bytes).directory;
-  assert.equal(reads.filter(([offset, n]) => offset === start && n === length).length, 1, "the directory read once");
-});
-
-test("with a helper, an archive whose hash fails is not left open", async () => {
-  const h = helper(),
-    s = session(undefined, { hashRange: h.hashRange });
-  const opening = s.call("open", s.file);
-  h.fail("Incomplete archive read");
-  await assert.rejects(opening, /Incomplete archive read/);
-  await assert.rejects(s.call("index"), /No archive is open/);
-});
-
-test("with a helper, a directory out of range fails as it did, before any hashing", async () => {
-  const h = helper(),
-    bytes = p4k(contents);
+test("a directory out of range fails opening, and leaves nothing open", async () => {
+  const bytes = p4k(contents);
   // Bytes gone from before the directory: the end records say it lies
   // further on than it now does.
   const truncated = Buffer.concat([bytes.subarray(0, 100), bytes.subarray(5100)]);
-  const plain = session(truncated),
-    helped = session(truncated, { hashRange: h.hashRange });
-  const failure = (call) => call.then(() => "opened", (error) => error.message);
-  h.release();
-  const expected = await failure(plain.call("open", plain.file));
-  assert.notEqual(expected, "opened");
-  assert.equal(await failure(helped.call("open", helped.file)), expected);
-  assert.deepEqual(h.asked, []);
+  const s = session(truncated);
+  await assert.rejects(s.call("open", s.file), /Invalid (ZIP64 directory|archive directory) bounds|Invalid archive range/);
+  await assert.rejects(s.call("index"), /No archive is open/);
 });
