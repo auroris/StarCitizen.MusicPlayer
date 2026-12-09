@@ -1,10 +1,16 @@
-import { readTail } from "./zip64-directory.cjs";
-import { parseBuildManifest } from "./build-manifest.cjs";
-import { parseCentralDirectory } from "./central-directory.js";
+import type { ArchiveEntry } from "../types/catalog.d.ts";
+import type { NameFilter } from "./name-test.ts";
+import type { IndexableArchive } from "./archive-entry.ts";
+import type { ReadAsync, ReadAt } from "./gathered-reads.ts";
+import type { profiler } from "./profile.ts";
+
+import { readTail } from "./zip64-directory.ts";
+import { parseBuildManifest } from "./build-manifest.ts";
+import { parseCentralDirectory } from "./central-directory.ts";
 import {
   ENTRY_KEY, MAX_BYTES, RECORDINGS, indexableArchive, recordingReader, unpackEntry,
-} from "./archive-entry.js";
-export { musicPath } from "./archive-entry.js";
+} from "./archive-entry.ts";
+export { musicPath } from "./archive-entry.ts";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -16,7 +22,7 @@ if (Number(process.versions.node.split(".")[0]) < 24) {
   throw Error(`Node.js 24 or newer is required (running ${process.versions.node})`);
 }
 
-function readAt(fd, offset, length) {
+function readAt(fd: number, offset: number, length: number) {
   const bytes = Buffer.allocUnsafe(length);
   let pos = 0;
   while (pos < length) {
@@ -28,11 +34,11 @@ function readAt(fd, offset, length) {
 }
 
 // The same, without waiting for it: a promise of the bytes.
-async function readAsync(fd, offset, length) {
+async function readAsync(fd: number, offset: number, length: number) {
   const bytes = Buffer.allocUnsafe(length);
   let pos = 0;
   while (pos < length) {
-    const { bytesRead } = await new Promise((resolve, reject) =>
+    const { bytesRead } = await new Promise<{bytesRead: number}>((resolve, reject) =>
       fs.read(fd, bytes, pos, length - pos, offset + pos, (error, bytesRead) => (error ? reject(error) : resolve({ bytesRead }))));
     if (!bytesRead) throw Error("Unexpected end of Data.p4k");
     pos += bytesRead;
@@ -42,7 +48,7 @@ async function readAsync(fd, offset, length) {
 
 // A recording in the archive, to read ({ size, read }, see recordingReader);
 // close() when done.
-export function openRecording(archive, entry) {
+export function openRecording(archive: string, entry: ArchiveEntry) {
   const fd = fs.openSync(archive, "r");
   try {
     const reader = recordingReader(entry, fs.fstatSync(fd).size, (offset, n) => readAt(fd, offset, n), unpack);
@@ -53,31 +59,44 @@ export function openRecording(archive, entry) {
   }
 }
 
-function decrypt(bytes) {
+function decrypt(bytes: Buffer) {
   const aes = crypto.createDecipheriv("aes-128-cbc",
     Buffer.from(ENTRY_KEY, "hex"), Buffer.alloc(16));
   aes.setAutoPadding(false);
   return Buffer.concat([aes.update(bytes), aes.final()]);
 }
 
-const inflate = (data, size) =>
+const inflate = (data: Buffer, size: number) =>
   zlib.zstdDecompressSync(data, { maxOutputLength: Math.max(1, size) });
 
-export function unpack(bytes, entry) {
+export function unpack(bytes: Buffer, entry: ArchiveEntry) {
   return unpackEntry(bytes, entry, decrypt, inflate);
 }
 
 export class Archive {
-  // `profile` (extractor/profile.js), when given, is told the stages of
+  readonly folder: string;
+  fd: number | null;
+  readAt: ReadAt;
+  countAsync?: (fn: ReadAsync) => ReadAsync;
+  unpack: typeof unpack;
+  size: number;
+  directory: { start: number; length: number; files: number };
+  files: IndexableArchive["files"];
+  descriptor!: IndexableArchive["descriptor"];
+  read!: IndexableArchive["read"];
+  peek!: IndexableArchive["peek"];
+  prefetch?: IndexableArchive["prefetch"];
+
+  // `profile` (extractor/profile.ts), when given, is told the stages of
   // opening the archive and counts what is read and unpacked from it.
-  constructor(folder, filter = () => true, { profile } = {}) {
+  constructor(folder: string, filter: NameFilter = () => true, { profile }: { profile?: ReturnType<typeof profiler> } = {}) {
     this.folder = folder;
     this.fd = fs.openSync(path.join(folder, "Data.p4k"), "r");
-    const read = (offset, n) => readAt(this.fd, offset, n);
+    const read = (offset: number, n: number) => readAt(this.fd!, offset, n);
     this.readAt = profile ? profile.count("read", read) : read;
     this.countAsync = profile && ((fn) => profile.count("read", fn));
     if (profile) {
-      const counted = [profile.count("decrypt", decrypt), profile.count("inflate", inflate)];
+      const counted = [profile.count("decrypt", decrypt), profile.count("inflate", inflate)] as const;
       this.unpack = (bytes, entry) => unpackEntry(bytes, entry, ...counted);
     } else this.unpack = unpack;
     try {
@@ -86,7 +105,7 @@ export class Archive {
       const { start, length, files } = readTail(size, this.readAt);
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
       // Where the directory lies, and how many files it lists: with the size,
-      // what names the archive (public/index-snapshot.js).
+      // what names the archive (public/index-snapshot.ts).
       this.directory = { start, length, files };
       profile?.stage("directory");
       const bytes = this.readAt(start, length);
@@ -96,7 +115,7 @@ export class Archive {
       profile?.stage();
       // descriptor(), read(), peek() and prefetch() as every host has them.
       const fd = this.fd,
-        later = (offset, n) => readAsync(fd, offset, n);
+        later = (offset: number, n: number) => readAsync(fd, offset, n);
       const { descriptor, read, peek, prefetch } = indexableArchive({
         // this.readAt asked for each time, so that a test may count reads.
         files: this.files, size, readAt: (offset, n) => this.readAt(offset, n), unpack: this.unpack,
@@ -111,9 +130,9 @@ export class Archive {
   get build() {
     const manifest = path.join(this.folder, "build_manifest.id");
     try {
-      return parseBuildManifest(fs.readFileSync(manifest)).version;
+      return parseBuildManifest(fs.readFileSync(manifest, "utf8")).version;
     } catch (error) {
-      if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return null;
       throw error;
     }
   }

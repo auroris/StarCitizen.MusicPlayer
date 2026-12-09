@@ -1,4 +1,7 @@
-import { localRecordingReader, recordingBlob } from "./recording-source.js";
+import type { Player } from "./engine.ts";
+import type { Mix } from "../types/player.d.ts";
+import type { PlaybackState } from "../types/library-ui.d.ts";
+import { localRecordingReader, recordingBlob } from "./recording-source.ts";
 // Library playback: the transport over the Library's Player (segments and
 // loops) and an Audio element for auditioning a raw recording. Owns the
 // position, the loading flag, the audition and the run counter that drops
@@ -8,13 +11,13 @@ import { localRecordingReader, recordingBlob } from "./recording-source.js";
 // off whatever was being decoded; once the listener has rested on it for a
 // moment (CUE_DELAY) its opening is decoded, so that Play starts at once, and
 // Play decodes the rest while it sounds.
-import { TransportPosition } from "./transport.js";
+import { TransportPosition } from "./transport.ts";
 
 export const CUE_DELAY = 250; // ms on a track before its opening is decoded
 
 // Where a looping voice is, `age` seconds after it started: once past the
 // loop end it wraps within [loopStart, loopEnd).
-export function loopPlayhead(age, loopStart, loopEnd) {
+export function loopPlayhead(age: number, loopStart: number, loopEnd: number) {
   const span = loopEnd - loopStart;
   return age < loopEnd || !(span > 0)
     ? age
@@ -30,13 +33,18 @@ export function createLibraryPlayback({
   onStatus,
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
+}: {
+  getPlayer: () => Player; getSelection: () => PlaybackState; mix: () => Mix;
+  makeAudio?: (url: string) => HTMLAudioElement; onChange: () => void; onStatus: (text: string) => void;
+  setTimeout?: (fn: () => void, ms: number) => ReturnType<typeof globalThis.setTimeout>;
+  clearTimeout?: (timer: ReturnType<typeof globalThis.setTimeout> | undefined) => void;
 }) {
   const cursor = new TransportPosition();
   let busy = false,
-    audition = null,
-    auditionUrl = null,
+    audition: HTMLAudioElement | null = null,
+    auditionUrl: string | null = null,
     activeRun = 0,
-    cueTimer = null;
+    cueTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 
   const looping = () => Boolean(getPlayer()?.loopVoice);
   const auditioning = () => Boolean(audition);
@@ -96,7 +104,7 @@ export function createLibraryPlayback({
     clearTimeout(cueTimer);
     getPlayer()?.uncue?.();
     cueTimer = setTimeout(() => {
-      cueTimer = null;
+      cueTimer = undefined;
       const { segment, variants } = getSelection();
       if (!segment || running()) return;
       try {
@@ -109,11 +117,11 @@ export function createLibraryPlayback({
   function rest() {
     stop();
     clearTimeout(cueTimer);
-    cueTimer = null;
+    cueTimer = undefined;
     getPlayer()?.uncue?.();
   }
 
-  async function listen(path) {
+  async function listen(path: string) {
     stop();
     const run = activeRun;
     let url = "/data/" + path;
@@ -152,7 +160,7 @@ export function createLibraryPlayback({
   async function play(at = cursor.position) {
     stop();
     clearTimeout(cueTimer);
-    cueTimer = null;
+    cueTimer = undefined;
     cursor.position = at;
     busy = true;
     const run = activeRun;
@@ -195,7 +203,7 @@ export function createLibraryPlayback({
     return looping() || auditioning() ? stop() : playing() ? pause() : play();
   }
 
-  async function loop(id) {
+  async function loop(id: number) {
     stop();
     const run = activeRun;
     busy = true;
@@ -215,7 +223,7 @@ export function createLibraryPlayback({
   // The mix changed; `changed` says the takes did. A segment playing (or
   // loading) restarts where it is on new takes; otherwise the mix is applied
   // in place. True when the takes changed.
-  function applyMix(changed) {
+  function applyMix(changed: boolean) {
     if (changed && playing()) {
       play(elapsed()).catch((e) => onStatus(e.message));
       return true;
@@ -227,7 +235,7 @@ export function createLibraryPlayback({
 
   // An audition moves within its recording; otherwise the position moves and
   // a playing segment restarts there.
-  function seek(seconds) {
+  function seek(seconds: number) {
     if (audition) {
       if (Number.isFinite(audition.duration))
         audition.currentTime = Math.min(audition.duration, Math.max(0, seconds));
@@ -254,7 +262,7 @@ export function createLibraryPlayback({
   // Drops the parameter glides once all have ended, unless a segment loads.
   function settleGlides() {
     const player = getPlayer();
-    if (Object.values(player.sync.glides).every((g) => g.end <= player.ctx.currentTime) && !busy)
+    if (Object.values(player.sync.glides ?? {}).every((g) => g.end <= player.ctx.currentTime) && !busy)
       delete player.sync.glides;
   }
 
@@ -267,7 +275,7 @@ export function createLibraryPlayback({
     elapsed,
     position,
     storedPosition: () => cursor.position,
-    setPosition(at) {
+    setPosition(at: number) {
       cursor.position = at;
     },
     duration,

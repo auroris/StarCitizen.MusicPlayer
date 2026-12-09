@@ -1,13 +1,16 @@
-import { hostSync } from "./music-session-sync.js";
+import type { Selection, PlayerCatalog } from "../types/library-ui.d.ts";
+import type { Player } from "./engine.ts";
+import type { Mix } from "../types/player.d.ts";
+import { hostSync } from "./music-session-sync.ts";
 
 // What the Library's download button hands the export dialog for the
 // selection: the recording itself where the version plays one unmixed, else
 // the segment with the takes, mix and game state playing now (the state
 // shifted so the export starts at its time 0). Null when there is nothing
 // with audio to download.
-export function selectionDownload({ selection, media, nodes, player, mix }) {
-  const part = selection.segment?.id.startsWith("part:")
-    ? media[selection.segment.id.slice(5)]
+export function selectionDownload({ selection, media, nodes, player, mix }: { selection: Selection; media: PlayerCatalog["media"]; nodes: PlayerCatalog["nodes"]; player: Player; mix: Mix }) {
+  const part = typeof selection.segment?.id === "string" && selection.segment.id.startsWith("part:")
+    ? media[Number(selection.segment.id.slice(5))]
     : null;
   const rawPath = selection.draft.custom ? null : selection.selected.audio || part?.audio;
   if (!rawPath && !selection.segment) return null;
@@ -16,7 +19,7 @@ export function selectionDownload({ selection, media, nodes, player, mix }) {
     name:
       selection.selected.name +
         (selection.choices.length > 1
-          ? " - Variation " + (selection.choices.indexOf(selection.segment?.id) + 1)
+          ? " - Variation " + ((selection.segment ? selection.choices.indexOf(selection.segment.id) : -1) + 1)
           : ""),
     path: rawPath,
     channels: rawPath ? part?.channels : undefined,

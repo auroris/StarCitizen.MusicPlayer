@@ -1,16 +1,16 @@
 // A small interactive-music catalog shared by the music tests, so the
 // engine, host and session tests all describe the same world.
-import { cueHash } from "../../public/music-engine-catalog.js";
+import { cueHash } from "../../public/music-engine-catalog.ts";
 
-export const ENTRY = "43573010",
-  EXIT = "1539036744";
+export const ENTRY = 43573010,
+  EXIT = 1539036744;
 export const meter = {
-  fGridPeriod: "1000.0",
-  fGridOffset: "0.0",
-  fTempo: "120.0",
-  uTimeSigNumBeatsBar: "4",
-  uTimeSigBeatValue: "4",
-  bMeterInfoFlag: "1",
+  fGridPeriod: 1000,
+  fGridOffset: 0,
+  fTempo: 120,
+  uTimeSigNumBeatsBar: 4,
+  uTimeSigBeatValue: 4,
+  bMeterInfoFlag: 1,
 };
 
 // A music switch container from rows of [key per group..., child].
@@ -28,35 +28,35 @@ export function sw(groups, rows, rules = []) {
     pArguments: {
       AkGameSync: groups.map(([ulGroup, label]) => ({ ulGroup, eGroupType: { label } })),
     },
-    AkDecisionTree: { pNodes: { Node: { key: "0", pNodes: level(rows, 0) } } },
+    AkDecisionTree: { pNodes: { Node: { key: 0, pNodes: level(rows, 0) } } },
     pRules: { AkMusicTransitionRule: rules },
     AkMeterInfo: meter,
     children: [...new Set(rows.map((r) => r.at(-1)))],
   };
 }
 export const rule = (dst, sync, o = {}) => ({
-  srcID: "-1",
+  srcID: -1,
   dstID: dst,
   AkMusicTransSrcRule: {
-    transitionTime: String(o.fadeOut ?? 0),
+    transitionTime: o.fadeOut ?? 0,
     eFadeCurve: { label: "Linear" },
-    iFadeOffset: "0",
+    iFadeOffset: 0,
     eSyncType: { label: sync },
-    uCueFilterHash: o.filter ?? "0",
-    bPlayPostExit: "1",
+    uCueFilterHash: o.filter ?? 0,
+    bPlayPostExit: 1,
   },
   AkMusicTransDstRule: {
-    transitionTime: String(o.fadeIn ?? 0),
+    transitionTime: o.fadeIn ?? 0,
     eFadeCurve: { label: "Linear" },
-    iFadeOffset: "0",
-    uCueFilterHash: "0",
-    uJumpToID: "0",
+    iFadeOffset: 0,
+    uCueFilterHash: 0,
+    uJumpToID: 0,
     eJumpToType: { label: "StartOfPlaylist" },
     eEntryType: { label: o.entry ?? "EntryMarker" },
-    bPlayPreEntry: "1",
-    bDestMatchSourceCueName: "0",
+    bPlayPreEntry: 1,
+    bDestMatchSourceCueName: 0,
   },
-  AllocTransObjectFlag: "0",
+  AllocTransObjectFlag: 0,
 });
 export const action = (type, action, delay) => ({
   type,
@@ -71,7 +71,7 @@ export const setState = (group, value, delay) =>
 // MUSIC switches on G between playlists; CTRL is a silent logic controller
 // on I whose High branch (ch1) sets G=B from an event cue. START plays both,
 // sets G=A, I=Low and, five seconds later, H=X.
-export function world() {
+export function world(situation = "G") {
   const nodes = {},
     segments = new Map();
   function segment(id, ms, { entry = 0, exit = ms, marks = [], silent, events = [] } = {}) {
@@ -81,9 +81,9 @@ export function world() {
       durationMs: ms,
       markers: {
         AkMusicMarkerWwise: [
-          { id: ENTRY, fPosition: String(entry), pMarkerName: "" },
-          { id: EXIT, fPosition: String(exit), pMarkerName: "" },
-          ...marks.map(([name, at], i) => ({ id: id + "m" + i, fPosition: String(at), pMarkerName: name })),
+          { id: ENTRY, fPosition: entry, pMarkerName: "" },
+          { id: EXIT, fPosition: exit, pMarkerName: "" },
+          ...marks.map(([name, at], i) => ({ id: id + "m" + i, fPosition: at, pMarkerName: name })),
         ],
       },
       tracks: [
@@ -91,27 +91,27 @@ export function world() {
           id: "t" + id,
           clips: [
             {
-              trackID: "0",
+              trackID: 0,
               sourceID: silent ? "s" : "m",
-              eventID: "0",
-              fPlayAt: "0",
-              fBeginTrimOffset: "0",
-              fEndTrimOffset: "0",
-              fSrcDuration: String(ms),
+              eventID: 0,
+              fPlayAt: 0,
+              fBeginTrimOffset: 0,
+              fEndTrimOffset: 0,
+              fSrcDuration: ms,
             },
             ...events.map(([eventID, at]) => ({
-              trackID: "0",
-              sourceID: "0",
+              trackID: 0,
+              sourceID: 0,
               eventID,
-              fPlayAt: String(at),
-              fBeginTrimOffset: "0",
+              fPlayAt: at,
+              fBeginTrimOffset: 0,
             })),
           ],
         },
       ],
     });
   }
-  const playlist = (id, items, loop = "0") => {
+  const playlist = (id, items, loop = 0) => {
     nodes[id] = {
       type: "CAkMusicRanSeqCntr",
       AkMeterInfo: meter,
@@ -119,11 +119,11 @@ export function world() {
       pPlayList: [
         {
           AkMusicRanSeqPlaylistItem: {
-            SegmentID: "0",
+            SegmentID: 0,
             eRSType: { label: "ContinuousSequence" },
             Loop: loop,
             pPlayList: {
-              AkMusicRanSeqPlaylistItem: items.map(([SegmentID, Loop = "1"]) => ({
+              AkMusicRanSeqPlaylistItem: items.map(([SegmentID, Loop = 1]) => ({
                 SegmentID,
                 eRSType: { label: "None" },
                 Loop,
@@ -148,8 +148,8 @@ export function world() {
   for (const id of ["r1", "r2", "r3"]) segment(id, 4000);
   const takes = segments.get("r1").tracks[0];
   takes.trackType = { label: "Random" };
-  takes.clips.push({ ...takes.clips[0], trackID: "1", sourceID: "m2" });
-  const pick = (SegmentID) => ({ SegmentID, eRSType: { label: "None" }, Loop: "1" });
+  takes.clips.push({ ...takes.clips[0], trackID: 1, sourceID: "m2" });
+  const pick = (SegmentID) => ({ SegmentID, eRSType: { label: "None" }, Loop: 1 });
   nodes.PR = {
     type: "CAkMusicRanSeqCntr",
     AkMeterInfo: meter,
@@ -157,14 +157,14 @@ export function world() {
     pPlayList: [
       {
         AkMusicRanSeqPlaylistItem: {
-          SegmentID: "0",
+          SegmentID: 0,
           eRSType: { label: "ContinuousSequence" },
-          Loop: "0",
+          Loop: 0,
           pPlayList: {
             AkMusicRanSeqPlaylistItem: {
-              SegmentID: "0",
+              SegmentID: 0,
               eRSType: { label: "StepRandom" },
-              Loop: "1",
+              Loop: 1,
               pPlayList: { AkMusicRanSeqPlaylistItem: ["r1", "r2", "r3"].map(pick) },
             },
           },
@@ -174,14 +174,14 @@ export function world() {
   };
   playlist("PA", [["a1"], ["a2"]]);
   playlist("PF", [["f1"], ["f2"]]);
-  playlist("PG", [["g1", "0"]]);
-  playlist("PB", [["b1", "0"]]);
-  playlist("PC", [["c1", "0"]]);
-  playlist("PD", [["d1", "0"]]);
-  playlist("PL", [["cl", "0"]]);
-  playlist("PH", [["ch1"], ["ch2", "0"]]);
+  playlist("PG", [["g1", 0]]);
+  playlist("PB", [["b1", 0]]);
+  playlist("PC", [["c1", 0]]);
+  playlist("PD", [["d1", 0]]);
+  playlist("PL", [["cl", 0]]);
+  playlist("PH", [["ch1"], ["ch2", 0]]);
   nodes.MUSIC = sw(
-    [["G", "State"]],
+    [[situation, "State"]],
     [["A", "PA"], ["B", "PB"], ["C", "PC"], ["D", "PD"], ["R", "PR"], ["F", "PF"], ["K", "PG"]],
     [
       rule("PB", "NextBar"),
@@ -199,15 +199,15 @@ export function world() {
     START: { type: "CAkEvent", actions: ["p1", "p2", "s1", "s2", "s3"] },
     p1: action("CAkActionPlay", { idExt: "MUSIC" }),
     p2: action("CAkActionPlay", { idExt: "CTRL" }),
-    s1: setState("G", "A"),
+    s1: setState(situation, "A"),
     s2: action("CAkActionSetSwitch", { ulSwitchGroupID: "I", ulSwitchStateID: "Low" }),
-    s3: setState("H", "X", "5000"),
+    s3: setState("H", "X", 5000),
     SET_B: { type: "CAkEvent", actions: ["sb"] },
-    sb: setState("G", "B"),
+    sb: setState(situation, "B"),
   });
   const settings = {
-    stateGroups: { G: { transitionMs: 0 }, H: { transitionMs: 0 } },
-    names: { G: "MUS_Situation", B: "MUS_Situation_Battle", I: "MUS_Intensity" },
+    stateGroups: { [situation]: { transitionMs: 0 }, H: { transitionMs: 0 } },
+    names: { [situation]: "MUS_Situation", B: "MUS_Situation_Battle", I: "MUS_Intensity" },
   };
   return {
     nodes,

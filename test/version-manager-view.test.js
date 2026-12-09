@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compareSummaryModel, renderVersionManager } from "../public/version-manager-view.js";
+import { compareSummaryModel, renderVersionManager } from "../public/version-manager-view.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
 test("compareSummaryModel words the comparison strip", () => {

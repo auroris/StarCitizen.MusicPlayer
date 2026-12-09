@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
 import { memoryStorage } from "./helpers/memory-storage.js";
-import { prefs } from "../public/prefs.js";
-import { createLibraryDetail } from "../public/library-detail.js";
-import { createLibrarySelection } from "../public/library-selection.js";
-import { versionsPaneState } from "../public/versions-pane-state.js";
+import { prefs } from "../public/prefs.ts";
+import { createLibraryDetail } from "../public/library-detail.ts";
+import { createLibrarySelection } from "../public/library-selection.ts";
+import { versionsPaneState } from "../public/versions-pane-state.ts";
 
 const clip = (sourceID) => ({ sourceID, trackID: "0", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: 2000 });
 const seg = (id) => ({ id, durationMs: 2000, tracks: [{ id: id + "-t", clips: [clip("m1")] }] });

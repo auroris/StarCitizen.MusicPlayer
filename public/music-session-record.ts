@@ -1,37 +1,65 @@
+import type { Destination, HistoryLine, Layers, LoggedCommand, RankedChoice, RecordedVoice, SessionEntry, SessionMark } from "../types/music-session.d.ts";
+import type { SyncState } from "./music-session-sync.ts";
+import type { GameSync } from "./wwise.ts";
+import type { resolve } from "./music-logic.ts";
+import type { MusicEngine, EngineNote } from "./music-engine.ts";
+import type { MusicSession } from "./music-session.ts";
 // What the Music Logic view shows, derived from a run of the music engine:
 // the log entries ("bricks") from pieceEntered on the music lane, their
 // history lines from game-sync changes, picks, transitions and what else the
 // music system and the game's logic lanes did, the final record of
 // every voice that sounded, and the listener's picks (session marks). The
 // same commands and marks always derive the same record.
-import { RATE, toSeconds as sec } from "./music-engine.js";
-import { groupValue, list, parameterValue } from "./wwise.js";
-import { choices, groupName, valueName } from "./music-advisor.js";
-import { playlistPieces } from "./music-logic.js";
-import { spaced } from "./value-names.js";
-import { SYNC_LABEL, decisionPoints, leaveBy } from "./music-session-points.js";
-import { copySync } from "./music-session-sync.js";
-import { Needs } from "./music-session-needs.js";
+import { RATE, toSeconds as sec } from "./music-engine.ts";
+import { groupValue, list, parameterValue } from "./wwise.ts";
+import { choices, groupName, valueName } from "./music-advisor.ts";
+import { playlistPieces } from "./music-logic.ts";
+import { spaced } from "./value-names.ts";
+import { SYNC_LABEL, decisionPoints, leaveBy } from "./music-session-points.ts";
+import { copySync } from "./music-session-sync.ts";
+import { Needs } from "./music-session-needs.ts";
 
 export const CONTINUE = "continue",
   FINISH = "finish";
 export const INVALID = "Invalid or incompatible Music Logic log.";
 // What a transition line adds for the engine's notes on it.
-const NOTES = { jumpMissing: "jump target missing, from the top", bridgeMissing: "bridge segment missing", entryFallback: "entered at its entry cue" };
+const NOTES: { [key: string]: string } = { jumpMissing: "jump target missing, from the top", bridgeMissing: "bridge segment missing", entryFallback: "entered at its entry cue" };
 // A closing remark on a history line ("(cancelled)"): part of its text, and
 // kept apart as `remarks` so the view can say where the line lands before it.
-function remark(line, text) {
+function remark(line: HistoryLine, text: string) {
   const said = " (" + text + ")";
   line.text += said;
   line.remarks = (line.remarks ?? "") + said;
 }
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-const entersMusic = (root) => (n) => n.kind === "pieceEntered" && n.root === root && n.voiceKind === "segment";
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+type PieceEntered = Extract<EngineNote, { kind: "pieceEntered" }>;
 
 export class Record {
+  declare s: MusicSession;
+  declare floor: number;
+  declare layers: Map<number, Layers>;
+  declare live: boolean;
+  entries: SessionEntry[];
+  sync: SyncState;
+  syncChanges: { at: number; sync: GameSync }[];
+  voices: Map<string, RecordedVoice>;
+  done: Map<string, RecordedVoice>;
+  owners: Map<string, SessionEntry>;
+  bridge: string | null;
+  line: HistoryLine | null;
+  gestures: Map<string, { line: HistoryLine; prefix: string; entry: SessionEntry }>;
+  cues: { e: SessionEntry; at: number; after: number; event: number; line: HistoryLine; shown?: boolean }[];
+  swaps: { voice: string; track: number; take: number; at: number; line: HistoryLine }[];
+  memo: { key: string; list: ReturnType<typeof choices> } | null;
+  needs: Needs;
+  marks: Map<number, SessionMark[]>;
+  switchParameters: Set<string>;
+  command: LoggedCommand | null = null;
+  index: number | null = null;
+
   // s: the session, for its catalog, nodes, segments, settings, bundles and music root,
   // its names (label, trackName, segmentName, eventLabel), layersOf and note.
-  constructor(s, { floor = 0, layers = new Map(), live = false } = {}) {
+  constructor(s: MusicSession, { floor = 0, layers = new Map<number, Layers>(), live = false } = {}) {
     Object.assign(this, { s, floor, layers, live });
     this.entries = [];
     this.sync = { groups: {}, parameters: {} };
@@ -52,18 +80,18 @@ export class Record {
   current() {
     return this.entries.at(-1) ?? null;
   }
-  owner(voiceId) {
+  owner(voiceId: string) {
     return this.owners.get(voiceId) ?? null;
   }
-  voice(id) {
+  voice(id: string) {
     return this.voices.get(id) ?? this.done.get(id) ?? null;
   }
   // One timeline step: a logged command (`index` its place in the log) with
   // its notifications, or a batch of internal events.
-  feed({ at, command, index, notes }, engine) {
+  feed({ at, command, index, notes }: { at: number; command?: LoggedCommand; index?: number; notes: EngineNote[] }, engine: MusicEngine) {
     this.command = command ?? null;
-    this.index = command ? index : null;
-    if (command?.by === "pick" && this.entries[command.entry]) {
+    this.index = command ? index ?? null : null;
+    if (command?.by === "pick" && command.entry !== undefined && command.option !== undefined && this.entries[command.entry]) {
       this.chosen(this.entries[command.entry], command, at);
       this.entries[command.entry].taken = command.option;
     }
@@ -72,33 +100,33 @@ export class Record {
     this.needs.feed({ command, index, notes }, engine);
     const e = this.current();
     // Openings offered while a move was only planned go once it is committed.
-    const settled = e?.siblings && notes.some((n) => n.kind === "transitionCommitted" && n.root === this.s.musicRoot);
-    if (e && (command || settled || notes.some((n) => n.kind === "gameSyncChanged"))) this.label(e, engine);
-    this.track(engine, at, notes.some(n => n.kind === "laneStopped" && n.root === this.s.musicRoot));
+    const settled = e?.siblings && notes.some((n: EngineNote) => n.kind === "transitionCommitted" && n.root === this.s.musicRoot);
+    if (e && (command || settled || notes.some((n: EngineNote) => n.kind === "gameSyncChanged"))) this.label(e, engine);
+    this.track(engine, at, notes.some((n: EngineNote) => n.kind === "laneStopped" && n.root === this.s.musicRoot));
     this.command = this.index = null;
   }
-  mark(m) {
+  mark(m: SessionMark) {
     const e = this.entries[m.entry];
     // A way on stays a valid pick after the inputs it set re-ranked the list.
     if (!e || !(e.choices.has(m.id) || e.options.some((o) => o.id === m.id))) throw Error(INVALID);
     // Continue and Finish log no command: the mark is their line. Not the
     // Continue an input change logs as it takes the place of a Finish
-    // (carried): that is the change's doing (music-session.js change()).
+    // (carried): that is the change's doing (music-session.ts change()).
     if ((m.id === CONTINUE || m.id === FINISH) && !m.carried)
       this.put(e, { at: this.secondsAt(e, m.at), text: "Chosen: " + (m.id === FINISH ? "Finish" : "Continue"), kind: "pick", entry: m.entry, option: m.id, mark: m.at });
     e.pick = m.id;
     e.picked = true;
     if (m.resume) e.playedOut = true;
     if (!this.marks.has(m.entry)) this.marks.set(m.entry, []);
-    this.marks.get(m.entry).push(m);
-    this.needs.marked(e, this.marks.get(m.entry));
+    this.marks.get(m.entry)!.push(m);
+    this.needs.marked(e, this.marks.get(m.entry)!);
   }
   // The listener's events the music depends on, as a saved log lists them
-  // (music-session-needs.js); `marks` the log's.
-  required(marks) {
+  // (music-session-needs.ts); `marks` the log's.
+  required(marks: SessionMark[]) {
     return this.needs.saved(this.entries, marks);
   }
-  note(n, engine) {
+  note(n: EngineNote, engine: MusicEngine) {
     const s = this.s,
       music = s.musicRoot;
     switch (n.kind) {
@@ -130,10 +158,10 @@ export class Record {
       case "gameSyncChanged":
         return this.changed(n, engine);
       case "transitionPlanned":
-        if (n.root === music) this.planned(n, engine);
+        if (n.root === music) this.planned(n);
         return;
       case "transitionCancelled":
-        if (n.root === music && this.current()) this.current().leaveAt = null;
+        if (n.root === music && this.current()) this.current()!.leaveAt = null;
         if (n.root === music && this.line) {
           if (!this.line.text.endsWith("(cancelled)")) remark(this.line, "cancelled");
           this.line = null;
@@ -161,20 +189,20 @@ export class Record {
   }
   // A line of what the music system or the game's logic did, on the entry
   // playing at `t`.
-  system(t, line) {
+  system(t: number, line: Omit<HistoryLine, "at">) {
     const e = this.current();
     if (e && t >= this.floor) this.put(e, { at: this.secondsAt(e, t), ...line });
   }
   // How many of an entry's lines are not a mark's.
-  lines(e) {
-    return e.history.reduce((n, x) => n + (x.mark == null), 0);
+  lines(e: SessionEntry) {
+    return e.history.reduce((n, x) => n + Number(x.mark == null), 0);
   }
   // Lines stand in time order, the others in the order they were fed (after
   // the first `after` of them, by default all) and a mark's after every other
   // line at or before its time: a re-simulation makes the marks once the run
   // is over, and must come out the same. Logic lanes loop: a logic line said
   // again with only logic lines since is counted on the first ("×3").
-  put(e, line, after = this.lines(e)) {
+  put(e: SessionEntry, line: HistoryLine, after = this.lines(e)) {
     const h = e.history;
     let i = 0;
     for (let n = 0; n < after; i++) if (h[i].mark == null) n++;
@@ -183,7 +211,8 @@ export class Record {
       if ((x.said ?? x.text) !== line.text) continue;
       x.said ??= x.text;
       x.times = (x.times ?? 1) + 1;
-      return void (x.text = x.said + " ×" + x.times);
+      x.text = x.said + " ×" + x.times;
+      return x;
     }
     if (line.mark != null) for (i = h.length; i && h[i - 1].at > line.at; ) i--;
     else while (i < h.length && h[i].mark != null && h[i].at < line.at) i++;
@@ -193,7 +222,7 @@ export class Record {
   // The end of a step: the event cues fired in it get their lines, where
   // they fired among the others, unless a game line already names them; a
   // swap no longer planned says so.
-  settle(at, engine) {
+  settle(at: number, engine: MusicEngine) {
     for (const c of this.cues.reverse()) if (!c.shown) this.put(c.e, c.line, c.after);
     this.cues = [];
     if (!this.swaps.length) return;
@@ -207,16 +236,16 @@ export class Record {
   }
   // A switch track swapping sub-track: one line per track until it lands, a
   // newer swap taking the place of one still to come.
-  swapped(n, engine) {
+  swapped(n: Extract<EngineNote, { kind: "trackSwitched" }>, engine: MusicEngine) {
     const e = this.current();
     if (!e || n.at < this.floor) return;
     const s = this.s,
       v = engine.voices().find((x) => x.id === n.voice),
-      tracks = s.segments?.get(v?.segment)?.tracks ?? [],
+      tracks = (v && s.segments?.get(v.segment)?.tracks) ?? [],
       i = tracks.findIndex((t) => t.id === n.track),
       params = s.nodes?.[n.track]?.SwitchParams,
       value = params && list(params.arSwitchAssoc)[Number(n.take)],
-      named = value != null && s.settings?.names?.[value] ? valueName(value, params.uGroupID, s.settings) : null;
+      named = value != null && params && s.settings?.names?.[value] ? valueName(value, params.uGroupID, s.settings) : null;
     const text = "Layer swap · " + (s.settings?.names?.[n.track] ?? (i >= 0 ? "L" + (i + 1) : "Layer")) + " → " + (named ?? "T" + (Number(n.take) + 1)),
       when = Math.max(0, sec(n.switchAt - e.origin)),
       had = this.swaps.find((w) => w.voice === n.voice && w.track === n.track);
@@ -228,17 +257,17 @@ export class Record {
     this.swaps.push({ line, voice: n.voice, track: n.track, take: n.take, at: n.switchAt });
   }
   // A piece by name: its own, else its container's with its part.
-  pieceName(id) {
+  pieceName(id: number) {
     const s = this.s;
     return s.label(id) || s.trackName(s.nodes?.[id]?.parent?.[0] ?? id, id);
   }
-  enter(n, engine) {
+  enter(n: PieceEntered, engine: MusicEngine) {
     const s = this.s,
       v = engine.voices().find((x) => x.id === n.voice),
       seg = s.catalog.segment(n.segment),
       index = this.entries.length,
       prev = this.current();
-    const e = {
+    const e: SessionEntry = {
       id: "e" + index + "@" + n.at,
       index,
       segmentId: n.segment,
@@ -280,12 +309,14 @@ export class Record {
   }
   // "Continue" names what the system would play next, when that is another
   // piece; an outro of a second or more offers "Finish".
-  label(e, engine) {
+  label(e: SessionEntry, engine: MusicEngine) {
     const s = this.s,
       v = this.voice(e.voice) ?? engine.voices().find((x) => x.id === e.voice);
     if (!v) return;
-    const p = engine.preview([], { until: Math.max(engine.time, v.exitAt) + 2 * RATE, stop: (n) => entersMusic(s.musicRoot)(n) && n.voice !== e.voice });
-    const next = p.notes.find((n) => entersMusic(s.musicRoot)(n) && n.voice !== e.voice);
+    const nextPiece = (n: EngineNote): n is PieceEntered =>
+      n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
+    const p = engine.preview([], { until: Math.max(engine.time, v.exitAt) + 2 * RATE, stop: nextPiece });
+    const next = p.notes.find(nextPiece);
     e.repeats = next?.segment === e.segmentId;
     const label = !next || e.repeats ? "Continue" : "Continue · " + s.segmentName(next.segment);
     const outro = e.duration - e.exit >= 1;
@@ -312,7 +343,7 @@ export class Record {
     // openings stay on offer: the newest pick replaces it.
     const picked = e.taken ? e.choices.get(e.taken) : null,
       planned = engine.lanes().find((l) => l.root === s.musicRoot)?.pending?.target,
-      base = picked?.file && planned === picked.target ? e.taken.slice(0, e.taken.lastIndexOf("/") + 1) : null,
+      base = picked?.file && planned === picked.target ? e.taken!.slice(0, e.taken!.lastIndexOf("/") + 1) : null,
       listed = new Set(e.shortlist.map((c) => c.id)),
       siblings = base ? [...e.choices.values()].filter((c) => c.file && c.id !== e.taken && c.id.startsWith(base) && !listed.has(c.id)) : [];
     e.siblings = siblings.length > 0;
@@ -320,9 +351,9 @@ export class Record {
       { id: CONTINUE, kind: "own", label, detail: "" },
       ...(outro ? [{ id: FINISH, kind: "own", label: "Finish", detail: "" }] : []),
       ...[...(taken ? [taken] : []), ...siblings, ...e.shortlist].map((c) => {
-        const needs = c.changes.map(([g, x]) => ({ group: g, name: groupName(g, s.settings), value: x, valueName: valueName(x, g, s.settings) }));
-        for (const [id, value] of Object.entries(c.inputs?.parameters ?? {}))
-          needs.push({ group: id, name: groupName(id, s.settings), value, valueName: String(value) });
+        const needs = c.changes.map(([g, x]: [number, number]) => ({ group: g, name: groupName(g, s.settings), value: x, valueName: valueName(x, g, s.settings) }));
+        for (const [id, value] of Object.entries<number>(c.inputs?.parameters ?? {}))
+          needs.push({ group: Number(id), name: groupName(id, s.settings), value, valueName: String(value) });
         return {
           id: c.id,
           kind: "input",
@@ -339,21 +370,21 @@ export class Record {
   }
   // Where the piece can be left for the destinations on offer (those that
   // fit where the music is, when there are any), in seconds into the piece.
-  points(e) {
+  points(e: SessionEntry) {
     const s = this.s,
       near = e.shortlist.filter((c) => !c.elsewhere),
       d = decisionPoints(s.catalog, e.segmentId, (near.length ? near : e.shortlist).map((c) => c.leave));
     return { anywhere: d.anywhere, at: d.points.map(sec) };
   }
-  attach(id, e, engine) {
+  attach(id: string, e: SessionEntry, engine: MusicEngine) {
     this.owners.set(id, e);
     const v = this.voice(id) ?? engine.voices().find((x) => x.id === id);
     if (v) e.records.set(id, v);
   }
   // Voice records follow the engine; a voice that leaves the schedule after
   // it started is final as it was, cut where it left.
-  track(engine, at, musicStopped) {
-    const seen = new Set();
+  track(engine: MusicEngine, at: number, musicStopped: boolean) {
+    const seen = new Set<string>();
     for (const v of engine.voices()) {
       if (v.silent) continue;
       seen.add(v.id);
@@ -364,7 +395,7 @@ export class Record {
       if (seen.has(id)) continue;
       this.voices.delete(id);
       const e = this.owners.get(id);
-      if (musicStopped && e?.voice === id && v.committed && v.start <= at && at < v.stopAt) e.stoppedAt = at;
+      if (musicStopped && e && e.voice === id && v.committed && v.start <= at && at < v.stopAt) e.stoppedAt = at;
       if (v.committed && v.start < at) {
         const done = { ...v, stopAt: Math.min(v.stopAt, at) };
         this.done.set(id, done);
@@ -376,15 +407,15 @@ export class Record {
     }
   }
   // Every voice that sounded up to `end`.
-  sounded(end) {
+  sounded(end: number) {
     return [...this.done.values(), ...[...this.voices.values()].filter((v) => v.committed && v.start < end)].sort(
       (a, b) => a.start - b.start,
     );
   }
-  secondsAt(e, t) {
+  secondsAt(e: SessionEntry, t: number) {
     return clamp(sec(t - e.origin), 0, e.duration);
   }
-  changed(n, engine) {
+  changed(n: Extract<EngineNote, { kind: "gameSyncChanged" }>, engine: MusicEngine) {
     const before = this.sync,
       after = copySync(before);
     for (const c of n.changes) {
@@ -396,7 +427,7 @@ export class Record {
     // For the download's mix: the values, with the parameters still gliding.
     const glides = engine.gameSync().glides,
       mix = glides ? { ...copySync(after), glides } : copySync(after);
-    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1).sync = mix;
+    if (this.syncChanges.at(-1)?.at === n.at) this.syncChanges.at(-1)!.sync = mix;
     else this.syncChanges.push({ at: n.at, sync: mix });
     const s = this.s,
       e = this.current();
@@ -406,25 +437,25 @@ export class Record {
           this.say(s.settings?.stateGroups?.[c.id] ? "state" : "switch", groupName(c.id, s.settings) + " → " + valueName(c.after, c.id, s.settings));
     if (!e) return;
     const seconds = this.secondsAt(e, n.at);
-    if (e.changes.at(-1)?.at === seconds) e.changes.at(-1).sync = copySync(after);
+    if (e.changes.at(-1)?.at === seconds) e.changes.at(-1)!.sync = copySync(after);
     else e.changes.push({ at: seconds, sync: copySync(after) });
     const cmd = this.command;
     if (cmd?.by === "start" || cmd?.by === "pick") return;
     let source = "Game",
       kind = "game",
-      ids = n.changes.map((c) => c.id),
+      ids = n.changes.map(c => c.id),
       gesture = null;
     if (cmd?.by === "keep") [source, kind] = ["Kept start setting", "kept"];
     else if (cmd?.by === "input") {
       [source, kind] = ["You set", "input"];
-      if (cmd.input) ids = ids.filter((id) => cmd.input.includes(id));
+      if (cmd.input) ids = ids.filter(id => cmd.input!.some(input => String(input) === String(id)));
       gesture = cmd.gesture ?? null;
-    } else if (!cmd && n.source?.event) source = s.eventLabel(n.source.event);
+    } else if (!cmd && n.source?.event != null) source = s.eventLabel(n.source.event);
     let shown = false;
     for (const c of n.changes)
       if (ids.includes(c.id)) shown = !!this.history(e, seconds, { source, kind, id: c.id, type: c.type, before, after, gesture, glide: c.glide }) || shown;
     // The cue's event is said by its game line.
-    const cue = shown && !cmd && n.source?.type === "cue" && this.cues.find((x) => x.event === n.source.event && x.at === n.at);
+    const cue = shown && !cmd && n.source?.type === "cue" && this.cues.find((x) => x.event === n.source?.event && x.at === n.at);
     if (cue) cue.shown = true;
   }
   // A history line is { at, text, kind, when? } (seconds into its entry)
@@ -440,11 +471,11 @@ export class Record {
   // always gives the same lines. A pick line names its `entry` and `option`;
   // a Continue or Finish, which log no command, its `mark` (the mark's time).
   // The listener's lines carry `required` ("open" or "locked") while the
-  // music probably depends on them (music-session-needs.js).
+  // music probably depends on them (music-session-needs.ts).
   // Every line comes from the re-simulation, played or not.
-  history(e, seconds, { source, kind, id, type, before, after, gesture, glide }) {
+  history(e: SessionEntry, seconds: number, { source, kind, id, type, before, after, gesture, glide }: { source: string; kind: string; id: number | `${number}`; type: string; before: SyncState; after: SyncState; gesture?: number | null; glide?: { start: number; end: number } }) {
     const settings = this.s.settings;
-    const display = (sync) =>
+    const display = (sync: SyncState) =>
       type === "parameter"
         ? String(Number(parameterValue(id, sync, settings).toFixed(2)))
         : valueName(groupValue(id, sync, settings), id, settings);
@@ -458,20 +489,20 @@ export class Record {
     }
     if (b === a) return;
     const prefix = source + " · " + groupName(id, settings) + " " + b + " → ";
-    const line = { at: seconds, text: prefix + a, kind, input: id, ...(gesture != null && { gesture }) };
+    const line = { at: seconds, text: prefix + a, kind, input: this.command?.input?.find((input: number) => String(input) === String(id)) ?? Number(id), ...(gesture != null && { gesture }) };
     if (kind === "input") this.own(line);
     this.put(e, line);
     if (gesture != null) this.gestures.set(gesture + "|" + id, { line, prefix, entry: e });
     return line;
   }
   // The logged command being fed is among those behind `line`.
-  own(line) {
+  own(line: HistoryLine) {
     line.commands ??= [];
     if (this.index != null && !line.commands.includes(this.index)) line.commands.push(this.index);
     this.needs.attach(line);
   }
-  chosen(e, command, at) {
-    const c = e.choices.get(command.option);
+  chosen(e: SessionEntry, command: LoggedCommand, at: number) {
+    const c = command.option && e.choices.get(command.option);
     if (!c) return;
     const music = c.file ? this.s.trackName(c.target, c.file.segment) : this.s.label(c.target);
     const line = { at: this.secondsAt(e, at), text: "Chosen: " + (music ? music + " · " : "") + c.groupName + ": " + c.label, kind: "pick", entry: command.entry, option: command.option };
@@ -480,7 +511,7 @@ export class Record {
   }
   // A move planned on the music lane, with the engine's notes on how it had
   // to make it (NOTES).
-  planned(n) {
+  planned(n: Extract<EngineNote, { kind: "transitionPlanned" }>) {
     const e = this.current();
     if (!e) return;
     const name = n.target ? this.s.label(n.target) || "another piece" : "silence";
@@ -492,26 +523,26 @@ export class Record {
     if (notes.length) remark(this.line, notes.join("; "));
     this.put(e, this.line);
   }
-  pathOf(steps) {
-    const labels = [];
+  pathOf(steps: ReturnType<typeof resolve>["steps"]) {
+    const labels: string[] = [];
     for (const step of steps ?? [])
       for (const [g, v] of step.values)
-        if (v !== "0") {
+        if (v !== 0) {
           const text = valueName(v, g, this.s.settings);
           if (!labels.includes(text)) labels.push(text);
         }
     return labels;
   }
-  optionKey(sync) {
+  optionKey(sync: SyncState) {
     // Only parameters driving switches can change the destinations on offer.
     return JSON.stringify([sync.groups, Object.entries(sync.parameters).filter(([id]) => this.switchParameters.has(id))]);
   }
-  alternatives(sync) {
+  alternatives(sync: SyncState) {
     const s = this.s,
       key = this.optionKey(sync);
     if (this.memo?.key !== key) {
       const list = s.musicRoot ? choices(s.musicRoot, s.nodes, sync, s.settings, {
-        audible: t => s.catalog.audible(t), bundles: s.bundles, classify: true,
+        audible: (t: number) => s.catalog.audible(t), bundles: s.bundles, classify: true,
       }) : [];
       this.memo = { key, list };
     }
@@ -522,24 +553,24 @@ export class Record {
   // history: unheard music first, then mixes, unknowns, music heard before;
   // earlier offers after fresh ones.
   // `engine`: where its playlists have got to decides how each opens.
-  shortlist(index, segmentId, sync, engine) {
+  shortlist(index: number, segmentId: number, sync: SyncState, engine: MusicEngine) {
     const s = this.s,
       heard = new Set([segmentId]),
       offered = new Set();
     for (const entry of this.entries.slice(0, index)) {
       heard.add(entry.segmentId);
-      for (const r of entry.records?.values() ?? []) if (!r.silent) heard.add(r.segment ?? r.segmentId);
+      for (const r of entry.records?.values() ?? []) if (!r.silent) heard.add(r.segment);
       for (const [id, c] of entry.choices ?? []) offered.add(id + "|" + c.target);
     }
     const ranked = this.alternatives(sync)
-      .flatMap(choice => {
+      .flatMap((choice): Destination[] => {
         const files = s.catalog.fileChoices(segmentId, choice.target, engine?.playlistState(choice.target)).filter(file => s.catalog.audible(file.segment));
         if (!files.length) return [choice];
         return files.map(file => ({
-          ...choice, id: choice.id + "/" + file.segment, file: { ...file, root: s.musicRoot },
+          ...choice, id: choice.id + "/" + file.segment, file: { ...file, root: s.musicRoot! },
         }));
       })
-      .map((choice) => {
+      .map((choice): RankedChoice => {
         const pieces = choice.file ? [choice.file.segment] : playlistPieces(choice.target, s.nodes).filter((id) => s.catalog.audible(id));
         const fresh = pieces.filter((id) => !heard.has(id)).length;
         let rank = 2;
@@ -547,9 +578,9 @@ export class Record {
         const previous = offered.has(choice.id + "|" + choice.target);
         const status = ["Unheard music", "Includes unheard music", "Music unknown", "Heard before"][rank];
         const leave = leaveBy(s.catalog, segmentId, choice.file?.probe ?? choice.target);
-        return { ...choice, rank, previous, leave, historyLabel: status };
+        return { ...choice, rank, previous, leave, sameMusic: false, historyLabel: status };
       })
-      .sort((a, b) => a.elsewhere - b.elsewhere || a.rank - b.rank || a.previous - b.previous || b.overlap - a.overlap);
+      .sort((a, b) => Number(a.elsewhere) - Number(b.elsewhere) || a.rank - b.rank || Number(a.previous) - Number(b.previous) || b.overlap - a.overlap);
     // Configurations that share music stay: they can unlock different later choices.
     const seen = new Set();
     for (const choice of ranked) {
@@ -557,9 +588,9 @@ export class Record {
       choice.sameMusic = seen.has(key);
       seen.add(key);
     }
-    return ranked.sort((a, b) => a.elsewhere - b.elsewhere || a.rank - b.rank || a.previous - b.previous || a.sameMusic - b.sameMusic);
+    return ranked.sort((a, b) => Number(a.elsewhere) - Number(b.elsewhere) || a.rank - b.rank || Number(a.previous) - Number(b.previous) || Number(a.sameMusic) - Number(b.sameMusic));
   }
-  say(kind, text) {
+  say(kind: string, text: string) {
     this.s.note(kind, text);
   }
 }

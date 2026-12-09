@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { unzipSync } from "fflate";
-import { lazy } from "./lazy.js";
+import { lazy } from "./lazy.ts";
 
 const FILES = ["vgmstream-cli.js", "vgmstream-cli.wasm"];
 // The pinned vgmstream release and the folder it installs to under
@@ -13,14 +13,14 @@ const FILES = ["vgmstream-cli.js", "vgmstream-cli.wasm"];
 export const DECODER_VERSION = "r2168";
 export const DECODER_FOLDER = "vgm-wasm-" + DECODER_VERSION;
 // The decoder's files as released.
-export const DECODER_SHA256 = {
+export const DECODER_SHA256: Record<string, string> = {
   "vgmstream-cli.js": "df8602805deb323d0d36e884a3c3994cd0f1626cfb6cdec3fbf0f131bcecd961",
   "vgmstream-cli.wasm": "c74403fb741adf4a14f0cdf6f321100f9245d4455d78ebd80302ff904ae3d67b",
 };
 const localCache = fileURLToPath(new URL("../.extract-tools/", import.meta.url));
 const fallbackCache = path.join(process.env.LOCALAPPDATA || process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "star-citizen-music-player-tools");
 
-async function hasDecoder(dir) {
+async function hasDecoder(dir: string) {
   try {
     await Promise.all(FILES.map((name) => fs.access(path.join(dir, name))));
     return true;
@@ -34,7 +34,7 @@ async function stagingDir() {
     await fs.mkdir(localCache, { recursive: true });
     return await fs.mkdtemp(path.join(localCache, "vgm-"));
   } catch (e) {
-    if (!["EROFS", "EACCES", "EPERM"].includes(e?.code)) throw e;
+    if (!["EROFS", "EACCES", "EPERM"].includes((e as NodeJS.ErrnoException)?.code ?? "")) throw e;
     await fs.mkdir(fallbackCache, { mode: 0o700, recursive: true });
     return fs.mkdtemp(path.join(fallbackCache, "vgm-"));
   }
@@ -58,6 +58,7 @@ async function prepare() {
     throw Error("Could not download the audio decoder: " + response.status);
   const chunks = [];
   let length = 0;
+  if (!response.body) throw Error("Empty audio decoder download");
   for await (const chunk of response.body) {
     length += chunk.length;
     if (length > 32 * 1024 * 1024) throw Error("Audio decoder download exceeds the expected size");
@@ -95,7 +96,7 @@ async function prepare() {
 export const ensureDecoder = lazy(prepare);
 
 // One of the installed decoder's files, checked against its release.
-export async function decoderFile(folder, name) {
+export async function decoderFile(folder: string, name: string) {
   const bytes = await fs.readFile(path.join(folder, name));
   if (createHash("sha256").update(bytes).digest("hex") !== DECODER_SHA256[name])
     throw Error("Audio decoder checksum mismatch: " + name);
@@ -106,7 +107,7 @@ export async function decoderFile(folder, name) {
 // createVgmRuntime(module) → { FS, callMain }: a runtime of its own on each
 // call, from the compiled vgmstream-cli.wasm. One runtime decodes one
 // recording; it does not last through many.
-export async function browserRuntime(folder) {
+export async function browserRuntime(folder: string) {
   const script = await decoderFile(folder, "vgmstream-cli.js");
   return `function createVgmRuntime(module) {
   var Module = { noInitialRun: true, print() {}, printErr() {},

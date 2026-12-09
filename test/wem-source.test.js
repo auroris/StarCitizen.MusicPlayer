@@ -2,9 +2,9 @@
 // few workers, and the readers the rest of the player asks.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { useWemRecordings, workerPool } from "../public/wem-source.js";
-import { localRecordingReader, pieceSource, readPiece, recordingBytes, setLocalRecordingReader, setPieceReader } from "../public/recording-source.js";
-import { Recordings } from "../public/recordings.js";
+import { useWemRecordings, workerPool } from "../public/wem-source.ts";
+import { localRecordingReader, pieceSource, readPiece, recordingBytes, setLocalRecordingReader, setPieceReader } from "../public/recording-source.ts";
+import { Recordings } from "../public/recordings.ts";
 import { blank, wavBytes } from "./helpers/fake-audio.js";
 
 class FakeWorker {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { profiler, profileRows, staged } from "../extractor/profile.js";
+import { profiler, profileRows, staged } from "../extractor/profile.ts";
 
 // A clock the test moves by hand.
 function clock() {

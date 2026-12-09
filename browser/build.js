@@ -1,13 +1,13 @@
-import { writeSongPages } from "./song-pages.js";
-import { copySiteScript } from "./site-assets.js";
-import { SITE_ORIGIN } from "./site-origin.js";
+import { writeSongPages } from "./song-pages.ts";
+import { copySiteScript } from "./site-assets.ts";
+import { SITE_ORIGIN } from "./site-origin.ts";
 import { randomUUID } from "node:crypto";
 import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
-import { bundleEncoder } from "./bundle-encoder.js";
-import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.js";
-import { readSnapshot } from "../public/index-snapshot.js";
-import { versionSummary } from "../public/version-store.js";
+import { bundleEncoder } from "./bundle-encoder.ts";
+import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
+import { readSnapshot, PreviousSnapshotVersion } from "../public/index-snapshot.ts";
+import { versionSummary } from "../public/version-store.ts";
 import path from "node:path";
 
 const out = "dist/web";
@@ -27,14 +27,14 @@ const playerHtml = html.replace("<html ", "<html data-static-build ")
   .replace('src="/app.js"', `src="${assetPath}/player.js"`)
   .replace('href="/style.css"', `href="/style.css?v=${buildId}"`);
 await writeFile(out + "/index.html", playerHtml);
-await copySiteScript("public/encode-worker.js", assetDir + "/encode-worker.js");
+await copySiteScript("public/encode-worker.ts", assetDir + "/encode-worker.js");
 const decoder = await ensureDecoder();
 await writeFile(assetDir + "/vgmstream-cli.wasm", await decoderFile(decoder, "vgmstream-cli.wasm"));
 const runtime = await browserRuntime(decoder);
-await build({ entryPoints: ["browser/archive-worker.js"], outfile: assetDir + "/archive-worker.js",
-  bundle: true, minify: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" }, tsconfigRaw,
+await build({ entryPoints: ["browser/archive-worker.ts"], outfile: assetDir + "/archive-worker.js",
+  bundle: true, minify: true, format: "iife", inject: ["browser/buffer.ts"], alias: { "node:path": "path-browserify" }, tsconfigRaw,
   banner: { js: runtime } });
-await build({ entryPoints: ["browser/music-worker.js"], outfile: assetDir + "/music-worker.js", bundle: true, minify: true, format: "iife", tsconfigRaw });
+await build({ entryPoints: ["browser/music-worker.ts"], outfile: assetDir + "/music-worker.js", bundle: true, minify: true, format: "iife", tsconfigRaw });
 await cp("node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm", assetDir + "/zstd.wasm");
 await bundleEncoder(assetDir);
 
@@ -44,7 +44,14 @@ await mkdir(out + "/snapshots", { recursive: true });
 for (const name of (await readdir("snapshots")).sort()) {
   if (!/\.json(?:\.gz)?$/i.test(name)) continue;
   const bytes = await readFile(path.join("snapshots", name));
-  const snapshot = await readSnapshot(new Blob([bytes]));
+  let snapshot;
+  try {
+    snapshot = await readSnapshot(new Blob([bytes]));
+  } catch (error) {
+    if (!(error instanceof PreviousSnapshotVersion)) throw error;
+    console.warn("Skipping v1 music index: " + name);
+    continue;
+  }
   const info = versionSummary(snapshot);
   if (registered.has(info.id)) continue;
   if (!latest || info.build.localeCompare(latest.build, "en", { numeric: true }) > 0)
@@ -56,7 +63,7 @@ await writeFile(out + "/snapshot-list.json", JSON.stringify([...registered.value
 await writeSongPages(out, playerHtml, latest?.snapshot.catalog, SITE_ORIGIN);
 const routes = path.resolve(out, "song-routes.js");
 await build({
-  entryPoints: ["browser/start.js"], outfile: assetDir + "/player.js",
+  entryPoints: ["browser/start.ts"], outfile: assetDir + "/player.js",
   bundle: true, format: "esm", minify: true, tsconfigRaw,
   plugins: [{
     name: "song-routes",

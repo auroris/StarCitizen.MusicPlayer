@@ -4,9 +4,9 @@
 // as many frames as the piece's header asks for.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cutWav, decodePiece, layoutMemo, pieceSpan, pieceWem, vorbisLayout } from "../public/wem-pieces.js";
-import { recordingReader } from "../extractor/archive-entry.js";
-import { workerRpc } from "../extractor/worker-rpc.js";
+import { cutWav, decodePiece, layoutMemo, pieceSpan, pieceWem, vorbisLayout } from "../public/wem-pieces.ts";
+import { recordingReader } from "../extractor/archive-entry.ts";
+import { workerRpc } from "../extractor/worker-rpc.ts";
 import { EventEmitter } from "node:events";
 import { chunk, recording } from "./helpers/fake-wem.js";
 import { wavBytes } from "./helpers/fake-audio.js";

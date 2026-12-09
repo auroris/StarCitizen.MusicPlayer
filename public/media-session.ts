@@ -5,6 +5,10 @@
 // the MediaMetadata fields or null (leave the current metadata as it is).
 // snapshot is the Music Logic session's snapshot, or null when there is no
 // session; running/storedPosition describe the Library's playback.
+import type { LibraryCue, ChoiceId } from "./library.ts";
+type Model = { metadata: MediaMetadataInit | null; playbackState: MediaSessionPlaybackState };
+interface Selection { selected: LibraryCue | null; segment: { id: ChoiceId } | null | undefined; choices: ChoiceId[] }
+interface LiveTransport { session?: { phase: string } | null; transport?: { playPause(): unknown; pause(): unknown; stop(): unknown } }
 export function mediaSessionModel({
   liveMode,
   snapshot,
@@ -13,7 +17,7 @@ export function mediaSessionModel({
   choices,
   running,
   storedPosition,
-}) {
+}: Selection & { liveMode: boolean; snapshot?: { current?: { name?: string } | null; phase: string } | null; running: boolean; storedPosition: number }): Model {
   if (liveMode && snapshot) {
     return {
       metadata: {
@@ -42,23 +46,23 @@ export function mediaSessionModel({
   };
 }
 
-const ACTIONS = ["play", "pause", "stop", "previoustrack", "nexttrack"];
+const ACTIONS = ["play", "pause", "stop", "previoustrack", "nexttrack"] as const;
 
 // Registers handlers ({ play, pause, stop, previoustrack, nexttrack }) with
 // mediaSession and returns { update(model) }. Without a mediaSession (no
 // Media Session API) both are no-ops; without MediaMetadata only the
 // playback state is set. Actions the browser does not support are skipped.
-export function createMediaSession({ mediaSession, MediaMetadata, handlers = {} }) {
+export function createMediaSession({ mediaSession, MediaMetadata, handlers = {} }: { mediaSession?: MediaSession; MediaMetadata?: typeof globalThis.MediaMetadata | null; handlers?: Partial<Record<(typeof ACTIONS)[number], () => void>> }) {
   if (mediaSession) {
     for (const action of ACTIONS) {
       if (!handlers[action]) continue;
       try {
-        mediaSession.setActionHandler(action, handlers[action]);
+        mediaSession.setActionHandler(action, handlers[action]!);
       } catch {}
     }
   }
   return {
-    update(model) {
+    update(model: Model) {
       if (!mediaSession) return;
       if (model.metadata && MediaMetadata)
         mediaSession.metadata = new MediaMetadata(model.metadata);
@@ -79,10 +83,18 @@ export function mediaSessionHandlers({
   selectVariation,
   adjacentVariation,
   onStatus,
+}: {
+  isLive(): boolean; getLive(): LiveTransport | undefined | null; audioAvailable(): boolean; selection: Selection;
+  playback: { running(): boolean; play(): Promise<void>; looping(): boolean; auditioning(): boolean; playing(): boolean; stop(): void; pause(): void };
+  selectVariation(id: ChoiceId): unknown;
+  adjacentVariation(choices: ChoiceId[], id: ChoiceId, delta: number): ChoiceId | null;
+  onStatus(message: string): void;
 }) {
-  const step = (delta) => {
-    if (!isLive() && selection.choices.length > 1 && selection.segment)
-      selectVariation(adjacentVariation(selection.choices, selection.segment.id, delta));
+  const step = (delta: number) => {
+    if (!isLive() && selection.choices.length > 1 && selection.segment) {
+      const id = adjacentVariation(selection.choices, selection.segment.id, delta);
+      if (id !== null) selectVariation(id);
+    }
   };
   return {
     play: () => {

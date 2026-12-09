@@ -1,16 +1,30 @@
-import { archiveClient } from "./archive-client.js";
+import type { Catalog } from "../types/catalog.d.ts";
+import type { IndexProgress } from "../types/hosts.d.ts";
+
+export interface ArchiveFileHandle {
+  readonly name?: string;
+  getFile(): Promise<File>;
+  queryPermission?(options: { mode: "read" }): Promise<PermissionState>;
+  requestPermission?(options: { mode: "read" }): Promise<PermissionState>;
+}
+interface HostScope {
+  Worker: typeof Worker;
+  showOpenFilePicker?: (options: { types: { description: string; accept: Record<string, string[]> }[] }) => Promise<ArchiveFileHandle[]>;
+}
+
+import { archiveClient } from "./archive-client.ts";
 
 // The two ways the web player runs, beside the desktop app's and the CLI's.
 // The page asks for one at start
 // (webHost) and nothing else asks which browser it is in. Both share the
-// archive worker, its reads and browser/archive-session.js; they differ only
+// archive worker, its reads and browser/archive-session.ts; they differ only
 // in how the archive is had:
 //
 //   connect(report)   the archive worker's client
 //   fingerprint(file, entries)  a promise of the fingerprint of the music
 //                     where an index's `entries` say it is in the file
-//                     (extractor/music-fingerprint.js), made by a worker of
-//                     its own (music-worker.js), for the background check
+//                     (extractor/music-fingerprint.ts), made by a worker of
+//                     its own (music-worker.ts), for the background check
 //   pick()            a promise of the File the person picks with the
 //                     browser's file picker, which gives a handle that can be
 //                     kept, or null if they call it off; `pick` is null where
@@ -25,18 +39,18 @@ import { archiveClient } from "./archive-client.js";
 //
 // Whether a file can be kept is told by showOpenFilePicker, which only
 // Chromium has.
-export function webHost(scope = globalThis) {
+export function webHost(scope: HostScope = globalThis) {
   const keeps = typeof scope.showOpenFilePicker === "function";
   // The handle each picked File came from, for handle(file).
-  const handles = new WeakMap();
+  const handles = new WeakMap<File, ArchiveFileHandle>();
   return {
     name: keeps ? "chromium" : "web",
-    connect(report) {
+    connect(report: (progress: IndexProgress) => void) {
       return archiveClient(new scope.Worker(new URL("./archive-worker.js", import.meta.url)), report);
     },
-    fingerprint(file, entries) {
+    fingerprint(file: File, entries: Catalog["entries"]) {
       const worker = new scope.Worker(new URL("./music-worker.js", import.meta.url));
-      return new Promise((resolve, reject) => {
+      return new Promise<string>((resolve, reject) => {
         worker.onmessage = ({ data }) =>
           data?.fingerprint ? resolve(data.fingerprint) : reject(Error(data?.error ?? "No fingerprint"));
         worker.onerror = () => reject(Error("The music check worker stopped"));
@@ -49,12 +63,12 @@ export function webHost(scope = globalThis) {
       ? async () => {
           let handle;
           try {
-            [handle] = await scope.showOpenFilePicker({
+            [handle] = await scope.showOpenFilePicker!({
               types: [{ description: "Star Citizen archive", accept: { "application/octet-stream": [".p4k"] } }],
             });
           } catch (error) {
             // Called off by the person: nothing to open.
-            if (error?.name === "AbortError") return null;
+            if (error instanceof Error && error.name === "AbortError") return null;
             throw error;
           }
           const file = await handle.getFile();
@@ -62,8 +76,8 @@ export function webHost(scope = globalThis) {
           return file;
         }
       : null,
-    handle: (file) => handles.get(file),
-    async reopen(kept, ask = false) {
+    handle: (file: File) => handles.get(file),
+    async reopen(kept: ArchiveFileHandle | undefined, ask = false) {
       if (!keeps || typeof kept?.getFile !== "function") return null;
       try {
         let allowed = await kept.queryPermission?.({ mode: "read" });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copySync, hostSync, sameSync, timedGlides } from "../public/music-session-sync.js";
+import { copySync, hostSync, sameSync, timedGlides } from "../public/music-session-sync.ts";
 
 test("copySync copies groups and parameters only, filling in missing ones", () => {
   const sync = { groups: { G: "A" }, parameters: { P: 1 }, glides: { P: {} } };
@@ -20,7 +20,7 @@ test("sameSync compares values in any key order and ignores glides", () => {
     [{ groups: { G: "A", H: "B" }, parameters: { P: 1 } }, false, "a parameter missing"],
     [{ groups: { G: "A", H: "C" }, parameters: { P: 1, Q: 2 } }, false, "a group on another state"],
     [{ groups: { G: "A", H: "B" }, parameters: { P: 1, Q: 2, R: 0 } }, false, "an extra parameter"],
-    [{ groups: { G: "A", H: "B" }, parameters: { P: "1", Q: 2 } }, false, "a value of another type"],
+    [{ groups: { G: "A", H: "B" }, parameters: { P: 1, Q: "2" } }, false, "a value of another type"],
     [{ groups: { G: "A", H: "B" }, parameters: { P: 1, Q: 2, R: undefined } }, true, "an undefined value counts as missing"],
   ])
     assert.equal(sameSync(a, b), same, why);

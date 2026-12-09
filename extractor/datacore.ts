@@ -1,11 +1,13 @@
+interface Field { name: string; index: number; type: number; array: number }
+
 // DataCore stores structure definitions, typed value pools, then instances.
-export function musicRecords(b) {
+export function musicRecords(b: Buffer) {
   if (b.length < 120) throw Error("Unsupported DataCore layout");
-  const u16 = (p) => b.readUInt16LE(p),
-    u32 = (p) => b.readUInt32LE(p),
-    s32 = (p) => b.readInt32LE(p);
-  const hex = (p, n) => b.toString("hex", p, p + n);
-  function string(base, i) {
+  const u16 = (p: number) => b.readUInt16LE(p),
+    u32 = (p: number) => b.readUInt32LE(p),
+    s32 = (p: number) => b.readInt32LE(p);
+  const hex = (p: number, n: number) => b.toString("hex", p, p + n);
+  function string(base: number, i: number) {
     // Strings must end inside their own pool: values ends where names starts.
     const limit = base === names ? names + h[29] : names,
       p = base + i,
@@ -28,8 +30,8 @@ export function musicRecords(b) {
     propBase = structBase + 16 * ns,
     mapBase = propBase + 12 * np + 8 * ne,
     recordBase = mapBase + 8 * nm;
-  const pool = {};
-  let values, names, data, recordSize, matched = false;
+  const pool: Record<number, number> = {};
+  let values = 0, names = 0, data = 0, recordSize = 0, matched = false;
   for (recordSize of [32, 36]) {
     let off = recordBase + recordSize * nr;
     for (const t of [...types.slice(1, 9), 1, ...types.slice(9)]) {
@@ -49,11 +51,11 @@ export function musicRecords(b) {
     }
   }
   if (!matched) throw Error("Unsupported DataCore layout");
-  const records = new Map(),
-    refs = new Map(),
-    widths = new Map(),
-    fields = new Map(),
-    starts = new Map();
+  const records = new Map<string, { name: string; source: string; guidBytes: string }>(),
+    refs = new Map<string, string>(),
+    widths = new Map<number, number>(),
+    fields = new Map<number, Field[]>(),
+    starts = new Map<number, number>();
   for (let i = 0; i < nr; i++) {
     const p = recordBase + i * recordSize,
       q = p + recordSize - 24,
@@ -69,8 +71,8 @@ export function musicRecords(b) {
     widths.set(t, u16(q + 22));
   }
   const ancestors = new Set(), inline = new Set(), counts = new Map();
-  function props(t) {
-    if (fields.has(t)) return fields.get(t);
+  function props(t: number): Field[] {
+    if (fields.has(t)) return fields.get(t)!;
     if (t >= ns || ancestors.has(t) || ancestors.size >= 128) throw Error("Invalid DataCore structure");
     ancestors.add(t);
     const p = structBase + t * 16,
@@ -92,7 +94,7 @@ export function musicRecords(b) {
     fields.set(t, a);
     return a;
   }
-  function width(t) {
+  function width(t: number): number {
     if (!widths.has(t)) {
       if (inline.has(t) || inline.size >= 128) throw Error("Invalid inline DataCore structure");
       inline.add(t);
@@ -106,7 +108,7 @@ export function musicRecords(b) {
       );
       inline.delete(t);
     }
-    return widths.get(t);
+    return widths.get(t)!;
   }
   for (let i = 0; i < nm; i++) {
     const p = mapBase + i * 8,
@@ -117,7 +119,7 @@ export function musicRecords(b) {
     if (count) data += width(t) * count;
   }
   if (data !== b.length) throw Error("Unsupported DataCore layout");
-  function scalar(t, index, p, depth) {
+  function scalar(t: number, index: number, p: number, depth: number) {
     switch (t) {
       case 1:
       case 6:
@@ -129,13 +131,13 @@ export function musicRecords(b) {
       case 4:
         return s32(p);
       case 5:
-        return JSON.rawJSON(String(b.readBigInt64LE(p)));
+        return (JSON as JSON & { rawJSON(text: string): object }).rawJSON(String(b.readBigInt64LE(p)));
       case 7:
         return u16(p);
       case 8:
         return u32(p);
       case 9:
-        return JSON.rawJSON(String(b.readBigUInt64LE(p)));
+        return (JSON as JSON & { rawJSON(text: string): object }).rawJSON(String(b.readBigUInt64LE(p)));
       case 11:
         return b.readFloatLE(p);
       case 12:
@@ -162,7 +164,7 @@ export function musicRecords(b) {
           records.get(k + "/" + j)?.name ??
           (depth > 7
             ? [k, j]
-            : object(k, starts.get(k) + j * width(k), depth + 1))
+            : object(k, starts.get(k)! + j * width(k), depth + 1))
         );
       }
       default:
@@ -170,11 +172,11 @@ export function musicRecords(b) {
     }
   }
   let remaining = 4000000;
-  function object(t, p, depth) {
+  function object(t: number, p: number, depth: number) {
     if (t >= ns) throw Error("Invalid DataCore structure");
     if (depth > 128 || !Number.isSafeInteger(p) || p + width(t) > b.length || --remaining < 0)
       throw Error("Invalid DataCore object bounds");
-    const o = Object.create(null),
+    const o: Record<string, unknown> = Object.create(null),
       end = p + width(t);
     o.$type = string(names, u32(structBase + t * 16));
     for (const f of props(t)) {
@@ -184,7 +186,7 @@ export function musicRecords(b) {
       if (f.array) {
         const count = u32(p),
           start = u32(p + 4),
-          base = f.type === 16 ? starts.get(f.index) : pool[f.type];
+          base = f.type === 16 ? starts.get(f.index)! : pool[f.type];
         const available = f.type === 16 ? counts.get(f.index) : h[9 + types.indexOf(f.type)];
         if (count && (start + count > (available ?? 0) || (remaining -= count) < 0))
           throw Error("Invalid DataCore array bounds");
@@ -204,7 +206,7 @@ export function musicRecords(b) {
     if (/musiclogic/i.test(r.name + r.source) || /\/music\//i.test(r.source)) {
       const [t, i] = key.split("/").map(Number);
       if (!(i < (counts.get(t) ?? 0))) throw Error("Invalid DataCore record");
-      result.push({ ...r, fields: object(t, starts.get(t) + i * width(t), 0) });
+      result.push({ ...r, fields: object(t, starts.get(t)! + i * width(t), 0) });
     }
   return result;
 }

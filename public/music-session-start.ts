@@ -3,9 +3,12 @@
 // handoff's piece comes up. Each start is simulated without audio.
 //   start: { catalog, nodes, event, root }: the start event and the music
 //   root it plays (not a silent logic controller).
-import { fromMs, RATE } from "./music-engine.js";
-import { MusicTimeline } from "./music-engine-timeline.js";
-import { eventEffects, playlistContains, resolve } from "./music-logic.js";
+import type { GameSyncSettings } from "../types/catalog.d.ts";
+import type { GameSync, Nodes } from "./wwise.ts";
+import type { Catalog } from "./music-engine-catalog.ts";
+import { fromMs, RATE, type EngineNote, type EngineCommand } from "./music-engine.ts";
+import { MusicTimeline } from "./music-engine-timeline.ts";
+import { eventEffects, playlistContains, resolve } from "./music-logic.ts";
 
 const SEEDS = 8, // seeds tried for a Library handoff
   SEARCH = 20 * 60 * RATE, // how far each is simulated looking for the piece
@@ -15,11 +18,11 @@ const SEEDS = 8, // seeds tried for a Library handoff
 
 // The start event, then the start settings in the same batch so they win
 // over its immediate actions; its delayed actions are the game's.
-export function startCommands(event, sync) {
+export function startCommands(event: number, sync: GameSync) {
   return [
-    { type: "postEvent", event, by: "start" },
+    { type: "postEvent" as const, event, by: "start" as const },
     { type: "setGameSync", groups: { ...sync.groups }, parameters: { ...sync.parameters }, by: "start" },
-  ];
+  ] as const;
 }
 
 // The game's start-up logic (the start event's delayed actions, the logic
@@ -36,45 +39,47 @@ export function startCommands(event, sync) {
 //   the start glides to its value by its authored ramp, and a logic
 //   controller that follows it moves at its own next point, where its opening
 //   cue may set a group. Both are answered like the rest (settle()).
-export function startPlan(start, seed, commands, mine) {
-  const sync = commands[1].groups,
+type Start = { catalog: Catalog; nodes: Nodes; event: number; root: number | null };
+type StartCommands = ReturnType<typeof startCommands>;
+export function startPlan(start: Start, seed: number, commands: StartCommands, mine: Record<number, number>) {
+  const sync: Record<string, number> = commands[1].groups,
     want = Object.entries(sync).filter(([g, v]) => v != null && Object.hasOwn(mine, g)),
     plain = { keeps: [], hidden: null };
   if (!want.length) return plain;
   const late = Math.max(0, ...eventEffects(start.event, start.nodes).map((e) => e.delayMs || 0)),
     least = Math.max(STARTUP, fromMs(late) + STARTUP / 4),
-    onMusic = (kind) => (n) => n.kind === kind && n.root === start.root;
+    onMusic = (kind: "transitionCommitted" | "transitionPlanned") => (n: EngineNote) => n.kind === kind && n.root === start.root;
   const run = () => {
     const tl = new MusicTimeline({ catalog: start.catalog, seed });
     for (const c of commands) tl.command(c);
     return tl;
   };
-  const undone = (tl) => {
+  const undone = (tl: MusicTimeline) => {
     const now = tl.engine.gameSync().groups,
       groups = want.filter(([g, v]) => now[g] !== v);
-    return groups.length ? { type: "setGameSync", groups: Object.fromEntries(groups), by: "keep" } : null;
+    return groups.length ? { type: "setGameSync" as const, groups: Object.fromEntries(groups), by: "keep" as const } : null;
   };
   // When start-up is over, `until` or later: once no parameter is still
   // gliding and no lane but the music's has a transition planned (with time
   // for the cues of the piece it moves to), SETTLE at most.
-  const settle = (tl, until) => {
+  const settle = (tl: MusicTimeline, until: number) => {
     const glides = Object.values(tl.engine.gameSync().glides ?? {}).map((g) => g.end),
-      moves = tl.engine.lanes().filter((l) => l.root !== start.root && l.pending).map((l) => l.pending.boundary + STARTUP / 4);
+      moves = tl.engine.lanes().filter((l) => l.root !== start.root && l.pending).map((l) => l.pending!.boundary + STARTUP / 4);
     return Math.max(until, Math.min(SETTLE, Math.max(0, ...glides, ...moves)));
   };
   let tl = run(),
     moved = false,
     until = settle(tl, least);
   const keeps = [],
-    saw = (notes) => (moved ||= notes.some(onMusic("transitionCommitted")));
+    saw = (notes: EngineNote[]) => (moved ||= notes.some(onMusic("transitionCommitted")));
   for (let t; !moved && (t = tl.next()) != null && t <= until; until = settle(tl, until)) {
-    saw(tl.step().notes);
+    saw(tl.step()!.notes);
     const command = undone(tl);
     if (!command) continue;
     if (keeps.length >= KEEPS) moved = true;
     else {
       saw(tl.command(command));
-      keeps.push({ kind: "keep", at: tl.time, command });
+      keeps.push({ kind: "keep" as const, at: tl.time, command });
     }
   }
   if (!moved) return { keeps, hidden: null };
@@ -89,7 +94,7 @@ export function startPlan(start, seed, commands, mine) {
   const command = undone(tl);
   if (!command) return plain;
   const heard = tl.command(command).some(onMusic("transitionPlanned"));
-  return { keeps: [{ kind: "keep", at: until, command }], hidden: heard ? until : null };
+  return { keeps: [{ kind: "keep" as const, at: until, command }], hidden: heard ? until : null };
 }
 
 // The audio start and entry notification can occur in either order.
@@ -97,9 +102,9 @@ export function startPlan(start, seed, commands, mine) {
 // the first piece after a hidden start-up. { at, entered, segment, first }
 // or null: `at` where its audio starts (its pre-entry), `entered` where it
 // enters (its entry cue), `segment` the piece.
-export function arrival(start, seed, commands, plan, target = null) {
-  const entering = (n) => n.kind === "pieceEntered" && n.root === start.root && n.voiceKind === "segment",
-    hit = (n) => entering(n) && (target == null || n.segment === target) && (plan.hidden == null || n.at >= plan.hidden);
+export function arrival(start: Start, seed: number, commands: StartCommands, plan: ReturnType<typeof startPlan>, target: number | null = null) {
+  const entering = (n: EngineNote): n is Extract<EngineNote, { kind: "pieceEntered" }> => n.kind === "pieceEntered" && n.root === start.root && n.voiceKind === "segment",
+    hit = (n: EngineNote): n is Extract<EngineNote, { kind: "pieceEntered" }> => entering(n) && (target == null || n.segment === target) && (plan.hidden == null || n.at >= plan.hidden);
   const tl = new MusicTimeline({
     catalog: start.catalog,
     seed,
@@ -109,7 +114,7 @@ export function arrival(start, seed, commands, plan, target = null) {
     n = p.notes.find(hit);
   if (!n) return null;
   return {
-    at: p.voices.find((x) => x.id === n.voice).start,
+    at: p.voices.find(x => x.id === n.voice)!.start,
     entered: n.at,
     segment: n.segment,
     first: !p.notes.some((x) => entering(x) && x !== n),
@@ -119,7 +124,7 @@ export function arrival(start, seed, commands, plan, target = null) {
 // A Library handoff starts where the chosen piece comes up: each seed is
 // simulated and the soonest wins. { seed, plan, at, entered, segment }, or { seed,
 // plan, missed } when it never comes up and the music plays from the top.
-export function handoffStart(start, seed0, commands, mine, target) {
+export function handoffStart(start: Start, seed0: number, commands: StartCommands, mine: Record<number, number>, target: number) {
   let best = null;
   for (let k = 0; k < SEEDS; k++) {
     const seed = (seed0 + k) >>> 0,
@@ -132,18 +137,18 @@ export function handoffStart(start, seed0, commands, mine, target) {
   if (best) return best;
   // From the top: start-up is heard, so nothing of it may be hidden.
   const plan = startPlan(start, seed0, commands, mine);
-  return { seed: seed0, missed: true, plan: plan.hidden == null ? plan : { keeps: [], hidden: null } };
+  return { seed: seed0, missed: true as const, plan: plan.hidden == null ? plan : { keeps: [], hidden: null } };
 }
 
 // The start event whose music reaches a Library piece under `sync` or the
 // situation it implies, with the route there; null when none does.
 // `starts`: [event, music root] pairs.
-export function libraryRoute(nodes, settings, starts, segmentId, syncs) {
+export function libraryRoute(nodes: Nodes, settings: Partial<GameSyncSettings>, starts: Iterable<[number, number | undefined]>, segmentId: number, syncs: GameSync[]) {
   for (const [event, root] of starts) {
-    if (!root) continue;
+    if (root == null) continue;
     for (const state of syncs) {
       const route = resolve(root, nodes, state, settings);
-      if (route.target === segmentId || playlistContains(nodes[route.target], segmentId)) return { event, segmentId, ...route };
+      if (route.target === segmentId || (route.target != null && playlistContains(nodes[route.target], segmentId))) return { event, segmentId, ...route };
     }
   }
   return null;

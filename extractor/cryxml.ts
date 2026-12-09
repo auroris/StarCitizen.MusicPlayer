@@ -1,8 +1,10 @@
-export function isCryXml(bytes) {
+import type { XmlNode } from "./xml.ts";
+
+export function isCryXml(bytes: Buffer) {
   return bytes.toString("ascii", 0, 7) === "CryXmlB";
 }
 
-export function readCryXml(bytes) {
+export function readCryXml(bytes: Buffer) {
   if (bytes.length < 44) throw Error("Invalid CryXML header");
   const nodes = bytes.readUInt32LE(12),
     attrs = bytes.readUInt32LE(20),
@@ -15,17 +17,17 @@ export function readCryXml(bytes) {
     throw Error("Invalid CryXML table bounds");
   const visited = new Set();
   let remainingAttrs = attrCount;
-  function string(i) {
+  function string(i: number) {
     const end = bytes.indexOf(0, strings + i);
     if (end < 0 || end >= strings + stringSize) throw Error("Invalid CryXML string");
     return bytes.toString("utf8", strings + i, end);
   }
-  function read(i, depth = 0) {
+  function read(i: number, depth = 0) {
     if (i >= nodeCount || visited.has(i) || depth > 256 || visited.size >= 1000000)
       throw Error("Invalid CryXML tree");
     visited.add(i);
     const p = nodes + 28 * i,
-      node = {
+      node: XmlNode = {
         tag: string(bytes.readUInt32LE(p)),
         text: string(bytes.readUInt32LE(p + 4)),
         attrs: Object.create(null),

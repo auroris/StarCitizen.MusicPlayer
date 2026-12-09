@@ -1,8 +1,10 @@
-import { seekBar, timeLabel } from "./ui/seek-bar.js";
-import { el, button } from "./ui.js";
+import type { LibraryCue } from "./library.ts";
+import type { PlayableSegment } from "../types/player.d.ts";
+import { seekBar, timeLabel } from "./ui/seek-bar.ts";
+import { el, button } from "./ui.ts";
 
 // What the Library's play button says and whether it can be pressed.
-export function transportPlayState({ audioAvailable = true, running, looping, auditioning = false } = {}) {
+export function transportPlayState({ audioAvailable = true, running = false, looping = false, auditioning = false } = {}) {
   return {
     text: looping
       ? "■ Stop loop"
@@ -19,8 +21,8 @@ export function transportPlayState({ audioAvailable = true, running, looping, au
 }
 
 export function transportView(
-  selected,
-  segment,
+  selected: LibraryCue,
+  segment: PlayableSegment | null | undefined,
   {
     audioAvailable = true,
     position,
@@ -33,6 +35,9 @@ export function transportView(
     onStop,
     onSeek,
     onDownload,
+  }: {
+    audioAvailable?: boolean; position: number; duration?: number; running: boolean; looping: boolean; auditioning?: boolean;
+    onShowTracks?: () => void; onToggle: () => void; onStop: () => void; onSeek: (at: number) => void; onDownload: () => void;
   },
 ) {
   const bar = el("div", "", "transport");
@@ -69,7 +74,7 @@ export function transportView(
 
   const durationSec =
     duration !== undefined ? duration : (segment?.durationMs || 0) / 1000;
-  let update;
+  let update: (position: number, duration: number) => boolean;
   if ((segment || auditioning) && !looping) {
     const seek = seekBar("Seek", onSeek);
     seek.input.id = "seek";

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LOOP_MS, startAppLoop } from "../public/app-loop.js";
+import { LOOP_MS, startAppLoop } from "../public/app-loop.ts";
 
 test("the app loop ticks every 80 ms and reports a failing tick without stopping", () => {
   let tick, every;

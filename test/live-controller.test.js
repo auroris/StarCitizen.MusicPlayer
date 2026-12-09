@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryStorage } from "./helpers/memory-storage.js";
-import { createCueLookup, createLiveController } from "../public/live-controller.js";
+import { createCueLookup, createLiveController } from "../public/live-controller.ts";
 
 // Manual timers: run(ms) fires what is due.
 function fakeTimers() {

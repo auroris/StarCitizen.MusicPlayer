@@ -2,7 +2,7 @@
 // reads the same clips with or without a voice playing.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clipGainAt, clipParts, inheritedDb, previewLayerDb, voiceLayerDb } from "../public/engine-levels.js";
+import { clipGainAt, clipParts, inheritedDb, previewLayerDb, voiceLayerDb } from "../public/engine-levels.ts";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, msg + ": " + a + " vs " + b);
 const volume = (db) => ({ pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: String(db) } } });

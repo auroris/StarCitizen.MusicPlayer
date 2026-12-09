@@ -3,8 +3,8 @@
 // clip's pieces are laid one after another on the audio clock.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Player } from "../public/engine.js";
-import { PIECE } from "../public/recordings.js";
+import { Player } from "../public/engine.ts";
+import { PIECE } from "../public/recordings.ts";
 import { FakeBuffer, pieceStore } from "./helpers/fake-audio.js";
 
 const RATE = 48000,
@@ -16,7 +16,7 @@ function world(seconds = 12, clip = {}) {
   const segment = {
     id: "s1",
     durationMs: seconds * 1000,
-    tracks: [{ id: "t1", clips: [{ trackID: "0", sourceID: "m", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: seconds * 1000, ...clip }] }],
+    tracks: [{ id: "t1", clips: [{ trackID: 0, sourceID: "m", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: seconds * 1000, ...clip }] }],
   };
   return { segment, media: { m: { audio: "m.wav", sampleRate: RATE } } };
 }

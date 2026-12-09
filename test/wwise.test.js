@@ -1,8 +1,8 @@
-import { PROPERTIES, cutoffHz, filterUse, filterValue, interpolate, offsetSum, propertyCurves, propertyName, propertyRanges, propertyUse, propertyValue, randomOffsets, withParameterGlides, writePoints } from "../public/wwise.js";
+import { PROPERTIES, cutoffHz, filterUse, filterValue, interpolate, offsetSum, propertyCurves, propertyName, propertyRanges, propertyUse, propertyValue, randomOffsets, withParameterGlides, writePoints } from "../public/wwise.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Player } from "../public/engine.js";
-import { parseObject, parseSettings } from "../extractor/bank.js";
+import { Player } from "../public/engine.ts";
+import { parseObject, parseSettings } from "../extractor/bank.ts";
 import {
   Fader,
   NONE,
@@ -19,8 +19,8 @@ import {
   syncDb,
   meterUnit,
   syncTime,
-} from "../public/wwise.js";
-import { Catalog, RATE } from "../public/music-engine-catalog.js";
+} from "../public/wwise.ts";
+import { Catalog, RATE } from "../public/music-engine-catalog.ts";
 
 test("distance from center uses the player default until explicitly set", () => {
   const settings = {
@@ -37,8 +37,8 @@ test("distance from center uses the player default until explicitly set", () => 
 });
 
 const point = (From, To, label = "Linear") => ({
-  From: String(From),
-  To: String(To),
+  From: From,
+  To: To,
   Interp: { label },
 });
 const near = (actual, expected, margin = 1e-6) =>
@@ -139,23 +139,23 @@ test("clip Volume automation is a linear offset from full level, not decibels", 
 const state = (id, db) => ({
   ulStateID: id,
   "AkPropBundle<float,unsigned short>": {
-    pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: String(db) } },
+    pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: db } },
   },
 });
 const nodes = {
   root: {
     AkMeterInfo: {
-      fTempo: "120.0",
-      uTimeSigNumBeatsBar: "4",
-      uTimeSigBeatValue: "4",
-      fGridPeriod: "4000.0",
-      fGridOffset: "0.0",
-      bMeterInfoFlag: "1",
+      fTempo: 120,
+      uTimeSigNumBeatsBar: 4,
+      uTimeSigBeatValue: 4,
+      fGridPeriod: 4000,
+      fGridOffset: 0,
+      bMeterInfoFlag: 1,
     },
   },
   segment: {
     parent: ["root"],
-    AkMeterInfo: { fTempo: "90.0", bMeterInfoFlag: "0" },
+    AkMeterInfo: { fTempo: 90, bMeterInfoFlag: 0 },
   },
   layer: {
     parent: ["segment"],
@@ -181,7 +181,7 @@ const nodes = {
   chooser: {
     SwitchParams: {
       uGroupID: "health",
-      uDefaultSwitch: "0",
+      uDefaultSwitch: 0,
       arSwitchAssoc: ["low", "high"],
     },
   },
@@ -242,14 +242,14 @@ test("a state change waits for the group's sync point and uses its transition ti
 });
 
 test("a filter value adds what an object is set to, its states and its parameter curves", () => {
-  const prop = (label, pValue) => ({ pID: { label }, pValue: String(pValue) });
+  const prop = (label, pValue) => ({ pID: { label }, pValue: pValue });
   const filtered = {
     t: {
       pProps: [{ AkPropBundle: [prop("Volume", -6), prop("LPF", 40)] }, { AkPropBundle: prop("HPF", null) }],
       pStateChunks: { AkStateGroupChunk: { ulStateGroupID: "G", pStates: { AkState: { ulStateID: "muffled", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: [prop("Volume", -3), prop("LPF", 14)] } } } } } },
       pRTPCMgr: { RTPC: [
-        { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "10", To: "20", Interp: { label: "Constant" } }] } },
-        { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "-1", Interp: { label: "Constant" } }] } },
+        { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: 0, Interp: { label: "Linear" } }, { From: 10, To: 20, Interp: { label: "Constant" } }] } },
+        { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: -1, Interp: { label: "Constant" } }] } },
       ] },
     },
     plain: { pProps: { AkPropBundle: prop("Volume", -6) } },
@@ -271,14 +271,14 @@ test("a filter value adds what an object is set to, its states and its parameter
 test("a Randomizer's range is read apart from the value, by property id, and drawn per play", () => {
   // As the catalog has it: the value in one bundle, the range in another.
   const nodes = {
-    t: { pProps: [{ AkPropBundle: { pID: { value: "3", label: "HPF" }, pValue: "40.0" } }, { AkPropBundle: { pID: { value: "3", label: "HPF" }, min: "-20.0", max: "10.0" } }] },
+    t: { pProps: [{ AkPropBundle: { pID: { value: 3, label: "HPF" }, pValue: 40 } }, { AkPropBundle: { pID: { value: 3, label: "HPF" }, min: -20, max: 10 } }] },
     // Ranges only, one labelled by an older index's numbering (2 "Pitch"), and both volume names.
     only: { pProps: { AkPropBundle: [
-      { pID: { value: "2", label: "Pitch" }, min: "-10", max: "15" },
-      { pID: { value: "0", label: "Volume" }, min: "-8", max: "0" },
-      { pID: { value: "5", label: "MakeUpGain" }, min: "-2", max: "2" },
+      { pID: { value: 2, label: "Pitch" }, min: -10, max: 15 },
+      { pID: { value: 0, label: "Volume" }, min: -8, max: 0 },
+      { pID: { value: 5, label: "MakeUpGain" }, min: -2, max: 2 },
     ] } },
-    plain: { pProps: { AkPropBundle: { pID: { value: "2", label: "LPF" }, pValue: "5" } } },
+    plain: { pProps: { AkPropBundle: { pID: { value: 2, label: "LPF" }, pValue: 5 } } },
   };
   assert.deepEqual(propertyRanges("t", nodes, "HPF"), [{ min: -20, max: 10 }]);
   assert.equal(propertyValue("t", nodes, "HPF"), 40, "the value is what it is set to, the range none of it");
@@ -302,16 +302,16 @@ test("a curve's and a state's property is known by its id, whatever an older ind
   // state's 2 "Pitch" and 3 "LPF"; one made since labels them LPF and HPF.
   const curve = (value, label, to) => ({
     RTPCID: "pressure", rtpcType: { label: "GameParameter" }, ParamID: { value, label },
-    pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: String(to), Interp: { label: "Linear" } }, { From: "1", To: "0", Interp: { label: "Constant" } }] },
+    pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: to, Interp: { label: "Linear" } }, { From: 1, To: 0, Interp: { label: "Constant" } }] },
   });
-  const state = (value, label, pValue) => ({ ulStateID: "muffled", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { value, label }, pValue: String(pValue) } } } });
+  const state = (value, label, pValue) => ({ ulStateID: "muffled", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { value, label }, pValue: pValue } } } });
   const node = (labels) => ({
-    pProps: { AkPropBundle: { pID: { value: "2", label: "LPF" }, pValue: "5.0" } },
+    pProps: { AkPropBundle: { pID: { value: 2, label: "LPF" }, pValue: 5 } },
     pStateChunks: { AkStateGroupChunk: [
-      { ulStateGroupID: "G", pStates: { AkState: state("2", labels[0], 20) } },
-      { ulStateGroupID: "H", pStates: { AkState: state("3", labels[1], 14) } },
+      { ulStateGroupID: "G", pStates: { AkState: state(2, labels[0], 20) } },
+      { ulStateGroupID: "H", pStates: { AkState: state(3, labels[1], 14) } },
     ] },
-    pRTPCMgr: { RTPC: [curve("2", labels[0], 39), curve("3", labels[1], 13), curve("1", labels[2], 1200)] },
+    pRTPCMgr: { RTPC: [curve(2, labels[0], 39), curve(3, labels[1], 13), curve(1, labels[2], 1200)] },
   });
   const nodes = { old: node(["Pitch", "LPF", "LFE"]), made: node(["LPF", "HPF", "Pitch"]) };
   const vacuum = { groups: { G: "muffled", H: "muffled" }, parameters: { pressure: 0 } };
@@ -322,16 +322,16 @@ test("a curve's and a state's property is known by its id, whatever an older ind
     assert.deepEqual(filterUse(id, nodes, "HPF"), { set: false, moves: true });
     assert.equal(propertyValue(id, nodes, "Pitch", { sync: vacuum }), 1200, id + ": id 1 is the pitch");
   }
-  assert.equal(propertyName({ value: "5", label: "BusVolume" }), "MakeUpGain");
-  assert.equal(propertyName({ value: "7", label: "MakeUpGain" }), "", "an id that is not followed is no property here, whatever its label");
+  assert.equal(propertyName({ value: 5, label: "BusVolume" }), "MakeUpGain");
+  assert.equal(propertyName({ value: 7, label: "MakeUpGain" }), "", "an id that is not followed is no property here, whatever its label");
   assert.equal(propertyName({ label: "LPF" }), "LPF", "with no id stored, the label stands");
 });
 
 test("any property is read by name: own setting, state offsets and parameter curves", () => {
-  const prop = (label, pValue) => ({ pID: { label }, pValue: String(pValue) });
+  const prop = (label, pValue) => ({ pID: { label }, pValue: pValue });
   const curve = (label, To, eScaling = "None") => ({
     RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label }, eScaling: { label: eScaling },
-    pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "10", To: String(To), Interp: { label: "Linear" } }] },
+    pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: 0, Interp: { label: "Linear" } }, { From: 10, To: To, Interp: { label: "Linear" } }] },
   });
   const state = (ulStateID, ...props) => ({ ulStateID, "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: props } } });
   const nodes = {
@@ -354,7 +354,7 @@ test("any property is read by name: own setting, state offsets and parameter cur
   // Several names add up, and a dB-scaled curve converts its gain - 1.
   near(propertyValue("o", nodes, PROPERTIES.volume, { sync: { groups: { G: "loud" }, parameters: { P: 10 } } }), -2 + 1 + 3 + 20 * Math.log10(0.5));
   assert.equal(propertyValue("missing", nodes, "Pitch", { sync }), 0);
-  assert.deepEqual(propertyCurves(nodes.o, "Pitch").map((c) => c.pRTPCMgr.AkRTPCGraphPoint[1].To), ["40"]);
+  assert.deepEqual(propertyCurves(nodes.o, "Pitch").map((c) => c.pRTPCMgr.AkRTPCGraphPoint[1].To), [40]);
   assert.deepEqual(propertyUse("o", nodes, "Pitch"), { set: true, moves: true });
   assert.deepEqual(propertyUse("o", nodes, "LPF"), { set: false, moves: false });
   // The volume and filter functions are this read for their names.
@@ -389,7 +389,7 @@ test("writePoints sets jumps and ramps to the rest, after cancelling from a time
 test("a parameter that only moves a filter is one of a segment's controls", () => {
   const curve = (RTPCID, label, points) => ({
     RTPCID, rtpcType: { label: "GameParameter" }, ParamID: { label },
-    pRTPCMgr: { AkRTPCGraphPoint: points.map(([From, To]) => ({ From: String(From), To: String(To), Interp: { label: "Linear" } })) },
+    pRTPCMgr: { AkRTPCGraphPoint: points.map(([From, To]) => ({ From: From, To: To, Interp: { label: "Linear" } })) },
   });
   const tree = {
     seg: { parent: ["list"] },
@@ -419,7 +419,7 @@ test("filter values map onto cutoff frequencies by Wwise's curve: a line to 30, 
 
 test("bars and grid lines are counted from the entry cue in the inherited tempo", () => {
   const meter = meterOf("segment", nodes);
-  assert.equal(meter.fTempo, "120.0");
+  assert.equal(meter.fTempo, 120);
   assert.equal(syncTime("NextBar", 10, meter, 10.5), 12);
   assert.equal(syncTime("NextBeat", 10, meter, 10.6), 11);
   assert.equal(syncTime("NextGrid", 10, meter, 10.5), 14);
@@ -428,7 +428,7 @@ test("bars and grid lines are counted from the entry cue in the inherited tempo"
 });
 
 test("the engine's sample grid and syncTime's seconds share the meter's units", () => {
-  const meter = { fTempo: "120", uTimeSigBeatValue: "4", uTimeSigNumBeatsBar: "3", fGridPeriod: "1500", fGridOffset: "250" };
+  const meter = { fTempo: 120, uTimeSigBeatValue: 4, uTimeSigNumBeatsBar: 3, fGridPeriod: 1500, fGridOffset: 250 };
   assert.equal(meterUnit("NextBeat", meter), 0.5);
   assert.equal(meterUnit("NextBar", meter), 1.5);
   assert.equal(meterUnit("NextGrid", meter), 1.5);
@@ -443,28 +443,28 @@ test("the engine's sample grid and syncTime's seconds share the meter's units", 
 });
 
 test("a zero, negative or missing tempo or grid falls back to now", () => {
-  const base = { fTempo: "120", uTimeSigBeatValue: "4", uTimeSigNumBeatsBar: "4" };
+  const base = { fTempo: 120, uTimeSigBeatValue: 4, uTimeSigNumBeatsBar: 4 };
   for (const meter of [
-    { ...base, fTempo: "0" },
-    { ...base, uTimeSigBeatValue: "0" },
-    { ...base, fTempo: "-120" },
+    { ...base, fTempo: 0 },
+    { ...base, uTimeSigBeatValue: 0 },
+    { ...base, fTempo: -120 },
   ]) {
     assert.equal(syncTime("NextBeat", 10, meter, 10.5), 10.5);
     assert.equal(syncTime("NextBar", 10, meter, 10.5), 10.5);
   }
   for (const grid of [
-    { fGridPeriod: "0" },
-    { fGridPeriod: "-1000" },
+    { fGridPeriod: 0 },
+    { fGridPeriod: -1000 },
     { fGridPeriod: "x" },
-    { fGridPeriod: "1000", fGridOffset: "Infinity" },
+    { fGridPeriod: 1000, fGridOffset: "Infinity" },
   ])
     assert.equal(syncTime("NextGrid", 10, { ...base, ...grid }, 10.5), 10.5);
   assert.equal(
-    syncTime("NextGrid", 10, { ...base, fGridPeriod: "1000", fGridOffset: "-250" }, 10.5),
+    syncTime("NextGrid", 10, { ...base, fGridPeriod: 1000, fGridOffset: -250 }, 10.5),
     10.75,
   );
   assert.equal(
-    syncTime("NextGrid", 10, { ...base, fGridPeriod: "1000", fGridOffset: "x" }, 10.5),
+    syncTime("NextGrid", 10, { ...base, fGridPeriod: 1000, fGridOffset: "x" }, 10.5),
     11,
   );
 });
@@ -515,24 +515,24 @@ test("switch tracks follow their group, which can follow a game parameter", () =
   };
   const takes = (sync, pinned) =>
     followSwitches(
-      { chooser: "9", layer: "0" },
+      { chooser: 9, layer: 0 },
       segment,
       nodes,
       sync,
       settings,
       pinned,
     );
-  assert.deepEqual(takes({}), { chooser: "1", layer: "0" });
+  assert.deepEqual(takes({}), { chooser: 1, layer: 0 });
   assert.deepEqual(takes({ parameters: { hp: 0 } }), {
-    chooser: "0",
-    layer: "0",
+    chooser: 0,
+    layer: 0,
   });
   // A switch with no sub-track leaves the track silent rather than guessing.
   assert.deepEqual(takes({ groups: { health: "dead" } }), {
-    chooser: "-1",
-    layer: "0",
+    chooser: -1,
+    layer: 0,
   });
-  assert.deepEqual(takes({}, { chooser: "9" }), { chooser: "9", layer: "0" });
+  assert.deepEqual(takes({}, { chooser: 9 }), { chooser: 9, layer: 0 });
 });
 
 test("a segment lists the states and parameters that reach it with names and ranges", () => {
@@ -620,21 +620,21 @@ test("a track's state volumes stay in their states and its switch setup is read"
     ["u32", 100],
   );
   const [id, track] = parseObject(11, payload, "test");
-  assert.equal(id, "77");
+  assert.equal(id, 77);
   assert.deepEqual(track.pProps, {
-    AkPropBundle: { pID: { value: "0", label: "Volume" }, pValue: "1.5" },
+    AkPropBundle: { pID: { value: 0, label: "Volume" }, pValue: 1.5 },
   });
   const chunk = track.pStateChunks.AkStateGroupChunk;
   assert.equal(chunk.eStateSyncType.label, "NextBar");
   assert.equal(
     chunk.pStates.AkState["AkPropBundle<float,unsigned short>"].pProps
       .AkPropBundle.pValue,
-    "-108.0",
+    -108,
   );
-  assert.equal(track.SwitchParams.uGroupID, "400");
-  assert.deepEqual(track.SwitchParams.arSwitchAssoc, ["401", "402"]);
+  assert.equal(track.SwitchParams.uGroupID, 400);
+  assert.deepEqual(track.SwitchParams.arSwitchAssoc, [401, 402]);
   assert.equal(track.TransParams.eSyncType.label, "NextBar");
-  assert.equal(track.iLookAheadTime, "100");
+  assert.equal(track.iLookAheadTime, 100);
 });
 
 test("Init.bnk settings yield transition times, parameter-driven switches and defaults", () => {
@@ -678,14 +678,14 @@ test("Init.bnk settings yield transition times, parameter-driven switches and de
   );
   assert.deepEqual(parseSettings(stmg), {
     stateGroups: {
-      300: { transitionMs: 5000, transitions: [["301", "302", 2500]] },
+      300: { transitionMs: 5000, transitions: [[301, 302, 2500]] },
     },
     switchGroups: {
       400: {
-        parameter: "500",
+        parameter: 500,
         points: [
-          [0, "401"],
-          [0.5, "402"],
+          [0, 401],
+          [0.5, 402],
         ],
       },
     },

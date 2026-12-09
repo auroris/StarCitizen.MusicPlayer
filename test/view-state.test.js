@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
-import { captureViewState } from "../public/view-state.js";
+import { captureViewState } from "../public/view-state.ts";
 
 const make = (tag, cls = "", fields = {}) => {
   const el = document.createElement(tag);

@@ -1,3 +1,5 @@
+import type { ArchiveEntry } from "../types/catalog.d.ts";
+
 // What an index's music is on disk: the SHA-256 (hex) of where each of its
 // recordings lies (catalog.entries) and of the first bytes found there. Two
 // copies of an archive give the same fingerprint when the index made from
@@ -6,16 +8,16 @@
 // them). An archive is opened by its end records (index layout 10), which
 // copies of one build share; this is how the players check, in the
 // background, that the index they opened with is the archive's own
-// (browser/music-check.js, desktop/install-service.cjs musicCheck), and what
-// a snapshot keeps as `archive.music` (extractor/snapshot.js).
+// (browser/music-check.ts, desktop/install-service.ts musicCheck), and what
+// a snapshot keeps as `archive.music` (extractor/snapshot.ts).
 //
 // A couple of thousand small reads, in the order they lie in the archive:
 //   read(offset, length)  bytes, or a promise of bytes
 //   digest(bytes)         the SHA-256 of bytes, or a promise of it
 export const HEAD_BYTES = 256;
 
-export async function musicFingerprint(entries, read, digest) {
-  const places = new Map();
+export async function musicFingerprint(entries: Record<string, ArchiveEntry>, read: (offset: number, length: number) => Uint8Array | Promise<Uint8Array>, digest: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array | ArrayBuffer | Promise<Uint8Array | ArrayBuffer>) {
+  const places = new Map<string, { at: number; length: number }>();
   for (const entry of Object.values(entries)) {
     const at = entry.offset + (entry.start ?? 0);
     const length = Math.min(HEAD_BYTES, entry.length ?? entry.packed);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { ZSTD_MAGIC, zstdFramesEnd } from "../extractor/zstd-frames.js";
+import { ZSTD_MAGIC, zstdFramesEnd } from "../extractor/zstd-frames.ts";
 
 // Magic, descriptor, optional window byte and content size, then blocks of [header, size].
 function frame({ descriptor = 0x20, header = [5], blocks = [[1, 0x41]], checksum = false } = {}) {

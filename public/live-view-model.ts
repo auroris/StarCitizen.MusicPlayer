@@ -1,25 +1,27 @@
+import type { LiveSnapshot, LiveLine, LiveEntry, LiveOption, KeyedOption } from "../types/live.d.ts";
+
 // What the Music Logic view shows and does, worked out from a snapshot and
-// a keypress with no DOM: the pure half of live-view.js, which re-exports
+// a keypress with no DOM: the pure half of live-view.ts, which re-exports
 // all of it.
-import { clock, typingTarget } from "./ui.js";
+import { clock, typingTarget } from "./ui.ts";
 
 // Number key → option index, or -1.
-export const optionIndex = (key, count) =>
+export const optionIndex = (key: string, count: number) =>
   /^[1-9]$/.test(key) && Number(key) <= count ? Number(key) - 1 : -1;
 
 // Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. "" for any other key.
-export const historyKey = (ev) => {
+export const historyKey = (ev: KeyboardEvent) => {
   if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return "";
   const key = String(ev.key).toLowerCase();
   if (key === "z") return ev.shiftKey ? "redo" : "undo";
   return key === "y" && !ev.shiftKey ? "redo" : "";
 };
 
-export const fraction = (position, duration) =>
+export const fraction = (position: number, duration: number) =>
   duration > 0 ? Math.min(1, Math.max(0, position / duration)) : 0;
 
 // What the main button says and which handler it calls in each phase.
-export const playAction = (phase) =>
+export const playAction = (phase: string): { text: string; handler: "onBegin" | "onPlayPause"; title: string } =>
   phase === "setup"
     ? { text: "▶ Play", handler: "onBegin", title: "Begin" }
     : phase === "playing"
@@ -27,7 +29,7 @@ export const playAction = (phase) =>
       : { text: "▶ Play", handler: "onPlayPause", title: "Play (Space)" };
 
 // What the top bar's buttons and title show for a snapshot.
-export function liveTransportModel(s) {
+export function liveTransportModel(s: LiveSnapshot) {
   const action = playAction(s.phase);
   const c = s.current;
   return {
@@ -55,55 +57,55 @@ export function liveTransportModel(s) {
 // { type: "history", handler }, { type: "play", handler } (handler null
 // while playback is starting), { type: "ways", show } or
 // { type: "choose", index, id, when }; each one is preventDefault-ed.
-export function liveKeyAction(ev, snap, ways) {
+export function liveKeyAction(ev: KeyboardEvent, snap: LiveSnapshot | null, ways: { open: boolean; pinned: string | null; when: string }) {
   // A control that handled the key itself (a role=button readout) keeps it.
-  if (!snap || ev.defaultPrevented || typingTarget(ev.target)) return null;
+  if (!snap || ev.defaultPrevented || typingTarget(ev.target as HTMLElement | null)) return null;
   const history = historyKey(ev);
-  if (history) return { type: "history", handler: history === "undo" ? "onUndo" : "onRedo" };
+  if (history) return { type: "history" as const, handler: history === "undo" ? "onUndo" as const : "onRedo" as const };
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return null;
   if (ev.code === "Space") {
-    if (["BUTTON", "INPUT", "SUMMARY"].includes(ev.target?.tagName)) return null;
-    return { type: "play", handler: snap.starting ? null : playAction(snap.phase).handler };
+    if (["BUTTON", "INPUT", "SUMMARY"].includes((ev.target as HTMLElement | null)?.tagName ?? "")) return null;
+    return { type: "play" as const, handler: snap.starting ? null : playAction(snap.phase).handler };
   }
   const index = currentIndex(snap.entries);
   const e = snap.entries[index];
   if (!e) return null;
   if (ev.key === "w" || ev.key === "W")
-    return { type: "ways", show: !(ways.open && ways.pinned == null) };
+    return { type: "ways" as const, show: !(ways.open && ways.pinned == null) };
   const i = optionIndex(ev.key, e.options.length);
   if (i < 0) return null;
   const o = e.options[i];
-  return { type: "choose", index, id: o.id, when: o.kind === "input" ? ways.when : "soon" };
+  return { type: "choose" as const, index, id: o.id, when: o.kind === "input" ? ways.when : "soon" };
 }
 
-export const layersLabel = (layers) =>
+export const layersLabel = (layers: LiveEntry["layers"] | undefined) =>
   layers?.total ? layers.audible + "/" + layers.total + " layers" : "";
 
 // Entries newest first, each with its index in the snapshot (oldest first).
-export const newestFirst = (entries) =>
+export const newestFirst = (entries: LiveEntry[]) =>
   entries.map((entry, index) => ({ entry, index })).reverse();
 
 // The predicted next track, shown above the log where the log ends with the
 // entry playing. Further back the next track is no prediction: it is the
 // entry above. Null where there is none to show.
-export const predictedNext = (s) =>
+export const predictedNext = (s: LiveSnapshot) =>
   s.current && s.nextTrackName && s.current.index === s.entries.length - 1 ? s.nextTrackName : null;
 
 // Structural key of an entry's choice buttons.
-export const optionsKey = (options) =>
+export const optionsKey = (options: KeyedOption[]) =>
   JSON.stringify(options.map((o) => [o.id, o.label, o.detail, o.key]));
 
 // Index of the entry the number keys act on, or -1.
-export const currentIndex = (entries) =>
+export const currentIndex = (entries: LiveEntry[]) =>
   entries.findIndex((e) => e.state === "current");
 
 // What an entry's row shows of its options: Continue and Finish as buttons
 // (with their number keys while it is the piece playing, the one the keys
 // act on), how many changes of game input the "Where next"
 // window lists, and the one picked, if any.
-export function rowOptions(e) {
-  const quick = [],
-    inputs = [];
+export function rowOptions(e: LiveEntry) {
+  const quick: KeyedOption[] = [],
+    inputs: KeyedOption[] = [];
   const keyed = e.state === "current";
   e.options.forEach((o, i) =>
     (o.kind === "input" ? inputs : quick).push({ ...o, key: keyed && i < 9 ? i + 1 : 0 }),
@@ -115,7 +117,7 @@ export function rowOptions(e) {
   };
 }
 
-export const pickedLabel = (e, picked) =>
+export const pickedLabel = (e: LiveEntry, picked: LiveOption | null) =>
   !picked
     ? ""
     : "→ " + (picked.music || picked.label) +
@@ -125,13 +127,13 @@ export const pickedLabel = (e, picked) =>
 export const LANDINGS = ["planned", "held", "applied", "pointed"];
 
 // A history line's time, to the tenth: "1:04.5".
-export const historyTime = (seconds) => {
+export const historyTime = (seconds: number) => {
   const tenths = Math.round(seconds * 10);
   return clock(tenths / 10) + "." + tenths % 10;
 };
 
 // What a history line says after its time.
-export const lineText = (line) => {
+export const lineText = (line: LiveLine) => {
   if (line.when == null) return line.text;
   // Where it lands comes before a closing remark: "… at 5:04.5 (cancelled)".
   const tail = line.remarks && line.text.endsWith(line.remarks) ? line.remarks : "";
@@ -141,22 +143,22 @@ export const lineText = (line) => {
 // The listener's own lines can be taken out of the log; a change still held
 // back can be cancelled.
 const REMOVABLE = { input: "Remove this change", pick: "Remove this pick", waiting: "Cancel this waiting change" };
-export const removeLabel = (line) => REMOVABLE[line?.kind] ?? "";
+export const removeLabel = (line: LiveLine) => REMOVABLE[line?.kind as keyof typeof REMOVABLE] ?? "";
 // What the × of a line marked required says before its removal is tried.
 export const DEPENDS = "The music may depend on it; point here to check.";
 
-export const droppedNote = (n) =>
+export const droppedNote = (n: number) =>
   n === 1 ? "1 later pick no longer applies" : n + " later picks no longer apply";
 
 // What the status line says once a line's event is removed.
-export const removalStatus = (r) =>
+export const removalStatus = (r: { label: string; dropped: number }) =>
   'Removed "' + r.label + '"' + (r.dropped ? "; " + droppedNote(r.dropped) : "");
 
 // What makes a line the same line from one update to the next.
-export const lineKey = (line) =>
+export const lineKey = (line: LiveLine) =>
   JSON.stringify([line.kind, line.input, line.commands, line.gesture, line.entry, line.option, line.mark, line.text, line.at]);
 // The same, but for what it says: a logic line counts its repeats.
-export const lineSpot = (line) =>
+export const lineSpot = (line: LiveLine) =>
   JSON.stringify([line.kind, line.input, line.commands, line.gesture, line.entry, line.option, line.mark, line.at]);
 
 // "Filter": the families of history lines, by the kinds each holds,
@@ -172,8 +174,8 @@ export const SHOWN_KEY = "sc-music.live-history";
 const familyOf = new Map(FAMILIES.flatMap((f) => f.kinds.map((k) => [k, f.id])));
 // The families shown, from what was saved ({ id: boolean }); the defaults
 // where nothing usable was.
-export const shownFamilies = (saved) =>
-  Object.fromEntries(FAMILIES.map((f) => [f.id, typeof saved?.[f.id] === "boolean" ? saved[f.id] : f.on]));
+export const shownFamilies = (saved: Record<string, unknown> | null) =>
+  Object.fromEntries(FAMILIES.map((f) => [f.id, typeof saved?.[f.id] === "boolean" ? saved[f.id] as boolean : f.on]));
 // The lines the families shown let through; a line of no family is the game's.
-export const shownLines = (history, shown) =>
+export const shownLines = (history: LiveLine[], shown: Record<string, boolean>) =>
   history.filter((line) => shown[familyOf.get(line.kind ?? "game") ?? "game"] !== false);

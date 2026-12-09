@@ -1,10 +1,14 @@
-import { gainFader } from "./ui/gain-fader.js";
-import { levelMeter } from "./ui/level-meter.js";
-import { el, button } from "./ui.js";
+import { gainFader } from "./ui/gain-fader.ts";
+import { levelMeter } from "./ui/level-meter.ts";
+import { el, button } from "./ui.ts";
+
+export type MeterKey = number | "left" | "right";
+export type MeterDisplay = (readPeak: (key: MeterKey) => number) => void;
+export type LevelDisplay = (db: number, manual: boolean, setting: number) => void;
 
 export function mixerStrip(
-  label,
-  id,
+  label: string,
+  id: number | null,
   {
     level,
     base,
@@ -21,6 +25,10 @@ export function mixerStrip(
     onMute,
     onSolo,
     refresh,
+  }: {
+    level: number; base: number; custom: boolean; muted: boolean; solo: boolean; takes?: number[]; activeTake?: number;
+    onTake: ((take: number) => void) | null; registerLevel: (display: LevelDisplay) => void; registerMeters: (display: MeterDisplay) => void;
+    onLevel: (value: number) => void; onRelease: () => void; onMute: () => void; onSolo: () => void; refresh: () => void;
   },
 ) {
   const master = id === null;
@@ -42,9 +50,9 @@ export function mixerStrip(
     const takeSel = el("select", "", "take-select");
     takeSel.setAttribute("aria-label", label + " take");
     takeSel.title = "Select alternate take for " + label;
-    takes.forEach((tid, idx) => takeSel.add(new Option("T" + (idx + 1), tid)));
-    takeSel.value = activeTake ?? takes[0];
-    takeSel.onchange = () => onTake(takeSel.value);
+    takes.forEach((tid, idx) => takeSel.add(new Option("T" + (idx + 1), String(tid))));
+    takeSel.value = String(activeTake ?? takes[0]);
+    takeSel.onchange = () => onTake(takes[takeSel.selectedIndex]);
     head.append(takeSel);
   }
 
@@ -55,7 +63,7 @@ export function mixerStrip(
     onCommit: custom ? undefined : refresh,
   });
   const meters = el("div", "", "meters" + (master ? " stereo" : ""));
-  const channels = (master ? ["left", "right"] : [String(id)]).map(key => {
+  const channels = (master ? ["left", "right"] as const : [id]).map(key => {
     const meter = levelMeter(label + " level " + key);
     meters.append(meter.root);
     return { key, meter };
@@ -75,7 +83,7 @@ export function mixerStrip(
     });
   }
 
-  let clip;
+  let clip: HTMLSpanElement | undefined;
   if (master) {
     clip = el("span", "CLIP", "clip-light");
     clip.id = "clip-light";
@@ -85,7 +93,7 @@ export function mixerStrip(
     for (const [text, full, active, action, cls] of [
       ["M", "Mute", muted, onMute, "btn-mute"],
       ["S", "Solo", solo, onSolo, "btn-solo"],
-    ]) {
+    ] as const) {
       const b = button(
         text,
         () => {

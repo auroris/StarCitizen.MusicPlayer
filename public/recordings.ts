@@ -12,10 +12,10 @@
 //                          itself); `mask` the speakers of its channels
 //
 // What is decoded is stereo or mono: a recording of more channels is folded
-// to stereo as it is decoded, as Wwise folds it (public/downmix.js), by the
+// to stereo as it is decoded, as Wwise folds it (public/downmix.ts), by the
 // mask the catalog gives or, failing that, the one in the piece's own WAV.
 // Without a mask that fits, it is kept as it is and the Web Audio graph folds
-// it at the output (public/engine.js): quad and 5.1 by Web Audio's rules
+// it at the output (public/engine.ts): quad and 5.1 by Web Audio's rules
 // (5.1 as Wwise does, quad not), any other count by keeping its first two
 // channels.
 //   claim(owner, wants, rank)   wants: [{ stream, from, to, first }] in
@@ -23,15 +23,23 @@
 //                          first, then on to `to`, then `from` up to it
 //   release(owner)         drops the owner's claim
 //   listen(fn)             fn() whenever a piece arrives or anything changes
-//   until(test)            resolves with test()'s first result that is not
+//   until<T>(test: () => T | false | null | undefined)            resolves with test()'s first result that is not
 //                          null, undefined or false; rejects when it throws
-import { pieceSource, readPiece } from "./recording-source.js";
-import { foldInterleaved, foldPlanes, stereoGains } from "./downmix.js";
+import { pieceSource, readPiece } from "./recording-source.ts";
+import { foldInterleaved, foldPlanes, stereoGains } from "./downmix.ts";
 
 export const PIECE = 240000; // frames in a piece: five seconds at 48 kHz
 
 export class Stream {
-  constructor(path, rate, mask) {
+  path: string;
+  rate: number;
+  mask?: number;
+  total: number | null;
+  whole: boolean;
+  pieces: Map<number, AudioBuffer>;
+  failed: unknown;
+
+  constructor(path: string, rate = 48000, mask?: number) {
     this.path = path;
     this.rate = rate > 0 ? rate : 48000; // a guess until the first piece says
     this.mask = mask; // Wwise's channel mask, when the catalog says
@@ -44,11 +52,11 @@ export class Stream {
   get seconds() {
     return this.total == null ? null : this.total / this.rate;
   }
-  index(frame) {
+  index(frame: number) {
     return this.whole ? 0 : Math.max(0, Math.floor(frame / PIECE));
   }
   // The decoded piece holding `frame`: { buffer, start, frames }, else null.
-  find(frame) {
+  find(frame: number) {
     const index = this.index(frame),
       buffer = this.pieces.get(index);
     return buffer ? { buffer, start: this.whole ? 0 : index * PIECE, frames: buffer.length } : null;
@@ -77,8 +85,8 @@ export class Stream {
 }
 
 // A 16-bit PCM WAV's channels, rate and interleaved samples, and its channel
-// mask when it has one (WAVE_FORMAT_EXTENSIBLE; see cutWav in wem-pieces.js).
-export function readWav(bytes) {
+// mask when it has one (WAVE_FORMAT_EXTENSIBLE; see cutWav in wem-pieces.ts).
+export function readWav(bytes: ArrayBuffer) {
   const view = new DataView(bytes);
   let fmt, fmtSize, at, length;
   for (let p = 12; p + 8 <= view.byteLength && at == null; ) {
@@ -90,8 +98,8 @@ export function readWav(bytes) {
   }
   if (fmt == null || at == null || view.getUint16(fmt + 14, true) !== 16) throw Error("Unreadable audio piece");
   const channels = view.getUint16(fmt + 2, true),
-    count = Math.floor(length / 2);
-  const extensible = fmtSize >= 40 && fmt + 24 <= view.byteLength && view.getUint16(fmt, true) === 0xfffe;
+    count = Math.floor(length! / 2);
+  const extensible = (fmtSize ?? 0) >= 40 && fmt + 24 <= view.byteLength && view.getUint16(fmt, true) === 0xfffe;
   return {
     channels,
     rate: view.getUint32(fmt + 4, true),
@@ -101,45 +109,55 @@ export function readWav(bytes) {
   };
 }
 
-const blankBuffer = (channels, frames, rate) =>
+const blankBuffer = (channels: number, frames: number, rate: number) =>
   new AudioBuffer({ length: Math.max(1, frames), numberOfChannels: channels, sampleRate: rate });
 
 // A whole encoded recording. Needs no listener's gesture, unlike a context
 // that plays.
-function decodeWhole(bytes) {
+function decodeWhole(bytes: ArrayBuffer) {
   return new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes);
 }
 
+type Want = { stream: Stream; from?: number; to?: number; first?: number };
+
 export class Recordings {
+  read: typeof readPiece;
+  lanes: () => number;
+  blank: typeof blankBuffer;
+  decode: typeof decodeWhole;
+  streams = new Map<string, Stream>();
+  claims = new Map<string, { rank: number; wants: Want[] }>();
+  pending = new Map<string, { stream: Stream; abort: AbortController }>();
+  listeners = new Set<() => void>();
+  held = new Set<Stream>();
+  plan: [Stream, number][] = [];
+
   // read(path, from, frames, signal) as readPiece; lanes() how many reads run
   // at once; blank(channels, frames, rate) a silent AudioBuffer; decode(bytes)
   // an AudioBuffer from a whole encoded recording.
   constructor({ read = readPiece, lanes = () => pieceSource?.lanes ?? 2, blank = blankBuffer, decode = decodeWhole } = {}) {
-    Object.assign(this, { read, lanes, blank, decode });
-    this.streams = new Map();
-    this.claims = new Map(); // owner → { rank, wants }
-    this.pending = new Map(); // piece key → { stream, abort }
-    this.listeners = new Set();
-    this.held = new Set(); // streams with anything decoded or failed
-    this.plan = []; // [stream, index] in the order to decode
+    this.read = read;
+    this.lanes = lanes;
+    this.blank = blank;
+    this.decode = decode;
   }
   // A path is one recording: its rate and mask are those it was first asked
   // for with.
-  stream(path, rate, mask) {
+  stream(path: string, rate?: number, mask?: number) {
     if (!this.streams.has(path)) this.streams.set(path, new Stream(path, rate, mask));
-    return this.streams.get(path);
+    return this.streams.get(path)!;
   }
-  claim(owner, wants = [], rank = 0) {
+  claim(owner: string, wants: Want[] = [], rank = 0) {
     wants = wants.map((w) => ({ stream: w.stream, from: w.from ?? 0, to: w.to ?? Infinity, first: w.first ?? w.from ?? 0 }));
     if (!wants.length) return this.release(owner);
     this.claims.delete(owner);
     this.claims.set(owner, { rank, wants });
     this.revise();
   }
-  release(owner) {
+  release(owner: string) {
     if (this.claims.delete(owner)) this.revise();
   }
-  listen(fn) {
+  listen(fn: () => void) {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
   }
@@ -147,9 +165,9 @@ export class Recordings {
   poke() {
     for (const fn of [...this.listeners]) fn();
   }
-  until(test) {
-    return new Promise((resolve, reject) => {
-      let off = null,
+  until<T>(test: () => T | false | null | undefined) {
+    return new Promise<T>((resolve, reject) => {
+      let off: (() => void) | null = null,
         settled = false;
       const check = () => {
         if (settled) return;
@@ -178,17 +196,17 @@ export class Recordings {
     return bytes;
   }
   // One buffer of a whole, fully decoded recording.
-  join(stream) {
+  join(stream: Stream) {
     if (stream.whole) return stream.pieces.get(0);
-    const channels = stream.pieces.get(0).numberOfChannels,
-      all = this.blank(channels, stream.total, stream.rate);
+    const channels = stream.pieces.get(0)!.numberOfChannels,
+      all = this.blank(channels, stream.total!, stream.rate);
     for (const [index, piece] of stream.pieces)
       for (let c = 0; c < channels; c++) all.copyToChannel(piece.getChannelData(c), c, index * PIECE);
     return all;
   }
   // A piece's AudioBuffer from readWav()'s result: stereo when `mask` (else
   // the WAV's own) says how to fold its channels; see the top of this file.
-  make({ channels, rate, frames, samples, mask: own }, mask) {
+  make({ channels, rate, frames, samples, mask: own }: ReturnType<typeof readWav>, mask?: number) {
     const gains = stereoGains(mask, channels) ?? stereoGains(own, channels);
     const buffer = this.blank(gains ? 2 : channels, frames, rate);
     if (gains) {
@@ -202,7 +220,7 @@ export class Recordings {
     return buffer;
   }
   // A whole decoded recording folded the same way, or as it is.
-  fold(buffer, mask) {
+  fold(buffer: AudioBuffer, mask?: number) {
     const channels = buffer.numberOfChannels,
       gains = stereoGains(mask, channels);
     if (!gains) return buffer;
@@ -263,7 +281,7 @@ export class Recordings {
       this.load(stream, index, key);
     }
   }
-  async load(stream, index, key) {
+  async load(stream: Stream, index: number, key: string) {
     const abort = new AbortController(),
       mine = { stream, abort };
     this.pending.set(key, mine);

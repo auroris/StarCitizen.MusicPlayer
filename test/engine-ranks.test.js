@@ -2,12 +2,12 @@
 // (public/engine-ranks.js), and that each claimant claims under its own name.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LIVE, RANK } from "../public/engine-ranks.js";
-import { Player } from "../public/engine.js";
-import { MusicHost } from "../public/music-host.js";
+import { LIVE, RANK } from "../public/engine-ranks.ts";
+import { Player } from "../public/engine.ts";
+import { MusicHost } from "../public/music-host.ts";
 import { FakeOfflineContext, FakePlayer } from "./helpers/music-host-fakes.js";
 import { world } from "./helpers/music-fixtures.js";
-import { fromSeconds as S } from "../public/music-engine.js";
+import { fromSeconds as S } from "../public/music-engine.ts";
 
 test("ranks: the Library's track and what plays first, then standby, the guesses, the rest, exports", () => {
   const order = ["library", "playing", "standby", "hover", "next", "rest", "rendering"];

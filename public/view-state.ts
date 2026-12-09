@@ -8,18 +8,18 @@ const SEARCH_CLASSES = ["var-search", "shared-search"];
 // the same controls in the same order (a Play that became Pause, a version
 // pill that became the selected one), but not their class or text.
 const FOCUSABLE = "button, select, input, textarea, summary, a[href], [tabindex]";
-const controlsIn = (panel) => [...(panel?.querySelectorAll(FOCUSABLE) ?? [])];
+const controlsIn = (panel: HTMLElement) => [...(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
 
-export function captureViewState({ panel, desk = null, versionsPane = null, activeElement = null }) {
+export function captureViewState({ panel, desk = null, versionsPane = null, activeElement = null }: { panel: HTMLElement; desk?: HTMLElement | null; versionsPane?: HTMLElement | null; activeElement?: Element | null }) {
   const deskTop = desk?.scrollTop ?? 0;
-  const mixLeft = panel?.querySelector(".mix-desk")?.scrollLeft ?? 0;
+  const mixLeft = panel?.querySelector<HTMLElement>(".mix-desk")?.scrollLeft ?? 0;
   const searchClass =
     SEARCH_CLASSES.find((c) => activeElement?.classList?.contains(c)) ?? null;
   const searchSel = searchClass
-    ? [activeElement.selectionStart, activeElement.selectionEnd]
+    ? [(activeElement as HTMLInputElement).selectionStart, (activeElement as HTMLInputElement).selectionEnd]
     : null;
   const inPanel = activeElement && activeElement !== panel && panel?.contains(activeElement);
-  const focusAt = inPanel ? controlsIn(panel).indexOf(activeElement) : -1;
+  const focusAt = inPanel ? controlsIn(panel).indexOf(activeElement as HTMLElement) : -1;
   const focusTag = activeElement?.tagName;
   return {
     restore() {
@@ -30,7 +30,7 @@ export function captureViewState({ panel, desk = null, versionsPane = null, acti
         const next = controlsIn(panel)[focusAt];
         if (next?.tagName === focusTag) next.focus({ preventScroll: true });
       }
-      const nextMix = panel?.querySelector(".mix-desk");
+      const nextMix = panel?.querySelector<HTMLElement>(".mix-desk");
       if (nextMix && mixLeft) {
         void nextMix.offsetWidth;
         nextMix.scrollLeft = mixLeft;
@@ -40,7 +40,7 @@ export function captureViewState({ panel, desk = null, versionsPane = null, acti
         desk.scrollTop = deskTop;
       }
       if (searchSel && searchClass) {
-        const nextSearch = versionsPane?.querySelector("." + searchClass);
+        const nextSearch = versionsPane?.querySelector<HTMLInputElement>("." + searchClass);
         if (nextSearch) {
           nextSearch.focus();
           nextSearch.setSelectionRange(searchSel[0], searchSel[1]);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAutosave } from "../public/live-autosave.js";
-import { MusicSession } from "../public/music-session.js";
+import { createAutosave } from "../public/live-autosave.ts";
+import { MusicSession } from "../public/music-session.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
 import { EVENTS, finishWorld, ids, near, setup } from "./helpers/music-session-setup.js";

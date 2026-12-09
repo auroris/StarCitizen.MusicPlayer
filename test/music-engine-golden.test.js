@@ -39,7 +39,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { MusicEngine, cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.js";
+import { MusicEngine, cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.ts";
 import { EXIT, action, meter, rule, world } from "./helpers/music-fixtures.js";
 
 const STEP = S(0.05);
@@ -132,21 +132,21 @@ const summaryFile = (name) => new URL(`${name}.txt`, SUMMARIES);
 const recorded = (name) => (existsSync(summaryFile(name)) ? readFileSync(summaryFile(name), "utf8").split(/\r?\n/).filter(Boolean) : null);
 
 const accent = (o = {}) => (w) => {
-  w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0", ...o } };
+  w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: 0, ...o } };
 };
-const bridge = (fadeIn, fadeOut, postExit = "1") => ({
+const bridge = (fadeIn, fadeOut, postExit = 1) => ({
   segmentID: "tr",
-  fadeInParams: { transitionTime: String(fadeIn), iFadeOffset: "0", eFadeCurve: { label: "SCurve" } },
-  fadeOutParams: { transitionTime: String(fadeOut), iFadeOffset: "-200", eFadeCurve: { label: "Log1" } },
-  bPlayPreEntry: "1",
+  fadeInParams: { transitionTime: fadeIn, iFadeOffset: 0, eFadeCurve: { label: "SCurve" } },
+  fadeOutParams: { transitionTime: fadeOut, iFadeOffset: -200, eFadeCurve: { label: "Log1" } },
+  bPlayPreEntry: 1,
   bPlayPostExit: postExit,
 });
 const addBridge = (w) => {
   w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
-  w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "1500" }] } });
+  w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 1500 }] } });
 };
 const marks = (w, id, names) =>
-  w.segments.get(id).markers.AkMusicMarkerWwise.push(...names.map(([name, at], i) => ({ id: id + "x" + i, pMarkerName: name, fPosition: String(at) })));
+  w.segments.get(id).markers.AkMusicMarkerWwise.push(...names.map(([name, at], i) => ({ id: id + "x" + i, pMarkerName: name, fPosition: at })));
 const driven = (ramp) => (w) => {
   w.nodes.START.actions = w.nodes.START.actions.filter((a) => a !== "s2");
   w.settings.switchGroups = { I: { parameter: "P", points: [[0, "Low"], [30, "Mid"], [50, "High"], [80, "Top"]] } };
@@ -159,7 +159,7 @@ const P = (value, o = {}) => ({ type: "setParameter", parameter: "P", value, ...
 const scenarios = {
   busy: [
     (w) => {
-      accent({ SyncPlayAt: { label: "NextBeat" }, DontRepeatTime: "500" })(w);
+      accent({ SyncPlayAt: { label: "NextBeat" }, DontRepeatTime: 500 })(w);
       w.nodes.PB.pStingers = w.nodes.PA.pStingers;
       w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
       w.settings.switchGroups = { S: { parameter: "fps", points: [[0, "s0"], [15, "s1"]] } };
@@ -182,8 +182,8 @@ const scenarios = {
   playlistFade: [
     (w) => {
       const r = rule("a2", "ExitMarker", { fadeOut: 500, fadeIn: 500 });
-      r.AkMusicTransSrcRule.iFadeOffset = "500";
-      r.AkMusicTransDstRule.iFadeOffset = "-500";
+      r.AkMusicTransSrcRule.iFadeOffset = 500;
+      r.AkMusicTransDstRule.iFadeOffset = -500;
       r.AkMusicTransDstRule.eFadeCurve = { label: "Exp3" };
       w.nodes.PA.pRules = { AkMusicTransitionRule: r };
     },
@@ -193,7 +193,7 @@ const scenarios = {
   earlyFade: [
     (w) => {
       const r = rule("a2", "ExitMarker", { fadeOut: 2000 });
-      r.AkMusicTransSrcRule.iFadeOffset = "-1000";
+      r.AkMusicTransSrcRule.iFadeOffset = -1000;
       w.nodes.PA.pRules = { AkMusicTransitionRule: r };
     },
     [],
@@ -202,19 +202,19 @@ const scenarios = {
   gridFade: [
     (w) => {
       const r = rule("PB", "NextGrid", { fadeOut: 2000, fadeIn: 700 });
-      r.AkMusicTransSrcRule.iFadeOffset = "2000";
-      r.AkMusicTransDstRule.iFadeOffset = "-300";
+      r.AkMusicTransSrcRule.iFadeOffset = 2000;
+      r.AkMusicTransDstRule.iFadeOffset = -300;
       w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
     },
     [[3.2, G("B")], [6.1, G("A")], [6.15, G("C")]],
     { until: 16 },
   ],
-  noPostExit: [(w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1].AkMusicTransSrcRule.bPlayPostExit = "0"), [[3.2, G("C")]], { until: 14 }],
+  noPostExit: [(w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1].AkMusicTransSrcRule.bPlayPostExit = 0), [[3.2, G("C")]], { until: 14 }],
   stops: [
     (w) => {
       w.nodes.FADE = { type: "CAkEvent", actions: ["sf"] };
       w.nodes.sf = action("CAkActionStop", { idExt: "MUSIC", eFadeCurve: { label: "SCurve" } });
-      w.nodes.sf.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "2000" }] };
+      w.nodes.sf.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: 2000 }] };
     },
     [
       [3, { type: "postEvent", event: "FADE" }],
@@ -227,11 +227,11 @@ const scenarios = {
   ],
   nothing: [
     (w) => {
-      w.nodes.MUSIC.AkDecisionTree.pNodes.Node.pNodes.Node.push({ key: "N", audioNodeId: "0" });
-      const out = rule("0", "NextBar", { fadeOut: 2000 });
-      out.AkMusicTransSrcRule.iFadeOffset = "2000";
-      const back = rule("-1", "NextBar", { fadeIn: 1000 });
-      back.srcID = "0";
+      w.nodes.MUSIC.AkDecisionTree.pNodes.Node.pNodes.Node.push({ key: "N", audioNodeId: 0 });
+      const out = rule(0, "NextBar", { fadeOut: 2000 });
+      out.AkMusicTransSrcRule.iFadeOffset = 2000;
+      const back = rule(-1, "NextBar", { fadeIn: 1000 });
+      back.srcID = 0;
       w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(out, back);
     },
     [[3.2, G("N")], [6, G("A")], [9, G("N")], [9.1, G("B")]],
@@ -241,12 +241,12 @@ const scenarios = {
     (w) => {
       addBridge(w);
       const r = rule("PB", "NextBar");
-      r.AllocTransObjectFlag = "1";
+      r.AllocTransObjectFlag = 1;
       r.AkMusicTransitionObject = bridge(500, 400);
       w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
       w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate");
       const m = rule("PD", "Immediate");
-      m.AllocTransObjectFlag = "1";
+      m.AllocTransObjectFlag = 1;
       m.AkMusicTransitionObject = { segmentID: "nope" };
       w.nodes.MUSIC.pRules.AkMusicTransitionRule[2] = m;
     },
@@ -257,9 +257,9 @@ const scenarios = {
     (w) => {
       addBridge(w);
       const r = rule("PB", "ExitMarker", { fadeIn: 300 });
-      r.srcID = "0";
-      r.AllocTransObjectFlag = "1";
-      r.AkMusicTransitionObject = bridge(200, 300, "0");
+      r.srcID = 0;
+      r.AllocTransObjectFlag = 1;
+      r.AkMusicTransitionObject = bridge(200, 300, 0);
       w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
     },
     [],
@@ -303,7 +303,7 @@ const scenarios = {
       marks(w, "d1", [["ToLower", 1000], ["ToHigher", 2000], ["Other", 3000], ["X", 7000]]);
       marks(w, "b1", [["ToHigher", 1500], ["X", 2500]]);
       const r = rule("PD", "NextUserMarker", { filter: cueHash("ToHigher"), entry: "RandomUserMarker" });
-      r.AkMusicTransDstRule.bDestMatchSourceCueName = "1";
+      r.AkMusicTransDstRule.bDestMatchSourceCueName = 1;
       w.nodes.MUSIC.pRules.AkMusicTransitionRule[2] = r;
       const b = rule("PB", "Immediate", { entry: "RandomMarker" });
       b.AkMusicTransDstRule.uCueFilterHash = cueHash("X");
@@ -317,8 +317,8 @@ const scenarios = {
   stingers: [
     (w) => {
       marks(w, "a2", [["Accent", 2000]]);
-      accent({ SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: "1", DontRepeatTime: "1000" })(w);
-      w.nodes.PB.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0", SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: "3000" } };
+      accent({ SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: 1, DontRepeatTime: 1000 })(w);
+      w.nodes.PB.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: 0, SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: 3000 } };
       w.nodes.PC.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "nope" } };
     },
     [
@@ -363,10 +363,10 @@ const scenarios = {
     (w) => {
       driven()(w);
       w.nodes.UP = { type: "CAkEvent", actions: ["up", "dn"] };
-      w.nodes.up = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: "100", eFadeCurve: { label: "Linear" } });
-      w.nodes.up.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "1000" }] };
-      w.nodes.dn = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: "20", eFadeCurve: { label: "Linear" } });
-      w.nodes.dn.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "500" }, { pID: { label: "DelayTime" }, pValue: "1500" }] };
+      w.nodes.up = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: 100, eFadeCurve: { label: "Linear" } });
+      w.nodes.up.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: 1000 }] };
+      w.nodes.dn = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: 20, eFadeCurve: { label: "Linear" } });
+      w.nodes.dn.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: 500 }, { pID: { label: "DelayTime" }, pValue: 1500 }] };
     },
     [[1.2, { type: "postEvent", event: "UP" }], [4, { type: "postEvent", event: "UP" }]],
     { until: 8 },
@@ -374,26 +374,26 @@ const scenarios = {
 };
 
 const GOLDEN = {
-  busy: "97a1d0d7500e1f1ad3d27685f639ce54",
-  random: "2e81dc27088b9a5283dfcb1b7f0fc9a5",
-  playlistFade: "797adc40be97fb923cc7504e444c49ed",
-  earlyFade: "ab759ddc0caa03164bf64c7e134171d7",
-  gridFade: "6fde0d0af52bcb58a20a87e3569a6e9e",
-  noPostExit: "e1663c4d0503d2890d7544fb05d3ab56",
-  stops: "a6ef0e56b838c9fe59841a593e893d39",
-  nothing: "0506d7c31ae260c537b49039ca187828",
-  bridges: "f773ba2f064b8bd0190ab6680f73a9f0",
-  bridgeFromNothing: "15790cd9af4d0898fd2769b60f2d59fa",
-  syncTypes: "4f1c215acdca33f66b6268c9bd37438e",
-  userMarkerFallback: "d289e18d3af4a69b0930ac67378ff7b6",
-  sameTime: "d80bdd037772c80652abc0bda63d1081",
-  lastExit: "e6b5569d39e92a6299703c9fc1f44006",
-  randomMarkers: "01e307c3daffe17cff9152973912872e",
-  stingers: "b4e56238cd30bcf2bc89c66ded7ae655",
-  glideLinear: "2583f3e3b785a60467a79286b8f17037",
-  glideSlew: "81eb186cdfc8678f99584edf92e2256e",
-  glideFilter: "1072f5a9a16dfb45bd2bf5609223c2ca",
-  glideAction: "3807510e8b3efcbb00a5139a96d9e314",
+  busy: "b0f6df883f8e49574cfd119f9288a6b6",
+  random: "9411aa32f108eac126d0350a38cfad2f",
+  playlistFade: "06776892ecf22c820986c67fdb03e2ee",
+  earlyFade: "67704c3d7ae1cb24facf5a594bfa38c1",
+  gridFade: "8f9b49d6e470d3a91bce1d285cbbab8b",
+  noPostExit: "c91a95ccfbd1996cccce596dd0c85fce",
+  stops: "2d4a79a37098f1ba1cc4af24a4c6407a",
+  nothing: "91438fe029228b6533310e4e5b85bb67",
+  bridges: "64ab0e0986fb4fc442a8048cd4a86e12",
+  bridgeFromNothing: "0ec8dd509870b3fcfb45d546d7bad75d",
+  syncTypes: "9d8ac1f516b2257b9c537ffae15a2003",
+  userMarkerFallback: "ba487173e30ae1cb040f11c738ee5877",
+  sameTime: "4e7a5a8fea27cf5ff86d622178c6edc9",
+  lastExit: "71361661e8f59505ab39b5b4277286b9",
+  randomMarkers: "9c2764855c2d1edc49f5b5061daf1f59",
+  stingers: "07a6aefef36d22e6a550c84a4002f7df",
+  glideLinear: "c960d42f22927053b94303a5df8e1bf0",
+  glideSlew: "54c5f158f2ba1d629ee21a16bebf2221",
+  glideFilter: "663c7505fef6233065022ea0a92e7e82",
+  glideAction: "95749e05ef47e86a05496e17682586b4",
 };
 
 test("engine runs are bit-identical to the recorded characterization", async (t) => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseObject } from "../extractor/bank.js";
+import { parseObject } from "../extractor/bank.ts";
 import {
   applyEffects,
   createPlaylist,
@@ -12,7 +12,7 @@ import {
   switchTracks,
   takeClips,
   takeOf,
-} from "../public/music-logic.js";
+} from "../public/music-logic.ts";
 
 // A music switch container from rows of [key per group..., child].
 function sw(groups, rows) {
@@ -32,7 +32,7 @@ function sw(groups, rows) {
         return { ulGroup, eGroupType: { label } };
       }),
     },
-    AkDecisionTree: { pNodes: { Node: { key: "0", pNodes: level(rows, 0) } } },
+    AkDecisionTree: { pNodes: { Node: { key: 0, pNodes: level(rows, 0) } } },
     children: [...new Set(rows.map((r) => r.at(-1)))],
   };
 }
@@ -43,20 +43,20 @@ function link(nodes) {
   return nodes;
 }
 const item = (fields, kids = []) => ({
-  SegmentID: "0",
-  NumChildren: String(kids.length),
+  SegmentID: 0,
+  NumChildren: kids.length,
   eRSType: { label: "None" },
-  Loop: "1",
-  LoopMin: "0",
-  LoopMax: "0",
-  Weight: "50000",
-  wAvoidRepeatCount: "0",
-  bIsUsingWeight: "0",
-  bIsShuffle: "0",
+  Loop: 1,
+  LoopMin: 0,
+  LoopMax: 0,
+  Weight: 50000,
+  wAvoidRepeatCount: 0,
+  bIsUsingWeight: 0,
+  bIsShuffle: 0,
   ...fields,
   ...(kids.length && { pPlayList: { AkMusicRanSeqPlaylistItem: kids } }),
 });
-const seg = (SegmentID, Loop = "1", fields = {}) =>
+const seg = (SegmentID, Loop = 1, fields = {}) =>
   item({ SegmentID, Loop, ...fields });
 const group = (label, kids, fields = {}) =>
   item({ eRSType: { label }, ...fields }, kids);
@@ -80,10 +80,18 @@ const action = (type, action, props) => ({
     pProps: {
       AkPropBundle: Object.entries(props).map(([label, pValue]) => ({
         pID: { label },
-        pValue: String(pValue),
+        pValue,
       })),
     },
   }),
+});
+
+test("a switch leaf with audioNodeId zero plays silence even when the wildcard has music", () => {
+  const nodes = { 10: sw([11], [[12, 0], [0, 13]]), 13: { type: "CAkMusicSegment" } };
+  const silent = resolve(10, nodes, { groups: { 11: 12 } });
+  assert.equal(silent.target, null);
+  assert.equal(silent.steps[0].child, 0);
+  assert.equal(resolve(10, nodes, { groups: { 11: 0 } }).target, 13);
 });
 
 test("event effects follow nested events, add up their delays and stop at cycles", () => {
@@ -105,8 +113,8 @@ test("event effects follow nested events, add up their delays and stop at cycles
     b2: action("CAkActionPlayEvent", { idExt: "E1" }),
     b3: action("CAkActionSetGameParameter", {
       idExt: "RT",
-      eValueMeaning: { value: "1", label: "Independent" },
-      base: "0.5",
+      eValueMeaning: { value: 1, label: "Independent" },
+      base: 0.5,
     }),
   };
   assert.deepEqual(eventEffects("E1", nodes), [
@@ -126,12 +134,12 @@ test("event effects name stops, triggers, seeks and offset or reset parameters",
     o: action("CAkActionSetGameParameter", {
       idExt: "RT",
       eValueMeaning: { label: "Offset" },
-      base: "2.0",
+      base: 2,
     }),
     r: action("CAkActionSetGameParameter", {
       idExt: "RT2",
       eValueMeaning: { label: "Default" },
-      base: "0.0",
+      base: 0,
     }),
   };
   assert.deepEqual(eventEffects("E", nodes), [
@@ -185,7 +193,7 @@ const tree = () =>
       [
         ["A", "P1"],
         ["B", "P1b"],
-        ["0", "P2"],
+        [0, "P2"],
       ],
     ),
     P1: playlist(seg("s1")),
@@ -207,7 +215,7 @@ test("resolving prefers the exact switch value and falls back to the any branch"
   });
   assert.equal(resolve("R", nodes, sync({ G1: "Z" })).target, "P2");
   assert.deepEqual(resolve("R", nodes, sync({})).steps[0].values, [
-    ["G1", "0"],
+    ["G1", 0],
   ]);
   const dead = resolve("T", nodes, sync({}));
   assert.equal(dead.target, null);
@@ -225,18 +233,18 @@ test("resolving backs off to the any branch when the exact branch leads nowhere"
       ["G1", "G2"],
       [
         ["A", "X", "P1"],
-        ["0", "0", "P2"],
+        [0, 0, "P2"],
       ],
     ),
-    Q: sw(["G1"], [["A", "0"]]),
+    Q: sw(["G1"], [["A", 0]]),
     P1: playlist(seg("s1")),
     P2: playlist(seg("s2")),
   };
   const r = resolve("R", nodes, { groups: { G1: "A", G2: "Y" } });
   assert.equal(r.target, "P2");
   assert.deepEqual(r.steps[0].values, [
-    ["G1", "0"],
-    ["G2", "0"],
+    ["G1", 0],
+    ["G2", 0],
   ]);
   assert.equal(
     resolve("R", nodes, { groups: { G1: "A", G2: "X" } }).target,
@@ -244,7 +252,7 @@ test("resolving backs off to the any branch when the exact branch leads nowhere"
   );
   const silent = resolve("Q", nodes, { groups: { G1: "A" } });
   assert.equal(silent.target, null);
-  assert.equal(silent.steps[0].child, "0");
+  assert.equal(silent.steps[0].child, 0);
 });
 
 test("resolving reads switch groups that follow a game parameter", () => {
@@ -269,13 +277,13 @@ test("resolving reads switch groups that follow a game parameter", () => {
 test("continuous sequences play in authored order with item and group loops", () => {
   assert.deepEqual(
     play(
-      group("ContinuousSequence", [seg("a"), seg("b", "2")], { Loop: "2" }),
+      group("ContinuousSequence", [seg("a"), seg("b", 2)], { Loop: 2 }),
       7,
     ),
     ["a", "b", "b", "a", "b", "b", null],
   );
   assert.deepEqual(
-    play(group("ContinuousSequence", [seg("a"), seg("b", "0")]), 5),
+    play(group("ContinuousSequence", [seg("a"), seg("b", 0)]), 5),
     ["a", "b", "b", "b", "b"],
   );
 });
@@ -283,11 +291,11 @@ test("continuous sequences play in authored order with item and group loops", ()
 test("step groups play one child per visit and remember where they were", () => {
   const steps = group("StepSequence", [seg("a"), seg("b")]);
   assert.deepEqual(
-    play(group("ContinuousSequence", [steps, seg("x")], { Loop: "3" }), 7),
+    play(group("ContinuousSequence", [steps, seg("x")], { Loop: 3 }), 7),
     ["a", "x", "b", "x", "a", "x", null],
   );
   const random = group("StepRandom", [seg("a"), seg("b"), seg("c")], {
-    Loop: "3",
+    Loop: 3,
   });
   assert.deepEqual(play(random, 4, sequence(0.9, 0.1, 0.5)()), [
     "c",
@@ -312,20 +320,20 @@ test("what a playlist has reached is handed on to the next time it is played", (
   assert.deepEqual(reached, { "": { index: 1 } });
   assert.deepEqual(createPlaylist("P", steps).states(), {}, "nothing reached, nothing kept");
   // A nested group is named by its place; a group back at its start keeps nothing.
-  const nested = P(group("ContinuousSequence", [seg("x"), group("StepSequence", [seg("a"), seg("b")])], { Loop: "0" }));
+  const nested = P(group("ContinuousSequence", [seg("x"), group("StepSequence", [seg("a"), seg("b")])], { Loop: 0 }));
   const cursor = createPlaylist("P", nested);
   assert.deepEqual([cursor.next(), cursor.next()], ["x", "a"]);
   assert.deepEqual(cursor.states(), { 1: { index: 1 } });
   assert.deepEqual([cursor.next(), cursor.next()], ["x", "b"]);
   assert.deepEqual(cursor.states(), {});
   // Avoid-repeat history and what is left of a shuffle.
-  const avoid = P(group("StepRandom", [seg("a"), seg("b"), seg("c")], { wAvoidRepeatCount: "1" }));
+  const avoid = P(group("StepRandom", [seg("a"), seg("b"), seg("c")], { wAvoidRepeatCount: 1 }));
   const first = createPlaylist("P", avoid, () => 0);
   assert.equal(first.next(), "a");
   assert.deepEqual(first.states(), { "": { history: [0] } });
   assert.equal(createPlaylist("P", avoid, () => 0, undefined, undefined, first.states()).next(), "b", "not a again");
   assert.equal(createPlaylist("P", avoid, () => 0).next(), "a");
-  const shuffle = P(group("StepRandom", [seg("a"), seg("b"), seg("c")], { bIsShuffle: "1" }));
+  const shuffle = P(group("StepRandom", [seg("a"), seg("b"), seg("c")], { bIsShuffle: 1 }));
   const round = [];
   reached = undefined;
   for (let k = 0; k < 3; k++) {
@@ -356,27 +364,27 @@ test("a nested group not played on a visit keeps what it had reached", () => {
 
 test("random groups avoid repeats, shuffle whole rounds and honour weights", () => {
   const avoid = group("StepRandom", [seg("a"), seg("b"), seg("c")], {
-    Loop: "2",
-    wAvoidRepeatCount: "1",
+    Loop: 2,
+    wAvoidRepeatCount: 1,
   });
   assert.deepEqual(
     play(avoid, 3, () => 0),
     ["a", "b", null],
   );
   const shuffle = group("ContinuousRandom", [seg("a"), seg("b"), seg("c")], {
-    Loop: "2",
-    bIsShuffle: "1",
+    Loop: 2,
+    bIsShuffle: 1,
   });
   const out = play(shuffle, 7, sequence(0.99, 0.5, 0.3, 0.2)());
   assert.equal(out[6], null);
   assert.deepEqual(out.slice(0, 3).sort(), ["a", "b", "c"]);
   assert.deepEqual(out.slice(3, 6).sort(), ["a", "b", "c"]);
   const kids = [
-    seg("a", "1", { Weight: "10000" }),
-    seg("b", "1", { Weight: "30000" }),
+    seg("a", 1, { Weight: 10000 }),
+    seg("b", 1, { Weight: 30000 }),
   ];
   assert.deepEqual(
-    play(group("StepRandom", kids, { bIsUsingWeight: "1" }), 1, () => 0.3),
+    play(group("StepRandom", kids, { bIsUsingWeight: 1 }), 1, () => 0.3),
     ["b"],
   );
   assert.deepEqual(
@@ -386,7 +394,7 @@ test("random groups avoid repeats, shuffle whole rounds and honour weights", () 
 });
 
 test("loop counts vary by their range and the same random source repeats a playlist", () => {
-  const varied = seg("a", "1", { LoopMin: "0", LoopMax: "2" });
+  const varied = seg("a", 1, { LoopMin: 0, LoopMax: 2 });
   assert.deepEqual(
     play(varied, 4, () => 0.99),
     ["a", "a", "a", null],
@@ -398,7 +406,7 @@ test("loop counts vary by their range and the same random source repeats a playl
   const root = group(
     "ContinuousRandom",
     [seg("a"), group("StepRandom", [seg("b"), seg("c")]), seg("d")],
-    { Loop: "0", wAvoidRepeatCount: "1" },
+    { Loop: 0, wAvoidRepeatCount: 1 },
   );
   const seeded = () => {
     let s = 7;
@@ -408,13 +416,13 @@ test("loop counts vary by their range and the same random source repeats a playl
 });
 
 test("playlists made only of empty groups end instead of looping forever", () => {
-  const empty = group("ContinuousSequence", [], { Loop: "0" });
+  const empty = group("ContinuousSequence", [], { Loop: 0 });
   assert.deepEqual(
-    play(group("ContinuousSequence", [empty], { Loop: "0" }), 2),
+    play(group("ContinuousSequence", [empty], { Loop: 0 }), 2),
     [null, null],
   );
   assert.deepEqual(
-    play(group("StepSequence", [empty, seg("a")], { Loop: "2" }), 3),
+    play(group("StepSequence", [empty, seg("a")], { Loop: 2 }), 3),
     ["a", "a", null],
   );
   assert.equal(createPlaylist("missing", {}).next(), null);
@@ -423,9 +431,9 @@ test("playlists made only of empty groups end instead of looping forever", () =>
 test("wAvoidRepeatCount above 9 is honoured across large playlists", () => {
   const kids = Array.from({ length: 12 }, (_, i) => seg("s" + i));
   const root = group("StepRandom", kids, {
-    Loop: "0",
-    wAvoidRepeatCount: "11",
-    bIsShuffle: "0",
+    Loop: 0,
+    wAvoidRepeatCount: 11,
+    bIsShuffle: 0,
   });
   // Deterministic PRNG cycling across 12 items; with avoid=11, every window
   // of 12 consecutive picks must contain all 12 distinct segments.
@@ -441,18 +449,18 @@ test("segment cues come out in milliseconds, sorted", () => {
     durationMs: 11000,
     markers: {
       AkMusicMarkerWwise: [
-        { id: "1539036744", fPosition: "10500.0", pMarkerName: "" },
-        { id: "77", fPosition: "5500.0", pMarkerName: "ToHigher" },
-        { id: "43573010", fPosition: "0.0", pMarkerName: "" },
-        { id: "78", fPosition: "2000.0", pMarkerName: "ToHigher" },
+        { id: 1539036744, fPosition: 10500, pMarkerName: "" },
+        { id: 77, fPosition: 5500, pMarkerName: "ToHigher" },
+        { id: 43573010, fPosition: 0, pMarkerName: "" },
+        { id: 78, fPosition: 2000, pMarkerName: "ToHigher" },
       ],
     },
     tracks: [
       {
         clips: [
-          { sourceID: "0", eventID: "E2", fPlayAt: "5000.0" },
-          { sourceID: "m", eventID: "0", fPlayAt: "0.0" },
-          { sourceID: "0", eventID: "E1", fPlayAt: "-0.0" },
+          { sourceID: 0, eventID: "E2", fPlayAt: 5000 },
+          { sourceID: "m", eventID: 0, fPlayAt: 0 },
+          { sourceID: 0, eventID: "E1", fPlayAt: 0 },
         ],
       },
     ],
@@ -465,8 +473,8 @@ test("segment cues come out in milliseconds, sorted", () => {
     entry: 0,
     exit: 10500,
     custom: [
-      { id: "78", name: "ToHigher", atMs: 2000 },
-      { id: "77", name: "ToHigher", atMs: 5500 },
+      { id: 78, name: "ToHigher", atMs: 2000 },
+      { id: 77, name: "ToHigher", atMs: 5500 },
     ],
   });
   assert.deepEqual(cues({ durationMs: 4000 }), {
@@ -485,16 +493,16 @@ test("game parameter actions read their value, value meaning and fade curve", ()
     ),
     "bank",
   );
-  assert.equal(id, "838115725");
+  assert.equal(id, 838115725);
   assert.equal(n.type, "CAkActionSetGameParameter");
   assert.deepEqual(n.action, {
-    idExt: "4089115350",
-    eFadeCurve: { value: "4", label: "Linear" },
-    bBypassTransition: "0",
-    eValueMeaning: { value: "1", label: "Independent" },
-    base: "1.0",
-    min: "0.0",
-    max: "0.0",
+    idExt: 4089115350,
+    eFadeCurve: { value: 4, label: "Linear" },
+    bBypassTransition: 0,
+    eValueMeaning: { value: 1, label: "Independent" },
+    base: 1,
+    min: 0,
+    max: 0,
   });
   assert.deepEqual(
     eventEffects("E", { E: { type: "CAkEvent", actions: ["a"] }, a: n }),
@@ -502,7 +510,7 @@ test("game parameter actions read their value, value meaning and fade curve", ()
       {
         delayMs: 0,
         kind: "parameter",
-        id: "4089115350",
+        id: 4089115350,
         value: 1,
         transitionMs: 1000,
         curve: "Linear",
@@ -514,28 +522,28 @@ test("game parameter actions read their value, value meaning and fade curve", ()
 test("stop actions read their fade time and curve", () => {
   // A Stop_E_O with a 1 s TransitionTime; the byte after the properties
   // carries the curve (Linear), then the stop flags and no exceptions.
-  const [, n] = parseObject(3, Buffer.from("2624cc0e030142cb3e0200013be8030000000406" + "00", "hex"), "bank");
+  const [, n] = parseObject(3, Buffer.from("2624cc0e030142cb3e0200013be8030000000406" + 0, "hex"), "bank");
   assert.equal(n.type, "CAkActionStop");
-  assert.deepEqual(n.action, { idExt: "37669698", eFadeCurve: { value: "4", label: "Linear" } });
+  assert.deepEqual(n.action, { idExt: 37669698, eFadeCurve: { value: 4, label: "Linear" } });
   assert.deepEqual(eventEffects("E", { E: { type: "CAkEvent", actions: ["a"] }, a: n }), [
-    { delayMs: 0, kind: "stop", id: "37669698", transitionMs: 1000, curve: "Linear" },
+    { delayMs: 0, kind: "stop", id: 37669698, transitionMs: 1000, curve: "Linear" },
   ]);
 });
 
 test("a segment's switch tracks, and which of a track's sub-tracks have audio", () => {
   const clip = (trackID, sourceID, o = {}) => ({ trackID, sourceID, ...o });
-  const track = { id: "t1", clips: [clip("0", "m"), clip("0", "0", { eventID: "E" }), clip("1", "gone"), clip("2", "x", { audio: "own.ogg" }), clip("1", "m2")] };
-  const segment = { id: "s", tracks: [track, { id: "t2", clips: [clip("0", "m")] }] };
+  const track = { id: "t1", clips: [clip(0, "m"), clip(0, 0, { eventID: "E" }), clip(1, "gone"), clip(2, "x", { audio: "own.ogg" }), clip(1, "m2")] };
+  const segment = { id: "s", tracks: [track, { id: "t2", clips: [clip(0, "m")] }] };
   const media = { m: { audio: "m.ogg" }, m2: { audio: "m2.ogg" } };
   assert.deepEqual(switchTracks(segment, { t2: { SwitchParams: {} } }), ["t2"]);
   assert.deepEqual(switchTracks(segment, {}), []);
   assert.deepEqual(switchTracks(undefined, {}), []);
-  assert.equal(takeOf(track, { t1: "1" }), "1");
-  assert.equal(takeOf(track, {}), "0", "its first clip's when none is named");
-  assert.deepEqual(takeClips(track, "0", media).map((c) => [c.index, c.path]), [[0, "m.ogg"]], "a cue has no audio");
-  assert.deepEqual(takeClips(track, "1", media).map((c) => [c.index, c.path]), [[4, "m2.ogg"]], "nor a clip whose media is missing");
-  assert.deepEqual(takeClips(track, "2", media).map((c) => c.path), ["own.ogg"], "a clip may name its own audio");
-  assert.equal(hasAudio(track, "1", media), true);
-  assert.equal(hasAudio(track, "-1", media), false, "-1 is silence");
-  assert.equal(hasAudio(undefined, "0", media), false);
+  assert.equal(takeOf(track, { t1: 1 }), 1);
+  assert.equal(takeOf(track, {}), 0, "its first clip's when none is named");
+  assert.deepEqual(takeClips(track, 0, media).map((c) => [c.index, c.path]), [[0, "m.ogg"]], "a cue has no audio");
+  assert.deepEqual(takeClips(track, 1, media).map((c) => [c.index, c.path]), [[4, "m2.ogg"]], "nor a clip whose media is missing");
+  assert.deepEqual(takeClips(track, 2, media).map((c) => c.path), ["own.ogg"], "a clip may name its own audio");
+  assert.equal(hasAudio(track, 1, media), true);
+  assert.equal(hasAudio(track, -1, media), false, "-1 is silence");
+  assert.equal(hasAudio(undefined, 0, media), false);
 });

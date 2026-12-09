@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseObject, scanBank } from "../extractor/bank.js";
+import { parseObject, scanBank } from "../extractor/bank.ts";
 import {
   w, payload, base, musicNode, rules, props, rangeProps, fade, hircObject, chunk, bank,
 } from "./helpers/bank-builder.js";
@@ -99,8 +99,8 @@ test("hircObject, chunk and bank lay out a soundbank scanBank can walk", () => {
     onMedia: (id, start, length) => media.push([id, bytes.toString("latin1", start, start + length)]),
   });
   assert.deepEqual(chunks, ["BKHD", "DIDX", "DATA", "HIRC"]);
-  assert.deepEqual(objects, [["1", { type: "CAkEvent", bank: "b", actions: ["2"] }], null]);
-  assert.deepEqual(media, [["10", "ab"], ["11", "cde"]]);
+  assert.deepEqual(objects, [[1, { type: "CAkEvent", bank: "b", actions: [2] }], null]);
+  assert.deepEqual(media, [[10, "ab"], [11, "cde"]]);
   assert.throws(() => scanBank(bank({ version: 150 }), { parseHierarchy: true }),
     /Unsupported Wwise bank version 150/);
 });

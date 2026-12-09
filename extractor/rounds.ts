@@ -2,7 +2,7 @@
 // it reads any of them: the game-audio XML files (names alone decide them),
 // then the music soundbanks (the XML decides them), the other soundbanks
 // when a recording is still missing, and the music's recordings. Each step
-// that reads (discovery.js, catalog.js, recordings.js) is a generator that
+// that reads (discovery.ts, catalog.ts, recordings.ts) is a generator that
 // yields what its next round will read, as
 //
 //   { whole: [names], heads: [names] }    entries read whole, and recordings
@@ -16,7 +16,10 @@
 // makes of the bytes, in what order, and where it fails, are the same with
 // or without: a read that was not foreseen, or that could not be made ahead,
 // is made when asked for.
-export async function runRoundsAsync(steps, archive) {
+export interface Round { whole?: string[]; heads?: string[] }
+export type Prefetch = (round: Round) => Promise<() => void>;
+
+export async function runRoundsAsync<T>(steps: Generator<Round, T>, archive: { prefetch?: Prefetch }) {
   let release;
   try {
     for (let round = steps.next(); ; round = steps.next()) {

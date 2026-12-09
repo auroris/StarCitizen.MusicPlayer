@@ -1,5 +1,5 @@
 // Fake audio for the music host and session tests.
-import { Recordings } from "../../public/recordings.js";
+import { Recordings } from "../../public/recordings.ts";
 
 // A store whose every recording decodes at once, whole: `seconds` of stereo.
 export function fakeAudio(seconds = 100) {

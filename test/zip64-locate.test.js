@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { locateDirectory, ZIP_TAIL_SIZE } from "../extractor/zip64-directory.cjs";
-import { parseBuildManifest } from "../extractor/build-manifest.cjs";
+import { locateDirectory, ZIP_TAIL_SIZE } from "../extractor/zip64-directory.ts";
+import { parseBuildManifest } from "../extractor/build-manifest.ts";
 
 // Directory at 0 (1 byte), ZIP64 header at 1, locator at 57, end record at 77.
 function archive() {

@@ -1,8 +1,8 @@
 // Gain envelopes of music voices: breakpoints, fades and cuts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { shape } from "../public/wwise.js";
-import * as catalog from "../public/music-engine-catalog.js";
+import { shape } from "../public/wwise.ts";
+import * as catalog from "../public/music-engine-catalog.ts";
 import {
   before,
   cut,
@@ -14,7 +14,7 @@ import {
   startFrom,
   tailFade,
   valueAt,
-} from "../public/music-engine-envelope.js";
+} from "../public/music-engine-envelope.ts";
 
 const CURVES = ["Linear", "Log3", "Sine", "Log1", "InvSCurve", "SCurve", "Exp1", "SineRecip", "Exp3", "Constant"];
 const sorted = (points) => points.every((p, i) => i === 0 || points[i - 1][0] <= p[0]);

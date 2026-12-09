@@ -2,7 +2,7 @@
 // background: an archive is opened by its size, file count and directory
 // length (layout 10), which copies of one build share, so a few seconds after
 // the player starts, a worker of its own fingerprints the music where the
-// index says it is (extractor/music-fingerprint.js) and compares it with
+// index says it is (extractor/music-fingerprint.ts) and compares it with
 // `music`, the fingerprint an index keeps of the archive it was made from.
 // Once for each saved index in this browser, and again only when the file's
 // last-modified time changes; a changed time alone never stops an index
@@ -18,26 +18,31 @@
 // The install row ({ folder: "browser" } in the version store) keeps
 // `checked`, the last-modified time last checked, and `check`, the count of
 // misses and the last one.
+import type { Snapshot, Catalog } from "../types/catalog.d.ts";
+import type { InstallRow, VersionStore } from "../public/version-store.ts";
 export const CHECK_DELAY = 3000;
 const DISTRUSTED = "sc-music-distrusted";
 
-// Ids of published indexes found wanting here (archive-index.js skips them).
+// Ids of published indexes found wanting here (archive-index.ts skips them).
 export function distrustedIds(storage = globalThis.localStorage) {
   try {
-    return new Set(JSON.parse(storage?.getItem(DISTRUSTED) ?? "[]"));
+    return new Set<string>(JSON.parse(storage?.getItem(DISTRUSTED) ?? "[]"));
   } catch {
-    return new Set();
+    return new Set<string>();
   }
 }
 
 // Whether the index `id` opened for `file` is still to be checked.
-export const checkDue = (row, id, file) => row?.id !== id || row.checked !== file.lastModified;
+export const checkDue = (row: InstallRow | undefined, id: string, file: File) => row?.id !== id || row.checked !== file.lastModified;
 
 // Checks the index `data` (whose id is `id`, opened from `source`) of `file`
 // against the music it finds there; fingerprint(file, entries) is a promise of
 // it. Answers { result: "kept" | "checked" | "miss", ms, row }, `row` being
 // the install row as now stored.
-export async function checkMusic({ fingerprint, file, data, id, source, db, row, storage = globalThis.localStorage }) {
+export async function checkMusic({ fingerprint, file, data, id, source, db, row, storage = globalThis.localStorage }: {
+  fingerprint(file: File, entries: Catalog["entries"]): Promise<string>; file: File; data: Snapshot; id: string; source: string;
+  db: VersionStore; row?: InstallRow; storage?: Storage;
+}): Promise<{ result: "checked" | "kept" | "miss"; ms: number; row: InstallRow }> {
   const from = performance.now();
   const found = await fingerprint(file, data.catalog.entries);
   const ms = Math.round(performance.now() - from);
@@ -48,8 +53,8 @@ export async function checkMusic({ fingerprint, file, data, id, source, db, row,
     else await db.install(next);
     return { result: expected === undefined ? "kept" : "checked", ms, row: next };
   }
-  const before = row?.check ?? {};
-  const check = { misses: (before.misses ?? 0) + 1, lastMiss: { id, expected, found, at: new Date().toISOString() } };
+  const before = row?.check;
+  const check = { misses: (before?.misses ?? 0) + 1, lastMiss: { id, expected, found, at: new Date().toISOString() } };
   if (source === "published") {
     const ids = distrustedIds(storage).add(id);
     try {

@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { aesCbcDecryptor } from "../browser/aes.js";
-import { unpackEntry } from "../extractor/archive-entry.js";
+import { aesCbcDecryptor } from "../browser/aes.ts";
+import { unpackEntry } from "../extractor/archive-entry.ts";
 import { encrypt } from "./helpers/p4k-builder.js";
-import { ENTRY_KEY } from "../extractor/archive-entry.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.ts";
 
 const KEY = Buffer.from(ENTRY_KEY, "hex");
 

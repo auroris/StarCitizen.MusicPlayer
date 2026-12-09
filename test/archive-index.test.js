@@ -1,18 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { archiveIndex } from "../browser/archive-index.js";
-import { publishedList, publishedSnapshot } from "../browser/published.js";
-import { identityKey, identityOf, sameArchive } from "../public/index-snapshot.js";
+import { archiveIndex } from "../browser/archive-index.ts";
+import { publishedList, publishedSnapshot } from "../browser/published.ts";
+import { identityKey, identityOf, sameArchive } from "../public/index-snapshot.ts";
 
 const HASH = "a".repeat(64);
 // What the worker says of the picked Data.p4k: the web player knows no build.
-const archive = { layout: 10, build: null, size: 5000, files: 3, directorySize: 40 };
+const archive = { layout: 11, build: null, size: 5000, files: 3, directorySize: 40 };
 // The same archive as the desktop app files it, and as a published index names it.
 const named = { ...archive, build: "guid-1" };
 const entries = { "audio/1.wav": { offset: 10, packed: 4, size: 4, method: 0, encrypted: false } };
 const index = (identity, channel = "LIVE", build = "4.2.0") => ({
-  format: "sc-music-index", version: 1, channel, archive: identity,
-  catalog: { build, events: [], objects: {}, segments: [], media: {}, entries, gameSync: {} },
+  format: "sc-music-index", version: 2, channel, archive: identity,
+  catalog: { version: 2, build, events: [], objects: {}, segments: [], media: {}, entries, gameSync: {} },
 });
 const row = (identity, extra = {}) => ({
   id: identityKey(identity), channel: "LIVE", build: "4.2.0", label: "LIVE / 4.2.0", url: "/snapshots/live.json.gz", ...extra,
@@ -107,7 +107,7 @@ test("with nothing saved or published the archive is indexed, without storage an
     const client = worker();
     const opened = await archiveIndex({ archive, client, published, download: never, onStage: (stage) => stages.push(stage) });
     assert.deepEqual(opened, {
-      data: { format: "sc-music-index", version: 1, channel: "Data.p4k", archive, catalog: { build: null, entries } },
+      data: { format: "sc-music-index", version: 2, channel: "Data.p4k", archive, catalog: { build: null, entries } },
       source: "built", save: true,
     });
     assert.deepEqual(client.calls, ["index"]);
@@ -160,7 +160,7 @@ test("a published index of an older layout is not used, but still names the arch
 
 test("identities are told apart by archive, not by the build they were filed under", () => {
   assert.deepEqual(identityOf(identityKey(named)), named);
-  assert.equal(identityKey(named), JSON.stringify([10, "guid-1", 5000, 3, 40]));
+  assert.equal(identityKey(named), JSON.stringify([11, "guid-1", 5000, 3, 40]));
   assert.equal(sameArchive(archive, named), true);
   assert.equal(sameArchive(archive, { ...named, size: 5001 }), false);
   assert.equal(sameArchive(archive, { ...named, files: 4 }), false);

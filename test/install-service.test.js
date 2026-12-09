@@ -4,8 +4,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { EventEmitter } from "node:events";
-import { createInstallService } from "../desktop/install-service.cjs";
-import { entryDigest } from "../desktop/entry-digest.cjs";
+import { createInstallService } from "../desktop/install-service.ts";
+import { entryDigest } from "../desktop/entry-digest.ts";
 
 const A = { key: "key-a", folder: "A", build: "1", channel: "LIVE" };
 const B = { key: "key-b", folder: "B", build: "2", channel: "PTU" };

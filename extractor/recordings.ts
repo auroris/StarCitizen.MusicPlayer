@@ -1,9 +1,21 @@
-import { skipLog } from "./skipped.js";
-import { archiveUnread } from "./archive-entry.js";
+import type { IndexableArchive, RecordingReader } from "./archive-entry.ts";
+import type { ArchiveEntry, Media, StandaloneTrack } from "../types/catalog.d.ts";
+import type { Artifacts } from "./artifacts.ts";
+import type { Progress } from "./catalog.ts";
+type Source = { file: string; start?: undefined } | { file: string; start: number; length: number };
+type RecordingGroup = [number, Source][];
+interface Sources {
+  wem: { get(id: number): string | undefined };
+  embedded: Map<number, Source>;
+  standalone: StandaloneTrack[];
+}
+
+import { skipLog } from "./skipped.ts";
+import { archiveUnread } from "./archive-entry.ts";
 
 // A recording is megabytes of audio behind a few dozen bytes that say what
 // it is, so it is read a window at a time through { size, read(start,
-// length) }: what recordingReader (archive-entry.js) makes of an archive
+// length) }: what recordingReader (archive-entry.ts) makes of an archive
 // entry, and what `whole` makes of bytes already in memory. Nearly every
 // recording is known from its first window.
 const WINDOW = 4096;
@@ -13,20 +25,20 @@ const WINDOW = 4096;
 // than one for every window.
 const SCAN = 64 * 1024,
   SCAN_MOST = 1024 * 1024;
-const whole = (bytes) => ({
+const whole = (bytes: Buffer) => ({
   size: bytes.length,
-  read: (start, length) => bytes.subarray(start, start + length),
+  read: (start: number, length: number) => bytes.subarray(start, start + length),
 });
 
 // Reads of `recording` by position. Each asks for bytes inside it.
-function cursor(recording) {
+function cursor(recording: RecordingReader) {
   const size = recording.size;
   let at = 0,
-    bytes = null,
+    bytes: Buffer = Buffer.alloc(0),
     scan = SCAN;
   // Where byte `p` is in `bytes`, with the `count` bytes from it there too.
   // `scanning` reads on in the growing windows.
-  function seek(p, count, scanning = false) {
+  function seek(p: number, count: number, scanning = false) {
     if (!bytes || p < at || p + count > at + bytes.length) {
       bytes = recording.read(p, Math.min(size - p, Math.max(count, scanning ? scan : WINDOW)));
       at = p;
@@ -36,28 +48,28 @@ function cursor(recording) {
   }
   return {
     size,
-    u16(p, scanning) {
+    u16(p: number, scanning?: boolean) {
       const i = seek(p, 2, scanning);
       return bytes[i] | (bytes[i + 1] << 8);
     },
-    u32(p) {
+    u32(p: number) {
       const i = seek(p, 4);
       return (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16)) + bytes[i + 3] * 0x1000000;
     },
     // A chunk's four-letter name, read as ASCII.
-    tag(p) {
+    tag(p: number) {
       const i = seek(p, 4);
       return String.fromCharCode(bytes[i] & 127, bytes[i + 1] & 127, bytes[i + 2] & 127, bytes[i + 3] & 127);
     },
     // The bytes from `p` up to `end`, or as many of them as one window holds.
-    stretch(p, end) {
+    stretch(p: number, end: number) {
       const i = seek(p, 1, true);
       return bytes.subarray(i, Math.min(bytes.length, i + end - p));
     },
   };
 }
 
-function parseWem(recording) {
+function parseWem(recording: RecordingReader) {
   const b = cursor(recording),
     total = b.size;
   if (total < 12 || b.tag(0) !== "RIFF" || b.tag(8) !== "WAVE")
@@ -66,10 +78,10 @@ function parseWem(recording) {
     sampleRate,
     channels,
     samples,
-    blockAlign,
+    blockAlign = 0,
     bitsPerSample = 16,
     channelLayout = 0,
-    firstPacket,
+    firstPacket = 0,
     data,
     loopingInfo = null;
   for (let p = 12; p + 8 <= total;) {
@@ -152,37 +164,37 @@ function parseWem(recording) {
   };
 }
 // The header facts alone; tests read recordings through it.
-export const inspectWem = (b) => parseWem(whole(b)).info;
+export const inspectWem = (b: Buffer) => parseWem(whole(b)).info;
 // Whether an entry's bytes can be read where they lie in the archive.
-const inPlace = ({ method, encrypted, packed }) => method === 0 && !encrypted && packed > 0;
+const inPlace = ({ method, encrypted, packed }: ArchiveEntry) => method === 0 && !encrypted && packed > 0;
 // The music's recordings as the catalog holds them: a generator of rounds
-// (rounds.js), each the heads of a batch of recordings that are files of
+// (rounds.ts), each the heads of a batch of recordings that are files of
 // their own and the whole of every other file in it read.
 const BATCH = 512;
 export function* recordingSteps(
-  archive,
-  ids,
-  { wem, embedded, standalone },
-  report,
-  artifacts,
+  archive: IndexableArchive,
+  ids: Set<number>,
+  { wem, embedded, standalone }: Sources,
+  report: (progress: Progress) => void,
+  artifacts?: Artifacts,
 ) {
-  const entries = {},
-    media = {},
-    recordings = new Map(),
+  const entries: Record<string, ArchiveEntry> = {},
+    media: Record<number, Media> = {},
+    recordings = new Map<number, ReturnType<typeof parseWem>["info"] & { file: string; encoding: string; bytes: number }>(),
     skipped = skipLog();
   let done = 0;
   report({ step: "desktop_media", done, total: ids.size });
   const sorted = [...ids].sort();
-  const groups = new Map();
+  const groups = new Map<string, RecordingGroup>();
   for (const id of sorted) {
-    const e = wem.has(id) ? { file: wem.get(id) } : embedded.get(id);
+    const file = wem.get(id);
+    const e: Source | undefined = file === undefined ? embedded.get(id) : { file };
     if (!e) continue;
     if (!groups.has(e.file)) groups.set(e.file, []);
-    groups.get(e.file).push([id, e]);
-    entries["audio/" + id + ".wav"] = null;
+    groups.get(e.file)!.push([id, e]);
   }
   // Peeked, below, when it can be: a recording in a file of its own.
-  const peeks = (group) => !artifacts && archive.peek && group.length === 1 && group[0][1].start === undefined;
+  const peeks = (group: RecordingGroup) => !artifacts && archive.peek && group.length === 1 && group[0][1].start === undefined;
   const files = [...groups];
   // A round for each BATCH of files, read before that batch is looked at,
   // so that what a round holds stays the same however many recordings a
@@ -206,7 +218,7 @@ export function* recordingSteps(
       // recordings that are to be copied out, come from the whole file. Either
       // way, an archive that cannot be read fails the index here, and a
       // recording that makes no sense is skipped below.
-      const peeked = peeks(group) ? archive.peek(file) : null;
+      const peeked = peeks(group) ? archive.peek?.(file) : null;
       const head = peeked && inPlace(peeked.descriptor) ? peeked.recording() : null;
       const raw = head ? null : archive.read(file),
         descriptor = peeked ? peeked.descriptor : archive.descriptor(file);
@@ -217,11 +229,11 @@ export function* recordingSteps(
             : { ...descriptor, start: e.start, length: e.length };
         const bytes = head
           ? null
-          : e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
+          : e.start === undefined ? raw : raw!.subarray(e.start, e.start + e.length);
         const audio = "audio/" + id + ".wav";
         let info, encoding;
         try {
-          ({ info, encoding } = parseWem(head ?? whole(bytes)));
+          ({ info, encoding } = parseWem(head ?? whole(bytes!)));
         } catch (error) {
           // An archive that cannot be read fails the index, as it does when
           // files are read whole: nothing after it would be read either.
@@ -241,14 +253,14 @@ export function* recordingSteps(
           sampleRate: info.sampleRate,
           durationSeconds: info.durationSeconds,
           loopingInfo: info.loopingInfo,
-          // Its speakers, for folding to stereo (public/downmix.js): only a
+          // Its speakers, for folding to stereo (public/downmix.ts): only a
           // recording with more than two channels needs them.
           ...(info.channels > 2 && info.channelLayout && { channelLayout: info.channelLayout }),
           ...(info.silent && { silent: true }),
         };
         if (artifacts) {
-          artifacts.recording(id, bytes);
-          recordings.set(id, { file, encoding, bytes: bytes.length, ...info });
+          artifacts.recording(id, bytes!);
+          recordings.set(id, { file, encoding, bytes: bytes!.length, ...info });
         }
         if (++done % 10 === 0)
           report({ step: "desktop_media", done, total: ids.size });

@@ -1,6 +1,16 @@
-import { el, button, setText, toggle } from "./ui.js";
-import { segmented } from "./ui/choices.js";
-import { prefs } from "./prefs.js";
+import type { LiveSnapshot, LiveEntry, LiveOption, KeyedOption, PointedOption, LiveNeed } from "../types/live.d.ts";
+
+interface WindowHandlers {
+  onChoose(index: number, id: string, when: string): void;
+  onAudition?(index: number, id: string, when: string): void;
+  onPoint?(p: (PointedOption & { needs: LiveNeed[] }) | null): void;
+  onConsider?(p: PointedOption | null): void;
+  onToggle?(): void;
+}
+
+import { el, button, setText, toggle } from "./ui.ts";
+import { segmented } from "./ui/choices.ts";
+import { prefs } from "./prefs.ts";
 
 // Music Logic's "Where next" window: every place the music can go from the
 // piece it belongs to, as the decisions ahead allow, ranked the way the
@@ -16,7 +26,7 @@ const WHEN = [
 
 // ── Pure helpers (unit-tested) ─────────────────────────────────────────
 
-const text = (o) =>
+const text = (o: LiveOption) =>
   [o.label, o.music, o.status, ...(o.needs ?? []).flatMap((n) => [n.name, n.valueName])]
     .filter(Boolean)
     .join(" ")
@@ -26,9 +36,9 @@ const text = (o) =>
 // the changes that fit where it is, and the rest of the game. `key` is the
 // number key that picks the option (its place among all of them), or 0, and
 // 0 for every option unless `keyed`: the keys act on the piece playing only.
-export function optionSections(options, query = "", keyed = true) {
+export function optionSections(options: LiveOption[], query = "", keyed = true) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const out = { own: [], here: [], elsewhere: [], total: 0 };
+  const out: {own: KeyedOption[]; here: KeyedOption[]; elsewhere: KeyedOption[]; total: number} = { own: [], here: [], elsewhere: [], total: 0 };
   options.forEach((o, i) => {
     const row = { ...o, key: keyed && i < 9 ? i + 1 : 0 };
     if (o.kind !== "input") return void out.own.push(row);
@@ -41,19 +51,19 @@ export function optionSections(options, query = "", keyed = true) {
 }
 
 // What a row says under its name: the inputs it sets, most telling first.
-export const needsLabel = (o) =>
+export const needsLabel = (o: LiveOption) =>
   (o.needs ?? []).map((n) => n.name + ": " + n.valueName).join(" · ");
 
 // Which entry the window shows: the row it was opened from while that row
 // exists, else the piece playing, else the newest.
-export function shownIndex(entries, pinned) {
+export function shownIndex(entries: LiveEntry[], pinned: string | null) {
   if (pinned != null && entries.some((e) => e.id === pinned))
     return entries.findIndex((e) => e.id === pinned);
   const current = entries.findIndex((e) => e.state === "current");
   return current >= 0 ? current : entries.length - 1;
 }
 
-export const windowKey = (entry, query) =>
+export const windowKey = (entry: LiveEntry | undefined, query: string) =>
   JSON.stringify([
     entry?.id,
     entry?.state === "current",
@@ -62,7 +72,7 @@ export const windowKey = (entry, query) =>
   ]);
 
 // Keeps a box of the given size on screen.
-export function clampTo(x, y, width, height, viewWidth, viewHeight, margin = 8) {
+export function clampTo(x: number, y: number, width: number, height: number, viewWidth: number, viewHeight: number, margin = 8) {
   return {
     x: Math.max(margin, Math.min(x, viewWidth - width - margin)),
     y: Math.max(margin, Math.min(y, viewHeight - height - margin)),
@@ -88,14 +98,14 @@ const defaultStorage = () => {
 // onToggle() when its own controls (×, Escape, Follow playback, a pick that
 // closes it) close it or change the piece it shows, so the view can redraw.
 // storage: where "Keep open", the timing and the position are remembered.
-export function createOptionsWindow(handlers, { storage = defaultStorage() } = {}) {
+export function createOptionsWindow(handlers: WindowHandlers, { storage = defaultStorage() } = {}) {
   const store = prefs(storage);
   const saved = store.getJSON(STORE, {});
-  let snap = null,
-    pinned = null,
-    sig = null,
-    shownId,
-    rows = [],
+  let snap: LiveSnapshot | null = null,
+    pinned: string | null = null,
+    sig: string|null = null,
+    shownId: string | undefined,
+    rows: ReturnType<typeof buildRow>[] = [],
     query = "",
     place = saved.x != null ? { x: saved.x, y: saved.y } : null;
   const remember = () =>
@@ -156,7 +166,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
   const timing = el("fieldset", "", "where-next-timing");
   timing.append(el("legend", "Change"));
   let selectedTiming = saved.when === "last" ? "last" : "soon";
-  const choices = segmented("Change", WHEN, value => {
+  const choices = segmented("Change", WHEN, (value: string) => {
     selectedTiming = value;
     remember();
   });
@@ -176,12 +186,12 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     root.style.top = p.y + "px";
   }
   head.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0 || ev.target.closest("button")) return;
+    if (ev.button !== 0 || (ev.target as Element).closest("button")) return;
     const box = root.getBoundingClientRect(),
       dx = ev.clientX - box.left,
       dy = ev.clientY - box.top;
     head.setPointerCapture(ev.pointerId);
-    const move = (e) => {
+    const move = (e: PointerEvent) => {
       place = { x: e.clientX - dx, y: e.clientY - dy };
       settle();
     };
@@ -208,12 +218,12 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
 
   // ── Rows ──
   let pointing = false;
-  function point(option, index) {
+  function point(option: LiveOption | null, index?: number) {
     if (!option && !pointing) return;
     pointing = !!option;
-    handlers.onPoint?.(option ? { index, id: option.id, when: selectedTiming, needs: option.needs ?? [] } : null);
+    handlers.onPoint?.(option ? { index: index!, id: option.id, when: selectedTiming, needs: option.needs ?? [] } : null);
   }
-  function buildRow(o, index, quick) {
+  function buildRow(o: KeyedOption, index: number, quick: boolean) {
     const b = el("button", "", quick ? "live-option" : "where-next-option");
     if (!quick && !o.elsewhere) {
       if (o.status === "Unheard music" || o.status === "Includes unheard music") b.classList.add("unheard");
@@ -257,7 +267,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     return { node: li, b, a, id: o.id };
   }
 
-  function update(s) {
+  function update(s: LiveSnapshot | null) {
     snap = s;
     if (root.hidden || !s) return;
     const index = shownIndex(s.entries, pinned),
@@ -274,7 +284,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
       // New options: what was got ready for the old ones is let go.
       handlers.onConsider?.(null);
       const sections = optionSections(e?.options ?? [], query, e?.state === "current");
-      const build = (list, quick) => list.map((o) => buildRow(o, index, quick));
+      const build = (list: KeyedOption[], quick: boolean) => list.map((o) => buildRow(o, index, quick));
       const quick = build(sections.own, true),
         fits = build(sections.here, false),
         far = build(sections.elsewhere, false);
@@ -314,7 +324,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
     }
   }
 
-  function show(entryId = null) {
+  function show(entryId: string | null = null) {
     pinned = entryId;
     const opening = root.hidden;
     root.hidden = false;

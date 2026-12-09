@@ -1,4 +1,4 @@
-import { gameSyncView } from "../public/game-sync-view.js";
+import { gameSyncView } from "../public/game-sync-view.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -23,7 +23,7 @@ import {
   SHOWN_KEY,
   shownFamilies,
   shownLines,
-} from "../public/live-view.js";
+} from "../public/live-view.ts";
 
 import { withFakeDom } from "./helpers/fake-dom.js";
 

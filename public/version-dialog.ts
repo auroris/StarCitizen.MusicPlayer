@@ -1,13 +1,20 @@
-import { encodeSnapshot, readSnapshot } from "./index-snapshot.js";
-import { renderVersionManager } from "./version-manager-view.js";
-import { downloadBlob } from "./downloads.js";
-import { $ } from "./ui.js";
+import { encodeSnapshot, readSnapshot } from "./index-snapshot.ts";
+import { renderVersionManager } from "./version-manager-view.ts";
+import { downloadBlob } from "./downloads.ts";
+import { $ } from "./ui.ts";
 
-export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions, prepareSelection }) {
-  const dialog = $("#version-manager");
-  const manage = $("#manage-versions");
+import type { VersionStore, VersionInfo } from "./version-store.ts";
+import type { versionManagerState } from "./version-manager-state.ts";
+import type { Compare } from "../types/hosts.d.ts";
+type Action = () => unknown;
+export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions, prepareSelection }: {
+  db: VersionStore; vm: ReturnType<typeof versionManagerState>; addInstall: Action; openVersion(id: string): unknown;
+  refreshVersions?(): Promise<VersionInfo[]>; prepareSelection?(id: string, baseline: string): Promise<void>;
+}) {
+  const dialog = $<HTMLDialogElement>("#version-manager");
+  const manage = $<HTMLButtonElement>("#manage-versions");
   const buildBadge = $("#build");
-  const file = $("#index-file");
+  const file = $<HTMLInputElement>("#index-file");
   const els = {
     count: $("#version-count"),
     populated: $("#vm-populated"),
@@ -15,11 +22,11 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
     list: $("#version-list"),
     compareSummary: $("#vm-compare-summary"),
     clearCompare: $("#clear-compare"),
-    openBtn: $("#open-version"),
+    openBtn: $<HTMLButtonElement>("#open-version"),
     status: $("#version-status"),
   };
   const state = vm.state;
-  let onCompare, audioAvailable = false;
+  let onCompare: Compare | undefined, audioAvailable = false;
 
   function renderDialog() {
     renderVersionManager(
@@ -63,7 +70,7 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
           if (!vm.armRemove(id, label)) {
             renderDialog();
             // The list was rebuilt: keep the keyboard on the armed button.
-            els.list.querySelector(".vm-remove-btn.armed")?.focus();
+            els.list.querySelector<HTMLElement>(".vm-remove-btn.armed")?.focus();
             return;
           }
           run(async () => {
@@ -91,13 +98,13 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
 
   // Disable actions while the selected file or installation is being processed.
   let busyDepth = 0;
-  async function run(action) {
+  async function run(action: Action) {
     busyDepth++;
     dialog.inert = true;
     try {
       await action();
     } catch (e) {
-      vm.setStatus(e?.message ?? String(e), "error");
+      vm.setStatus(e instanceof Error ? e.message : String(e), "error");
       renderDialog();
     } finally {
       busyDepth = Math.max(0, busyDepth - 1);
@@ -105,7 +112,7 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
     }
   }
 
-  async function importFile(selectedFile) {
+  async function importFile(selectedFile?: File) {
     if (!selectedFile) return;
     await vm.importSnapshot(await readSnapshot(selectedFile));
     renderDialog();
@@ -117,8 +124,8 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
     $("#comparison-label").textContent = info
       ? "Compared with " + info.label
       : "";
-    if (!older) $("#added-only").checked = false;
-    onCompare(older);
+    if (!older) $<HTMLInputElement>("#added-only").checked = false;
+    onCompare?.(older ?? null);
   }
 
   function commitSelection() {
@@ -160,11 +167,11 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
     vm.clearCompare();
     renderDialog();
   };
-  $("#open-version").onclick = commitSelection;
+  $<HTMLButtonElement>("#open-version").onclick = commitSelection;
 
   file.onchange = () =>
     run(async () => {
-      const selected = file.files[0];
+      const selected = file.files?.[0];
       file.value = "";
       await importFile(selected);
     });
@@ -199,7 +206,7 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
 
   return {
     openManager,
-    setAudioAvailable(value) { audioAvailable = value; },
-    async setupComparison(change) { onCompare = change; await applyComparison(); },
+    setAudioAvailable(value: boolean) { audioAvailable = value; },
+    async setupComparison(change: Compare) { onCompare = change; await applyComparison(); },
   };
 }

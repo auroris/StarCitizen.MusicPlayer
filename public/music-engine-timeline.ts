@@ -3,7 +3,7 @@
 // The engine state at any time is the seed plus the commands up to it, so
 // seek(t) restores the nearest snapshot at or before t and re-applies the
 // logged commands from there. Not part of the Wwise runtime (see the header
-// of music-engine.js).
+// of music-engine.ts).
 //
 //   new MusicTimeline({ nodes, segments, media, settings | catalog, seed,
 //                       commands?, interval? })
@@ -27,11 +27,21 @@
 //                     still ahead included
 //   mark()            keeps a snapshot of the current state
 //   toJSON()          { seed, commands }
-import { MusicEngine, RATE } from "./music-engine.js";
-import { Catalog } from "./music-engine-catalog.js";
+import type { GameSyncSettings, Media, Segment } from "../types/catalog.d.ts";
+import type { Nodes } from "./wwise.ts";
+import { MusicEngine, RATE, type EngineState, type LoggedCommand, type EngineCommand, type PreviewOptions } from "./music-engine.ts";
+import { Catalog } from "./music-engine-catalog.ts";
 
 export class MusicTimeline {
-  constructor({ catalog, nodes, segments, media, settings, seed = 0, commands = [], interval = 10 * RATE }) {
+  catalog: Catalog;
+  seed: number;
+  log: LoggedCommand[];
+  interval: number;
+  engine: MusicEngine;
+  applied: number;
+  snaps: { time: number; applied: number; state: EngineState }[];
+
+  constructor({ catalog, nodes, segments, media, settings, seed = 0, commands = [], interval = 10 * RATE }: { catalog?: Catalog; nodes?: Nodes; segments?: Map<number, Segment>; media?: Record<number, Media>; settings?: Partial<GameSyncSettings>; seed?: number; commands?: LoggedCommand[]; interval?: number }) {
     this.catalog = catalog ?? new Catalog({ nodes, segments, media, settings });
     this.seed = seed >>> 0;
     this.log = [];
@@ -72,32 +82,32 @@ export class MusicTimeline {
     this.keep();
     return out;
   }
-  advance(to) {
+  advance(to: number) {
     if (!Number.isInteger(to)) throw TypeError("advance() takes integer samples");
     const notes = [];
     for (;;) {
       const c = this.log[this.applied],
         t = this.engine.nextEventTime();
-      if (c && c.at <= to && (t == null || c.at <= t)) notes.push(...this.step().notes);
-      else if (t != null && t < to) notes.push(...this.step().notes);
+      if (c && c.at <= to && (t == null || c.at <= t)) notes.push(...this.step()!.notes);
+      else if (t != null && t < to) notes.push(...this.step()!.notes);
       else break;
     }
     if (to > this.engine.time) notes.push(...this.engine.advance(to));
     return notes;
   }
-  seek(t) {
+  seek(t: number) {
     t = Math.max(0, t);
     if (t < this.engine.time || this.applied > this.log.length) this.engine = this.restore(t);
     this.advance(Math.max(t, this.engine.time));
     this.engine.take();
     return this;
   }
-  restore(t) {
-    const snap = this.snaps.findLast((s) => s.time <= t);
+  restore(t: number) {
+    const snap = this.snaps.findLast(s => s.time <= t)!;
     this.applied = snap.applied;
     return new MusicEngine({ catalog: this.catalog }).restore(snap.state);
   }
-  stateAt(t) {
+  stateAt(t: number) {
     const saved = { engine: this.engine, applied: this.applied };
     try {
       this.engine = t < this.engine.time ? this.restore(t) : this.engine.fork();
@@ -108,7 +118,7 @@ export class MusicTimeline {
       Object.assign(this, saved);
     }
   }
-  command(cmd) {
+  command(cmd: EngineCommand) {
     if (this.applied < this.log.length) throw Error("Commands can only be appended at the end of the log");
     const c = { ...structuredClone(cmd), at: this.engine.time };
     // Snapshots a look ahead (stateAt) left past this point predate the command.
@@ -118,17 +128,17 @@ export class MusicTimeline {
     this.engine.command(c);
     return this.engine.take();
   }
-  truncate(t) {
+  truncate(t: number) {
     this.log = this.log.filter((c) => c.at <= t);
     this.snaps = this.snaps.filter((s) => s.time <= t && s.applied <= this.log.length);
     if (this.engine.time > t || this.applied > this.log.length) this.seek(t);
   }
-  preview(extra = [], options = {}) {
+  preview(extra: EngineCommand[] = [], options: PreviewOptions = {}) {
     const ahead = this.log.slice(this.applied).filter((c) => options.until == null || c.at <= options.until);
     return this.engine.preview([...ahead, ...extra], options);
   }
   mark() {
-    const last = this.snaps.at(-1);
+    const last = this.snaps.at(-1)!;
     if (last.time === this.engine.time && last.applied === this.applied) return;
     this.snaps.push({ time: this.engine.time, applied: this.applied, state: this.engine.snapshot() });
     this.snaps.sort((a, b) => a.time - b.time || a.applied - b.applied);
@@ -138,7 +148,7 @@ export class MusicTimeline {
       this.snaps = this.snaps.filter((_, index) => index >= 256 || index % 2 === 0);
   }
   keep() {
-    const last = this.snaps.at(-1);
+    const last = this.snaps.at(-1)!;
     if (this.engine.time >= last.time + this.interval) this.mark();
   }
   toJSON() {

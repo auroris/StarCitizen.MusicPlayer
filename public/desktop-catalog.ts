@@ -1,14 +1,16 @@
-import { snapshot } from "./index-snapshot.js";
-import { versionStore } from "./version-store.js";
-import { versionDialog } from "./version-dialog.js";
-import { storedActive, versionManagerState } from "./version-manager-state.js";
-import { resolveStartup } from "./desktop-startup.js";
-import { indexProgress } from "./index-progress.js";
-import { prefs } from "./prefs.js";
-import { $, status } from "./ui.js";
+import { snapshot } from "./index-snapshot.ts";
+import { versionStore } from "./version-store.ts";
+import { versionDialog } from "./version-dialog.ts";
+import { storedActive, versionManagerState } from "./version-manager-state.ts";
+import { resolveStartup } from "./desktop-startup.ts";
+import { indexProgress } from "./index-progress.ts";
+import { prefs } from "./prefs.ts";
+import { $, status } from "./ui.ts";
 
-async function indexInstall(api, source) {
-  const steps = {
+import type { DesktopMusic, InstallSource } from "../types/hosts.d.ts";
+import type { ActiveVersion } from "./version-store.ts";
+async function indexInstall(api: DesktopMusic, source: InstallSource) {
+  const steps: Record<string, string> = {
     dump: "Reading soundbanks",
     scan: "Finding music references",
     catalog: "Linking cues and layers",
@@ -16,7 +18,7 @@ async function indexInstall(api, source) {
   };
   const card = $("#index-card");
   const stageLabel = $("#index-stage");
-  const progress = indexProgress($("#index-progress"));
+  const progress = indexProgress($<HTMLProgressElement>("#index-progress"));
   const offProgress = api.progress(({ step, done, total }) => {
     if (!Object.hasOwn(steps, step)) return;
     progress.advance(step, done, total);
@@ -36,7 +38,7 @@ async function indexInstall(api, source) {
 }
 
 export async function desktopCatalog() {
-  const api = window.desktopMusic;
+  const api = window.desktopMusic!;
   const db = await versionStore();
   const store = prefs();
   const vm = versionManagerState({
@@ -47,9 +49,9 @@ export async function desktopCatalog() {
     installs: await db.installs(),
   });
   const state = vm.state;
-  const manage = $("#manage-versions");
-  let source;
-  function reopen(selection) {
+  const manage = $<HTMLButtonElement>("#manage-versions");
+  let source: InstallSource | null | undefined;
+  function reopen(selection: ActiveVersion) {
     vm.rememberActive(selection);
     location.reload();
   }
@@ -76,7 +78,7 @@ export async function desktopCatalog() {
       },
     });
     const { current } = result;
-    if (result.missing) {
+    if (!current) {
       dialog.openManager();
       throw Error("Add an installation or import a music index to open the Library.");
     }

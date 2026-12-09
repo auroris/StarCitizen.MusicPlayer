@@ -2,8 +2,8 @@
 // decoded, in order; what is not is dropped and its decoding called off.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PIECE, Recordings, Stream, readWav } from "../public/recordings.js";
-import { cutWav } from "../public/wem-pieces.js";
+import { PIECE, Recordings, Stream, readWav } from "../public/recordings.ts";
+import { cutWav } from "../public/wem-pieces.ts";
 import { FakeBuffer, blank, pieceStore, wavBytes } from "./helpers/fake-audio.js";
 
 const SECONDS = PIECE / 48000;

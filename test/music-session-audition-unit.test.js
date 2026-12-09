@@ -2,8 +2,8 @@
 // stand-in for the session, and the plan read off a real session's log.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MARGIN, RATE } from "../public/music-engine.js";
-import { auditionPlan, endAudition, startAudition, tickAudition } from "../public/music-session-audition.js";
+import { MARGIN, RATE } from "../public/music-engine.ts";
+import { auditionPlan, endAudition, startAudition, tickAudition } from "../public/music-session-audition.ts";
 import { setup } from "./helpers/music-session-setup.js";
 
 const voice = (id, start, stopAt, o = {}) => ({

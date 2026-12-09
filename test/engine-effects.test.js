@@ -3,48 +3,48 @@
 // (engine-effects.js) and how a Player voice plays them (engine.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PLUGINS, effectSlots, effectValue, syncControls } from "../public/wwise.js";
-import { BAND_TYPES, effectChain, eqNodes, flangerMix, flangerNodes, flangerTaps, gainNodes } from "../public/engine-effects.js";
-import { Player } from "../public/engine.js";
-import { MusicHost } from "../public/music-host.js";
-import { fromSeconds as S } from "../public/music-engine.js";
-import { amplitude } from "../public/wwise.js";
+import { PLUGINS, effectSlots, effectValue, syncControls } from "../public/wwise.ts";
+import { BAND_TYPES, effectChain, eqNodes, flangerMix, flangerNodes, flangerTaps, gainNodes } from "../public/engine-effects.ts";
+import { Player } from "../public/engine.ts";
+import { MusicHost } from "../public/music-host.ts";
+import { fromSeconds as S } from "../public/music-engine.ts";
+import { amplitude } from "../public/wwise.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeOfflineContext, fakeAudio } from "./helpers/music-host-fakes.js";
 
 const near = (a, b, msg, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, msg + ": " + a + " vs " + b);
-const label = (value, text) => ({ value: String(value), label: text });
-const slot = (fxID, o = {}) => ({ uFXIndex: "0", fxID, bBypass: "0", bShareSet: "0", bRendered: "0", ...o });
+const label = (value, text) => ({ value: value, label: text });
+const slot = (fxID, o = {}) => ({ uFXIndex: 0, fxID, bBypass: 0, bShareSet: 0, bRendered: 0, ...o });
 const fxList = (override, slots = []) => ({
   NodeInitialFxParams: {
-    bIsOverrideParentFX: String(override), uNumFx: String(slots.length),
-    ...(slots.length && { bBypassAll: "0", pFXChunk: { FXChunk: slots.length === 1 ? slots[0] : slots } }),
+    bIsOverrideParentFX: override, uNumFx: slots.length,
+    ...(slots.length && { bBypassAll: 0, pFXChunk: { FXChunk: slots.length === 1 ? slots[0] : slots } }),
   },
 });
 const curve = (rtpc, param, points, accum = "Additive", scaling = "None") => ({
   RTPC: {
     RTPCID: rtpc, rtpcType: label(0, "GameParameter"), rtpcAccum: { label: accum },
     ParamID: label(param, "PluginParameter"), eScaling: { label: scaling },
-    pRTPCMgr: { AkRTPCGraphPoint: points.map(([From, To, Interp = "Linear"]) => ({ From: String(From), To: String(To), Interp: { label: Interp } })) },
+    pRTPCMgr: { AkRTPCGraphPoint: points.map(([From, To, Interp = "Linear"]) => ({ From: From, To: To, Interp: { label: Interp } })) },
   },
 });
 const band = (type, gain, freq, q = 1, on = 1) => ({
-  eFilterType: label(type, "?"), fGain: String(gain), fFrequency: String(freq), fQFactor: String(q), bOnOff: String(on),
+  eFilterType: label(type, "?"), fGain: gain, fFrequency: freq, fQFactor: q, bOnOff: on,
 });
 const eq = (bands, o = {}) => ({
   type: "CAkFxCustom", fxID: label(PLUGINS.eq, "Wwise Parametric EQ"),
-  AkParameterEQFXParams: { Band: { EQModuleParams: bands }, fOutputLevel: "0.0", bProcessLFE: "1" }, ...o,
+  AkParameterEQFXParams: { Band: { EQModuleParams: bands }, fOutputLevel: 0, bProcessLFE: 1 }, ...o,
 });
-const gain = (db) => ({ type: "CAkFxCustom", fxID: label(PLUGINS.gain, "Wwise Gain"), AkGainFXParams: { fFullbandGain: String(db), fLFEGain: "0.0" } });
+const gain = (db) => ({ type: "CAkFxCustom", fxID: label(PLUGINS.gain, "Wwise Gain"), AkGainFXParams: { fFullbandGain: db, fLFEGain: 0 } });
 // A made-up flanger: 0.5 ms, feed-forward only unless `fback`, an LFO at
 // 0.25 Hz, half wet; its mix rises by 40 as parameter AIR falls to 0.
 const flanger = (o = {}) => ({
   type: "CAkFxShareSet", fxID: label(PLUGINS.flanger, "Wwise Flanger"),
   AkFlangerFXParams: {
-    "NonRTPC.fDelayTime": "0.5", "RTPC.fDryLevel": "1.0", "RTPC.fFfwdLevel": "1.0", "RTPC.fFbackLevel": String(o.fback ?? 0),
-    "RTPC.fModDepth": "50.0", "RTPC.modParams.lfoParams.fFrequency": "0.25", "RTPC.modParams.lfoParams.eWaveform": label(0, "Sine"),
+    "NonRTPC.fDelayTime": 0.5, "RTPC.fDryLevel": 1, "RTPC.fFfwdLevel": 1, "RTPC.fFbackLevel": String(o.fback ?? 0),
+    "RTPC.fModDepth": 50, "RTPC.modParams.lfoParams.fFrequency": 0.25, "RTPC.modParams.lfoParams.eWaveform": label(0, "Sine"),
     "RTPC.modParams.phaseParams.fPhaseOffset": String(o.phase ?? 90), "RTPC.fOutputLevel": String(o.output ?? 0),
-    "RTPC.fWetDryMix": String(o.mix ?? 50), "NonRTPC.bEnableLFO": "1",
+    "RTPC.fWetDryMix": String(o.mix ?? 50), "NonRTPC.bEnableLFO": 1,
   },
   pRTPCMgr: curve("AIR", 1, [[0, 40], [1, 0, "Constant"], [10, 0]]),
 });
@@ -60,29 +60,29 @@ test("a track plays through the list of the nearest object that overrides its pa
     T3: { parent: ["SEG"], ...fxList(1, [slot("G")]) },
     FX: eq([]), G: gain(1),
   };
-  assert.deepEqual(effectSlots("T1", nodes), [{ owner: "TOP", slot: "0", id: "FX" }], "inherited from above");
+  assert.deepEqual(effectSlots("T1", nodes), [{ owner: "TOP", slot: 0, id: "FX" }], "inherited from above");
   assert.deepEqual(effectSlots("T2", nodes), [], "an empty list of its own drops its parent's");
-  assert.deepEqual(effectSlots("T3", nodes), [{ owner: "T3", slot: "0", id: "G" }], "its own replaces its parent's");
-  assert.deepEqual(effectSlots("T1", { ...nodes, TOP: { NodeInitialFxParams: { ...nodes.TOP.NodeInitialFxParams, bIsOverrideParentFX: "0" } } }), [],
+  assert.deepEqual(effectSlots("T3", nodes), [{ owner: "T3", slot: 0, id: "G" }], "its own replaces its parent's");
+  assert.deepEqual(effectSlots("T1", { ...nodes, TOP: { NodeInitialFxParams: { ...nodes.TOP.NodeInitialFxParams, bIsOverrideParentFX: 0 } } }), [],
     "a list without the override flag is not used");
-  assert.deepEqual(effectSlots("T1", nodes, ["T1", "TOP"]), [{ owner: "TOP", slot: "0", id: "FX" }], "along the chain given");
+  assert.deepEqual(effectSlots("T1", nodes, ["T1", "TOP"]), [{ owner: "TOP", slot: 0, id: "FX" }], "along the chain given");
 });
 
 test("bypassed, rendered and missing slots are left out; the rest play in slot order", () => {
   const nodes = {
     SEG: fxList(1, [
-      slot("C", { uFXIndex: "4" }),
-      slot("A", { uFXIndex: "0", bShareSet: "1" }),
-      slot("B", { uFXIndex: "1", bBypass: "1" }),
-      slot("0", { uFXIndex: "2", bRendered: "1" }),
-      slot("GONE", { uFXIndex: "3" }),
+      slot("C", { uFXIndex: 4 }),
+      slot("A", { uFXIndex: 0, bShareSet: 1 }),
+      slot("B", { uFXIndex: 1, bBypass: 1 }),
+      slot(0, { uFXIndex: 2, bRendered: 1 }),
+      slot("GONE", { uFXIndex: 3 }),
     ]),
     A: eq([]), B: eq([]), C: gain(1),
   };
   assert.deepEqual(effectSlots("SEG", nodes).map((s) => s.id), ["A", "C"]);
-  nodes.SEG.NodeInitialFxParams.bBypassAll = "1";
+  nodes.SEG.NodeInitialFxParams.bBypassAll = 1;
   assert.deepEqual(effectSlots("SEG", nodes), [], "bypass-all");
-  const rendered = { SEG: fxList(1, [slot("0", { bRendered: "1" })]), T: { parent: ["SEG"] } };
+  const rendered = { SEG: fxList(1, [slot(0, { bRendered: 1 })]), T: { parent: ["SEG"] } };
   assert.deepEqual(effectSlots("T", rendered), [], "baked into the recording: nothing to apply");
 });
 
@@ -100,7 +100,7 @@ test("an effect parameter adds its curves at the parameters' values, held where 
 
 test("a parametric EQ is a filter for each band that is on, in band order", () => {
   const ctx = new FakeOfflineContext(2, 1, 48000);
-  const fx = eq([band(4, -13, 103), band(6, -2.5, 150, 1), band(5, 0, 12000, 1, 0)], { AkParameterEQFXParams: { Band: { EQModuleParams: [band(4, -13, 103), band(6, -2.5, 150, 1), band(0, 0, 9000, 2), band(5, 3, 8000, 1, 0)] }, fOutputLevel: "-6.0" } });
+  const fx = eq([band(4, -13, 103), band(6, -2.5, 150, 1), band(5, 0, 12000, 1, 0)], { AkParameterEQFXParams: { Band: { EQModuleParams: [band(4, -13, 103), band(6, -2.5, 150, 1), band(0, 0, 9000, 2), band(5, 3, 8000, 1, 0)] }, fOutputLevel: -6 } });
   const e = eqNodes(ctx, fx);
   assert.deepEqual(ctx.filters.map((f) => [f.type, f.frequency.value, f.gain.value]), [["lowshelf", 103, -13], ["peaking", 150, -2.5], ["lowpass", 9000, 0]]);
   assert.equal(ctx.filters[1].Q.value, 1, "a peak's Q as it is");
@@ -192,7 +192,7 @@ function flanged() {
   const w = world();
   const b1 = w.segments.get("b1");
   b1.tracks.push({ ...b1.tracks[0], id: "tb1x" });
-  Object.assign(w.nodes, { PB: { ...w.nodes.PB, ...fxList(1, [slot("FL", { bShareSet: "1" })]) }, tb1x: fxList(1), FL: flanger() });
+  Object.assign(w.nodes, { PB: { ...w.nodes.PB, ...fxList(1, [slot("FL", { bShareSet: 1 })]) }, tb1x: fxList(1), FL: flanger() });
   return w;
 }
 function counting(ctx) {
@@ -208,7 +208,7 @@ function offlinePlayer(w) {
   player.ctx = new FakeOfflineContext(2, 48000 * 20, 48000);
   return player;
 }
-const play = (player, w, at = 1) => player.schedule(player.prepare(w.segments.get("b1"), { tb1: "0", tb1x: "0" }), at, 0, 0, {});
+const play = (player, w, at = 1) => player.schedule(player.prepare(w.segments.get("b1"), { tb1: 0, tb1x: 0 }), at, 0, 0, {});
 // Where a layer's input leads.
 const downstream = (layer) => layer.input.outputs[0];
 
@@ -230,13 +230,13 @@ test("tracks without effects get no nodes for them", () => {
   const plain = world(),
     a = offlinePlayer(plain),
     made = counting(a.ctx);
-  a.schedule(a.prepare(plain.segments.get("b1"), { tb1: "0" }), 1, 0, 0, {});
+  a.schedule(a.prepare(plain.segments.get("b1"), { tb1: 0 }), 1, 0, 0, {});
   const w = world();
   w.nodes.SOMEWHERE_ELSE = { ...fxList(1, [slot("FL")]) };
   w.nodes.FL = flanger();
   const b = offlinePlayer(w),
     alsoMade = counting(b.ctx);
-  const v = b.schedule(b.prepare(w.segments.get("b1"), { tb1: "0" }), 1, 0, 0, {});
+  const v = b.schedule(b.prepare(w.segments.get("b1"), { tb1: 0 }), 1, 0, 0, {});
   assert.deepEqual(alsoMade, made, "the same nodes as with no effects anywhere");
   assert.equal(v.modulation.size, 0);
   assert.ok(!made.createDelay && !made.createOscillator);
@@ -299,8 +299,8 @@ test("an EQ's band gain follows its curve in the Library's game state controls",
   w.nodes.G.pRTPCMgr = curve("VOLUME_OPTION", 0, [[0, -1], [100, 0]], "Additive", "dB");
   const controls = syncControls(w.segments.get("b1"), w.nodes, { parameters: { WEAPONS: -72 } });
   assert.deepEqual(controls.parameters.map((p) => [p.id, p.min, p.max, p.initial]), [["WEAPONS", -72, 12, -72]]);
-  w.nodes.b1.NodeInitialFxParams.pFXChunk.FXChunk = [slot("EQ"), slot("G", { uFXIndex: "1" })];
-  w.nodes.b1.NodeInitialFxParams.uNumFx = "2";
+  w.nodes.b1.NodeInitialFxParams.pFXChunk.FXChunk = [slot("EQ"), slot("G", { uFXIndex: 1 })];
+  w.nodes.b1.NodeInitialFxParams.uNumFx = 2;
   assert.deepEqual(syncControls(w.segments.get("b1"), w.nodes, {}).parameters.map((p) => p.id), ["WEAPONS"], "a Gain effect's curves are not followed");
 });
 
@@ -315,7 +315,7 @@ test("offline renders play the effects as live playback does", async () => {
       made.push(this);
     }
   }
-  const v = { id: "v1", lane: "l1", root: "MUSIC", kind: "segment", role: "start", segment: "b1", takes: { tb1: "0", tb1x: "0" }, silent: false, origin: 0, start: 0, entryAt: 0, exitAt: S(8), stopAt: S(8), endAt: S(8), points: [[0, 1, true]], sync: null, planned: false, held: false, committed: true, offset: 0 };
+  const v = { id: "v1", lane: "l1", root: "MUSIC", kind: "segment", role: "start", segment: "b1", takes: { tb1: 0, tb1x: 0 }, silent: false, origin: 0, start: 0, entryAt: 0, exitAt: S(8), stopAt: S(8), endAt: S(8), points: [[0, 1, true]], sync: null, planned: false, held: false, committed: true, offset: 0 };
   await host.render({
     voices: [v],
     syncChanges: [{ at: S(2), sync: { groups: {}, parameters: { AIR: 0 } } }],

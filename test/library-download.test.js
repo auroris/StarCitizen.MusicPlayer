@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectionDownload } from "../public/library-download.js";
+import { selectionDownload } from "../public/library-download.ts";
 
 const player = (time = 0) => ({
   ctx: { currentTime: time },

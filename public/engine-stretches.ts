@@ -1,4 +1,6 @@
-// A switch track's sub-tracks in a Player voice (public/engine.js): which
+import type { Swap } from "./engine-policy.ts";
+import type { Voice, Feed, Stretch, PreparedClip, ClipWindow } from "../types/player.d.ts";
+// A switch track's sub-tracks in a Player voice (public/engine.ts): which
 // stretches each plays as swaps come and go, and the fades of the gain each
 // sub-track plays through. Book-keeping only: the audio graph is the
 // player's, reached through `graph`:
@@ -14,19 +16,19 @@
 // The voice keeps `switched` (switch track ids), `stretches` ("track|take|
 // from" → { track, take, from, until, gain, feeds }) and `takeGains`
 // ("track|take" → { node, stamp }).
-import { takeStretches } from "./engine-policy.js";
-import { takeOf } from "./music-logic.js";
+import { takeStretches } from "./engine-policy.ts";
+import { takeOf } from "./music-logic.ts";
 
-export const takeKey = (track, take) => track + "|" + take;
+export const takeKey = (track: number, take: number) => track + "|" + take;
 
 // The stretches voice `v`'s switch tracks play given `swaps` [{ track, take,
 // out, in }], by key.
-export function wantedStretches(v, swaps) {
-  const wanted = new Map();
+export function wantedStretches(v: Voice, swaps: Swap[]) {
+  const wanted = new Map<string, Stretch>();
   for (const id of v.switched) {
     const track = v.segment.tracks.find((t) => t.id === id),
       own = swaps.filter((s) => s.track === id);
-    for (const s of takeStretches(takeOf(track, v.prepared.takes), own, v.start, v.end))
+    for (const s of takeStretches(takeOf(track!, v.prepared.takes), own, v.start, v.end))
       wanted.set(takeKey(id, s.take) + "|" + s.from, { ...s, track: id });
   }
   return wanted;
@@ -35,7 +37,16 @@ export function wantedStretches(v, swaps) {
 // A stretch already playing keeps its feeds, and only its end moves; one no
 // longer wanted is dropped; a new one gets its clips. Then each sub-track's
 // gain follows the fades of all its stretches from `now`.
-export function restretch(v, swaps, now, graph) {
+interface StretchGraph {
+  window(clip: PreparedClip, span: { from: number; until?: number }): ClipWindow;
+  clips(track: number, take: number): PreparedClip[];
+  add(clip: PreparedClip, window: ClipWindow, stretch: Stretch): Feed;
+  drop(feed: Feed): void;
+  cut(feed: Feed, frames: number): void;
+  automate(param: AudioParam, points: Stretch['gain'], now: number): void;
+}
+
+export function restretch(v: Voice, swaps: Swap[], now: number, graph: StretchGraph) {
   v.swaps = swaps;
   const wanted = wantedStretches(v, swaps);
   for (const [key, s] of v.stretches)
@@ -69,7 +80,7 @@ export function restretch(v, swaps, now, graph) {
 // would play on under the sub-track's gain and double the stretch that brings
 // the sub-track back. Should the end move later again, feeding goes on from
 // there.
-export function moveEnd(f, w, graph) {
+export function moveEnd(f: Feed, w: ClipWindow, graph: Pick<StretchGraph,'cut'>) {
   f.w = w;
   const end = Math.max(0, Math.round(w.len * f.stream.rate));
   if (f.cursor <= end) return;
@@ -80,7 +91,7 @@ export function moveEnd(f, w, graph) {
 // Points each sub-track's gain at the fades of its stretches, in order, or
 // holds it open when it has none; a gain whose points are unchanged is left
 // alone.
-export function retake(v, now, automate) {
+export function retake(v: Voice, now: number, automate: StretchGraph['automate']) {
   for (const [key, g] of v.takeGains) {
     const points = [...v.stretches.values()]
       .filter((s) => takeKey(s.track, s.take) === key)

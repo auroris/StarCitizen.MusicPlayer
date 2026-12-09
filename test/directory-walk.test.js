@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { directoryWalker } from "../extractor/directory-walk.js";
-import { nameTest } from "../extractor/name-test.js";
-import { musicPath, RECORDINGS } from "../extractor/archive-entry.js";
-import { parseCentralDirectory } from "../extractor/central-directory.js";
+import { directoryWalker } from "../extractor/directory-walk.ts";
+import { nameTest } from "../extractor/name-test.ts";
+import { musicPath, RECORDINGS } from "../extractor/archive-entry.ts";
+import { parseCentralDirectory } from "../extractor/central-directory.ts";
 import { directoryRecord } from "./helpers/p4k-builder.js";
 
 // The walk in WebAssembly, as central-directory.js takes it: the records
@@ -235,7 +235,7 @@ function takes(dir, start, end, ending) {
 }
 
 test("it tells numbered records whose entries can be read exactly as the script's take() and checkEntryAt do", async () => {
-  const { checkEntryAt } = await import("../extractor/p4k-entry.js");
+  const { checkEntryAt } = await import("../extractor/p4k-entry.ts");
   const rand = random(99),
     records = [];
   for (let i = 0; i < 60000; i++) records.push(oddRecord(rand));

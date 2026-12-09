@@ -3,11 +3,11 @@
 // and predictions that follow a pick while paused or stopped.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fromSeconds as S } from "../public/music-engine.js";
+import { fromSeconds as S } from "../public/music-engine.ts";
 import { rule } from "./helpers/music-fixtures.js";
-import { cueHash } from "../public/music-engine-catalog.js";
-import { inputTiming } from "../public/music-session-schedule.js";
-import { leaveBy, syncPoints } from "../public/music-session-points.js";
+import { cueHash } from "../public/music-engine-catalog.ts";
+import { inputTiming } from "../public/music-session-schedule.ts";
+import { leaveBy, syncPoints } from "../public/music-session-points.ts";
 import { ids, loopWorld, near, setup } from "./helpers/music-session-setup.js";
 
 const current = (c) => c.snapshot().entries.find((e) => e.state === "current");

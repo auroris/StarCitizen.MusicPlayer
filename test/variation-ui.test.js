@@ -5,12 +5,12 @@ import {
   filterVariations,
   adjacentVariation,
   createNavHistory,
-} from "../public/variation-state.js";
-import { matchingCues, filterSharedCues } from "../public/other-cues.js";
-import { Player } from "../public/engine.js";
+} from "../public/variation-state.ts";
+import { matchingCues, filterSharedCues } from "../public/other-cues.ts";
+import { Player } from "../public/engine.ts";
 
 test("describeVariations and filterVariations handle large variation sets cleanly", () => {
-  const choices = Array.from({ length: 840 }, (_, i) => "seg-" + (i + 1));
+  const choices = Array.from({ length: 840 }, (_, i) => i + 1);
   const segs = new Map(
     choices.map((id, i) => [
       id,
@@ -20,23 +20,23 @@ test("describeVariations and filterVariations handle large variation sets cleanl
         durationMs: (15 + (i % 180)) * 1000,
         markers:
           i === 41
-            ? { AkMusicMarkerWwise: [{ id: "1", fPosition: "0", pMarkerName: "Boss Intro" }] }
+            ? { AkMusicMarkerWwise: [{ id: 1, fPosition: 0, pMarkerName: "Boss Intro" }] }
             : {},
         tracks:
           i % 3 === 0
             ? [
-                { id: "t1", clips: [{ sourceID: "m1", trackID: "0" }, { sourceID: "m2", trackID: "1" }] },
-                { id: "t2", clips: [{ sourceID: "m1", trackID: "0" }] },
+                { id: 101, clips: [{ sourceID: 301, trackID: 0 }, { sourceID: 302, trackID: 1 }] },
+                { id: 102, clips: [{ sourceID: 301, trackID: 0 }] },
               ]
-            : [{ id: "t1", clips: [{ sourceID: "m1", trackID: "0" }] }],
+            : [{ id: 101, clips: [{ sourceID: 301, trackID: 0 }] }],
       },
     ]),
   );
   const nodes = {
-    "seg-42": { parent: ["music"], AkMeterInfo: { fTempo: "90", bMeterInfoFlag: "0" } },
-    music: { AkMeterInfo: { fTempo: "128", bMeterInfoFlag: "1" } },
+    42: { parent: [10000], AkMeterInfo: { fTempo: 90, bMeterInfoFlag: 0 } },
+    10000: { AkMeterInfo: { fTempo: 128, bMeterInfoFlag: 1 } },
   };
-  const media = { m1: { audio: "a.wav" }, m2: { audio: "b.wav" } };
+  const media = { 301: { audio: "a.wav" }, 302: { audio: "b.wav" } };
   const items = describeVariations(choices, {
     resolve: (id) => segs.get(id),
     nodes,
@@ -49,11 +49,11 @@ test("describeVariations and filterVariations handle large variation sets cleanl
 
   assert.deepEqual(
     filterVariations(items, { query: "#42" }).map((x) => x.id),
-    ["seg-42"],
+    [42],
   );
   assert.deepEqual(
     filterVariations(items, { query: "boss intro" }).map((x) => x.id),
-    ["seg-42"],
+    [42],
   );
   assert.ok(
     filterVariations(items, { bank: "MUS_Pyro_Space", layers: "takes" }).every(
@@ -87,49 +87,49 @@ test("Library playback finishes at the end of the selected variation", () => {
 test("matchingCues attributes segments to narrowest cue, marks exact matches, and filters by query", () => {
   const segs = new Map([
     [
-      "s1",
+      1,
       {
-        id: "s1",
+        id: 1,
         durationMs: 32000,
         tracks: [
-          { id: "t1", clips: [{ sourceID: "a" }] },
-          { id: "t2", clips: [{ sourceID: "b" }] },
+          { id: 101, clips: [{ sourceID: 197 }] },
+          { id: 102, clips: [{ sourceID: 198 }] },
         ],
       },
     ],
     [
-      "s2",
+      2,
       {
-        id: "s2",
+        id: 2,
         durationMs: 32000,
         tracks: [
-          { id: "t3", clips: [{ sourceID: "a" }] },
-          { id: "t4", clips: [{ sourceID: "b" }] },
+          { id: 103, clips: [{ sourceID: 197 }] },
+          { id: 104, clips: [{ sourceID: 198 }] },
         ],
       },
     ],
     [
-      "s3",
+      3,
       {
-        id: "s3",
+        id: 3,
         durationMs: 60000,
         tracks: [
-          { id: "t5", clips: [{ sourceID: "a" }] },
-          { id: "t6", clips: [{ sourceID: "c" }] },
+          { id: 105, clips: [{ sourceID: 197 }] },
+          { id: 106, clips: [{ sourceID: 199 }] },
         ],
       },
     ],
   ]);
   const nodes = {
-    "s2": { parent: ["music"], AkMeterInfo: { fTempo: "90", bMeterInfoFlag: "0" } },
-    music: { AkMeterInfo: { fTempo: "120", bMeterInfoFlag: "1" } },
+    2: { parent: [10000], AkMeterInfo: { fTempo: 90, bMeterInfoFlag: 0 } },
+    10000: { AkMeterInfo: { fTempo: 120, bMeterInfoFlag: 1 } },
   };
   const cues = [
-    { id: "global", name: "Global Music", locations: new Set(), choices: ["s1", "s2", "s3"] },
-    { id: "nyx-exact", name: "Nyx · Exact Cue", locations: new Set(["Nyx"]), choices: ["s2"] },
-    { id: "pyro-part", name: "Pyro · Partial Cue", locations: new Set(["Pyro"]), choices: ["s3"] },
+    { id: "global", name: "Global Music", locations: new Set(), choices: [1, 2, 3] },
+    { id: "nyx-exact", name: "Nyx · Exact Cue", locations: new Set(["Nyx"]), choices: [2] },
+    { id: "pyro-part", name: "Pyro · Partial Cue", locations: new Set(["Pyro"]), choices: [3] },
   ];
-  const groups = matchingCues(segs.get("s1"), cues, (id) => segs.get(id), ["s1"], nodes);
+  const groups = matchingCues(segs.get(1), cues, (id) => segs.get(id), [1], nodes);
 
   assert.deepEqual(
     groups.map((g) => g.cue.id),

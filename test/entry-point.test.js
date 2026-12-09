@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { isEntryPoint } from "../extractor/entry-point.js";
+import { isEntryPoint } from "../extractor/entry-point.ts";
 
 test("a script is its own entry point, also when started through a link", (t) => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sc-entry-")));

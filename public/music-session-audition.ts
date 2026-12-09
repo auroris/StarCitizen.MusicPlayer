@@ -3,12 +3,14 @@
 // little before the music moves to a few seconds into the new piece is
 // played through the host in place of the session, which steps aside and
 // afterwards goes on (or stays paused) exactly where it was.
-import { MARGIN, RATE } from "./music-engine.js";
-import { rampOut } from "./music-engine-envelope.js";
-import { SOON, present } from "./music-session-voices.js";
-import { hostSync } from "./music-session-sync.js";
-import { latest, pickCommand } from "./music-session-schedule.js";
-import { clock, epochAt, stretch } from "./music-session-playback.js";
+import type { MusicSession } from "./music-session.ts";
+import type { EngineNote } from "./music-engine.ts";
+import { MARGIN, RATE } from "./music-engine.ts";
+import { rampOut } from "./music-engine-envelope.ts";
+import { SOON, present } from "./music-session-voices.ts";
+import { hostSync } from "./music-session-sync.ts";
+import { latest, pickCommand } from "./music-session-schedule.ts";
+import { clock, epochAt, stretch } from "./music-session-playback.ts";
 
 const BEFORE = 2 * RATE, // of the piece being left
   AFTER = 8 * RATE, // of the piece arrived at
@@ -20,7 +22,7 @@ const BEFORE = 2 * RATE, // of the piece being left
 // { from, at, end, voices, before, after }, or null when there is nothing to
 // audition. `at` is when the change is made, `before`/`after` the game sync
 // either side of it.
-export function auditionPlan(s, index, id, when = "soon") {
+export function auditionPlan(s: MusicSession, index: number, id: string, when = "soon") {
   const e = s.entries[index],
     tl = s.timeline;
   if (!tl || !e?.choices.has(id)) return null;
@@ -36,11 +38,11 @@ export function auditionPlan(s, index, id, when = "soon") {
     change = [{ ...command, at }];
   // Where it leads is the first piece with audio to come in after the
   // change: the game's silent rests on the way are not what is asked for.
-  const entering = (n) =>
+  const entering = (n: EngineNote) =>
     n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.at > at && !s.catalog.silent(n.segment);
   const scout = engine.preview(change, { until: at + SEARCH, stop: entering }),
     landed = scout.notes.find(entering)?.at ?? at,
-    planned = scout.notes.find((n) => n.kind === "transitionPlanned" && n.root === s.musicRoot && n.at === at),
+    planned = scout.notes.find((n): n is Extract<typeof n, { kind: "transitionPlanned" }> => n.kind === "transitionPlanned" && n.root === s.musicRoot && n.at === at),
     left = Math.min(planned?.boundary ?? landed, landed),
     // A long rest between leaving and arriving is skipped.
     from = Math.max(now, (landed - left > GAP ? landed : left) - BEFORE),
@@ -57,8 +59,12 @@ export function auditionPlan(s, index, id, when = "soon") {
   };
 }
 
+export type Audition = NonNullable<ReturnType<typeof auditionPlan>> & {
+  index: number; id: string; activating: boolean; resume: boolean; stalled: boolean; told: boolean; epoch: ReturnType<typeof epochAt>;
+};
+
 // The records the host gets, faded out where the audition ends.
-function records(t) {
+function records(t: NonNullable<ReturnType<typeof auditionPlan>> & { epoch: ReturnType<typeof epochAt> }) {
   const end = t.end + t.epoch.offset;
   return present(t.voices, t.epoch).flatMap((r) => {
     if (r.start >= end) return [];
@@ -69,7 +75,7 @@ function records(t) {
 }
 
 // Starts an audition, or stops the one playing when asked for it again.
-export async function startAudition(s, index, id, when) {
+export async function startAudition(s: MusicSession, index: number, id: string, when?: string) {
   if (s.awaiting) return;
   const again = s.trial?.index === index && s.trial.id === id;
   endAudition(s);
@@ -83,7 +89,7 @@ export async function startAudition(s, index, id, when) {
   if (playing) s.phase = "paused";
   s.host.halt();
   Object.assign(s, { ringing: [], moved: true, told: null });
-  const trial = s.trial = {
+  const trial: Audition = {
     activating: true,
     ...plan,
     index,
@@ -93,6 +99,7 @@ export async function startAudition(s, index, id, when) {
     told: false,
     epoch: epochAt(s, plan.from, MARGIN),
   };
+  s.trial = trial;
   try {
     await (s.active ? s.host.resume() : s.host.activate());
   } catch (error) {
@@ -107,7 +114,7 @@ export async function startAudition(s, index, id, when) {
 }
 
 // One step of the audition playing; false when there is none.
-export function tickAudition(s, now = s.clock()) {
+export function tickAudition(s: MusicSession, now = s.clock()) {
   const t = s.trial;
   if (!t) return false;
   if (t.activating) return true;
@@ -132,7 +139,7 @@ export function tickAudition(s, now = s.clock()) {
 
 // Stops an audition and puts the session back as it was: playing on from
 // where it stood, or paused.
-export function endAudition(s) {
+export function endAudition(s: MusicSession) {
   const t = s.trial;
   if (!t) return;
   s.trial = null;

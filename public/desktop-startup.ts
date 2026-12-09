@@ -1,10 +1,17 @@
-import { archiveIdentity, identityKey } from "./index-snapshot.js";
-import { newestFirst } from "./version-manager-view.js";
+import type { DesktopMusic, InstallSource } from "../types/hosts.d.ts";
+import type { Snapshot } from "../types/catalog.d.ts";
+import type { ActiveVersion, InstallRow, VersionInfo, VersionStore, SavedIndex } from "./version-store.ts";
+import { archiveIdentity, identityKey } from "./index-snapshot.ts";
+import { newestFirst } from "./version-manager-view.ts";
 
 // What start-up opens: the remembered install (or the default one), else the
 // first readable snapshot, the remembered one first, plus an install on disk
 // that still holds it. `active` is replaced only when a snapshot is chosen.
-export async function chooseStartup({ api, db, active, versions, installs }) {
+interface Startup {
+  api: DesktopMusic; db: VersionStore; active: ActiveVersion; versions: VersionInfo[]; installs: InstallRow[];
+}
+type Index = (source: InstallSource) => Promise<Snapshot>;
+export async function chooseStartup({ api, db, active, versions, installs }: Startup) {
   let source, current;
   await api.mount(null);
   if (active.folder || !active.id)
@@ -36,12 +43,12 @@ export async function chooseStartup({ api, db, active, versions, installs }) {
 
 // Mounts an install from its saved local snapshot, or indexes it afresh with
 // `index(source)` when that is missing or no longer mounts, and records it.
-export async function openInstall({ api, db, source, versions, installs, index }) {
+export async function openInstall({ api, db, source, versions, installs, index }: Omit<Startup, "active"> & { source: InstallSource; index: Index }) {
   const id = identityKey(archiveIdentity(source.key));
   const known = installs.find(item => item.folder === source.folder);
-  let current = await db.get(id);
+  let current: SavedIndex | undefined = await db.get(id);
   const mounted = current?.origin === "local" && await api.mount(source.key, current.catalog.entries);
-  if (!mounted) {
+  if (!mounted || !current) {
     current = await index(source);
     if (!(await api.mount(source.key, current.catalog.entries)))
       throw Error("Could not verify the local recording index.");
@@ -65,7 +72,7 @@ export async function openInstall({ api, db, source, versions, installs, index }
 // is opened, so a failed index still leaves the chosen version in view.
 // `missing` means there is nothing to open: no install and no saved index.
 // `unsaved` means the opened index could not be saved for the next launch.
-export async function resolveStartup({ api, db, active, versions, installs, index, onChoose = () => {} }) {
+export async function resolveStartup({ api, db, active, versions, installs, index, onChoose = () => {} }: Startup & { index: Index; onChoose?(choice: Awaited<ReturnType<typeof chooseStartup>>): void }) {
   const choice = await chooseStartup({ api, db, active, versions, installs });
   onChoose(choice);
   if (choice.source) {

@@ -21,7 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installedDecoder } from "../../extractor/decoder.js";
+import { installedDecoder } from "../../extractor/decoder.ts";
 import { musicLogic } from "./music-logic.js";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));

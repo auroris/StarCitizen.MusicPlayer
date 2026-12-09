@@ -17,14 +17,14 @@ const globalStorage = () => {
 };
 
 export function prefs(storage = globalStorage()) {
-  const get = (key, fallback = null) => {
+  const get = (key: string, fallback: string | null = null) => {
     try {
       return storage?.getItem(key) ?? fallback;
     } catch {
       return fallback;
     }
   };
-  const set = (key, value) => {
+  const set = (key: string, value: unknown) => {
     try {
       if (!storage) return false;
       storage.setItem(key, String(value));
@@ -36,7 +36,7 @@ export function prefs(storage = globalStorage()) {
   return {
     get,
     set,
-    getJSON(key, fallback = null) {
+    getJSON(key: string, fallback: unknown = null) {
       const raw = get(key, null);
       if (raw == null) return fallback;
       try {
@@ -45,7 +45,7 @@ export function prefs(storage = globalStorage()) {
         return fallback;
       }
     },
-    setJSON(key, value) {
+    setJSON(key: string, value: unknown) {
       let raw;
       try {
         raw = JSON.stringify(value);
@@ -54,7 +54,7 @@ export function prefs(storage = globalStorage()) {
       }
       return set(key, raw);
     },
-    remove(key) {
+    remove(key: string) {
       try {
         storage?.removeItem(key);
       } catch {}

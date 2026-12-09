@@ -1,30 +1,46 @@
-import { scanBank } from "./bank.js";
-import { discoverSteps } from "./discovery.js";
-import { parseSoundbank } from "./soundbanks.js";
-import { assembleCues } from "./cue-graph.js";
-import { recordingSteps } from "./recordings.js";
-import { runRoundsAsync } from "./rounds.js";
+import { CATALOG_VERSION } from "../public/catalog-format.ts";
+import type { Catalog, GameSyncSettings } from "../types/catalog.d.ts";
+import type { IndexableArchive } from "./archive-entry.ts";
+import type { Artifacts } from "./artifacts.ts";
+import type { BankVisitors } from "./bank-chunks.ts";
+import type { BankObjects } from "./cue-graph.ts";
+import type { judge } from "./xml-oracle.ts";
+
+export interface Progress { step: string; done?: number; total?: number }
+export interface CatalogOptions {
+  artifacts?: Artifacts;
+  report?: (progress: Progress) => void;
+  note?: (name: string, value: unknown) => void;
+  verifyXml?: typeof judge | null;
+}
+
+import { scanBank } from "./bank.ts";
+import { discoverSteps } from "./discovery.ts";
+import { parseSoundbank } from "./soundbanks.ts";
+import { assembleCues } from "./cue-graph.ts";
+import { recordingSteps } from "./recordings.ts";
+import { runRoundsAsync } from "./rounds.ts";
 
 // `report(progress)` hears of each step; `note(name, value)` of what a run
-// did that its result does not say (extractor/profile.js prints both).
-// `verifyXml` (xml-oracle.js judge()) has every XML file the index looks into
+// did that its result does not say (extractor/profile.ts prints both).
+// `verifyXml` (xml-oracle.ts judge()) has every XML file the index looks into
 // read the old way too, and fails the index where the XML kernel differs
-// (discovery.js, looker).
+// (discovery.ts, looker).
 //
 // buildCatalogAsync has each round of reads made before the round's work,
-// several reads at once where the archive can (`prefetch`, rounds.js).
-export const buildCatalogAsync = (archive, options) => runRoundsAsync(catalogSteps(archive, options), archive);
+// several reads at once where the archive can (`prefetch`, rounds.ts).
+export const buildCatalogAsync = (archive: IndexableArchive, options?: CatalogOptions) => runRoundsAsync(catalogSteps(archive, options), archive);
 
-function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {}, verifyXml = null } = {}) {
+function* catalogSteps(archive: IndexableArchive, { artifacts, report = () => {}, note = () => {}, verifyXml = null }: CatalogOptions = {}) {
   report({ step: "scan" });
   const sources = yield* discoverSteps(archive, artifacts, { verifyXml });
   const { sourcePaths, standalone, banks, bindings, wem } = sources;
   let done = 0;
   report({ step: "dump", done, total: banks.size });
-  const results = new Map();
+  const results = new Map<string, BankObjects>();
   // What the game can change while music plays: state transition times and
   // game parameter defaults from Init.bnk, plus readable names for their IDs.
-  const gameSync = {
+  const gameSync: GameSyncSettings = {
     stateGroups: {},
     switchGroups: {},
     parameters: {},
@@ -32,26 +48,26 @@ function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {},
   };
   // The recordings banks hold, by id. Of the banks that hold one, the last in
   // path order names it, whatever order the banks are read in.
-  const embedded = (sources.embedded = new Map());
-  function readBank(file, use) {
+  const embedded = new Map<number, { file: string; start: number; length: number }>();
+  function readBank(file: string, use: (bytes: Buffer, media: NonNullable<BankVisitors["onMedia"]>) => void) {
     try {
       use(archive.read(file), (id, start, length) => {
         const held = embedded.get(id);
         if (!held || file >= held.file) embedded.set(id, { file, start, length });
       });
     } catch (error) {
-      throw Error(file + ": " + error.message, { cause: error });
+      throw Error(file + ": " + (error instanceof Error ? error.message : String(error)), { cause: error });
     }
   }
   // The recordings music objects play, and those of them a bank may hold
-  // (bank-blocks.js source()).
-  const played = new Set(),
-    banked = new Set();
-  const onSource = (id, mayBeBanked) => {
+  // (bank-blocks.ts source()).
+  const played = new Set<number>(),
+    banked = new Set<number>();
+  const onSource = (id: number, mayBeBanked: boolean) => {
     played.add(id);
     if (mayBeBanked) banked.add(id);
   };
-  const others = [],
+  const others: string[] = [],
     ordered = sources.bankFiles.sort();
   yield { whole: ordered.filter((file) => banks.has(file)) };
   for (const file of ordered) {
@@ -71,7 +87,7 @@ function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {},
   report({ step: "catalog" });
   const { events, objects, segments, ids } = assembleCues(
     bindings,
-    [...banks].map((file) => results.get(file)),
+    [...banks].map((file) => results.get(file)!),
   );
   // A music object's recording is a .wem file of its own, or sits in a bank:
   // one of the music banks just read, or any other bank of the game. Those
@@ -102,11 +118,10 @@ function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {},
     soughtFor: sought.slice(0, 8),
   });
   standalone.sort((a, b) => a.source < b.source ? -1 : a.source > b.source ? 1 : 0);
-  events.push(...standalone);
   const { entries, media, recordings, skipped } = yield* recordingSteps(
     archive,
     ids,
-    sources,
+    { wem, embedded, standalone },
     report,
     artifacts,
   );
@@ -119,21 +134,22 @@ function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {},
     recordings: Object.keys(media).length,
     externalRecordings: sources.externalRecordings,
   });
-  if (!events.length && !segments.length && !Object.keys(media).length)
+  if (!events.length && !standalone.length && !segments.length && !Object.keys(media).length)
     throw Error(
       `No music cues found. Banks found: ${sources.bankFiles.length}. ` +
       `Banks matching music rules: ${banks.size}. External recordings: ${sources.externalRecordings}.`,
     );
   return {
     catalog: {
+      version: CATALOG_VERSION,
       build: archive.build,
-      events,
+      events: [...events, ...standalone],
       objects,
       segments,
       media,
       entries,
       gameSync,
-    },
+    } satisfies Catalog,
     sourcePaths,
     recordings,
     standalone,

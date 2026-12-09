@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { DECODER_FOLDER, DECODER_VERSION } from "../extractor/decoder.js";
+import { DECODER_FOLDER, DECODER_VERSION } from "../extractor/decoder.ts";
 
 // The desktop package ships the installed decoder by its folder name: a bump
 // in extractor/decoder.js alone would ship an app without one.

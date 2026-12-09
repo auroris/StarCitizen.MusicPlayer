@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { parseCliOptions, archiveFilter, progressText } from "../extractor/cli-options.js";
+import { parseCliOptions, archiveFilter, progressText } from "../extractor/cli-options.ts";
 
 test("--setup wins over every other option", () => {
   assert.deepEqual(parseCliOptions(["--setup"]), { setup: true });

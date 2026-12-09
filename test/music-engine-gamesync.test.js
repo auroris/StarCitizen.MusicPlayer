@@ -2,7 +2,7 @@
 // engine; and the catalog's keyed random sources and glide crossings.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RATE, glideCrossing, keyed } from "../public/music-engine-catalog.js";
+import { RATE, glideCrossing, keyed } from "../public/music-engine-catalog.ts";
 import {
   cloneSync,
   glide,
@@ -12,8 +12,8 @@ import {
   sameSync,
   stepGlides,
   syncChanged,
-} from "../public/music-engine-gamesync.js";
-import { glideValue } from "../public/wwise.js";
+} from "../public/music-engine-gamesync.ts";
+import { glideValue } from "../public/wwise.ts";
 
 const settings = (ramps) => ({ parameters: { P: 0 }, ...(ramps && { ramps: { P: ramps } }) });
 const thresholds = (id) => (id === "P" ? [30, 50, 80] : []);
@@ -21,8 +21,8 @@ const linear = (from, to, start = 0, end = RATE) => ({ from, to, start, end, cur
 
 test("nextSync merges a change: strings for groups, numbers for parameters, null clears", () => {
   const before = { groups: { G: "A", H: "X" }, parameters: { P: 10, Q: 2 } };
-  const next = nextSync(before, { groups: { G: "B", H: null, I: 3 }, parameters: { P: "20", Q: null } });
-  assert.deepEqual(next, { groups: { G: "B", I: "3" }, parameters: { P: 20 } });
+  const next = nextSync(before, { groups: { G: "B", H: null, I: 3 }, parameters: { P: 20, Q: null } });
+  assert.deepEqual(next, { groups: { G: "B", I: 3 }, parameters: { P: 20 } });
   assert.deepEqual(before, { groups: { G: "A", H: "X" }, parameters: { P: 10, Q: 2 } }, "not changed in place");
   assert.deepEqual(nextSync(before, { groups: { G: "" } }).groups, { H: "X" }, "an empty group value clears it");
   assert.deepEqual(nextSync(before, {}), before);

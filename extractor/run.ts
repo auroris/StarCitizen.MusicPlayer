@@ -1,13 +1,13 @@
-import { writeStaged } from "./staged-output.js";
+import { writeStaged } from "./staged-output.ts";
 import fs from "node:fs";
 import zlib from "node:zlib";
-import { Archive } from "./archive.js";
-import { buildCatalogAsync } from "./catalog.js";
-import { exportCatalog } from "./export.js";
-import { ensureDecoder } from "./decoder.js";
-import { archiveSnapshot } from "./snapshot.js";
-import { profiler, profileRows, staged } from "./profile.js";
-import { parseCliOptions, archiveFilter, progressText, skippedText } from "./cli-options.js";
+import { Archive } from "./archive.ts";
+import { buildCatalogAsync, type Progress } from "./catalog.ts";
+import { exportCatalog } from "./export.ts";
+import { ensureDecoder } from "./decoder.ts";
+import { archiveSnapshot } from "./snapshot.ts";
+import { profiler, profileRows, staged } from "./profile.ts";
+import { parseCliOptions, archiveFilter, progressText, skippedText } from "./cli-options.ts";
 
 async function main() {
   const options = parseCliOptions();
@@ -23,14 +23,14 @@ async function main() {
     try {
       const filter = archiveFilter(indexOnly || snapshot || !keepResearch);
       archive = new Archive(folder, filter, { profile });
-      const print = (progress) => console.log(progressText(progress));
+      const print = (progress: Progress) => console.log(progressText(progress));
       const report = profile ? staged(profile, print) : print;
       let result;
       if (indexOnly || snapshot) {
         // A snapshot is published: its XML is read both ways, and a difference
-        // fails it (discovery.js, looker).
+        // fails it (discovery.ts, looker).
         const verifyXml = snapshot || process.env.SC_MUSIC_VERIFY_XML === "1"
-          ? (await import("./xml-oracle.js")).judge : null;
+          ? (await import("./xml-oracle.ts")).judge : null;
         result = await buildCatalogAsync(archive, { report, note: profile?.note, verifyXml });
         profile?.stage("write");
         const json = JSON.stringify(snapshot ? await archiveSnapshot(archive, result.catalog) : result.catalog);

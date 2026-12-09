@@ -1,3 +1,15 @@
+import type { LiveLine, LiveSnapshot, RemovalTrial } from "../types/live.d.ts";
+import type { ghostMarks } from "./live-dom.ts";
+import type { liveViewHandlers } from "./live-setup.ts";
+
+type Handler = Pick<ReturnType<typeof liveViewHandlers>, "onSeek" | "onTrial" | "onRemove" | "onCancelHeld">;
+type Ghost = ReturnType<typeof ghostMarks>;
+interface EntryRow { node: HTMLElement; index: number; ghost: Ghost }
+export interface HistoryRow extends HTMLLIElement {
+  line: LiveLine; x: HTMLButtonElement; note: HTMLSpanElement; key?: string; spot?: string;
+  trial?: { key?: string; log?: string; required?: LiveLine["required"]; result: RemovalTrial | null } | null;
+}
+
 // The history lines under each Music Logic entry: pointing at one shows when
 // it happened on its entry's bar and on the whole log's; clicking it (or
 // Enter) seeks there. Seeking never shortens the log. The leading slot holds
@@ -8,9 +20,9 @@
 // the × of a line the music probably depends on (`required`) warns already;
 // once tried, the trial alone decides. A change still held back is cancelled
 // at once.
-import { el, setText, toggle } from "./ui.js";
-import { DEPENDS, droppedNote, historyTime, lineKey, lineSpot, lineText, removeLabel } from "./live-view-model.js";
-import { placeGhost, setAttr } from "./live-dom.js";
+import { el, setText, toggle } from "./ui.ts";
+import { DEPENDS, droppedNote, historyTime, lineKey, lineSpot, lineText, removeLabel } from "./live-view-model.ts";
+import { placeGhost, setAttr } from "./live-dom.ts";
 
 export const ARM_DELAY = 150, // pointing at a × this long tries its removal
   ARMED = 4000; // a removal waiting for its second click goes after this long
@@ -18,19 +30,22 @@ export const ARM_DELAY = 150, // pointing at a × this long tries its removal
 // `getSnap`: the snapshot shown; `topGhost`: the whole log's ghost marks;
 // `later`/`cancel`: setTimeout and clearTimeout. Each entry row `r` given to
 // historyRow has { node, index, ghost }.
-export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel }) {
-  let hover = null; // { r, row }: the line pointed at or focused
-  let armed = null; // { row, timer }: the line whose removal waits for a second click
-  const pointing = new Map(); // row → the timer that tries its removal
+export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel }: {
+  handlers: Handler; getSnap(): LiveSnapshot | null; topGhost: Ghost;
+  later: typeof globalThis.setTimeout; cancel: typeof globalThis.clearTimeout;
+}) {
+  let hover: { r: EntryRow; row: HistoryRow } | null = null; // { r, row }: the line pointed at or focused
+  let armed: { row: HistoryRow; timer: ReturnType<typeof setTimeout> } | null = null; // { row, timer }: the line whose removal waits for a second click
+  const pointing = new Map<HistoryRow, ReturnType<typeof setTimeout>>(); // row → the timer that tries its removal
 
-  function stopPointing(row) {
+  function stopPointing(row: HistoryRow) {
     if (!pointing.has(row)) return;
     cancel(pointing.get(row));
     pointing.delete(row);
   }
 
-  function historyRow(r) {
-    const row = el("li", "", "live-line");
+  function historyRow(r: EntryRow) {
+    const row = el("li", "", "live-line") as HistoryRow;
     const mark = el("span", "", "live-line-mark");
     mark.setAttribute("aria-hidden", "true");
     row.append(mark, el("span", "", "live-line-time"), el("span", "", "live-line-text"));
@@ -41,7 +56,7 @@ export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel 
     row.note.setAttribute("role", "status");
     const seek = () => row.line.kind !== "waiting" && handlers.onSeek(r.index, row.line.at);
     // A click on the × is the ×'s alone.
-    row.onclick = (ev) => ev?.target?.closest?.(".live-line-x") || seek();
+    row.onclick = (ev) => (ev?.target as Element | null)?.closest?.(".live-line-x") || seek();
     row.x.onclick = (ev) => {
       ev?.stopPropagation?.();
       press(row);
@@ -75,13 +90,13 @@ export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel 
     for (const type of ["mouseleave", "blur"]) row.addEventListener(type, () => unpoint(row));
     row.addEventListener("mouseleave", () => armed?.row === row && disarm());
     // Focus moving between the line and its × keeps a removal waiting.
-    const away = (ev) => armed?.row === row && !row.contains(ev?.relatedTarget) && disarm();
+    const away = (ev: FocusEvent) => armed?.row === row && !row.contains(ev?.relatedTarget as Node | null) && disarm();
     row.addEventListener("blur", away);
     row.x.addEventListener("blur", away);
     return row;
   }
 
-  function patchLine(row, line) {
+  function patchLine(row: HistoryRow, line: LiveLine) {
     row.line = line;
     const cls = "live-line kind-" + (line.kind ?? "game");
     if (row.className !== cls) row.className = cls;
@@ -123,11 +138,11 @@ export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel 
   }
 
   // A row taken out of its entry's list: its × can no longer be pointed at.
-  function release(row) {
+  function release(row: HistoryRow) {
     stopPointing(row);
   }
 
-  function paintX(row) {
+  function paintX(row: HistoryRow) {
     const x = row.x,
       label = removeLabel(row.line),
       t = row.trial?.result,
@@ -147,16 +162,16 @@ export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel 
   // stands, but music playing on at the end of the log makes it longer, and
   // what was no change a minute ago can be one now. Null for a line that
   // names nothing to remove.
-  function trialOf(row) {
+  function trialOf(row: HistoryRow) {
     const line = row.line;
     if (!line || line.kind === "waiting" || !removeLabel(line)) return null;
     row.trial = { key: row.key, log: getSnap()?.logKey, required: line.required, result: handlers.onTrial?.(line) ?? null };
     paintX(row);
     return row.trial.result;
   }
-  function press(row) {
+  function press(row: HistoryRow) {
     const line = row.line;
-    if (line.kind === "waiting") return void handlers.onCancelHeld?.(line.input);
+    if (line.kind === "waiting") return void (line.input != null && handlers.onCancelHeld?.(line.input));
     if (armed?.row === row) {
       disarm();
       return void handlers.onRemove?.(line);
@@ -178,12 +193,12 @@ export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel 
     row.note.remove();
     if (removeLabel(row.line)) paintX(row);
   }
-  function point(r, row) {
+  function point(r: EntryRow, row: HistoryRow) {
     if (hover && hover.row !== row) placeGhost(hover.r.ghost, null);
     hover = { r, row };
     paintGhost();
   }
-  function unpoint(row) {
+  function unpoint(row: HistoryRow) {
     if (hover?.row !== row) return;
     placeGhost(hover.r.ghost, null);
     hover = null;
@@ -194,9 +209,9 @@ export function createHistoryLines({ handlers, getSnap, topGhost, later, cancel 
   function paintGhost() {
     const snap = getSnap();
     const e = hover?.row.parentNode && hover.r.node.parentNode ? snap?.entries[hover.r.index] : null,
-      line = e ? hover.row.line : null,
+      line = e ? hover?.row.line : null,
       offset = e?.offset ?? 0;
-    if (hover) placeGhost(hover.r.ghost, line?.at, line?.when, e?.duration);
+    if (hover) placeGhost(hover.r.ghost, line?.at ?? null, line?.when, e?.duration);
     placeGhost(topGhost, line ? offset + line.at : null, line?.when == null ? null : offset + line.when, snap?.timeline?.duration);
   }
 

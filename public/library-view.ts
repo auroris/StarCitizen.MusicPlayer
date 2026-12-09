@@ -1,17 +1,17 @@
-import { $, clean, clock, el, status } from "./ui.js";
-import { SET_APART } from "./library.js";
-
+import type { LibraryChanges } from "./index-snapshot.ts";
+import { $, clean, clock, el, status } from "./ui.ts";
+import { SET_APART, type LibraryCue } from "./library.ts";
 
 // The cues by the name each row shows: case and accents aside, numbers in
 // order (2 before 10). Sorted once for each list of cues; the catalog keeps its
 // own order.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-const byName = new WeakMap();
-function sortedByName(cues) {
+const byName = new WeakMap<LibraryCue[], LibraryCue[]>();
+function sortedByName(cues: LibraryCue[]) {
   let sorted = byName.get(cues);
   if (!sorted) {
     const shown = new Map(cues.map((q) => [q, clean(q.name)]));
-    sorted = [...cues].sort((a, b) => collator.compare(shown.get(a), shown.get(b)));
+    sorted = [...cues].sort((a, b) => collator.compare(shown.get(a)!, shown.get(b)!));
     byName.set(cues, sorted);
   }
   return sorted;
@@ -19,7 +19,7 @@ function sortedByName(cues) {
 
 // The location group to pick so a cue can be seen: "All locations" leaves
 // out Other music and Ambience.
-export const regionFor = (q) => SET_APART.find((group) => q?.locations.has(group)) ?? "";
+export const regionFor = (q?: LibraryCue | null) => SET_APART.find((group) => q?.locations.has(group)) ?? "";
 
 // The heading over the groups "All locations" leaves out, and its value in
 // the location list: picked, it shows every one of them.
@@ -29,9 +29,9 @@ export const EXTRAS_VALUE = "*extras";
 // The location list's options, as { label, value, disabled }: "All locations"
 // over the places, then a rule, then "Extras" over the groups set apart.
 // The groups under each heading are indented, and listed by name.
-export function regionOptions(cues) {
+export function regionOptions(cues: LibraryCue[]) {
   const found = new Set(cues.flatMap((q) => [...q.locations]));
-  const indent = (group) => ({ label: "\u2003" + group, value: group, disabled: false });
+  const indent = (group: string) => ({ label: "\u2003" + group, value: group, disabled: false });
   const places = [...found].filter((group) => !SET_APART.includes(group)).sort();
   const extras = SET_APART.filter((group) => found.has(group)).sort();
   const options = [{ label: "All locations", value: "", disabled: false }, ...places.map(indent)];
@@ -46,14 +46,14 @@ export function regionOptions(cues) {
 
 // Whether a cue is seen in the region picked: "" is all locations (the
 // groups set apart aside), EXTRAS_VALUE every group set apart.
-const inRegion = (q, region) =>
+const inRegion = (q: LibraryCue, region: string) =>
   region === EXTRAS_VALUE ? SET_APART.some((group) => q.locations.has(group))
   : region ? q.locations.has(region)
   : !SET_APART.some((group) => q.locations.has(group));
 
 // The cues the track list shows, by name: only added/changed ones when asked,
 // in the region picked, whose name or locations contain the search text.
-export function filterLibrary(cues, { query = "", region = "", addedOnly = false, changes = new Map() } = {}) {
+export function filterLibrary(cues: LibraryCue[], { query = "", region = "", addedOnly = false, changes = new Map() }: { query?: string; region?: string; addedOnly?: boolean; changes?: LibraryChanges } = {}) {
   const input = String(query).trim().toLowerCase();
   return sortedByName(cues).filter(
     (q) =>
@@ -70,24 +70,24 @@ export function filterLibrary(cues, { query = "", region = "", addedOnly = false
 // selected one in the list as shown (the first or last where none is), as a
 // click on its row does, and bring it into view. The list does not wrap. A
 // focused track row hands the focus on to the new one.
-export function stepTrack(step) {
+export function stepTrack(step: number) {
   const rows = [...$("#results")?.querySelectorAll("input") ?? []];
   if (!rows.length) return;
   const at = rows.findIndex((row) => row.checked);
   const next = rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, at + step))];
   if (next === rows[at]) return;
-  const focused = rows.includes(document.activeElement);
+  const focused = rows.some(row => row === document.activeElement);
   next.checked = true;
   next.click();
   if (focused) next.focus();
   next.closest("label")?.scrollIntoView?.({ block: "nearest" });
 }
 
-export function selectLibraryCue(q) {
-  const radio = $(`#results input[value="${CSS.escape(String(q.id))}"]`);
+export function selectLibraryCue(q: LibraryCue) {
+  const radio = $<HTMLInputElement>(`#results input[value="${CSS.escape(String(q.id))}"]`);
   if (radio) radio.checked = true;
   else {
-    const previous = $("#results input:checked");
+    const previous = $<HTMLInputElement>("#results input:checked");
     if (previous) previous.checked = false;
   }
 }
@@ -96,20 +96,25 @@ export function selectLibraryCue(q) {
 // showed. Typing in #search renders on every keystroke, so a row is built
 // once and moved back in afterwards, and a render that would show the same
 // rows the same way leaves the list alone.
-const listState = new WeakMap();
+type Choose = (cue: LibraryCue) => unknown;
+interface ListState {
+  rows: WeakMap<LibraryCue, ReturnType<typeof buildRow>>;
+  shown: { found: LibraryCue[]; selected: LibraryCue | null; changes: LibraryChanges; choose: Choose; versions: number[] } | null;
+}
+const listState = new WeakMap<HTMLElement, ListState>();
 
-function buildRow(q, change) {
+function buildRow(q: LibraryCue, change?: { newCue: boolean; recordings: number[] }) {
   const b = el("label", "", "result");
   const radio = el("input");
   radio.type = "radio";
   radio.name = "library-track";
-  radio.value = q.id;
+  radio.value = String(q.id);
   b.append(radio);
   b.title = q.name;
   const name = el("span", clean(q.name), "result-name");
   if (q.usedSeconds !== undefined) {
     b.classList.add("recording-result");
-    const detail = q.id.slice(5) + " · " + q.usedSeconds.toFixed(2) + " s used of " + clock(Math.round(q.duration));
+    const detail = String(q.id).slice(5) + " · " + q.usedSeconds.toFixed(2) + " s used of " + clock(Math.round(q.duration!));
     name.textContent = clean(q.name.slice(0, q.name.lastIndexOf(" · ")));
     name.append(el("small", detail));
     b.title = q.name + "\n" + detail;
@@ -133,10 +138,10 @@ function buildRow(q, change) {
   return { node: b, radio, change, versions: q.choices.length };
 }
 
-export function renderLibrary(cues, selected, choose, changes = new Map(), addedOnly = false) {
+export function renderLibrary(cues: LibraryCue[], selected: LibraryCue | null, choose: Choose, changes: LibraryChanges = new Map(), addedOnly = false) {
   const found = filterLibrary(cues, {
-    query: $("#search").value,
-    region: $("#region").value,
+    query: $<HTMLInputElement>("#search").value,
+    region: $<HTMLSelectElement>("#region").value,
     addedOnly,
     changes,
   });
@@ -151,7 +156,7 @@ export function renderLibrary(cues, selected, choose, changes = new Map(), added
     list.childNodes.length === Math.max(1, found.length)
   ) {
     // A click may have checked a row the selection never moved to.
-    for (const q of found) state.rows.get(q).radio.checked = selected === q;
+    for (const q of found) state.rows.get(q)!.radio.checked = selected === q;
     return;
   }
   $("#count").textContent = found.length.toLocaleString();

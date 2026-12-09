@@ -2,7 +2,7 @@
 // a server that ignores ranges sends each file once, not once a piece.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { httpRecordings } from "../public/http-recording.js";
+import { httpRecordings } from "../public/http-recording.ts";
 
 const text = (bytes) => Buffer.from(bytes).toString();
 

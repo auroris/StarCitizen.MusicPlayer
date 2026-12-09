@@ -1,3 +1,6 @@
+import type { EntryMap } from "./central-directory.ts";
+import type { DirectoryEntry } from "./p4k-entry.ts";
+
 // The names in an archive's directory that are a number and an ending
 // ("Data\Sounds\wwise\Media\123456789.wem"), kept without being made: of
 // each, its number and where its record lies, in two arrays of numbers. The
@@ -13,7 +16,7 @@
 //                                    record has been seen
 //
 // `nameAt(p)` and `entryAt(p)` make the name and the entry of the record at
-// `p`, as the directory's reader makes every other one (central-directory.js).
+// `p`, as the directory's reader makes every other one (central-directory.ts).
 // A record's place is kept in 32 bits, so the directory may be no longer than
 // four gigabytes; that reader keeps nothing by number in one that is.
 //
@@ -39,14 +42,14 @@ const MOST = 0xffffffff;
 
 // A numbered name's ending as the directory's walk takes it: its lowered
 // bytes, and the bit each letter's two cases differ by (32), 0 for others.
-export function endingOf(ending) {
+export function endingOf(ending: string) {
   if (!/^[!-~]+$/.test(ending) || /[\\/:]/.test(ending))
     throw Error("A numbered name's ending is ASCII, with no slash or colon in it");
   const codes = Uint8Array.from(ending.toLowerCase(), (c) => c.charCodeAt(0));
   return { codes, folds: codes.map((code) => (code >= 97 && code <= 122 ? 32 : 0)) };
 }
 
-export function numberedNames(dir, ending, { nameAt, entryAt }) {
+export function numberedNames(dir: Uint8Array, ending: string, { nameAt, entryAt }: { nameAt: (p: number) => string; entryAt: (p: number) => DirectoryEntry }) {
   const { codes } = endingOf(ending);
   if (dir.length > 2 ** 32) throw Error("A directory this long cannot have its names kept by number");
   let numbers = new Uint32Array(1024),
@@ -55,7 +58,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
 
   // Notes the records of `pairs` ([place, number, ...]), which the
   // directory's walk found numbered (directory-walk.c), by their numbers.
-  function addAll(pairs) {
+  function addAll(pairs: Uint32Array) {
     const more = pairs.length / 2;
     if (count + more > numbers.length) {
       const size = Math.max(numbers.length * 2, count + more);
@@ -77,7 +80,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
   // as long whatever the numbers are. A hash table would not: numbers chosen
   // to land together in one take it minutes to fill, and an archive's names
   // are whatever its maker liked.
-  let sorted;
+  let sorted: Uint32Array;
   function sort() {
     if (sorted) return;
     let from = new Uint32Array(count),
@@ -97,7 +100,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     sorted = from;
   }
   // Where in `sorted` a number's records begin, or would.
-  function firstOf(number) {
+  function firstOf(number: number) {
     sort();
     let low = 0,
       high = count;
@@ -113,8 +116,8 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
   // Map they stand in for was: a name met again keeps its place among them
   // and takes the later record. Kept, so a number's records are gone through
   // once however often it is asked about; a number nothing has keeps nothing.
-  const made = new Map();
-  function namesOf(number) {
+  const made = new Map<number, Map<string, number>>();
+  function namesOf(number: number) {
     let names = made.get(number);
     if (!names) {
       names = new Map();
@@ -129,7 +132,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
   // whose name an earlier one had, and `latest` gives, for the earliest
   // record of such a name, the last. Only records that share a number can
   // share a name, so only their names are made to find out.
-  let again, latest, distinct;
+  let again: Uint8Array, latest: Map<number, number>, distinct: number;
   function repeats() {
     if (again) return;
     sort();
@@ -154,10 +157,10 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     }
   }
 
-  function entries(named, namedPlaces) {
+  function entries(named: EntryMap, namedPlaces: number[]) {
     // The number before a name's ending, as far as it can be one: a name
     // that only looks numbered is then not among that number's names.
-    function numberIn(name) {
+    function numberIn(name: string) {
       let i = name.length - codes.length - 1,
         number = 0,
         digits = 0;
@@ -169,13 +172,13 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
       return digits >= 1 && digits <= 10 && number <= MOST ? number : -1;
     }
     // Where the record of a numbered name lies; undefined for any other name.
-    const placeOf = (name) => {
+    const placeOf = (name: string) => {
       const number = typeof name === "string" ? numberIn(name) : -1;
       return number < 0 ? undefined : namesOf(number).get(name);
     };
     // Every name in the order the directory first has it, `ofNamed` and
     // `ofNumbered` saying what is given of each.
-    function* inOrder(ofNamed, ofNumbered) {
+    function* inOrder<T>(ofNamed: (pair: [string, DirectoryEntry]) => T, ofNumbered: (first: number, last: number) => T) {
       repeats();
       const rest = named.entries();
       let next = rest.next(),
@@ -183,7 +186,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
         k = 0;
       while (!next.done || k < count) {
         if (k === count || (!next.done && namedPlaces[n] < places[k])) {
-          yield ofNamed(next.value);
+          yield ofNamed(next.value!);
           next = rest.next();
           n++;
         } else {
@@ -192,7 +195,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
         }
       }
     }
-    const all = () => inOrder((pair) => pair, (first, last) => [nameAt(first), entryAt(last)]);
+    const all = () => inOrder<[string, DirectoryEntry]>((pair) => pair, (first, last) => [nameAt(first), entryAt(last)]);
     return {
       named,
       numbered: {
@@ -200,7 +203,7 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
           repeats();
           return distinct;
         },
-        names(stem) {
+        names(stem: string) {
           const number = typeof stem === "string" && /^\d{1,10}$/.test(stem) ? Number(stem) : -1;
           return number >= 0 && number <= MOST && String(number) === stem ? [...namesOf(number).keys()] : [];
         },
@@ -209,8 +212,8 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
         repeats();
         return named.size + distinct;
       },
-      has: (name) => named.has(name) || placeOf(name) !== undefined,
-      get(name) {
+      has: (name: string) => named.has(name) || placeOf(name) !== undefined,
+      get(name: string) {
         if (named.has(name)) return named.get(name);
         const place = placeOf(name);
         return place === undefined ? undefined : entryAt(place);

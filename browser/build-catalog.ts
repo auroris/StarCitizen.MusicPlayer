@@ -1,11 +1,12 @@
+import { CATALOG_VERSION } from "../public/catalog-format.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { copySiteAssets } from "./site-assets.js";
-import { SITE_ORIGIN } from "./site-origin.js";
+import { copySiteAssets } from "./site-assets.ts";
+import { SITE_ORIGIN } from "./site-origin.ts";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { bundleEncoder } from "./bundle-encoder.js";
-import { bundleDecoder } from "./bundle-decoder.js";
-import { writeSongPages } from "./song-pages.js";
+import { bundleEncoder } from "./bundle-encoder.ts";
+import { bundleDecoder } from "./bundle-decoder.ts";
+import { writeSongPages } from "./song-pages.ts";
 
 const { values } = parseArgs({ options: { catalog: { type: "string" }, origin: { type: "string" } } });
 if (!values.catalog || !values.origin)
@@ -15,12 +16,13 @@ if (!["https:", "http:"].includes(site.protocol) || site.username || site.passwo
     site.href !== site.origin + "/")
   throw Error("--origin must be an HTTP or HTTPS origin, such as https://music.example.com");
 
-async function readCatalogFile(name) {
+async function readCatalogFile(name: string) {
   if (typeof name !== "string" || !/^[\w-]+\.json$/i.test(name))
     throw Error("Invalid catalog JSON filename: " + name);
-  return JSON.parse(await readFile(path.join(values.catalog, name), "utf8"));
+  return JSON.parse(await readFile(path.join(values.catalog!, name), "utf8"));
 }
 const manifest = await readCatalogFile("catalog.json");
+if (manifest.version !== CATALOG_VERSION) throw Error("Unsupported catalog version. Export the catalog again.");
 const fields = ["events", "media", "objects", "segments"];
 if (manifest.gameSync) fields.push("gameSync");
 const catalog = Object.fromEntries(await Promise.all(fields.map(async key =>

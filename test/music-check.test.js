@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkDue, checkMusic, distrustedIds } from "../browser/music-check.js";
-import { musicCheck } from "../desktop/install-service.cjs";
-import { HEAD_BYTES, musicFingerprint } from "../extractor/music-fingerprint.js";
+import { checkDue, checkMusic, distrustedIds } from "../browser/music-check.ts";
+import { musicCheck } from "../desktop/install-service.ts";
+import { HEAD_BYTES, musicFingerprint } from "../extractor/music-fingerprint.ts";
 import { createHash } from "node:crypto";
 
 const D1 = "1".repeat(64), D2 = "2".repeat(64);

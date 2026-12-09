@@ -3,9 +3,9 @@
 // snapshot() reads most of the session and is left to the session tests.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RATE } from "../public/music-engine.js";
-import { FINISH } from "../public/music-session-record.js";
-import { records, spans } from "../public/music-session-view.js";
+import { RATE } from "../public/music-engine.ts";
+import { FINISH } from "../public/music-session-record.ts";
+import { records, spans } from "../public/music-session-view.ts";
 
 // An entry: origin and entry time in seconds; duration and exit in seconds.
 const entry = (origin, enteredAt, o = {}) => ({

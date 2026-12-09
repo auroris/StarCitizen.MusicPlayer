@@ -1,12 +1,17 @@
-// Where the music engine (public/music-engine.js) lets music leave a piece
+// Where the music engine (public/music-engine.ts) lets music leave a piece
 // and where it enters the next one. Pure over the catalog and plain voice
 // windows {id, kind, segment, origin, entryAt, exitAt, stopAt}; the engine
 // keeps thin methods that pass its lane state in.
-import { cueHash } from "./music-engine-catalog.js";
+import type { EngineVoice } from "./music-engine.ts";
+import type { Catalog, destinationRule } from "./music-engine-catalog.ts";
+import { cueHash } from "./music-engine-catalog.ts";
 
 // The point a way of leaving {sync, filter} allows in one piece at or after
 // `lo` (no later than its exit cue or stop), or null.
-function pointIn(catalog, item, { sync, filter }, lo, hi) {
+type Window = Pick<EngineVoice, "id" | "kind" | "segment" | "origin" | "entryAt" | "exitAt" | "stopAt">;
+type Way = { sync: string; filter?: number | null };
+type Cue = { name: string; at: number };
+function pointIn(catalog: Catalog, item: Window, { sync, filter }: Way, lo: number, hi: number) {
   const s = catalog.segment(item.segment),
     barAt = item.origin + s.entry;
   const marks = s.marks.map((m) => ({ name: m.name, at: item.origin + m.at }));
@@ -19,7 +24,7 @@ function pointIn(catalog, item, { sync, filter }, lo, hi) {
       ...(filter ? [] : [{ at: barAt, cue: null }, { at: item.exitAt, cue: null }]),
       ...marks.filter((m) => !filter || cueHash(m.name) === filter).map((m) => ({ at: m.at, cue: m })),
     ].filter((o) => o.at >= lo);
-    const first = options.sort((x, y) => x.at - y.at || !x.cue - !y.cue)[0];
+    const first = options.sort((x, y) => x.at - y.at || Number(!x.cue) - Number(!y.cue))[0];
     ((at = first?.at ?? null), (cue = first?.cue ?? null));
   } else if (sync === "EntryMarker") at = barAt >= lo ? barAt : null;
   else if (sync === "NextUserMarker") {
@@ -34,7 +39,7 @@ function pointIn(catalog, item, { sync, filter }, lo, hi) {
 // skipped). Without one, the lane's last piece ({cur, next}: the queued
 // segment, else the current piece) ends where it stops (fallback), or the
 // change happens at `earliest`. Returns {at, item, cue, fallback}.
-export function syncPoint(catalog, way, earliest, candidates, { cur = null, next = null } = {}) {
+export function syncPoint(catalog: Catalog, way: Way, earliest: number, candidates: (Window | null)[], { cur = null, next = null }: { cur?: Window | null; next?: Window | null } = {}) {
   if (way.sync === "Immediate") return { at: earliest, item: null, cue: null, fallback: false };
   for (const item of candidates) {
     if (!item || item.kind === "bridge") continue;
@@ -59,7 +64,7 @@ export function syncPoint(catalog, way, earliest, candidates, { cur = null, next
 // reports what the engine counts. Returns {at, pre, mid, fallback}; mid: the
 // piece is entered part-way (a last exit, the source's position, a drawn
 // cue), so what comes before `at` is the piece itself, not a pre-entry.
-export function entryPoint(catalog, dest, b, { rng, root, key, lastExits = {}, source = null, boundary, cue = null, count = () => {} }) {
+export function entryPoint(catalog: Catalog, dest: number, b: ReturnType<typeof destinationRule>, { rng, root, key, lastExits = {}, source = null, boundary, cue = null, count = () => {} }: { rng: (key: string) => () => number; root: number; key?: number | string; lastExits?: Record<number, number>; source?: Pick<Window, "origin"> | null; boundary?: number; cue?: Cue | null; count?: (why: string) => void }) {
   const s = catalog.segment(dest),
     type = b.entry,
     custom = s.marks.filter((m) => m.at < s.exit);
@@ -71,7 +76,7 @@ export function entryPoint(catalog, dest, b, { rng, root, key, lastExits = {}, s
     const position = lastExits[dest];
     if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false), (mid = true));
   } else if (type === "SameTime") {
-    const position = source ? boundary - source.origin : null;
+    const position = source && boundary != null ? boundary - source.origin : null;
     if (position != null && position >= 0 && position < s.exit) ((at = position), (pre = false), (mid = true));
     else if (position != null) count("same time past exit");
   } else if (type === "RandomMarker" || type === "RandomUserMarker") {

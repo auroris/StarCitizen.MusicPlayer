@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLibrarySelection } from "../public/library-selection.js";
-import { emptyVariationFilter } from "../public/variation-state.js";
+import { createLibrarySelection } from "../public/library-selection.ts";
+import { emptyVariationFilter } from "../public/variation-state.ts";
 
 const seg = (id, sources) => ({
   id,
   durationMs: 1000,
-  tracks: [{ id: id + "-t", clips: sources.map((sourceID) => ({ sourceID, trackID: "0" })) }],
+  tracks: [{ id: id + "-t", clips: sources.map((sourceID) => ({ sourceID, trackID: 0 })) }],
 });
 
 class FakeAudio {
@@ -373,7 +373,9 @@ test("a file-only cue given its segment shows up in the shared-audio index", asy
   const { selection, cues, segments, audios } = setup();
   // G plays the same recording F's file segment will.
   cues.push({ id: "G", name: "Cue G", choices: ["g1"] });
-  segments.set("g1", seg("g1", ["file:f.ogg"]));
+  const g = seg("g1", [0]);
+  g.tracks[0].clips[0].audio = "f.ogg";
+  segments.set("g1", g);
   selection.choose(cues[0]);
   selection.getSharedCues(); // indexes the cue list before F has a segment
   selection.choose(cues[2]);

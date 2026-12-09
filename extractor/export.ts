@@ -1,15 +1,19 @@
+import type { Archive } from "./archive.ts";
+import { CATALOG_VERSION } from "../public/catalog-format.ts";
+import type { Progress } from "./catalog.ts";
+
 import path from "node:path";
-import { scanBank } from "./bank.js";
-import { fileDifference, bankSignatures, diffSignatures } from "./bank-diff.js";
-import { isMusicSuiteBank } from "./music-suite.js";
-import { buildCatalogAsync } from "./catalog.js";
-import { json, exportArtifacts, recordingFile } from "./artifacts.js";
-import { musicRecords } from "./datacore.js";
-import { isDataCore, isGameplayScript } from "./research.js";
-function signatures(archive, file) {
+import { scanBank } from "./bank.ts";
+import { fileDifference, bankSignatures, diffSignatures } from "./bank-diff.ts";
+import { isMusicSuiteBank } from "./music-suite.ts";
+import { buildCatalogAsync } from "./catalog.ts";
+import { json, exportArtifacts, recordingFile } from "./artifacts.ts";
+import { musicRecords } from "./datacore.ts";
+import { isDataCore, isGameplayScript } from "./research.ts";
+function signatures(archive: Archive, file: string) {
   return archive.files.has(file) ? bankSignatures(archive.read(file), scanBank) : new Map();
 }
-function gameplay(archive, out) {
+function gameplay(archive: Archive, out: string) {
   const hits = [];
   let gameLogic;
   for (const p of archive.files.keys()) {
@@ -36,19 +40,19 @@ function gameplay(archive, out) {
 // Writes a catalog a web server can serve as it is: the index as JSON and
 // each recording as the game's own .wem file under audio/. The player decodes
 // those in the browser, a piece at a time, from byte ranges of the files
-// (public/wem-source.js), so nothing is decoded here. Answers with what the
-// index skipped without failing (catalog.js).
-export async function exportCatalog(archive, other, out, report, keepResearch = false) {
+// (public/wem-source.ts), so nothing is decoded here. Answers with what the
+// index skipped without failing (catalog.ts).
+export async function exportCatalog(archive: Archive, other: Archive | undefined, out: string, report: (progress: Progress) => void, keepResearch = false) {
   const { catalog, recordings, sourcePaths, standalone, skipped } = await buildCatalogAsync(
     archive,
     { artifacts: exportArtifacts(out, keepResearch), report },
   );
   const { media, events, segments, objects } = catalog;
-  const difference = (file) => fileDifference(archive.files, other?.files, file);
-  const reports = {};
+  const difference = (file: string) => fileDifference(archive.files, other?.files, file);
+  const reports: Record<string, string | undefined> = {};
   if (other || keepResearch) {
-    const diffs = {},
-      objectDiff = {};
+    const diffs: Record<string, string> = {},
+      objectDiff: Record<string, ReturnType<typeof diffSignatures>> = {};
     for (const file of sourcePaths) {
       diffs[file] = difference(file);
       if (other && isMusicSuiteBank(file))
@@ -64,8 +68,7 @@ export async function exportCatalog(archive, other, out, report, keepResearch = 
     reports.gameLogic = gameplay(archive, out);
   }
   for (const [id, info] of recordings)
-    media[id] = {
-      ...media[id],
+    Object.assign(media[id], {
       samples: info.samples,
       bytes: info.bytes, // of the file, so that it can be read in ranges
       encoding: info.encoding ?? "Custom Vorbis",
@@ -73,7 +76,7 @@ export async function exportCatalog(archive, other, out, report, keepResearch = 
       source: info.file,
       liveDiff: difference(info.file),
       audio: recordingFile(id),
-    };
+    });
   for (const [file, data] of Object.entries({
     "nodes.json": objects,
     "cues.json": events,
@@ -83,6 +86,7 @@ export async function exportCatalog(archive, other, out, report, keepResearch = 
   }))
     json(out, file, data);
   json(out, "catalog.json", {
+    version: CATALOG_VERSION,
     build: catalog.build,
     channel: path.basename(archive.folder),
     comparisonBuild: other?.build ?? null,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.js";
+import { cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.ts";
 import { EXIT, action, meter, rule, setState } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
 import { audioOf, finishWorld, game, ids, lane, logged, near, setup, voicesOf } from "./helpers/music-session-setup.js";
@@ -37,11 +37,11 @@ test("active controller switches expose their parameter, and a drag records one 
 });
 
 test("the music system's and the logic lanes' lines come from the log: played, re-simulated, loaded, sought or undone alike", async () => {
-  const cue = (eventID, ms) => ({ trackID: "0", sourceID: "0", eventID, fPlayAt: String(ms), fBeginTrimOffset: "0" });
+  const cue = (eventID, ms) => ({ trackID: 0, sourceID: 0, eventID, fPlayAt: String(ms), fBeginTrimOffset: 0 });
   const { c, run } = await setup((w) => {
     w.nodes.EV = { type: "CAkEvent", actions: [] };
     w.segments.get("f1").tracks[0].clips.push(cue("EV", 1500));
-    w.nodes.PF.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0" } };
+    w.nodes.PF.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: 0 } };
   }, finishWorld());
   run(1);
   c.choose(0, "finish");
@@ -95,7 +95,7 @@ test("seeking restores inputs on either side of a change and a paused edit branc
   c.setParameter("fps", 3300);
   assert.deepEqual(ids(c), ["a1"]);
   assert.equal(c.phase, "paused");
-  assert.equal(c.entries[0].history.some((line) => line.text.includes("6200")), false);
+  assert.equal(c.entries[0].history.some((line) => line.text.includes(6200)), false);
   assert.equal(c.entries[0].changes.at(-1).at, 4);
   await c.playPause();
   run(14);
@@ -185,8 +185,8 @@ test("seeking inside a queued audible transition preserves the boundary and dest
 // a2's entry cue at 4 s puts its start (5.05) long before a change from a1's
 // exit (9.05) is committed, with an event cue on a2's first frame.
 const lateNext = (w) => {
-  w.segments.get("a2").markers.AkMusicMarkerWwise[0].fPosition = "4000";
-  w.segments.get("a2").tracks[0].clips.push({ trackID: "0", sourceID: "0", eventID: "SET_H", fPlayAt: "0", fBeginTrimOffset: "0" });
+  w.segments.get("a2").markers.AkMusicMarkerWwise[0].fPosition = 4000;
+  w.segments.get("a2").tracks[0].clips.push({ trackID: 0, sourceID: 0, eventID: "SET_H", fPlayAt: 0, fBeginTrimOffset: 0 });
   w.nodes.SET_H = { type: "CAkEvent", actions: ["sh"] };
   w.nodes.sh = setState("H", "Y");
 };
@@ -225,9 +225,9 @@ test("a next piece's event cues fire on time while its audio loads, and it start
 
 test("a stinger placed on a dropped next piece is dropped with it", async () => {
   const { c, run, host } = await setup((w) => {
-    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "1001", pMarkerName: "Accent", fPosition: "2000" });
+    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: 1001, pMarkerName: "Accent", fPosition: 2000 });
     w.nodes.PA.pStingers = {
-      CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: "1" },
+      CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: 1 },
     };
   });
   run(5);
@@ -242,7 +242,7 @@ test("a stinger placed on a dropped next piece is dropped with it", async () => 
 
 test("a sounding stinger finishes when its host is dropped", async () => {
   const { c, run, host } = await setup((w) => {
-    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: "0" } };
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: 0 } };
   });
   run(2);
   c.inject({ type: "postTrigger", trigger: "accent" });
@@ -255,10 +255,10 @@ test("a sounding stinger finishes when its host is dropped", async () => {
 
 test("seeking forward inside an entry plays what would be sounding there", async () => {
   const { c, run, host } = await setup((w) => {
-    w.segments.get("a1").tracks[0].clips.push({ trackID: "0", sourceID: "0", eventID: "ACCENT", fPlayAt: "6000", fBeginTrimOffset: "0" });
+    w.segments.get("a1").tracks[0].clips.push({ trackID: 0, sourceID: 0, eventID: "ACCENT", fPlayAt: 6000, fBeginTrimOffset: 0 });
     w.nodes.ACCENT = { type: "CAkEvent", actions: ["tr"] };
     w.nodes.tr = action("CAkActionTrigger", { idExt: "accent" });
-    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: "0" } };
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: 0 } };
   });
   run(3);
   c.seek(0, 8);
@@ -275,15 +275,15 @@ test("seeking forward inside an entry plays what would be sounding there", async
 // transition piece plays: the first change's destination is dropped.
 const bridged = (w) => {
   w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
-  w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+  w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 2000 }] } });
   const r = rule("PB", "NextBar");
-  r.AllocTransObjectFlag = "1";
+  r.AllocTransObjectFlag = 1;
   r.AkMusicTransitionObject = {
     segmentID: "tr",
-    fadeInParams: { transitionTime: "0", iFadeOffset: "0" },
-    fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
-    bPlayPreEntry: "1",
-    bPlayPostExit: "1",
+    fadeInParams: { transitionTime: 0, iFadeOffset: 0 },
+    fadeOutParams: { transitionTime: 0, iFadeOffset: 0 },
+    bPlayPreEntry: 1,
+    bPlayPostExit: 1,
   };
   w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate");
@@ -308,7 +308,7 @@ test("a change planned during a transition piece times its history line", async 
 test("a current piece whose fade ends before its exit cue stays current until the next entry cue", async () => {
   const { c, run } = await setup((w) => {
     const r = rule("a2", "ExitMarker", { fadeOut: 2000 });
-    r.AkMusicTransSrcRule.iFadeOffset = "-1000";
+    r.AkMusicTransSrcRule.iFadeOffset = -1000;
     w.nodes.PA.pRules = { AkMusicTransitionRule: r };
   });
   run(8.5);
@@ -341,20 +341,20 @@ test("a switch change while a change is pending plays the new take", async () =>
   assert.ok(logged(c, /^Group S/));
   run(6);
   const [b1] = voicesOf(host, "b1");
-  assert.equal(b1?.takes.tb1, "1");
+  assert.equal(b1?.takes.tb1, 1);
 });
 
 // START sets H to X five seconds in; these add a stinger four seconds in and
 // stop or start the controller four seconds in.
 const delayedTrigger = (w) => {
   w.nodes.START.actions.push("dt");
-  w.nodes.dt = action("CAkActionTrigger", { idExt: "accent" }, "4000");
-  w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: "0" } };
+  w.nodes.dt = action("CAkActionTrigger", { idExt: "accent" }, 4000);
+  w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "Immediate" }, numSegmentLookAhead: 0 } };
 };
 const delayedLane = (kind) => (w) => {
   if (kind === "Play") w.nodes.START.actions = w.nodes.START.actions.filter((a) => a !== "p2");
   w.nodes.START.actions.push("dl");
-  w.nodes.dl = action("CAkAction" + kind, { idExt: "CTRL" }, "4000");
+  w.nodes.dl = action("CAkAction" + kind, { idExt: "CTRL" }, 4000);
 };
 const roots = (c) => c.timeline.engine.lanes().map((l) => l.root);
 

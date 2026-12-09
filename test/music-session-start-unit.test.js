@@ -2,9 +2,9 @@
 // without a session on the shared fixture catalog.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Catalog } from "../public/music-engine-catalog.js";
-import { MARGIN, RATE } from "../public/music-engine.js";
-import { arrival, handoffStart, libraryRoute, startCommands, startPlan } from "../public/music-session-start.js";
+import { Catalog } from "../public/music-engine-catalog.ts";
+import { MARGIN, RATE } from "../public/music-engine.ts";
+import { arrival, handoffStart, libraryRoute, startCommands, startPlan } from "../public/music-session-start.ts";
 import { rule, setState, world } from "./helpers/music-fixtures.js";
 
 const sync = (groups) => ({ groups, parameters: {} });
@@ -17,7 +17,7 @@ function startOf(tweak) {
 // the situation the listener set.
 const leavesEarly = (w) => {
   w.nodes.START.actions.push("s4");
-  w.nodes.s4 = setState("G", "B", "500");
+  w.nodes.s4 = setState("G", "B", 500);
   w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "Immediate");
 };
 // START's latest delayed action is at 5 s, so start-up is answered until 5.5 s.

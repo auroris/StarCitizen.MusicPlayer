@@ -1,23 +1,24 @@
 import { mkdir, writeFile, readdir, unlink, rmdir } from "node:fs/promises";
 import path from "node:path";
-import { snapshotCues } from "../public/index-snapshot.js";
-import { resolveChoice } from "../public/library-resolve.js";
-import { describeVariations } from "../public/variation-state.js";
-import { clean, clock } from "../public/ui.js";
+import { snapshotCues } from "../public/index-snapshot.ts";
+import { resolveChoice } from "../public/library-resolve.ts";
+import { describeVariations } from "../public/variation-state.ts";
+import { clean, clock } from "../public/ui.ts";
 
-const slugify = text => String(text).normalize("NFKD").replace(/\p{M}/gu, "")
+import type { Catalog } from "../types/catalog.d.ts";
+const slugify = (text: unknown) => String(text).normalize("NFKD").replace(/\p{M}/gu, "")
   .toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 96).replace(/^-|-$/g, "") || "song";
 
-function displayName(cue) {
+function displayName(cue: { name: string; usedSeconds?: number }) {
   return clean(cue.usedSeconds === undefined ? cue.name : cue.name.slice(0, cue.name.lastIndexOf(" · ")));
 }
 
-function escape(text) {
+function escape(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
 
-function shareHtml(html, origin, route, title, description) {
-  const values = { description, "og:url": origin + route,
+function shareHtml(html: string, origin: string, route: string, title: string, description: string) {
+  const values: Record<string, string> = { description, "og:url": origin + route,
     "og:title": title, "og:description": description };
   return html.replace(/<title>.*?<\/title>/, () => "<title>" + escape(title) + " · Star Citizen Music Player</title>")
     .replace(/(<link rel="canonical" href=")[^"]+/, (_, prefix) => prefix + values["og:url"])
@@ -26,7 +27,7 @@ function shareHtml(html, origin, route, title, description) {
 }
 
 // Only index.html files generated under the dedicated song output tree are retired.
-async function prune(dir, keep) {
+async function prune(dir: string, keep: Set<string>) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -36,8 +37,8 @@ async function prune(dir, keep) {
   }
 }
 
-export async function writeSongPages(out, html, data, origin) {
-  const routes = [], keep = new Set();
+export async function writeSongPages(out: string, html: string, data: Catalog | undefined, origin: string) {
+  const routes = [], keep = new Set<string>();
   const root = path.join(out, "song");
   await mkdir(root, { recursive: true });
   if (data) {
@@ -57,10 +58,10 @@ export async function writeSongPages(out, html, data, origin) {
       while (used.has(slug) || (slug !== base && counts.has(slug))) slug += "-2";
       used.add(slug);
       routes.push([slug, cue.id, cue.choices]);
-      const variants = describeVariations(cue.choices, { nodes, media, resolve: id => resolveChoice(catalog, id) });
+      const variants = describeVariations(cue.choices, { nodes, media, resolve: (id: import("../public/library.ts").ChoiceId) => resolveChoice(catalog, id) });
       for (const item of variants.length ? variants : [null]) {
-        const route = "/song/" + slug + "/" + (item?.number > 1 ? "v" + item.number + "/" : "");
-        const title = name + (variants.length > 1 ? " · Variation " + item.number + " of " + variants.length : "");
+        const route = "/song/" + slug + "/" + (item && item.number > 1 ? "v" + item.number + "/" : "");
+        const title = name + (item && variants.length > 1 ? " · Variation " + item.number + " of " + variants.length : "");
         const description = ["Star Citizen Music Player", item?.durationMs && clock(item.durationMs / 1000),
           item?.bpm && item.bpm + " BPM", item?.layers && item.layers + (item.layers === 1 ? " layer" : " layers")].filter(Boolean).join(" · ");
         const file = path.join(out, route, "index.html");

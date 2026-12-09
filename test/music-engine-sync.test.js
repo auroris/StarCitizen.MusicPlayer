@@ -2,8 +2,8 @@
 // plain catalog stubs and voice windows.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cueHash, nextGrid } from "../public/music-engine-catalog.js";
-import { entryPoint, syncPoint } from "../public/music-engine-sync.js";
+import { cueHash, nextGrid } from "../public/music-engine-catalog.ts";
+import { entryPoint, syncPoint } from "../public/music-engine-sync.ts";
 
 // Segment "s": entry 1000, exit 9000, cues ToLower 2500 and ToHigher 4000.
 // Beats every 1000 samples from the entry cue, bars of 4000, grid of 1500.

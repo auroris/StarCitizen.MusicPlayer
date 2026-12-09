@@ -1,9 +1,12 @@
-import { el, button } from "../ui.js";
+import { el, button } from "../ui.ts";
 
 let nextGroup = 0;
 
 // Single selection uses one option ID. Multiple selection uses an array of IDs.
-export function segmented(label, options, pick, { multiple = false } = {}) {
+type Segmented<V> = HTMLDivElement & { set(value: V): void };
+export function segmented(label: string, options: readonly (readonly string[])[], pick: (value: string) => void, settings?: { multiple?: false }): Segmented<string>;
+export function segmented(label: string, options: readonly (readonly string[])[], pick: (value: string[]) => void, settings: { multiple: true }): Segmented<string[]>;
+export function segmented(label: string, options: readonly (readonly string[])[], pick: ((value: string) => void) | ((value: string[]) => void), { multiple = false } = {}) {
   if (options.length < 2) throw new RangeError("Segmented controls require at least two options");
   const group = el("div", "", "seg-group segmented");
   group.setAttribute("role", multiple ? "group" : "radiogroup");
@@ -16,24 +19,24 @@ export function segmented(label, options, pick, { multiple = false } = {}) {
     input.type = multiple ? "checkbox" : "radio";
     input.name = name;
     input.value = id;
-    input.onchange = () => pick(multiple
-      ? inputs.filter(entry => entry.input.checked).map(entry => entry.id)
-      : id);
+    input.onchange = () => {
+      if (multiple) (pick as (values: string[]) => void)(inputs.filter(entry => entry.input.checked).map(entry => entry.id));
+      else (pick as (value: string) => void)(id);
+    };
     segment.append(input, el("span", text));
     group.append(segment);
     return { id, input };
   });
-  group.set = value => {
+  return Object.assign(group, { set(value: string | string[]) {
     for (const { id, input } of inputs) {
       const checked = multiple ? value.includes(id) : value === id;
       if (input.checked !== checked) input.checked = checked;
     }
-  };
-  return group;
+  } });
 }
 
 // The owning pane can replace the tab list synchronously during selection.
-export function tabList(label, options, selected, pick, pane) {
+export function tabList<T extends string>(label: string, options: readonly (readonly [T, string, number?])[], selected: T, pick: (id: T) => void, pane: HTMLElement) {
   const tabs = el("div", "", "seg-group");
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", label);
@@ -54,7 +57,7 @@ export function tabList(label, options, selected, pick, pane) {
       }
       event.preventDefault();
       pick(options[next][0]);
-      pane.querySelector('[role="tab"][aria-selected="true"]')?.focus();
+      pane.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
     };
     b.append(el("span", text));
     if (count !== undefined) b.append(el("span", String(count), "vp-tab-count"));

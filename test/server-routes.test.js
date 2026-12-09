@@ -4,8 +4,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { resolveServerRequest } from "../server-routes.js";
-import { createServer } from "../server.js";
+import { resolveServerRequest } from "../server-routes.ts";
+import { createServer } from "../server.ts";
 
 const root = path.resolve("/app"),
   catalog = path.resolve("/catalog");
@@ -88,12 +88,13 @@ async function fixture(t, options = {}) {
   await fs.mkdir(path.join(appRoot, "public"), { recursive: true });
   await fs.mkdir(path.join(data, "audio"), { recursive: true });
   await fs.writeFile(path.join(appRoot, "public", "index.html"), "<p>hi</p>");
-  await fs.writeFile(path.join(appRoot, "public", "encode-worker.js"), "");
+  await fs.writeFile(path.join(appRoot, "public", "encode-worker.ts"), "");
   await fs.writeFile(path.join(appRoot, "secret.json"), "{}");
   await fs.writeFile(path.join(data, "catalog.json"), "{\"a\":1}");
   await fs.writeFile(path.join(data, "audio", "a.wav"), "0123456789");
   await fs.writeFile(path.join(data, "audio", "7.wem"), "RIFFabcdefWAVE");
-  await fs.writeFile(path.join(appRoot, "public", "wem-worker.js"), "");
+  await fs.writeFile(path.join(appRoot, "public", "wem-worker.ts"), "");
+  await fs.writeFile(path.join(appRoot, "public", "app.ts"), "export const volume: number = 1;");
   const server = createServer({ catalog: data, root: appRoot, decoder: options.decoder });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -126,6 +127,12 @@ test("server handler serves public files and catalog data with policy headers", 
   const empty = await request("/encode-worker.js");
   assert.equal(empty.headers["content-length"], "0");
 
+  for (const url of ["/app.js", "/app.ts"]) {
+    const script = await request(url);
+    assert.equal(script.headers["content-type"], "text/javascript");
+    assert.match(script.body, /export const volume\s*= 1/);
+    assert.equal(Number(script.headers["content-length"]), Buffer.byteLength(script.body));
+  }
   const json = await request("/data/catalog.json");
   assert.equal(json.body, "{\"a\":1}");
   assert.equal(json.headers["content-security-policy"], "default-src 'none'");
@@ -187,7 +194,7 @@ test("the server makes the decoder's files from the installed decoder, checked",
   const none = await fixture(t, { decoder: async () => undefined });
   assert.equal((await none.request("/decoder/vgmstream-runtime.js")).status, 404, "not installed");
   // With the decoder npm ci installs, where there is one.
-  const { installedDecoder } = await import("../extractor/decoder.js");
+  const { installedDecoder } = await import("../extractor/decoder.ts");
   if (!(await installedDecoder())) return t.diagnostic("no decoder installed: the real files were not checked");
   const { request } = await fixture(t);
   const runtime = await request("/decoder/vgmstream-runtime.js");

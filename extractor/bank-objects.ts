@@ -1,17 +1,15 @@
-// @ts-check
 // HIRC object dispatch: one body parser per object type.
-import { Reader, floating, group, labels } from "./bank-reader.js";
-import { base, children, graph, props, rtpc, source, states } from "./bank-blocks.js";
-import { PLUGIN, RANSEQ_BEFORE_MODE, RANSEQ_BITS, SWITCH_BEFORE_CHILDREN } from "./bank-layout.js";
+import { Reader, group, labels } from "./bank-reader.ts";
+import { base, children, graph, props, rtpc, source, states } from "./bank-blocks.ts";
+import { PLUGIN, RANSEQ_BEFORE_MODE, RANSEQ_BITS, SWITCH_BEFORE_CHILDREN } from "./bank-layout.ts";
 import {
   flattenPlaylist, music, playlist, segment, switchTree, track, transitions,
-} from "./bank-music.js";
-/** @import { Built } from "./bank-reader.js" */
-/** @import { Id } from "../types/catalog.js" */
+} from "./bank-music.ts";
+import type { Built } from "./bank-reader.ts";
+import type { Id, WwiseObject } from "../types/catalog.d.ts";
 
-/** HIRC object types by number, without their "CAk".
- * @type {Record<number, string>} */
-export const names = {
+/** HIRC object types by number, without their "CAk". */
+export const names: Record<number, string> = {
   2: "Sound",
   4: "Event",
   5: "RanSeqCntr",
@@ -53,8 +51,7 @@ export const actions = Object.fromEntries([
     [code, code === ACTION.ResetGameParameter ? "SetGameParameter" : name]),
   ...TRIGGERS.map((code) => [code, "Trigger"]),
 ]);
-/** @param {Reader} r @param {Built} n */
-export function parseAction(r, n) {
+export function parseAction(r: Reader, n: Built) {
   const code = r.u16() >> 8;
   n.type = "CAkAction" + (actions[code] ?? code);
   n.action = r.fields("idExt:id");
@@ -65,7 +62,7 @@ export function parseAction(r, n) {
   // first byte after the properties.
   if (code >= ACTION.Stop && code <= ACTION.Resume) {
     const curve = r.u8() & 31;
-    n.action.eFadeCurve = { value: String(curve), label: labels.AkCurveInterpolation[curve] ?? "?" };
+    n.action.eFadeCurve = { value: curve, label: labels.AkCurveInterpolation[curve] ?? "?" };
   }
   if (code === ACTION.SetState)
     Object.assign(
@@ -90,37 +87,31 @@ export function parseAction(r, n) {
     r.list(r.vari(), () => r.skip(5));
   }
 }
-/** @param {Reader} r @param {Built} n */
-export function parseEvent(r, n) {
+export function parseEvent(r: Reader, n: Built) {
   const ids = r.list(r.vari(), () => r.id());
   if (ids.length) n.actions = ids;
 }
-/** @param {Reader} r @param {Built} n */
-export function parseSegment(r, n) {
+export function parseSegment(r: Reader, n: Built) {
   music(r, n);
   segment(r, n);
 }
-/** @param {Reader} r @param {Built} n */
-export function parseMusicSwitch(r, n) {
+export function parseMusicSwitch(r: Reader, n: Built) {
   music(r, n);
   transitions(r, n);
   switchTree(r, n);
 }
-/** @param {Reader} r @param {Built} n */
-export function parseMusicRanSeq(r, n) {
+export function parseMusicRanSeq(r: Reader, n: Built) {
   music(r, n);
   transitions(r, n);
   r.skip(4);
   playlist(r, n, 1);
   flattenPlaylist(n);
 }
-/** @param {Reader} r @param {Built} n */
-export function parseSound(r, n) {
+export function parseSound(r: Reader, n: Built) {
   source(r, n);
   base(r, n);
 }
-/** @param {Reader} r @param {Built} n */
-export function parseRanSeq(r, n) {
+export function parseRanSeq(r: Reader, n: Built) {
   base(r, n);
   r.skip(RANSEQ_BEFORE_MODE);
   Object.assign(n, r.fields("eMode:u8:AkContainerMode"));
@@ -133,19 +124,16 @@ export function parseRanSeq(r, n) {
     r.list(r.u16(), () => r.fields("ulPlayID:id weight:s32")),
   );
 }
-/** @param {Reader} r @param {Built} n */
-export function parseSwitch(r, n) {
+export function parseSwitch(r: Reader, n: Built) {
   base(r, n);
   r.skip(SWITCH_BEFORE_CHILDREN);
   children(r, n);
 }
-/** @param {Reader} r @param {Built} n */
-export function parseActorMixer(r, n) {
+export function parseActorMixer(r: Reader, n: Built) {
   base(r, n);
   children(r, n);
 }
-/** @param {Reader} r @param {Built} n */
-export function parseLayer(r, n) {
+export function parseLayer(r: Reader, n: Built) {
   base(r, n);
   children(r, n);
   r.list(r.u32(), () => {
@@ -158,8 +146,7 @@ export function parseLayer(r, n) {
     });
   });
 }
-/** @param {Reader} r @param {Built} n */
-export function parseAttenuation(r, n) {
+export function parseAttenuation(r: Reader, n: Built) {
   r.skip(1);
   if (r.u8() & 1) r.skip(20);
   r.skip(19);
@@ -169,13 +156,12 @@ export function parseAttenuation(r, n) {
   });
   rtpc(r, n);
 }
-// The effect plug-ins whose parameter blocks are decoded (bank-layout.js
+// The effect plug-ins whose parameter blocks are decoded (bank-layout.ts
 // PLUGIN), under wwiser's names for the block and its fields.
-/** @type {Map<number, { id: number, size: number, read: (r: Reader) => [string, Built] }>} */
-const EFFECTS = new Map(/** @type {[{ id: number, size: number }, (r: Reader) => [string, Built]][]} */ ([
+type PluginParameters = (reader: Reader) => [string, Built];
+const plugins: [{ id: number; size: number }, PluginParameters][] = [
   [PLUGIN.parametricEQ, (r) => {
-    /** @type {Built} */
-    const p = {};
+    const p: Built = {};
     group(p, "Band", "EQModuleParams", r.list(PLUGIN.parametricEQ.bands, () =>
       r.fields("eFilterType:u32:AkFilterType fGain:f32 fFrequency:f32 fQFactor:f32 bOnOff:u8")));
     return ["AkParameterEQFXParams", Object.assign(p, r.fields("fOutputLevel:f32 bProcessLFE:u8"))];
@@ -188,9 +174,9 @@ const EFFECTS = new Map(/** @type {[{ id: number, size: number }, (r: Reader) =>
     "RTPC.modParams.phaseParams.fPhaseOffset:f32 RTPC.modParams.phaseParams.ePhaseMode:u32:AkFlangerPhaseMode " +
     "RTPC.modParams.phaseParams.fPhaseSpread:f32 RTPC.fOutputLevel:f32 RTPC.fWetDryMix:f32 " +
     "NonRTPC.bEnableLFO:u8 NonRTPC.bProcessCenter:u8 NonRTPC.bProcessLFE:u8")]],
-]).map(([plugin, read]) => [plugin.id, { ...plugin, read }]));
-/** @type {Record<number, string>} */
-const PLUGIN_NAMES = {
+];
+const EFFECTS = new Map(plugins.map(([plugin, read]) => [plugin.id, { ...plugin, read }]));
+const PLUGIN_NAMES: Record<number, string> = {
   [PLUGIN.parametricEQ.id]: "Wwise Parametric EQ",
   [PLUGIN.gain.id]: "Wwise Gain",
   [PLUGIN.flanger.id]: "Wwise Flanger",
@@ -202,17 +188,14 @@ const PLUGIN_NAMES = {
 // time-based source plug-ins give a duration), the media list, the RTPC
 // curves, whose ParamID is the plug-in's own parameter index, the state
 // chunks and the plug-in property values.
-/** @param {Reader} r @param {Built} n */
-export function parseFx(r, n) {
+export function parseFx(r: Reader, n: Built) {
   const plugin = r.u32(),
     size = r.u32(),
     need = plugin === 0x00640002 ? 12 : 4,
     effect = EFFECTS.get(plugin);
-  n.fxID = { value: String(plugin), label: PLUGIN_NAMES[plugin] ?? "?" };
+  n.fxID = { value: plugin, label: PLUGIN_NAMES[plugin] ?? "?" };
   if (size >= need && [0x00640002, 0x00650002].includes(plugin))
-    n.fDuration = floating(
-      r.bytes.readFloatLE(r.pos + (plugin === 0x00640002 ? 8 : 0)),
-    );
+    n.fDuration = r.bytes.readFloatLE(r.pos + (plugin === 0x00640002 ? 8 : 0));
   if (effect && size === effect.size) {
     const [key, params] = effect.read(r);
     n[key] = params;
@@ -242,17 +225,11 @@ export const parsers = new Map([
   [17, parseFx],
 ]);
 // `onSource(id, banked)` hears of each recording the object plays
-// (bank-blocks.js source()).
-/**
- * @param {number} type @param {Buffer} bytes @param {string} bank
- * @param {(id: Id, banked: boolean) => void} [onSource]
- * @returns {[Id, Built] | null}
- */
-export function parseObject(type, bytes, bank, onSource) {
+// (bank-blocks.ts source()).
+export function parseObject(type: number, bytes: Buffer, bank: string, onSource?: (id: Id, banked: boolean) => void): [Id, WwiseObject] | null {
   const r = new Reader(bytes),
     id = r.id(),
-    /** @type {Built} */
-    n = { type: "CAk" + names[type], bank };
+    n: Built = { type: "CAk" + names[type], bank };
   r.onSource = onSource;
   try {
     const parse = parsers.get(type);
@@ -270,9 +247,9 @@ export function parseObject(type, bytes, bank, onSource) {
         "/" +
         bytes.length +
         ": " +
-        /** @type {Error} */ (e).message,
+        (e as Error).message,
     );
   }
   if (n.media) n.media = [...new Set(n.media)];
-  return [id, n];
+  return [id, n as WwiseObject];
 }

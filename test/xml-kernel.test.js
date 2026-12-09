@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { xmlScanner } from "../extractor/xml-kernel.js";
-import { XML_WORDS } from "../extractor/discovery.js";
-import { READ_ELEMENTS, declaredNames, triggerEvents, referencedFiles } from "../extractor/game-audio-xml.js";
-import { xml } from "../extractor/xml.js";
-import { judge, oracleXml, pruned } from "../extractor/xml-oracle.js";
+import { xmlScanner } from "../extractor/xml-kernel.ts";
+import { XML_WORDS } from "../extractor/discovery.ts";
+import { READ_ELEMENTS, declaredNames, triggerEvents, referencedFiles } from "../extractor/game-audio-xml.ts";
+import { xml } from "../extractor/xml.ts";
+import { judge, oracleXml, pruned } from "../extractor/xml-oracle.ts";
 
 // The kernel against extractor/xml.js and the scan's expressions. The real
 // archives' every XML file and a fuzzer are in test/perf/xml-kernel/; these
@@ -202,7 +202,7 @@ test("a file not asked to be parsed, or without the words, is not parsed", () =>
 });
 
 test("verifying, a file where the kernel and the parser differ fails the index, naming it", async () => {
-  const { looker } = await import("../extractor/discovery.js");
+  const { looker } = await import("../extractor/discovery.ts");
   const bytes = Buffer.from(TRIGGERS);
   // Agreeing, as the real kernel does.
   const real = looker(undefined, { verify: judge })(bytes, false, "Data/Libs/GameAudio/a.xml");

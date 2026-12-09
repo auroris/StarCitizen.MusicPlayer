@@ -14,7 +14,7 @@ Open [scmusic.auroris.net](https://scmusic.auroris.net), click **Open a Star Cit
 
 Browser file access lasts for one visit, so pick `Data.p4k` on each visit for playback; matching archives reuse the cached index immediately. Open **Manage versions** and select a saved index to browse its catalog without audio.
 
-The site publishes indexes of some game builds. When the `Data.p4k` you pick is one of them, the player downloads that index and opens with it instead of indexing the archive, and shows the build by its game version (`LIVE / 4.10.201.48085`). Any other archive is indexed in the browser and shown by a short archive hash, since only the selected file is readable. Open **Manage versions** to browse a published snapshot without the archive, or use it as a comparison baseline. Snapshots download on demand and stay cached in browser storage.
+The site publishes indexes of some game builds. When the `Data.p4k` you pick is one of them, the player downloads that index and opens with it instead of indexing the archive, and shows the build by its game version (`LIVE / 4.10.201.48085`). Any other archive is indexed in the browser and shown by its archive size, since only the selected file is readable. Open **Manage versions** to browse a published snapshot without the archive, or use it as a comparison baseline. Snapshots download on demand and stay cached in browser storage.
 
 ## Play in the desktop app
 
@@ -29,7 +29,7 @@ To rebuild a cached index or start with an empty Library, see [Reset the desktop
 - **Inspect layers:** In a build with Nyx, search `TSG Solo` and open **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**. Adjust **SC Music FPS Intensity** during playback or solo individual layers.
 - **Build mixes:** On multi-version cues (such as **Nyx System · TSG**), switch versions and adjust faders. **Game state → Reset** restores the original mix. **Export track** exports WAV, MP3, Ogg Vorbis, or Ogg Opus.
 - **Emulate game rules:** In **Music Logic** (or via **Play in Music Logic** from a Library cue), set location and combat conditions to follow Wwise playlists, timers, and transitions. Seek through the log to replay or branch from any point.
-- **Compare builds:** In **Manage versions**, select a Library build and a **Compare** baseline, then enable **Added only** to filter for new cues and newly indexed recordings. The repo includes the [4.10 LIVE index](snapshots/LIVE-4.10.201.48085.json.gz).
+- **Compare builds:** In **Manage versions**, select a Library build and a **Compare** baseline, then enable **Added only** to filter for new cues and newly indexed recordings. Use v2 indexes generated from the builds you want to compare.
 
 ## Documentation
 
@@ -50,7 +50,7 @@ npm ci
 npm run desktop
 ```
 
-- **Static website:** Run `npm run build` and serve `dist/web` at the root of an HTTPS origin or localhost. Use `npx wrangler@4 pages dev dist/web` to preview locally. Cloudflare Pages builds and publishes the site from `main` using `npm run build` and the `dist/web` output directory. The build bundles the player, codecs, and any `.json` or `.json.gz` index in `snapshots/`; users supply `Data.p4k`.
+- **Static website:** Run `npm run build` and serve `dist/web` at the root of an HTTPS origin or localhost. Use `npx wrangler@4 pages dev dist/web` to preview locally. Cloudflare Pages builds and publishes the site from `main` using `npm run build` and the `dist/web` output directory. The build bundles the player, codecs, and v2 `.json` or `.json.gz` indexes in `snapshots/`; users supply `Data.p4k`.
 - **Local catalog server:** [Extract a catalog from the CLI](docs/versions-and-extraction.md#extract-a-catalog-from-the-cli), then [run the local browser server](docs/versions-and-extraction.md#browser-player-from-an-exported-catalog).
 
 Star Citizen Music Player is an unofficial project. Star Citizen and its music belong to their respective owners.

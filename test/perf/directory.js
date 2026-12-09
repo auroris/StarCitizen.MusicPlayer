@@ -12,9 +12,9 @@
 //
 // It also says what each way of holding the directory keeps in memory.
 import { parseArgs } from "node:util";
-import { parseCentralDirectory } from "../../extractor/central-directory.js";
-import { RECORDINGS, musicPath } from "../../extractor/archive-entry.js";
-import { discover } from "../../extractor/discovery.js";
+import { parseCentralDirectory } from "../../extractor/central-directory.ts";
+import { RECORDINGS, musicPath } from "../../extractor/archive-entry.ts";
+import { discover } from "../../extractor/discovery.ts";
 import { directoryRecord } from "../helpers/p4k-builder.js";
 import { MB, compare, fillerName, random, wantsCollections, webBuffer } from "./common.js";
 

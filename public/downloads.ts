@@ -1,17 +1,31 @@
-import { localRecordingReader, recordingBlob } from "./recording-source.js";
-import { Player } from "./engine.js";
-import { RANK } from "./engine-ranks.js";
-import { encodeFloat32Wav, wavFits, wavTooLong } from "./wav.js";
-import { ffmpegArgs } from "./encode-args.js";
+import { localRecordingReader, recordingBlob } from "./recording-source.ts";
+import { Player } from "./engine.ts";
+import { RANK } from "./engine-ranks.ts";
+import { encodeFloat32Wav, wavFits, wavTooLong } from "./wav.ts";
+import { ffmpegArgs } from "./encode-args.ts";
 
 // What a recording is saved as: its own format, or WAV for the game's .wem
 // (which the page decodes).
-const extension = (path) => (path.endsWith(".wem") ? "wav" : path.split(".").pop());
+export interface DownloadSelection {
+  name: string;
+  path?: string | null;
+  channels?: number;
+  render?: () => Promise<ArrayBuffer[]>;
+  segment?: import("../types/player.d.ts").PlayableSegment | null;
+  variants?: import("../types/player.d.ts").Takes;
+  mix?: import("../types/player.d.ts").Mix;
+  media?: Player["media"];
+  nodes?: Player["nodes"];
+  audio?: Player["audio"];
+  settings?: Player["settings"];
+  sync?: Player["sync"];
+}
+const extension = (path: string) => (path.endsWith(".wem") ? "wav" : path.split(".").pop()!);
 
 // Format choices for a selection, as [preset, label]: the original file when
 // there is one (else a WAV mix), then the encoded presets.
-export function exportOptions(selection) {
-  const suffix = selection.channels > 2 || !selection.path ? " · stereo" : "";
+export function exportOptions(selection: DownloadSelection) {
+  const suffix = (selection.channels ?? 0) > 2 || !selection.path ? " · stereo" : "";
   return [
     selection.path
       ? [
@@ -32,12 +46,12 @@ export function exportOptions(selection) {
 }
 
 // The source recording, saved as it is.
-export const originalFile = (selection) => ({
+export const originalFile = (selection: { path: string; name: string }) => ({
   url: "/data/" + selection.path,
   name: exportTitle(selection.name, "original") + "." + extension(selection.path),
 });
 
-function exportTitle(name, preset) {
+function exportTitle(name: string, preset: string) {
   const title = name.replaceAll(" · ", " - ");
   if (!preset.startsWith("mp3-")) return title;
   return title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]/gu, "_");
@@ -45,15 +59,15 @@ function exportTitle(name, preset) {
 
 // The encode worker's message: the ffmpeg job plus its input (a recording
 // path, or two 48 kHz channel buffers).
-export function encodeJob(selection, preset, channels) {
+export function encodeJob(selection: DownloadSelection, preset: string, channels: ArrayBuffer[] | null) {
   return {
-    ...ffmpegArgs({ preset, path: selection.path, channelCount: selection.channels, title: exportTitle(selection.name, preset) }),
+    ...ffmpegArgs({ preset, path: selection.path ?? undefined, channelCount: selection.channels, title: exportTitle(selection.name, preset) }),
     path: selection.path,
     channels,
   };
 }
 
-export function download(url, name) {
+export function download(url: string, name: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
@@ -63,20 +77,21 @@ export function download(url, name) {
 }
 
 // Saves a Blob through a short-lived object URL.
-export function downloadBlob(blob, name, save = download) {
+export function downloadBlob(blob: Blob, name: string, save = download) {
   const url = URL.createObjectURL(blob);
   save(url, name);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 let mixes = 0;
-async function mix(t) {
+async function mix(t: DownloadSelection) {
+  if (!t.segment || !t.media) throw Error("No segment selected for export.");
   // On the listener's own store: what is decoded for playback is not decoded
   // again, and the rest is claimed for this mix alone, under its own owner.
   const owner = "mix" + ++mixes,
     renderer = new Player(t.media, t.nodes, t.audio, owner);
   // Render with the game state the listener is hearing.
-  renderer.settings = t.settings ?? {};
+  if (t.settings) renderer.settings = t.settings;
   renderer.sync = t.sync ?? renderer.sync;
   renderer.ctx = new OfflineAudioContext(
     2,
@@ -100,13 +115,13 @@ async function mix(t) {
 
 // The download dialog's elements in index.html.
 export function exportDialogElements(root = document) {
-  const dialog = root.querySelector("#export-dialog");
+  const dialog = root.querySelector<HTMLDialogElement>("#export-dialog")!;
   return {
     dialog,
-    format: dialog.querySelector("select"),
-    save: dialog.querySelector("#export-save"),
-    status: dialog.querySelector("#export-status"),
-    nameLabel: root.querySelector("#export-name"),
+    format: dialog.querySelector<HTMLSelectElement>("select")!,
+    save: dialog.querySelector<HTMLButtonElement>("#export-save")!,
+    status: dialog.querySelector<HTMLElement>("#export-status")!,
+    nameLabel: root.querySelector<HTMLElement>("#export-name")!,
   };
 }
 
@@ -120,12 +135,15 @@ export function createDownloads({
   makeOption = (label, id) => new Option(label, id),
   renderMix = mix,
   download: saveUrl = download,
+}: ReturnType<typeof exportDialogElements> & {
+  makeWorker?: () => Worker; makeOption?: (label: string, id: string) => HTMLOptionElement;
+  renderMix?: typeof mix; download?: typeof download;
 }) {
-  let target,
-    worker,
+  let target: DownloadSelection | null,
+    worker: Worker | null,
     generation = 0;
 
-  function openDownload(selection) {
+  function openDownload(selection: DownloadSelection) {
     target = selection;
     nameLabel.textContent = selection.name;
     format.replaceChildren(
@@ -146,8 +164,9 @@ export function createDownloads({
     const t = target,
       job = ++generation,
       preset = format.value;
-    if (preset === "original") {
-      const file = originalFile(t);
+    if (!t) return;
+    if (preset === "original" && t.path) {
+      const file = originalFile({ path: t.path, name: t.name });
       if (localRecordingReader) {
         save.disabled = true;
         try {
@@ -155,7 +174,7 @@ export function createDownloads({
           if (job !== generation) return;
           downloadBlob(blob, file.name, saveUrl);
         } catch (error) {
-          if (job === generation) { status.textContent = error.message; save.disabled = false; }
+          if (job === generation) { status.textContent = error instanceof Error ? error.message : String(error); save.disabled = false; }
           return;
         }
       } else saveUrl(file.url, file.name);
@@ -163,7 +182,7 @@ export function createDownloads({
       return;
     }
     save.disabled = format.disabled = true;
-    const fail = (message) => {
+    const fail = (message: string) => {
       if (job !== generation) return;
       worker?.terminate();
       worker = null;
@@ -190,7 +209,7 @@ export function createDownloads({
         return;
       }
       status.textContent = "Encoding…";
-      const message = encodeJob(t, preset, channels);
+      const message: ReturnType<typeof encodeJob> & { compressedEncoder?: boolean; input?: ArrayBuffer } = encodeJob(t, preset, channels);
       if (globalThis.document?.documentElement?.hasAttribute("data-static-build")) message.compressedEncoder = true;
       if (localRecordingReader) {
         if (t.path) message.input = await localRecordingReader(t.path);
@@ -214,7 +233,7 @@ export function createDownloads({
       };
       worker.postMessage(message, channels || (message.input ? [message.input] : []));
     } catch (error) {
-      fail(error.message);
+      fail(error instanceof Error ? error.message : String(error));
     }
   };
 

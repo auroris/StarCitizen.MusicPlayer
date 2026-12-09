@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CUE_DELAY, createLibraryPlayback, loopPlayhead } from "../public/library-playback.js";
+import { CUE_DELAY, createLibraryPlayback, loopPlayhead } from "../public/library-playback.ts";
 
 // Promise with its settle functions, for holding a play() open.
 function deferred() {

@@ -2,10 +2,10 @@
 // structural check readLog makes, against the shared fixture catalog.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RATE, REVISION } from "../public/music-engine.js";
-import { INVALID } from "../public/music-session-record.js";
-import { MAX_COMMANDS, MAX_MARKS, MAX_TEXT, MAX_TIME, logData, readLog, versionNote, writeLog } from "../public/music-session-log.js";
-import { world } from "./helpers/music-fixtures.js";
+import { RATE, REVISION } from "../public/music-engine.ts";
+import { INVALID } from "../public/music-session-record.ts";
+import { MAX_COMMANDS, MAX_MARKS, MAX_TEXT, MAX_TIME, logData, readLog, versionNote, writeLog } from "../public/music-session-log.ts";
+import { sw, world } from "./helpers/music-fixtures.js";
 import { setup } from "./helpers/music-session-setup.js";
 
 // readLog only looks at the session's nodes and start events.
@@ -80,6 +80,40 @@ test("a session's own log reads back", async () => {
   run(5);
   const text = writeLog(c);
   assert.deepEqual(readLog(text, c), logData(c));
+});
+
+test("numeric catalog inputs retain zero, clear explicitly and replay with their handoff", async () => {
+  const event = 101, root = 102, group = 103, piece = 104, play = 105, parameter = 106;
+  const { c, run } = await setup((w) => {
+    const track = { id: 107, clips: [{ trackID: 0, sourceID: 108, eventID: 0, fPlayAt: 0, fSrcDuration: 10000 }] };
+    w.nodes = {
+      [event]: { type: "CAkEvent", actions: [play] },
+      [play]: { type: "CAkActionPlay", action: { idExt: root } },
+      [root]: sw([[group, "State"]], [[2, 0], [0, piece]]),
+      [piece]: { type: "CAkMusicSegment", parent: [root] },
+    };
+    w.segments = new Map([[piece, { id: piece, durationMs: 10000, tracks: [track] }]]);
+    w.media = { 108: { audio: "108.ogg" } };
+  }, { events: [{ id: event, name: "Play_Global_Music" }] });
+  run(1);
+  assert.equal(c.entries[0].segmentId, piece);
+  c.setCondition(group, 0);
+  assert.equal(c.chosen.groups[group], 0);
+  c.setParameter(parameter, 0);
+  c.setParameter(parameter, 0.25);
+  c.setCondition(group, null);
+  assert.equal(c.chosen.groups[group], undefined);
+  run(2);
+  const saved = c.saveLog();
+  const log = readLog(saved, c);
+  assert.deepEqual(log.commands.filter(cmd => cmd.input).map(cmd => cmd.input[0]), [group, parameter, parameter, group]);
+  assert.deepEqual(log.commands.at(-1).groups, { [group]: null });
+  c.loadLog(saved);
+  assert.deepEqual(readLog(c.saveLog(), c).commands, log.commands);
+  log.handoff = { at: 0, entered: 0, segment: piece };
+  assert.deepEqual(readLog(JSON.stringify(log), c).handoff, log.handoff);
+  log.commands[0].event = String(event);
+  assert.throws(() => readLog(JSON.stringify(log), c), { message: INVALID });
 });
 
 test("text that is not a string, too large or not JSON is refused with its own message", () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clipNeed, clipRun, stretchWindow, takeStretches } from "../public/engine-policy.js";
+import { clipNeed, clipRun, stretchWindow, takeStretches } from "../public/engine-policy.ts";
 import {
   Player,
   authoredDb,
@@ -10,11 +10,11 @@ import {
   refreshFaders,
   syncMoves,
   timing,
-} from "../public/engine.js";
-import { Fader, PROPERTIES, amplitude, parameterDb, propertyValue } from "../public/wwise.js";
+} from "../public/engine.ts";
+import { Fader, PROPERTIES, amplitude, parameterDb, propertyValue } from "../public/wwise.ts";
 
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, msg + ": " + a + " vs " + b);
-const volume = (db) => ({ pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: String(db) } } });
+const volume = (db) => ({ pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: db } } });
 
 // ── Clips ─────────────────────────────────────────────────────────────────
 test("timing turns a clip's trims into seconds, cutting what lies before the piece", () => {
@@ -55,7 +55,7 @@ test("clipWindow loops a clip stretched past its recording", () => {
 // ── Gains ─────────────────────────────────────────────────────────────────
 test("authoredDb adds the Volume and MakeUpGain an object stores", () => {
   const nodes = {
-    a: { pProps: [{ AkPropBundle: [{ pID: { label: "Volume" }, pValue: "-3" }, { pID: { label: "MakeUpGain" }, pValue: "1.5" }, { pID: { label: "Pitch" }, pValue: "7" }] }] },
+    a: { pProps: [{ AkPropBundle: [{ pID: { label: "Volume" }, pValue: -3 }, { pID: { label: "MakeUpGain" }, pValue: 1.5 }, { pID: { label: "Pitch" }, pValue: 7 }] }] },
     b: { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: "nope" } } },
   };
   assert.equal(authoredDb("a", nodes), -1.5);
@@ -66,9 +66,9 @@ test("authoredDb adds the Volume and MakeUpGain an object stores", () => {
 test("authoredDb is the volume property's own part only: states and curves are the game's", () => {
   const nodes = {
     a: {
-      pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: "-4" } },
-      pStateChunks: { AkStateGroupChunk: { ulStateGroupID: "G", pStates: { AkState: { ulStateID: "748895195", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: "-9" } } } } } } },
-      pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, pRTPCMgr: { AkRTPCGraphPoint: { From: "0", To: "-2" } } } },
+      pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: -4 } },
+      pStateChunks: { AkStateGroupChunk: { ulStateGroupID: "G", pStates: { AkState: { ulStateID: 748895195, "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: -9 } } } } } } },
+      pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, pRTPCMgr: { AkRTPCGraphPoint: { From: 0, To: -2 } } } },
     },
   };
   assert.equal(authoredDb("a", nodes), -4);
@@ -97,7 +97,7 @@ test("layerGain adds the track's own Randomizer draw for the voice; a manual lev
 });
 
 // P drives b's volume: -96 dB at 0, full at 100.
-const rtpc = { pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, eScaling: { label: "dB" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "-1" }, { From: "100", To: "0" }] } } } };
+const rtpc = { pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "Volume" }, eScaling: { label: "dB" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: -1 }, { From: 100, To: 0 }] } } } };
 const states = (sync = "Immediate") => ({
   pStateChunks: {
     AkStateGroupChunk: {
@@ -108,7 +108,7 @@ const states = (sync = "Immediate") => ({
   },
 });
 const world = () => ({
-  seg: { AkMeterInfo: { fTempo: "120", uTimeSigBeatValue: "4", uTimeSigNumBeatsBar: "4" } }, // 2 s bars
+  seg: { AkMeterInfo: { fTempo: 120, uTimeSigBeatValue: 4, uTimeSigNumBeatsBar: 4 } }, // 2 s bars
   p: { ...rtpc },
   s: { ...states("NextBar") },
   m: { ...states(), ...rtpc },
@@ -238,17 +238,17 @@ test("releasing one layer restores its inherited game gain while another remains
 
 test("takeStretches plays a switch track's sub-tracks in turn, each with its fades", () => {
   const swap = (take, at, lead) => ({ take, in: [[at - lead, 0, true], [at, 1, false]], out: [[at, 1, true], [at, 0, true]] });
-  assert.deepEqual(takeStretches("1", [], 10), [{ take: "1", from: 10, until: Infinity, gain: [] }], "no swap: one sub-track at full level");
+  assert.deepEqual(takeStretches(1, [], 10), [{ take: 1, from: 10, until: Infinity, gain: [] }], "no swap: one sub-track at full level");
   // 1 → 0 at 4 (fading in from 3, the old one cut), 0 → 1 at 7.
-  const swaps = [swap("0", 4, 1), swap("1", 7, 0.5)];
-  const stretches = takeStretches("1", swaps, 1);
-  assert.deepEqual(stretches.map((s) => [s.take, s.from, s.until]), [["1", 1, 4], ["0", 3, 7], ["1", 6.5, Infinity]]);
+  const swaps = [swap(0, 4, 1), swap(1, 7, 0.5)];
+  const stretches = takeStretches(1, swaps, 1);
+  assert.deepEqual(stretches.map((s) => [s.take, s.from, s.until]), [[1, 1, 4], [0, 3, 7], [1, 6.5, Infinity]]);
   assert.deepEqual(stretches[0].gain, [[4, 1, true], [4, 0, true]], "the first is only cut");
   assert.deepEqual(stretches[1].gain, [[3, 0, true], [4, 1, false], [7, 1, true], [7, 0, true]], "faded in, then cut");
   assert.deepEqual(stretches[2].gain, [[6.5, 0, true], [7, 1, false]]);
   // A voice joined part-way (from 5 on) leaves out what was over by then; one ending at 6 what comes after.
-  assert.deepEqual(takeStretches("1", swaps, 5).map((s) => [s.take, s.from]), [["0", 5], ["1", 6.5]]);
-  assert.deepEqual(takeStretches("1", swaps, 1, 6).map((s) => s.take), ["1", "0"]);
+  assert.deepEqual(takeStretches(1, swaps, 5).map((s) => [s.take, s.from]), [[0, 5], [1, 6.5]]);
+  assert.deepEqual(takeStretches(1, swaps, 1, 6).map((s) => s.take), [1, 0]);
 });
 
 test("stretchWindow plays a clip only between a stretch's start and end", () => {

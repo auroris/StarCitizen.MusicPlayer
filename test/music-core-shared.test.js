@@ -2,14 +2,14 @@
 // constructor, the silent-segment test and the container constants.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MARGIN, RATE } from "../public/music-engine.js";
-import * as catalog from "../public/music-engine-catalog.js";
-import { Catalog } from "../public/music-engine-catalog.js";
-import { logicOnly } from "../public/music-advisor.js";
-import * as logic from "../public/music-logic.js";
-import { silentTracks } from "../public/music-logic.js";
-import { epochAt, newEpoch } from "../public/music-session-playback.js";
-import { list } from "../public/wwise.js";
+import { MARGIN, RATE } from "../public/music-engine.ts";
+import * as catalog from "../public/music-engine-catalog.ts";
+import { Catalog } from "../public/music-engine-catalog.ts";
+import { logicOnly } from "../public/music-advisor.ts";
+import * as logic from "../public/music-logic.ts";
+import { silentTracks } from "../public/music-logic.ts";
+import { epochAt, newEpoch } from "../public/music-session-playback.ts";
+import { list } from "../public/wwise.ts";
 
 const session = (o = {}) => ({ base: 2, clock: () => 3, epochs: 4, timeline: { time: 1000 }, ...o });
 
@@ -34,12 +34,12 @@ test("silentTracks: only clips with audio that is not marked silent sound", () =
   const table = [
     [[], true],
     [[clips()], true],
-    [[clips("0")], true],
+    [[clips(0)], true],
     [[clips("missing")], true],
     [[clips("s")], true],
-    [[clips("0", "s", "missing")], true],
+    [[clips(0, "s", "missing")], true],
     [[clips("a")], false],
-    [[clips("0"), clips("s", "a")], false],
+    [[clips(0), clips("s", "a")], false],
   ];
   for (const [tracks, silent] of table) assert.equal(silentTracks(tracks, media), silent, JSON.stringify(tracks));
   assert.throws(() => silentTracks(undefined, media), TypeError, "tracks are required");
@@ -49,7 +49,7 @@ test("the catalog and logicOnly agree with silentTracks", () => {
   const media = { a: {}, s: { silent: true } };
   const segments = new Map([
     ["loud", { tracks: [{ clips: [{ sourceID: "a" }] }] }],
-    ["quiet", { tracks: [{ clips: [{ sourceID: "s" }, { sourceID: "0" }] }] }],
+    ["quiet", { tracks: [{ clips: [{ sourceID: "s" }, { sourceID: 0 }] }] }],
     ["bare", {}],
   ]);
   const nodes = {

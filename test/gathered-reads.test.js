@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prefetchReads } from "../extractor/gathered-reads.js";
+import { prefetchReads } from "../extractor/gathered-reads.ts";
 
 // The runs read ahead, by `readAt` itself, one at a time: a promise of the
 // readAt that answers from them.

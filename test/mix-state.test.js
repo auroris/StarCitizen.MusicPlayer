@@ -8,8 +8,8 @@ import {
   toggleSolo,
   mixSettings,
   selectedTakes,
-} from "../public/mix-state.js";
-import { TransportPosition } from "../public/transport.js";
+} from "../public/mix-state.ts";
+import { TransportPosition } from "../public/transport.ts";
 test("layer edits and audition solos feed the active mix", () => {
   const draft = {
       levels: {},

@@ -10,7 +10,7 @@ import {
   NOSNIFF,
   cspFor,
   rangeResponse,
-} from "../desktop/http-policy.cjs";
+} from "../desktop/http-policy.ts";
 
 test("cspFor gives the workers that run WebAssembly wasm-eval and everything else the app policy", () => {
   assert.equal(cspFor("encode-worker.js"), WORKER_CSP);

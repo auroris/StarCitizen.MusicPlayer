@@ -3,9 +3,9 @@
 // is handed the same { size, read } and asked the same thing.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { vgmstream } from "../public/vgmstream.js";
-import { httpRecording, httpSize } from "../public/http-recording.js";
-import { recordingReader } from "../extractor/archive-entry.js";
+import { vgmstream } from "../public/vgmstream.ts";
+import { httpRecording, httpSize } from "../public/http-recording.ts";
+import { recordingReader } from "../extractor/archive-entry.ts";
 
 // A stand-in runtime: "decodes" by putting WAV: before the bytes it is given.
 function runtimes() {

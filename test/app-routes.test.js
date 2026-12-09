@@ -7,8 +7,8 @@ import {
   statusForError,
   isAppUrl,
   isAppFrame,
-} from "../desktop/app-routes.cjs";
-import { APP_CSP, WORKER_CSP } from "../desktop/http-policy.cjs";
+} from "../desktop/app-routes.ts";
+import { APP_CSP, WORKER_CSP } from "../desktop/http-policy.ts";
 
 const root = path.resolve("/app");
 const resolve = (p) => resolveAppRequest(APP_ORIGIN + p, root);
@@ -48,7 +48,7 @@ test("app routes serve allowlisted public files", () => {
     contentType: "text/html",
     csp: APP_CSP,
   });
-  assert.equal(resolve("/ui/live-view.js").target, path.join(root, "public", "ui", "live-view.js"));
+  assert.equal(resolve("/ui/live-view.js").target, path.join(root, "public", "ui", "live-view.ts"));
   assert.equal(resolve("/ui/live-view.js").contentType, "text/javascript");
   assert.equal(resolve("/style.css").contentType, "text/css");
   assert.deepEqual(resolve("/music-engine-defaults.json"), {
@@ -90,7 +90,7 @@ test("app routes reject traversal, nesting and unknown files", () => {
   ])
     assert.equal(status(p), 404, p);
   // Dot segments resolve inside the URL parser, so this lands on public/x.js.
-  assert.equal(resolve("/ui/../x.js").target, path.join(root, "public", "x.js"));
+  assert.equal(resolve("/ui/../x.js").target, path.join(root, "public", "x.ts"));
 });
 
 test("statusForError maps errors to protocol statuses", () => {

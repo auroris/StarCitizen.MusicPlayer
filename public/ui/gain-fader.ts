@@ -1,27 +1,27 @@
-import { el } from "../ui.js";
+import { el } from "../ui.ts";
 
-export function gainFader(label, { level, base, resettable, onLevel, onReset, onCommit }) {
+export function gainFader(label: string, { level, base, resettable, onLevel, onReset, onCommit }: { level: number; base: number; resettable?: boolean; onLevel: (db: number) => void; onReset?: () => void; onCommit?: () => void }) {
   const slider = el("input");
   slider.type = "range";
-  slider.min = Math.min(-96, base);
-  slider.max = Math.max(12, base);
-  slider.step = 0.5;
-  slider.value = level;
+  slider.min = String(Math.min(-96, base));
+  slider.max = String(Math.max(12, base));
+  slider.step = String(0.5);
+  slider.value = String(level);
   slider.setAttribute("aria-label", label + " gain");
   slider.title = "Right-click for 0.0 dB. Double-click to reset to " + base.toFixed(1) + " dB";
 
-  const formatDb = (v) => (v > 0 ? "+" : "") + Number(v).toFixed(1);
+  const formatDb = (v: number) => (v > 0 ? "+" : "") + Number(v).toFixed(1);
   const value = el("output", formatDb(level) + " dB");
   const resetHint = resettable ? "Click to reset to " + formatDb(base) + " dB" : "";
   value.title = resetHint;
 
-  const highlight = (setting) => {
+  const highlight = (setting: number) => {
     value.classList.toggle("gain-edited", setting !== base);
-    const percent = 100 * (slider.value - slider.min) / (slider.max - slider.min);
+    const percent = 100 * (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
     slider.style.backgroundSize = "4px " + percent + "%, 4px 100%";
   };
   highlight(level);
-  const applyLevel = (v) => {
+  const applyLevel = (v: number) => {
     onLevel(v);
     highlight(v);
     value.textContent = formatDb(v) + " dB";
@@ -45,8 +45,8 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
     applyLevel(slider.valueAsNumber);
   };
   slider.onchange = commitIfDirty;
-  const commitLevel = (db) => {
-    slider.value = db;
+  const commitLevel = (db: number) => {
+    slider.value = String(db);
     applyLevel(db);
     commit();
   };
@@ -57,7 +57,7 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
   const resetToBase = () => {
     if (!resettable) return;
     if (onReset) {
-      slider.value = base;
+      slider.value = String(base);
       value.textContent = formatDb(base) + " dB";
       onReset();
       highlight(base);
@@ -79,11 +79,11 @@ export function gainFader(label, { level, base, resettable, onLevel, onReset, on
     };
   }
 
-  function update(db, manual, setting) {
+  function update(db: number, manual: boolean, setting: number) {
     const text = Number.isFinite(db) ? formatDb(db) + " dB" : "−∞ dB";
     const shown = manual ? setting : db;
-    slider.max = Math.max(12, base, Number.isFinite(shown) ? shown : 0);
-    slider.value = Math.max(Number(slider.min), shown);
+    slider.max = String(Math.max(12, base, Number.isFinite(shown) ? shown : 0));
+    slider.value = String(Math.max(Number(slider.min), shown));
     highlight(manual ? setting : base);
     value.textContent = manual ? formatDb(setting) + " dB" : text;
     value.title = manual && value.textContent !== text

@@ -5,14 +5,14 @@ import { createCipheriv } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Archive, unpack } from "../extractor/archive.js";
-import { parseSoundbank } from "../extractor/soundbanks.js";
-import { inspectWem } from "../extractor/recordings.js";
+import { Archive, unpack } from "../extractor/archive.ts";
+import { parseSoundbank } from "../extractor/soundbanks.ts";
+import { inspectWem } from "../extractor/recordings.ts";
 import { indexRecordings } from "./helpers/steps.js";
-import { scanBank, parseObject } from "../extractor/bank.js";
+import { scanBank, parseObject } from "../extractor/bank.ts";
 import { buildCatalog } from "./helpers/steps.js";
-import { musicRecords } from "../extractor/datacore.js";
-import { ENTRY_KEY } from "../extractor/archive-entry.js";
+import { musicRecords } from "../extractor/datacore.ts";
+import { ENTRY_KEY } from "../extractor/archive-entry.ts";
 
 function chunk(tag, payload) {
   const header = Buffer.alloc(8);
@@ -68,11 +68,11 @@ test("a Wwise state action retains both IDs used to resolve conditional branches
   assert.equal(result.hierarchy.objects[0].length, payload.length);
   assert.deepEqual(nodes, [
     [
-      "42",
+      42,
       {
         bank: "test",
         type: "CAkActionSetState",
-        action: { idExt: "99", ulStateGroupID: "701", ulTargetStateID: "702" },
+        action: { idExt: 99, ulStateGroupID: 701, ulTargetStateID: 702 },
       },
     ],
   ]);
@@ -133,15 +133,15 @@ test("a recording made only of empty Vorbis packets is marked as silence", async
   };
   const { media } = await indexRecordings(
     archive,
-    new Set(["7"]),
+    new Set([7]),
     {
-      wem: new Map([["7", "filler.wem"]]),
+      wem: new Map([[7, "filler.wem"]]),
       embedded: new Map(),
       standalone: [],
     },
     () => {},
   );
-  assert.equal(media["7"].silent, true);
+  assert.equal(media[7].silent, true);
 });
 
 test("a recording with more than two channels is indexed with its speakers", async () => {
@@ -157,13 +157,13 @@ test("a recording with more than two channels is indexed with its speakers", asy
   };
   const { media } = await indexRecordings(
     archive,
-    new Set(["6", "2"]),
-    { wem: new Map([["6", "wide.wem"], ["2", "stereo.wem"]]), embedded: new Map(), standalone: [] },
+    new Set([6, 2]),
+    { wem: new Map([[6, "wide.wem"], [2, "stereo.wem"]]), embedded: new Map(), standalone: [] },
     () => {},
   );
-  assert.equal(media["6"].channels, 6);
-  assert.equal(media["6"].channelLayout, 0x60f, "5.1, for the fold to stereo");
-  assert.equal("channelLayout" in media["2"], false, "a stereo recording needs none");
+  assert.equal(media[6].channels, 6);
+  assert.equal(media[6].channelLayout, 0x60f, "5.1, for the fold to stereo");
+  assert.equal("channelLayout" in media[2], false, "a stereo recording needs none");
 });
 
 test("embedded audio retains its bank offset and exports only the selected recording", async () => {
@@ -187,30 +187,30 @@ test("embedded audio retains its bank offset and exports only the selected recor
   const source = {
     wem: new Map(),
     embedded: new Map([
-      ["42", { file: "bank", start: 15, length: wem.length }],
-      ["43", { file: "bank", start: 15, length: wem.length }],
+      [42, { file: "bank", start: 15, length: wem.length }],
+      [43, { file: "bank", start: 15, length: wem.length }],
     ]),
     standalone: [],
   };
   const writes = [];
   const { media, entries, recordings } = await indexRecordings(
     archive,
-    new Set(["42", "43", "unresolved"]),
+    new Set([42, 43, "unresolved"]),
     source,
     () => {},
     { recording: (id, b) => writes.push([id, b]) },
   );
   assert.equal(reads, 1);
   assert.deepEqual(writes, [
-    ["42", wem],
-    ["43", wem],
+    [42, wem],
+    [43, wem],
   ]);
-  assert.deepEqual(recordings.get("42").loopingInfo, {
+  assert.deepEqual(recordings.get(42).loopingInfo, {
     start: 1000,
     end: 48000,
   });
   assert.deepEqual(Object.keys(media), ["42", "43"]);
-  assert.deepEqual(entries[media["42"].audio], {
+  assert.deepEqual(entries[media[42].audio], {
     ...entry,
     start: 15,
     length: wem.length,
@@ -230,11 +230,11 @@ test("a recording in an unsupported format is skipped without failing the index"
     writes = [];
   const { media, entries, recordings } = await indexRecordings(
     archive,
-    new Set(["1", "2"]),
+    new Set([1, 2]),
     {
       wem: new Map([
-        ["1", "good.wem"],
-        ["2", "bad.wem"],
+        [1, "good.wem"],
+        [2, "bad.wem"],
       ]),
       embedded: new Map(),
       standalone: [],
@@ -244,8 +244,8 @@ test("a recording in an unsupported format is skipped without failing the index"
   );
   assert.deepEqual(Object.keys(media), ["1"]);
   assert.deepEqual(Object.keys(entries), ["audio/1.wav"]);
-  assert.deepEqual([...recordings.keys()], ["1"]);
-  assert.deepEqual(writes, ["1"]);
+  assert.deepEqual([...recordings.keys()], [1]);
+  assert.deepEqual(writes, [1]);
   assert.deepEqual(progress.at(-1), { step: "desktop_media", done: 2, total: 2 });
 });
 
@@ -267,14 +267,14 @@ test("an embedded recording that runs past the bank's DATA chunk is skipped", as
     onMedia: (id, start, length) =>
       embedded.set(id, { file: "bank", start, length }),
   });
-  assert.deepEqual([...embedded.keys()], ["5"]);
-  embedded.set("6", { file: "bank", start: 8 + 24 + 8 + wem.length, length: wem.length });
+  assert.deepEqual([...embedded.keys()], [5]);
+  embedded.set(6, { file: "bank", start: 8 + 24 + 8 + wem.length, length: wem.length });
   const { media, entries } = await indexRecordings(
     {
       read: () => bank,
       descriptor: () => ({ offset: 0, packed: bank.length, size: bank.length, method: 0 }),
     },
-    new Set(["5", "6"]),
+    new Set([5, 6]),
     { wem: new Map(), embedded, standalone: [] },
     () => {},
   );
@@ -426,10 +426,10 @@ test("switchTree keeps early-terminating leaves with zero or out-of-range node I
     "test",
   );
   const children = parsed.AkDecisionTree.pNodes.Node.pNodes.Node;
-  assert.equal(parsed.bIsContinuePlayback, "0");
+  assert.equal(parsed.bIsContinuePlayback, 0);
   assert.equal(children.length, 2);
-  assert.equal(children[0].audioNodeId, "0");
-  assert.equal(children[1].audioNodeId, String((2 << 16) | 2));
+  assert.equal(children[0].audioNodeId, 0);
+  assert.equal(children[1].audioNodeId, (2 << 16) | 2);
 });
 
 test("switchTree follows child indices when the leaf blocks are stored in reverse branch order", async () => {
@@ -457,8 +457,8 @@ test("switchTree follows child indices when the leaf blocks are stored in revers
   const [, parsed] = parseObject(12, Buffer.concat([prefix, args, header, nodes]), "test");
   const paths = parsed.AkDecisionTree.pNodes.Node.pNodes.Node.map(({ key, pNodes }) =>
     [key, pNodes.Node.key, pNodes.Node.audioNodeId]);
-  assert.deepEqual(paths, [["11", "22", "102"], ["12", "21", "101"]]);
-  assert.equal(parsed.bIsContinuePlayback, "1");
+  assert.deepEqual(paths, [[11, 22, 102], [12, 21, 101]]);
+  assert.equal(parsed.bIsContinuePlayback, 1);
 });
 
 test("musicRecords falls through from 32-byte to 36-byte records when the first probe is out of bounds", async () => {
@@ -524,8 +524,8 @@ test("a relocated score keeps its cue and external recording while dialogue stay
       [dialogue, chunk("BKHD", Buffer.from([200, 0, 0, 0]))],
     ]));
     const { catalog } = await buildCatalog(archive);
-    assert.deepEqual(catalog.events.map(e => [e.name, e.directMedia]), [["Play_Theme", ["123"]]]);
-    assert.deepEqual(catalog.entries[catalog.media["123"].audio], archive.descriptor(media));
+    assert.deepEqual(catalog.events.map(e => [e.name, e.directMedia]), [["Play_Theme", [123]]]);
+    assert.deepEqual(catalog.entries[catalog.media[123].audio], archive.descriptor(media));
   }
 });
 

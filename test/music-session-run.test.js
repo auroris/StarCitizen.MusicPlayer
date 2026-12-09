@@ -2,12 +2,12 @@
 // timeline and engine over the shared fixtures, with no host and no begin().
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RATE } from "../public/music-engine.js";
-import { MusicSession } from "../public/music-session.js";
-import { Record } from "../public/music-session-record.js";
-import { Schedule } from "../public/music-session-schedule.js";
-import { startCommands } from "../public/music-session-start.js";
-import * as run from "../public/music-session-run.js";
+import { RATE } from "../public/music-engine.ts";
+import { MusicSession } from "../public/music-session.ts";
+import { Record } from "../public/music-session-record.ts";
+import { Schedule } from "../public/music-session-schedule.ts";
+import { startCommands } from "../public/music-session-start.ts";
+import * as run from "../public/music-session-run.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { EVENTS } from "./helpers/music-session-setup.js";
 

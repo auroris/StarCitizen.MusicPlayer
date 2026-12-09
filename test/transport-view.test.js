@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { transportPlayState, transportView } from "../public/transport-view.js";
+import { transportPlayState, transportView } from "../public/transport-view.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
 test("transportPlayState: loop and part stops win over pause and play", () => {

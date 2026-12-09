@@ -12,12 +12,20 @@
 // and Music Logic, once there; `onShowTracks()` shows the track list;
 // `openDownload(options)` opens the export dialog; `onStatus(text)` is the
 // status line; `onRendered()` follows every full render.
-import { renderVariationPanel, renderVersionsPane } from "./variation-view.js";
-import { variationDescriber } from "./variation-state.js";
-import { captureViewState } from "./view-state.js";
-import { mixerStrip } from "./mixer-view.js";
-import { transportView } from "./transport-view.js";
-import { renderTimeline } from "./parts-view.js";
+import type { Panes, ResolveChoice, ImpliedFor, PlayerCatalog, Playback, Selection } from "../types/library-ui.d.ts";
+import type { Takes } from "../types/player.d.ts";
+import type { SegmentTrack } from "../types/catalog.d.ts";
+import type { ChoiceId } from "./library.ts";
+import type { GameSync } from "./wwise.ts";
+import type { MeterKey, LevelDisplay, MeterDisplay } from "./mixer-view.ts";
+import type { Player } from "./engine.ts";
+import type { libraryLinks } from "./library-links.ts";
+import { renderVariationPanel, renderVersionsPane } from "./variation-view.ts";
+import { variationDescriber } from "./variation-state.ts";
+import { captureViewState } from "./view-state.ts";
+import { mixerStrip } from "./mixer-view.ts";
+import { transportView } from "./transport-view.ts";
+import { renderTimeline } from "./parts-view.ts";
 import {
   availableTakes,
   mixSettings,
@@ -26,12 +34,12 @@ import {
   toggleSolo,
   setTake,
   resetDraft,
-} from "./mix-state.js";
-import { authoredDb, peak } from "./engine.js";
-import { parameterValue, syncAt, withParameterGlides } from "./wwise.js";
-import { gameSyncView } from "./game-sync-view.js";
-import { selectionDownload } from "./library-download.js";
-import { $, el } from "./ui.js";
+} from "./mix-state.ts";
+import { authoredDb, peak } from "./engine.ts";
+import { parameterValue, syncAt, withParameterGlides } from "./wwise.ts";
+import { gameSyncView } from "./game-sync-view.ts";
+import { selectionDownload } from "./library-download.ts";
+import { $, el } from "./ui.ts";
 
 export function createLibraryDetail({
   catalog,
@@ -48,15 +56,22 @@ export function createLibraryDetail({
   openDownload,
   onStatus,
   onRendered = () => {},
+}: {
+  catalog: PlayerCatalog; getPlayer: () => Player; selection: Selection; playback: Playback; panes: Panes;
+  resolve: ResolveChoice; impliedFor: ImpliedFor; takes: () => Takes;
+  getLinks?: () => ReturnType<typeof libraryLinks> | null;
+  getLive?: () => { playFromLibrary?: () => void; session?: { libraryStart: (id: number, sync: GameSync) => unknown } } | null | undefined;
+  onShowTracks?: () => void; openDownload: (options: NonNullable<ReturnType<typeof selectionDownload>> | { name: string; path: string; channels?: number }) => void;
+  onStatus: (text: string) => void; onRendered?: () => void;
 }) {
-  const solos = new Set();
+  const solos = new Set<number>();
   let timelineOpen = true,
-    libraryTransport = null,
-    gameStateView = null,
+    libraryTransport: ReturnType<typeof transportView> | null = null,
+    gameStateView: ReturnType<typeof gameSyncView> | null = null,
     wasActive = false;
-  const parameterDisplays = new Map();
-  const meterDisplays = [];
-  const layerDisplays = new Map();
+  const parameterDisplays = new Map<number, (value: number, actual: number) => void>();
+  const meterDisplays: MeterDisplay[] = [];
+  const layerDisplays = new Map<SegmentTrack, LevelDisplay>();
   // Every render describes the cue's versions; the same cue is described once.
   const describe = variationDescriber();
 
@@ -69,7 +84,7 @@ export function createLibraryDetail({
     if (pane) pane.inert = !open;
   }
 
-  function openVersionsPane(tab) {
+  function openVersionsPane(tab: "cue" | "shared") {
     panes.toggle(tab);
     applyVersionsPaneState();
     render();
@@ -87,10 +102,11 @@ export function createLibraryDetail({
   // The listener moved a state or game parameter. Playing layers follow it on
   // their own; a switch track that lands on another take needs a restart (or a
   // desk/timeline refresh while paused so the new take is shown right away).
-  function applyGameSync(next, redraw = false) {
+  function applyGameSync(next: GameSync, redraw = false) {
     const player = getPlayer();
     if (player.current)
-      next = withParameterGlides(player.sync, next, player.settings, player.ctx.currentTime);
+      next = withParameterGlides({ ...player.sync, parameters: player.sync.parameters ?? {} },
+        { ...next, parameters: next.parameters ?? {} }, player.settings, player.ctx.currentTime);
     player.gameSync(next);
     refreshParameterRails();
     const takesChanged = updateTakes();
@@ -117,7 +133,7 @@ export function createLibraryDetail({
   }
 
   function refreshLayerLevels() {
-    if (!layerDisplays.size) return;
+    if (!layerDisplays.size || !selection.segment) return;
     const mix = currentMix(), position = playback.elapsed();
     for (const [track, display] of layerDisplays) {
       const id = track.id;
@@ -129,12 +145,12 @@ export function createLibraryDetail({
     }
   }
 
-  function strip(label, track, id) {
-    const editMix = (edit, changesTake = false) => {
+  function strip(label: string, track: SegmentTrack | null, id: number | null) {
+    const editMix = (edit: () => void, changesTake = false) => {
       const enteringManualMix = !selection.draft.custom;
       if (enteringManualMix) {
         selection.draft.custom = true;
-        gameStateView.setCustom(true);
+        gameStateView?.setCustom(true);
       }
       edit();
       playback.applyMix((enteringManualMix || changesTake) && updateTakes());
@@ -146,15 +162,15 @@ export function createLibraryDetail({
         ? selection.draft.master
         : (selection.draft.levels[id] ?? base)
       : base;
-    const layerTakes = master ? [] : availableTakes(track, catalog.media);
+    const layerTakes = track ? availableTakes(track, catalog.media) : [];
     return mixerStrip(label, id, {
       base,
       level,
       registerMeters: display => meterDisplays.push(display),
-      registerLevel: (display) => layerDisplays.set(track, display),
+      registerLevel: (display) => { if (track) layerDisplays.set(track, display); },
       custom: selection.draft.custom,
-      muted: selection.draft.mutes.includes(id),
-      solo: solos.has(id),
+      muted: !master && selection.draft.mutes.includes(id),
+      solo: !master && solos.has(id),
       takes: layerTakes,
       activeTake: master ? undefined : (selection.variants[id] ?? layerTakes[0]),
       onTake: master
@@ -172,12 +188,12 @@ export function createLibraryDetail({
         setLevel(draft, id, undefined);
         draft.custom = Boolean(Object.keys(draft.levels).length || Object.keys(draft.takes).length ||
           draft.master || draft.mutes.length || solos.size);
-        gameStateView.setCustom(draft.custom);
+        gameStateView?.setCustom(draft.custom);
         playback.applyMix(false);
         refreshLayerLevels();
       },
-      onMute: () => editMix(() => toggleMute(selection.draft, id)),
-      onSolo: () => editMix(() => toggleSolo(solos, id)),
+      onMute: () => !master && editMix(() => toggleMute(selection.draft, id)),
+      onSolo: () => !master && editMix(() => toggleSolo(solos, id)),
       refresh: render,
     });
   }
@@ -194,7 +210,7 @@ export function createLibraryDetail({
     openDownload(options);
   }
 
-  function seekTo(seconds) {
+  function seekTo(seconds: number) {
     const auditioning = playback.auditioning();
     playback.seek(seconds);
     if (auditioning) return;
@@ -203,10 +219,10 @@ export function createLibraryDetail({
     refreshLayerLevels();
   }
 
-  function updatePlayheads(seconds) {
+  function updatePlayheads(seconds: number) {
     const dur = (selection.segment?.durationMs || 0) / 1000;
     const pct = dur > 0 ? Math.min(100, Math.max(0, (seconds / dur) * 100)) : 0;
-    for (const ph of document.querySelectorAll(".playhead")) {
+    for (const ph of document.querySelectorAll<HTMLElement>(".playhead")) {
       ph.style.left = pct + "%";
     }
   }
@@ -215,7 +231,7 @@ export function createLibraryDetail({
     meterDisplays.length = 0;
     layerDisplays.clear();
     const desk = el("div", "", "mix-desk");
-    selection.segment.tracks.forEach((t, i) => desk.append(strip("L" + (i + 1), t, t.id)));
+    selection.segment!.tracks.forEach((t, i) => desk.append(strip("L" + (i + 1), t, t.id)));
     desk.append(strip("Master", null, null));
     return desk;
   }
@@ -223,7 +239,7 @@ export function createLibraryDetail({
   function buildTimeline() {
     return renderTimeline({
       audioAvailable: catalog.audioAvailable,
-      segment: selection.segment,
+      segment: selection.segment!,
       media: catalog.media,
       variants: selection.variants,
       name: selection.selected.name,
@@ -306,7 +322,7 @@ export function createLibraryDetail({
       : [];
     const varPanel = renderVariationPanel({
       choices: selection.choices,
-      segment: selection.segment,
+      segment: selection.segment ?? null,
       items,
       paneOpen: panes.open,
       paneTab: panes.tab,
@@ -323,18 +339,18 @@ export function createLibraryDetail({
         custom: selection.draft.custom,
         nodes: catalog.nodes,
         settings: player.settings,
-        sync: player.sync,
+        sync: { ...player.sync, groups: player.sync.groups ?? {}, parameters: player.sync.parameters ?? {} },
         baseline: impliedFor(selection.segment.id, catalog.baseline) ?? catalog.baseline,
         onChange: applyGameSync,
-        onReset: (startingState) => {
+        onReset: (startingState: GameSync) => {
           resetDraft(selection.draft);
           solos.clear();
           applyGameSync(startingState, true);
         },
-        registerParameter: (id, display) => parameterDisplays.set(id, display),
+        registerParameter: (id: number, display: (value: number, actual: number) => void) => parameterDisplays.set(id, display),
         onPlayInMusicLogic: getLive()?.playFromLibrary ?? null,
-        canPlayInMusicLogic: (sync) =>
-          Boolean(getLive()?.session?.libraryStart(selection.segment.id, sync)),
+        canPlayInMusicLogic: (sync: GameSync) =>
+          typeof selection.segment?.id === "number" && Boolean(getLive()?.session?.libraryStart(selection.segment.id, sync)),
       });
       frag.append(gameStateView.root);
       refreshParameterRails();
@@ -374,8 +390,8 @@ export function createLibraryDetail({
     onRendered();
   }
 
-  async function changeVariation(id) {
-    if (!id || !selection.segment || selection.segment.id === id) return;
+  async function changeVariation(id: ChoiceId | null | undefined) {
+    if (id == null || !selection.segment || selection.segment.id === id) return;
     if (playback.playing()) {
       selection.setSegment(id, { renderNow: false });
       await playback.play(0);
@@ -387,7 +403,7 @@ export function createLibraryDetail({
   }
 
   // Entry point for every UI caller: plain click and key handlers have no catch.
-  function selectVariation(id) {
+  function selectVariation(id: ChoiceId | null | undefined) {
     return changeVariation(id).catch((err) => onStatus(err.message));
   }
 
@@ -418,7 +434,7 @@ export function createLibraryDetail({
     const totalDuration = playback.duration();
     if (libraryTransport?.update(dt, totalDuration) && !loop && !playback.auditioning())
       updatePlayheads(dt);
-    const readPeak = key => {
+    const readPeak = (key: MeterKey) => {
       if (!active) return 0;
       if (key === "left") return peak(player.stereo?.[0]);
       if (key === "right") return peak(player.stereo?.[1]);

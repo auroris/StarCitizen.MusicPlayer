@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
 import { memoryStorage } from "./helpers/memory-storage.js";
-import { NO_GAME_STATE, liveViewHandlers, setupMusicLogic } from "../public/live-setup.js";
+import { NO_GAME_STATE, liveViewHandlers, setupMusicLogic } from "../public/live-setup.ts";
 
 // A session that records the calls made to it.
 function fakeSession(log) {
@@ -60,7 +60,7 @@ function setup({ names = { 1: "One" } } = {}) {
   const player = { settings: names ? { names } : {}, sync: { groups: {}, parameters: {} }, audio: "store" };
   const win = { localStorage: memoryStorage(), addEventListener() {} };
   const catalog = {
-    cues: [{ id: "A", name: "Cue A", choices: ["s1"] }],
+    cues: [{ id: "A", name: "Cue A", choices: [101] }],
     events: [], media: {}, nodes: {}, segments: new Map(), audioAvailable: true,
   };
   const playback = { cue: () => log.push(["cue"]), rest: () => log.push(["rest"]) };
@@ -72,7 +72,7 @@ function setup({ names = { 1: "One" } } = {}) {
     gameVersion: "LIVE / 1",
     viewSwitch: { set: (mode) => modes.push(mode) },
     playback,
-    selection: { segment: { id: "s1" } },
+    selection: { segment: { id: 101 } },
     openInLibrary: (...args) => opened.push(args),
     onStatus() {},
     openDownload() {},
@@ -140,16 +140,16 @@ test("a log entry opens in the Library with its game state; Play in Music Logic 
   withFakeDom(async () => {
     const { logic, views, modes, opened, log } = setup();
     const session = logic.live.session;
-    session.libraryPiece = (index) => ({ segmentId: "s1", sync: { index } });
+    session.libraryPiece = (index) => ({ segmentId: 101, sync: { index } });
     logic.setMode(true);
     views[0].handlers.onOpenInLibrary(2);
     assert.deepEqual(modes, ["live", "library"]);
-    assert.deepEqual(opened, [[{ id: "A", name: "Cue A", choices: ["s1"] }, "s1", { index: 2 }]]);
+    assert.deepEqual(opened, [[{ id: "A", name: "Cue A", choices: [101] }, 101, { index: 2 }]]);
     assert.ok(log.some((e) => e[0] === "cue"), "back in the Library the opening is cued");
     session.libraryStart = (id) => ({ id });
     await logic.live.playFromLibrary();
     assert.equal(logic.isLive(), true);
     const begin = log.find((e) => e[0] === "begin");
-    assert.equal(begin[1].id, "s1");
+    assert.equal(begin[1].id, 101);
     assert.deepEqual(begin[1].sync, { groups: {}, parameters: {} }, "with the Library's game state");
   }));

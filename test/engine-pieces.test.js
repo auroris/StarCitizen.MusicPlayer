@@ -3,8 +3,8 @@
 // go on when their ends move.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Player } from "../public/engine.js";
-import { PIECE } from "../public/recordings.js";
+import { Player } from "../public/engine.ts";
+import { PIECE } from "../public/recordings.ts";
 import { FakeBuffer, pieceStore } from "./helpers/fake-audio.js";
 import { Param } from "./helpers/music-host-fakes.js";
 import { world } from "./helpers/music-fixtures.js";
@@ -105,7 +105,7 @@ function switching() {
   const w = world();
   w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
   const track = w.segments.get("b1").tracks[0];
-  track.clips.push({ ...track.clips[0], trackID: "1", sourceID: "m2" });
+  track.clips.push({ ...track.clips[0], trackID: 1, sourceID: "m2" });
   return w;
 }
 // To `take` at `at` (context seconds), fading in over `lead` seconds before.
@@ -119,16 +119,16 @@ test("a stretch cut short stops its pieces there, so a sub-track that comes back
   t.after(() => player.stop());
   decode(store, "m.ogg", 8, [0, 1]);
   decode(store, "m2.ogg", 8, [0, 1]);
-  const voice = player.schedule(player.prepare(w.segments.get("b1"), { tb1: "0" }), 1, 0, 0, {}, []);
+  const voice = player.schedule(player.prepare(w.segments.get("b1"), { tb1: 0 }), 1, 0, 0, {}, []);
   // Each source as [when, offset into its recording, the sub-track gain it plays through, when it stops].
   const reach = (node) => [...voice.takeGains].find(([, g]) => g.node === node)?.[0] ?? node.outputs.map(reach).find(Boolean) ?? null;
   const sounds = () => player.ctx.sources.map((s) => [round(s.when), round(s.from), reach(s), s.stopped === undefined ? undefined : round(s.stopped)]);
   assert.deepEqual(sounds(), [[1, 0, "tb1|0", undefined], [round(1 + SECONDS), 0, "tb1|0", undefined]], "both pieces of 0");
   // To 1 at 4 s: 0's pieces stop there, the second before it ever starts.
-  player.swap(voice, [swapTo("1", 4)]);
+  player.swap(voice, [swapTo(1, 4)]);
   assert.deepEqual(sounds().slice(0, 2).map((s) => s[3]), [4, 4]);
   // Back to 0 at 6.3 s: 1 stops once faded out, and 0 plays once, from 5.8 s.
-  player.swap(voice, [swapTo("1", 4), swapTo("0", 6.3, 0.5)]);
+  player.swap(voice, [swapTo(1, 4), swapTo(0, 6.3, 0.5)]);
   const back = sounds();
   assert.deepEqual(back.filter((s) => s[2] === "tb1|1").map((s) => s[3]), [6.3, 6.3]);
   const zero = back.filter((s) => s[2] === "tb1|0" && !(s[3] <= s[0]));
@@ -138,7 +138,7 @@ test("a stretch cut short stops its pieces there, so a sub-track that comes back
     [round(1 + SECONDS), 0, undefined],
   ], "what plays of 0 at any moment, once");
   // Taken back: 1 goes on from where it stopped, on the same frame.
-  player.swap(voice, [swapTo("1", 4)]);
+  player.swap(voice, [swapTo(1, 4)]);
   const kept = sounds().filter((s) => s[2] === "tb1|1");
   assert.deepEqual(kept.map((s) => [s[0], s[1], s[3]]), [
     [3, 2, 6.3],

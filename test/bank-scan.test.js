@@ -27,7 +27,7 @@ test("the game's other banks are left unread when every recording is a file of i
   });
   assert.deepEqual(banksRead, [PATHS.bank]);
   assert.deepEqual(notes.otherBanks, { banks: 2, read: 0, soughtFor: [] });
-  assert.deepEqual(catalog.events[0].directMedia, ["123"]);
+  assert.deepEqual(catalog.events[0].directMedia, [123]);
   // The file wins over a bank's copy, as it always has.
   assert.equal(catalog.entries["audio/123.wav"].start, undefined);
 });
@@ -42,16 +42,16 @@ test("a recording kept in a bank and found in no file sends the index through th
   // Each bank once for what it holds, then the one that holds the recording
   // again, for the recording itself.
   assert.deepEqual(banksRead, [PATHS.bank, ALPHA, ZETA, ZETA]);
-  assert.deepEqual(notes.otherBanks, { banks: 2, read: 2, soughtFor: ["123"] });
-  const entry = catalog.entries[catalog.media["123"].audio];
+  assert.deepEqual(notes.otherBanks, { banks: 2, read: 2, soughtFor: [123] });
+  const entry = catalog.entries[catalog.media[123].audio];
   assert.equal(entry.length, wem.length);
   assert.deepEqual(held.subarray(entry.start, entry.start + entry.length), wem);
 });
 
 test("a prefetched recording without its file is looked for in banks; a streamed one and a plug-in are not", async () => {
   const prefetched = await index({ [PATHS.bank]: themeBank([{ media: 123, stream: 1 }]), [ZETA]: bank({ media: [[123, wem]] }) });
-  assert.deepEqual(prefetched.notes.otherBanks, { banks: 1, read: 1, soughtFor: ["123"] });
-  assert.ok(prefetched.catalog.media["123"]);
+  assert.deepEqual(prefetched.notes.otherBanks, { banks: 1, read: 1, soughtFor: [123] });
+  assert.ok(prefetched.catalog.media[123]);
 
   // Neither can be in a bank, so their absence costs no reading; the cue stays.
   for (const sources of [[{ media: 123, stream: 2 }], [{ media: 123, plugin: SILENCE }]]) {
@@ -62,7 +62,7 @@ test("a prefetched recording without its file is looked for in banks; a streamed
     });
     assert.deepEqual(banksRead, [PATHS.bank]);
     assert.deepEqual(notes.otherBanks.soughtFor, []);
-    assert.deepEqual(catalog.events[0].directMedia, ["123"]);
+    assert.deepEqual(catalog.events[0].directMedia, [123]);
     assert.deepEqual(catalog.media, {});
   }
 });
@@ -85,7 +85,7 @@ test("of the banks holding a recording the last in path order names it, music ba
 test("a bank that cannot be read fails the index only when the other banks are read", async () => {
   const broken = Buffer.concat([chunk("BKHD", Buffer.alloc(8)), Buffer.from("DATA")]);
   const streamed = await index({ [PATHS.bank]: themeBank([{ media: 123, stream: 2 }]), [PATHS.wem(123)]: wem, [ZETA]: broken });
-  assert.ok(streamed.catalog.media["123"]);
+  assert.ok(streamed.catalog.media[123]);
   await assert.rejects(
     async () => index({ [PATHS.bank]: themeBank([{ media: 123, stream: 0 }]), [ZETA]: broken }),
     /Zeta\.bnk: Invalid soundbank chunk/,

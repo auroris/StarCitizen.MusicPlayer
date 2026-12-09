@@ -3,6 +3,7 @@
 // and the same however the log is rebuilt.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { world } from "./helpers/music-fixtures.js";
 import { finishWorld, ids, setup } from "./helpers/music-session-setup.js";
 
 const lines = (c, kind) => c.entries.flatMap((e) => e.history).filter((l) => !kind || l.kind === kind);
@@ -87,16 +88,16 @@ test("a write that leaves what the music reads as it was is not what the music d
 });
 
 test("the game's logic is followed back to the listener: an input a logic piece's cue depends on is locked", async () => {
-  const { c, run } = await setup();
+  const { c, run } = await setup(undefined, world(103));
   run(1);
   c.setCondition("I", "High"); // CTRL moves to PH, whose cue sets G=B for the music
   assert.equal(line(c, "I").required, undefined, "the music lane plans nothing then");
   run(3.2);
-  assert.equal(c.sync.groups.G, "B", "the cue has set the situation");
+  assert.equal(c.sync.groups[103], "B", "the cue has set the situation");
   run(6);
   assert.deepEqual(ids(c), ["a1", "b1"]);
   assert.equal(line(c, "I").required, "locked");
-  assert.ok(lines(c, "game").some((l) => l.input === "G"), "the game's line, which has no ×");
+  assert.ok(lines(c, "game").some((l) => l.input === 103), "the game's line, which has no ×");
 });
 
 test("start-up settings are never marked, nor anything when the listener did nothing", async () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RATE, cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.js";
+import { RATE, cueHash, fromSeconds as S, toSeconds } from "../public/music-engine.ts";
 import { EXIT, action, meter, rule } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
 import { game, ids, logged, loopWorld, finishWorld, main, near, setup, voicesOf } from "./helpers/music-session-setup.js";
@@ -29,9 +29,9 @@ test("Where next uses the manual slider route, including a held pick", async () 
 test("weighted file picks agree across audition, playback, log replay and download", async () => {
   const weighted = w => {
     const random = w.nodes.PR.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
-    random.bIsUsingWeight = "1";
-    random.bIsShuffle = "1";
-    random.wAvoidRepeatCount = "1";
+    random.bIsUsingWeight = 1;
+    random.bIsShuffle = 1;
+    random.wAvoidRepeatCount = 1;
     random.pPlayList.AkMusicRanSeqPlaylistItem.forEach((child, i) => child.Weight = [0, 1, 7][i]);
     w.settings.switchGroups = { G: { parameter: "situation", points: [[0, "A"], [10, "R"]] } };
   };
@@ -95,8 +95,8 @@ test("playlist pieces chain with the next entry cue on the current exit cue", as
 test("playlist fades follow the source exit and incoming pre-entry", async () => {
   const { c, run } = await setup((w) => {
     const r = rule("a2", "ExitMarker", { fadeOut: 500, fadeIn: 500 });
-    r.AkMusicTransSrcRule.iFadeOffset = "500";
-    r.AkMusicTransDstRule.iFadeOffset = "-500";
+    r.AkMusicTransSrcRule.iFadeOffset = 500;
+    r.AkMusicTransDstRule.iFadeOffset = -500;
     w.nodes.PA.pRules = { AkMusicTransitionRule: r };
   });
   run(10);
@@ -109,7 +109,7 @@ test("playlist fades follow the source exit and incoming pre-entry", async () =>
 test("triggered stingers use the host grid, survive save, load and seek, respect cooldown and are downloaded", async () => {
   const { c, run, host } = await setup((w) => {
     w.nodes.PA.pStingers = {
-      CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: "3000", numSegmentLookAhead: "0" },
+      CAkStinger: { TriggerID: "accent", SegmentID: "d1", SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: 3000, numSegmentLookAhead: 0 },
     };
     w.nodes.accentEvent = { type: "CAkEvent", actions: ["trigger"] };
     w.nodes.trigger = action("CAkActionTrigger", { idExt: "accent" });
@@ -168,7 +168,7 @@ test("a first LastExitTime visit aligns the destination entry cue", async () => 
 test("a filtered stinger cue in the next segment requires look-ahead", async () => {
   for (const lookAhead of [0, 1]) {
     const { c, run } = await setup((w) => {
-      w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "1001", pMarkerName: "Accent", fPosition: "2000" });
+      w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: 1001, pMarkerName: "Accent", fPosition: 2000 });
       w.nodes.PA.pStingers = {
         CAkStinger: {
           TriggerID: "accent",
@@ -190,15 +190,15 @@ test("a filtered stinger cue in the next segment requires look-ahead", async () 
 test("every music piece is a log entry; transition pieces and logic are not", async () => {
   const { c, run } = await setup((w) => {
     w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
-    w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+    w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 2000 }] } });
     const r = rule("PB", "NextBar", { fadeOut: 1000 });
-    r.AllocTransObjectFlag = "1";
+    r.AllocTransObjectFlag = 1;
     r.AkMusicTransitionObject = {
       segmentID: "tr",
-      fadeInParams: { transitionTime: "0", iFadeOffset: "0" },
-      fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
-      bPlayPreEntry: "1",
-      bPlayPostExit: "1",
+      fadeInParams: { transitionTime: 0, iFadeOffset: 0 },
+      fadeOutParams: { transitionTime: 0, iFadeOffset: 0 },
+      bPlayPreEntry: 1,
+      bPlayPostExit: 1,
     };
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   });
@@ -378,7 +378,7 @@ test("a stop command is recorded on the sounding card", async () => {
 test("the outgoing row follows a grid transition's fade through its scheduled end", async () => {
   const { c, run } = await setup((w) => {
     const r = rule("PB", "NextGrid", { fadeOut: 2000 });
-    r.AkMusicTransSrcRule.iFadeOffset = "2000";
+    r.AkMusicTransSrcRule.iFadeOffset = 2000;
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   });
   run(3.2);

@@ -1,63 +1,68 @@
-// What the Music Logic view shows of a session: the snapshot live-view.js
+// What the Music Logic view shows of a session: the snapshot live-view.ts
 // renders, the log as one stretch of time for the seek bar, each entry's
 // voice records, the game levels on offer and the predictions (what plays
 // next, where a change lands). Read-only functions of the session `s`;
 // predictions are cached in s.memo.
-import { RATE, toSeconds as sec } from "./music-engine.js";
-import { SEGMENT, createPlaylist, resolve } from "./music-logic.js";
-import { conditions, groupName, silenceAt, silenceNote, valueName } from "./music-advisor.js";
-import { groupValue, parameterValue, syncAt, syncControls } from "./wwise.js";
-import { spaced } from "./value-names.js";
-import { FINISH } from "./music-session-record.js";
-import { fadeStart } from "./music-session-voices.js";
-import { lastPlan, pickCommand, planOf } from "./music-session-schedule.js";
-import { starting } from "./music-session-state.js";
+import type { HistoryLine, RecordedVoice, SessionEntry } from "../types/music-session.d.ts";
+import type { GameSync } from "./wwise.ts";
+import type { MusicSession } from "./music-session.ts";
+import type { LiveSnapshot } from "../types/live.d.ts";
+import type { EngineNote } from "./music-engine.ts";
+import { RATE, toSeconds as sec } from "./music-engine.ts";
+import { SEGMENT, createPlaylist, resolve } from "./music-logic.ts";
+import { conditions, groupName, silenceAt, silenceNote, valueName } from "./music-advisor.ts";
+import { groupValue, parameterValue, syncAt, syncControls } from "./wwise.ts";
+import { spaced } from "./value-names.ts";
+import { FINISH } from "./music-session-record.ts";
+import { fadeStart } from "./music-session-voices.ts";
+import { lastPlan, pickCommand, planOf } from "./music-session-schedule.ts";
+import { starting } from "./music-session-state.ts";
 
 const SHOWN = 3 * RATE; // how long the mark of a change just made stays
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
-function playbackHistory(e, rec, t, fade) {
-  const actions = [];
-  const add = (time, text) => {
+function playbackHistory(e: SessionEntry, rec: RecordedVoice | null, t: number, fade: number | null) {
+  const actions: HistoryLine[] = [];
+  const add = (time: number | null, text: string) => {
     if (time != null && time <= t) actions.push({ at: clamp(sec(time - e.origin), 0, e.duration), text, kind: "playback" });
   };
   const last = rec?.points.at(-1);
-  if (fade != null && fade < rec.stopAt) {
+  if (rec && last && fade != null && fade < rec.stopAt) {
     const seconds = Number(sec(last[0] - fade).toFixed(3));
     add(Math.max(fade, rec.start), "Fade out over " + seconds + " s");
   }
-  const cut = last?.[2] && last[1] === 0 && last[0] === rec.stopAt && rec.stopAt < rec.endAt;
+  const cut = rec && last?.[2] && last[1] === 0 && last[0] === rec.stopAt && rec.stopAt < rec.endAt;
   add(e.stoppedAt ?? (cut ? rec.stopAt : null), "Stop playback");
   return actions.length ? [...e.history, ...actions].sort((a, b) => a.at - b.at) : e.history;
 }
 
 // Game Input changes held back, as lines on the entry playing where they will
 // be heard: { at, text, kind: "waiting", input }, one per input.
-function waitingHistory(s, e) {
+function waitingHistory(s: MusicSession, e: SessionEntry) {
   const h = s.queued;
   if (!h || s.trial) return [];
   const at = clamp(sec(h.heard - e.origin), 0, e.duration),
     after = s.effective(),
     settings = s.settings;
-  const shown = (id) =>
+  const shown = (id: number) =>
     Object.hasOwn(h.diff.groups ?? {}, id)
       ? valueName(groupValue(id, after, settings), id, settings)
       : String(Number(parameterValue(id, after, settings).toFixed(2)));
-  return h.ids.map((id) => ({ at, text: "Waiting · " + groupName(id, settings) + " → " + shown(id), kind: "waiting", input: id }));
+  return h.ids.map((id: number) => ({ at, text: "Waiting · " + groupName(id, settings) + " → " + shown(id), kind: "waiting", input: id }));
 }
 
 // Changes whenever the log does (not as it only grows while playing): a new
 // timeline, a command or a pick more or less.
 const serials = new WeakMap();
 let serial = 0;
-export function logKey(s) {
+export function logKey(s: MusicSession) {
   const tl = s.timeline;
   if (!tl) return "";
   if (!serials.has(tl)) serials.set(tl, ++serial);
   return serials.get(tl) + ":" + tl.length + ":" + s.marks.length;
 }
 
-export function snapshot(s) {
+export function snapshot(s: MusicSession): LiveSnapshot {
   const at = s.at(),
     t = s.timeline ? s.displayTime() : 0,
     playing = s.phase === "playing",
@@ -66,7 +71,7 @@ export function snapshot(s) {
     from = list[0]?.start ?? 0;
   const entries = s.entries.map((e, i) => {
     const state = i < at.index ? "past" : i === at.index ? "current" : "ahead";
-    const rec = s.record.voice(e.voice),
+    const rec = s.record!.voice(e.voice),
       selected = s.selectedOf(e),
       held = s.schedule.pickFor(i) != null;
     let position = 0;
@@ -75,7 +80,7 @@ export function snapshot(s) {
       position = e.playedOut || !rec ? (e.playedOut ? e.duration : (e.endPos ?? e.duration)) : sec(Math.min(t, rec.stopAt) - rec.origin);
     const natural = e.playedOut || s.finishing?.index === i || done?.index === i;
     let fade = !natural && rec ? fadeStart(rec.points) : null;
-    if (fade != null && fade === rec.start && rec.fadeOutAt != null) fade = Math.min(fade, rec.fadeOutAt);
+    if (rec && fade != null && fade === rec.start && rec.fadeOutAt != null) fade = Math.min(fade, rec.fadeOutAt);
     const history = natural ? e.history : playbackHistory(e, rec, t, fade),
       waits = state === "current" ? waitingHistory(s, e) : [];
     return {
@@ -89,7 +94,7 @@ export function snapshot(s) {
       exit: e.exit,
       position: clamp(position, 0, e.duration),
       state,
-      fading: fade != null && t >= fade && t < rec.stopAt,
+      fading: rec != null && fade != null && t >= fade && t < rec.stopAt,
       history: waits.length ? [...history, ...waits].sort((a, b) => a.at - b.at) : history,
       layers: state === "current" && playing ? (s.layersOf(e.voice) ?? { total: 0, audible: 0 }) : (e.layers ?? { total: 0, audible: 0 }),
       options: e.options.map((o) => ({ ...o })),
@@ -98,7 +103,7 @@ export function snapshot(s) {
       locked: false,
       waiting: held,
       inLibrary: !!s.inLibrary(e.segmentId),
-      points: (e.points ??= s.record.points(e)),
+      points: (e.points ??= s.record!.points(e)),
       landings: landings(s, e, state === "current"),
     };
   });
@@ -107,11 +112,11 @@ export function snapshot(s) {
   const auditionSync = s.trial && (s.trial.told ? s.trial.after : s.trial.before);
   const sync = auditionSync ?? s.effective(),
     waiting = s.schedule.waiting();
-  const heard = s.timeline && s.record.syncChanges.findLast(change => change.at <= t);
+  const heard = s.timeline && s.record!.syncChanges.findLast((change) => change.at <= t);
   const actual = auditionSync
-    ? syncAt(auditionSync, s.p - s.trial.epoch.offset)
+    ? syncAt(auditionSync, s.p - s.trial!.epoch.offset)
     : syncAt(heard?.sync ?? (s.timeline ? s.setupState : sync), t);
-  const roots = playing ? s.timeline.engine.lanes().map((l) => l.root) : s.roots;
+  const roots = playing ? s.timeline!.engine.lanes().map((l) => l.root) : s.roots;
   const activeConditions = conditions(roots, s.nodes, sync, s.settings);
   return {
     phase: s.phase,
@@ -137,27 +142,27 @@ export function snapshot(s) {
 
 // The log as one stretch of time: where each entry takes over from the one
 // before, and where the last one ends. `zero` is each piece's origin.
-export function spans(s) {
+export function spans(s: MusicSession) {
   const es = s.entries;
   if (!es.length) return [];
   const z = es[0].origin;
-  const out = es.map((e, i) => ({
+  const out: {zero: number; start: number; end?: number}[] = es.map((e, i) => ({
     zero: sec(e.origin - z),
-    start: i ? sec(e.enteredAt - z) : sec(Math.max(s.floor, s.record.voice(e.voice)?.start ?? e.origin) - z),
+    start: i ? sec(e.enteredAt - z) : sec(Math.max(s.floor, s.record!.voice(e.voice)?.start ?? e.origin) - z),
   }));
   for (let i = 1; i < out.length; i++) out[i].start = Math.max(out[i].start, out[i - 1].start);
-  const last = es.at(-1);
-  out.at(-1).end = out.at(-1).zero + (last.endPos ?? (s.selectedOf(last) === FINISH || last.exit <= 0 ? last.duration : last.exit));
+  const last = es[es.length - 1];
+  out[out.length - 1].end = out[out.length - 1].zero + (last.endPos ?? (s.selectedOf(last) === FINISH || last.exit <= 0 ? last.duration : last.exit));
   return out;
 }
 
 // The seek bar over the whole log: { position, duration, marks } in seconds.
-function overview(s, list = spans(s)) {
+function overview(s: MusicSession, list = spans(s)) {
   if (!list.length) return { position: 0, duration: 0, marks: [] };
   const from = list[0].start,
     at = s.at(),
     here = list[clamp(at.index, 0, list.length - 1)];
-  const duration = Math.max(0, list.at(-1).end - from);
+  const duration = Math.max(0, list[list.length - 1].end! - from);
   return {
     position: clamp(here.zero + at.seconds - from, 0, duration),
     duration,
@@ -167,7 +172,7 @@ function overview(s, list = spans(s)) {
 
 // Each entry's voices on the log's timeline, in seconds from the first
 // entry's origin.
-export function records(entries) {
+export function records(entries: SessionEntry[]) {
   if (!entries.length) return [];
   const z = entries[0].origin;
   return entries.map((e, index) => ({
@@ -191,17 +196,17 @@ export function records(entries) {
 
 // The piece the Game Inputs are about: the one at the playhead, or before
 // the start the first one the set-up leads to.
-function shownSegment(s, sync = s.sync) {
+function shownSegment(s: MusicSession, sync: GameSync = s.sync) {
   const e = s.entries[s.at().index];
   if (e) return s.segments.get(e.segmentId) ?? null;
-  if (!s.musicRoot) return null;
+  if (s.musicRoot == null) return null;
   const target = resolve(s.musicRoot, s.nodes, sync, s.settings).target,
-    first = target && (s.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, s.nodes, () => 0).next());
-  return (first && s.segments.get(first)) || null;
+    first = target == null ? null : (s.nodes[target]?.type === SEGMENT ? target : createPlaylist(target, s.nodes, () => 0).next());
+  return first == null ? null : s.segments.get(first) ?? null;
 }
 
 // What the Library says of a cue the game's values silence, for that piece.
-function warning(s, sync) {
+function warning(s: MusicSession, sync: GameSync) {
   const segment = shownSegment(s, sync);
   if (!segment) return "";
   const key = segment.id + JSON.stringify(sync);
@@ -211,14 +216,14 @@ function warning(s, sync) {
 
 // The game levels (parameters) the piece shown responds to, with the ranges
 // of the switches they drive.
-function parameterList(s, activeConditions, sync) {
+function parameterList(s: MusicSession, activeConditions: ReturnType<typeof conditions>, sync: GameSync) {
   const segs = [],
     shown = shownSegment(s);
   if (shown) segs.push(shown);
-  const drivers = activeConditions.map((c) => s.settings.switchGroups?.[c.id]).filter((d) => d?.points?.length);
-  const key = JSON.stringify([segs.map((x) => x.id), activeConditions.map((c) => c.id)]);
+  const drivers = activeConditions.flatMap(c => { const d = s.settings.switchGroups?.[c.id]; return d?.points.length ? [d] : []; });
+  const key = JSON.stringify([segs.map((x) => x.id), activeConditions.map(c => c.id)]);
   if (s.memo.parameters?.key !== key) {
-    const found = new Map();
+    const found = new Map<number, {id: number; initial: number; min: number; max: number}>();
     for (const seg of segs)
       for (const p of syncControls(seg, s.nodes, s.settings).parameters) {
         const had = found.get(p.id);
@@ -248,7 +253,7 @@ function parameterList(s, activeConditions, sync) {
 // The name of what plays after entry `e`, from the log where it goes on,
 // else from a preview with the scheduled changes made. Paused or stopped, a
 // pick still shows where the music would go.
-function nextTrackName(s, e) {
+function nextTrackName(s: MusicSession, e?: SessionEntry) {
   if (!e || !s.timeline || s.finishing || s.finished) return null;
   const sel = s.selectedOf(e);
   if (sel === FINISH && s.hasFinish(e)) return null;
@@ -261,20 +266,20 @@ function nextTrackName(s, e) {
 // scheduled changes made: { key, name, voices }, the next track's name (null
 // when nothing follows within reach) and the voices that start on the way to
 // it, as a preview up to its entry has them. Worked out once per `key`.
-export function comingUp(s, e) {
+export function comingUp(s: MusicSession, e: SessionEntry) {
   const tl = s.timeline,
-    key = JSON.stringify([e.id, e.voice, s.musicLane()?.pending, tl.applied, tl.length, s.marks.length, s.schedule.preview()]);
+    key = JSON.stringify([e.id, e.voice, s.musicLane()?.pending, tl!.applied, tl!.length, s.marks.length, s.schedule.preview()]);
   if (s.memo.next?.key !== key) {
-    const v = s.record.voice(e.voice),
-      until = Math.max(tl.time, v?.endAt ?? tl.time) + 30 * RATE,
-      entering = (n) => n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
-    const p = tl.preview(s.schedule.preview(until, tl.time), { until, stop: entering }),
+    const v = s.record!.voice(e.voice),
+      until = Math.max(tl!.time, v?.endAt ?? tl!.time) + 30 * RATE,
+      entering = (n: EngineNote): n is Extract<typeof n, {kind: "pieceEntered"}> => n.kind === "pieceEntered" && n.root === s.musicRoot && n.voiceKind === "segment" && n.voice !== e.voice;
+    const p = tl!.preview(s.schedule.preview(until, tl!.time), { until, stop: entering }),
       n = p.notes.find(entering);
     s.memo.next = {
       key,
       name: n ? s.trackName(n.target, n.segment) : null,
       // Not what the engine has planned beyond it already.
-      voices: n ? p.voices.filter((x) => !x.silent && x.id !== e.voice && x.start >= tl.time && x.start <= n.at) : [],
+      voices: n ? p.voices.filter((x) => !x.silent && x.id !== e.voice && x.start >= tl!.time && x.start <= n.at) : [],
     };
   }
   return s.memo.next;
@@ -282,15 +287,15 @@ export function comingUp(s, e) {
 
 // Where on its piece's bar a change takes effect: one already planned, one
 // held back, one just made, the option pointed at. Seconds into the entry.
-function landings(s, e, current) {
+function landings(s: MusicSession, e: SessionEntry, current: boolean) {
   if (!current || !s.timeline || s.finished) return [];
   const tl = s.timeline,
-    out = [],
-    add = (kind, t) => t != null && t >= e.origin && sec(t - e.origin) <= e.duration && out.push({ kind, at: sec(t - e.origin) });
+    out: {kind: string; at: number}[] = [],
+    add = (kind: string, t: number | null | undefined) => t != null && t >= e.origin && sec(t - e.origin) <= e.duration && out.push({ kind, at: sec(t - e.origin) });
   add("planned", e.leaveAt ?? s.musicLane()?.pending?.boundary);
   const held = s.schedule.held;
   if (held && (held.kind === "input" || held.entry === e.index)) add("held", held.heard);
-  if (s.applied?.index === e.index && tl.time - s.applied.at < SHOWN) add("applied", s.applied.at);
+  if (s.applied && s.applied.index === e.index && tl.time - s.applied.at < SHOWN) add("applied", s.applied.at);
   const p = s.pointed;
   if (p && p.index === e.index && e.choices.has(p.id) && !s.finishing) {
     const key = JSON.stringify([e.id, p.id, p.when, tl.length, Math.floor(tl.time / (RATE / 4))]);

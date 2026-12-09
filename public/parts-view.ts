@@ -1,19 +1,21 @@
-import { availableTakes } from "./mix-state.js";
-import { el, button } from "./ui.js";
-import { timing } from "./engine.js";
+import type { PlayableSegment } from "../types/player.d.ts";
+import type { Catalog } from "../types/catalog.d.ts";
+import { availableTakes } from "./mix-state.ts";
+import { el, button } from "./ui.ts";
+import { timing } from "./engine.ts";
 
 // Where a click lands along a lane, 0..1; null for a lane with no width.
-export function laneFraction(clientX, rect) {
+export function laneFraction(clientX: number, rect: Pick<DOMRect, 'left' | 'width'>) {
   if (!rect.width) return null;
   return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
 }
 
 // Playhead offset, as a percentage of the segment.
-export const playheadLeft = (position, durationMs) =>
+export const playheadLeft = (position: number, durationMs: number) =>
   Math.min(100, (100000 * position) / durationMs);
 
 // A clip bar's offset and width (at least 0.5), as percentages of the segment.
-export const clipGeometry = (tm, durationMs) => ({
+export const clipGeometry = (tm: { at: number; length: number }, durationMs: number) => ({
   left: (100000 * tm.at) / durationMs,
   width: Math.max(0.5, (100000 * tm.length) / durationMs),
 });
@@ -31,6 +33,10 @@ export function renderTimeline({
   listen,
   loop,
   openDownload,
+}: {
+  audioAvailable?: boolean; segment: PlayableSegment; media: Catalog["media"]; variants: Record<number, number>;
+  name: string; position: number; open: boolean; onToggleOpen: (open: boolean) => void; onSeek: (at: number) => void;
+  listen: (path: string) => void; loop: (id: number) => void; openDownload: (options: { name: string; path: string; channels?: number }) => void;
 }) {
   const section = el("div", "", "timeline-section");
   const head = el("div", "", "timeline-head");
@@ -71,7 +77,7 @@ export function renderTimeline({
     lane.append(playhead);
 
     const actions = el("div", "", "tl-actions");
-    const seenSources = new Set();
+    const seenSources = new Set<number>();
 
     for (const c of activeClips) {
       const tm = timing(c);

@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
-import { seekBar } from "../public/ui/seek-bar.js";
-import { gainFader } from "../public/ui/gain-fader.js";
-import { mixerStrip } from "../public/mixer-view.js";
-import { levelMeter } from "../public/ui/level-meter.js";
-import { segmented, tabList } from "../public/ui/choices.js";
+import { seekBar } from "../public/ui/seek-bar.ts";
+import { gainFader } from "../public/ui/gain-fader.ts";
+import { mixerStrip } from "../public/mixer-view.ts";
+import { levelMeter } from "../public/ui/level-meter.ts";
+import { segmented, tabList } from "../public/ui/choices.ts";
 
 test("seek bars preview independently and commit only on native change", () =>
   withFakeDom(() => {

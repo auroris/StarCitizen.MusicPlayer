@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetched, lazy } from "../extractor/lazy.js";
+import { fetched, lazy } from "../extractor/lazy.ts";
 
 test("a lazy value loads once and is shared", async () => {
   let loads = 0;

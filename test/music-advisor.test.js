@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NONE } from "../public/wwise.js";
-import { resolve } from "../public/music-logic.js";
+import { NONE } from "../public/wwise.ts";
+import { resolve } from "../public/music-logic.ts";
 import {
   choices,
   completeSync,
@@ -12,7 +12,7 @@ import {
   setupBundles,
   startEvents,
   switchPath,
-} from "../public/music-advisor.js";
+} from "../public/music-advisor.ts";
 
 // A music switch container from rows of [key per group..., child].
 function sw(groups, rows) {
@@ -32,7 +32,7 @@ function sw(groups, rows) {
         return { ulGroup, eGroupType: { label } };
       }),
     },
-    AkDecisionTree: { pNodes: { Node: { key: "0", pNodes: level(rows, 0) } } },
+    AkDecisionTree: { pNodes: { Node: { key: 0, pNodes: level(rows, 0) } } },
     children: [...new Set(rows.map((r) => r.at(-1)))],
   };
 }
@@ -43,20 +43,20 @@ function link(nodes) {
   return nodes;
 }
 const item = (fields, kids = []) => ({
-  SegmentID: "0",
+  SegmentID: 0,
   NumChildren: String(kids.length),
   eRSType: { label: "None" },
-  Loop: "1",
-  LoopMin: "0",
-  LoopMax: "0",
-  Weight: "50000",
-  wAvoidRepeatCount: "0",
-  bIsUsingWeight: "0",
-  bIsShuffle: "0",
+  Loop: 1,
+  LoopMin: 0,
+  LoopMax: 0,
+  Weight: 50000,
+  wAvoidRepeatCount: 0,
+  bIsUsingWeight: 0,
+  bIsShuffle: 0,
   ...fields,
   ...(kids.length && { pPlayList: { AkMusicRanSeqPlaylistItem: kids } }),
 });
-const seg = (SegmentID, Loop = "1", fields = {}) =>
+const seg = (SegmentID, Loop = 1, fields = {}) =>
   item({ SegmentID, Loop, ...fields });
 const group = (label, kids, fields = {}) =>
   item({ eRSType: { label }, ...fields }, kids);
@@ -91,7 +91,7 @@ const tree = () =>
       [
         ["A", "P1"],
         ["B", "P1b"],
-        ["0", "P2"],
+        [0, "P2"],
       ],
     ),
     P1: playlist(seg("s1")),
@@ -200,7 +200,7 @@ test("choices into unset deeper switches carry the extra values they need", () =
 test("local choices keep the mission subtree and use its authored companion state", () => {
   const nodes = link({
     root: sw(["mission"], [["tsg", "progress"], ["other", "outside"]]),
-    progress: sw(["stage", "beat"], [["arrive", "0", "intro"], ["relays", "0", "intro"], ["relays", "two", "power"]]),
+    progress: sw(["stage", "beat"], [["arrive", 0, "intro"], ["relays", 0, "intro"], ["relays", "two", "power"]]),
     intro: playlist(seg("s1")), power: playlist(seg("s2")), outside: playlist(seg("s3")),
     event: { type: "CAkEvent", actions: ["stageAction", "beatAction"] },
     stageAction: action("CAkActionSetState", { ulStateGroupID: "stage", ulTargetStateID: "relays" }),
@@ -231,7 +231,7 @@ test("implied sync changes only what the path to a node needs", () => {
       [["G", "State"]],
       [
         [NONE, "P1"],
-        ["0", "P2"],
+        [0, "P2"],
       ],
     ),
     P1: playlist(seg("a")),
@@ -252,8 +252,8 @@ const segments = new Map([
       tracks: [
         {
           clips: [
-            { sourceID: "m1", eventID: "0", fPlayAt: "0.0" },
-            { sourceID: "0", eventID: "SETAMB", fPlayAt: "-0.0" },
+            { sourceID: "m1", eventID: 0, fPlayAt: 0 },
+            { sourceID: 0, eventID: "SETAMB", fPlayAt: 0 },
           ],
         },
       ],
@@ -264,12 +264,12 @@ const segments = new Map([
     {
       id: "amb",
       durationMs: 30000,
-      tracks: [{ clips: [{ sourceID: "0", eventID: "SETX", fPlayAt: "0.0" }] }],
+      tracks: [{ clips: [{ sourceID: 0, eventID: "SETX", fPlayAt: 0 }] }],
     },
   ],
   [
     "loud",
-    { id: "loud", tracks: [{ clips: [{ sourceID: "m2", eventID: "0" }] }] },
+    { id: "loud", tracks: [{ clips: [{ sourceID: "m2", eventID: 0 }] }] },
   ],
 ]);
 const media = { m1: { silent: true }, m2: {} };
@@ -290,9 +290,9 @@ test("logic-only containers hold nothing but silent filler and event cues", () =
 });
 
 test("logic-only treats a recording missing from media as silent, as playback does", () => {
-  const clip = (sourceID) => ({ sourceID, eventID: "0" });
+  const clip = (sourceID) => ({ sourceID, eventID: 0 });
   const own = new Map([
-    ["filler", { id: "filler", tracks: [{ clips: [clip("gone"), { sourceID: "0", eventID: "SETX" }] }] }],
+    ["filler", { id: "filler", tracks: [{ clips: [clip("gone"), { sourceID: 0, eventID: "SETX" }] }] }],
     ["mixed", { id: "mixed", tracks: [{ clips: [clip("gone")] }, { clips: [clip("m2")] }] }],
   ]);
   const nodes = {
@@ -333,11 +333,11 @@ const game = () =>
       [["GC", "State"]],
       [
         ["Amb", "PL_amb"],
-        ["0", "PL_none"],
+        [0, "PL_none"],
       ],
     ),
     PL_none: {
-      ...playlist(group("ContinuousSequence", [seg("quiet"), seg("amb", "0")])),
+      ...playlist(group("ContinuousSequence", [seg("quiet"), seg("amb", 0)])),
       children: ["quiet", "amb"],
     },
     PL_amb: { ...playlist(seg("amb")), children: ["amb"] },
@@ -359,12 +359,12 @@ test("the initial sync includes what the silent controller's opening cues set", 
 test("initialSync converges on parameter-driven switches without double-applying offset parameters", () => {
   const segs = new Map([
     ["c1", { id: "c1", tracks: [{ clips: [
-      { sourceID: "1", fPlayAt: "0" },
-      { sourceID: "0", eventID: "BUMP", fPlayAt: "0" },
+      { sourceID: 1, fPlayAt: 0 },
+      { sourceID: 0, eventID: "BUMP", fPlayAt: 0 },
     ] }] }],
     ["c2", { id: "c2", tracks: [{ clips: [
-      { sourceID: "1", fPlayAt: "0" },
-      { sourceID: "0", eventID: "SETDONE", fPlayAt: "0" },
+      { sourceID: 1, fPlayAt: 0 },
+      { sourceID: 0, eventID: "SETDONE", fPlayAt: 0 },
     ] }] }],
   ]);
   const nodes = {
@@ -372,7 +372,7 @@ test("initialSync converges on parameter-driven switches without double-applying
     playCtrl: { type: "CAkActionPlay", action: { idExt: "CTRL" } },
     BUMP: { type: "CAkEvent", actions: ["bumpParam"] },
     bumpParam: { type: "CAkActionSetGameParameter", action: {
-      idExt: "P", base: "10", eValueMeaning: { label: "Offset" },
+      idExt: "P", base: 10, eValueMeaning: { label: "Offset" },
     } },
     SETDONE: { type: "CAkEvent", actions: ["setDone"] },
     setDone: { type: "CAkActionSetState", action: { ulStateGroupID: "GDONE", ulTargetStateID: "YES" } },

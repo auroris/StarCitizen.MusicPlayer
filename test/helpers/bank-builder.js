@@ -3,7 +3,7 @@
 // helpers return Buffers; BankWriter chains primitives and raw blocks. What
 // the parsers step over is written as zeros of the sizes they skip
 // (extractor/bank-layout.js).
-import { BANK_VERSION, BASE, FX_SLOT, HAS_AUX, SOURCE_TAIL } from "../../extractor/bank-layout.js";
+import { BANK_VERSION, BASE, FX_SLOT, HAS_AUX, SOURCE_TAIL } from "../../extractor/bank-layout.ts";
 
 export class BankWriter {
   constructor() {

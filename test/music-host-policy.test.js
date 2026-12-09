@@ -9,7 +9,7 @@ import {
   timedSwap,
   trimSilence,
   voiceSync,
-} from "../public/music-host-policy.js";
+} from "../public/music-host-policy.ts";
 
 const MB = 1024 * 1024;
 
@@ -81,18 +81,18 @@ const swap = (take, at, lead, track = "t2") => ({
 
 test("swapStretches gives each swap the stretch its sub-track plays: from its fade-in until swapped out", () => {
   assert.deepEqual(swapStretches({ takes: {} }), [], "a voice without swaps");
-  const swaps = [swap("0", 4000, 1000), swap("2", 5000, 0, "t1"), swap("1", 7000, 500)];
+  const swaps = [swap(0, 4000, 1000), swap(2, 5000, 0, "t1"), swap(1, 7000, 500)];
   assert.deepEqual(swapStretches({ swaps }).map((s) => [s.swap.track, s.swap.take, s.from, s.until]), [
-    ["t2", "0", 3000, 7000],
-    ["t1", "2", 5000, Infinity],
-    ["t2", "1", 6500, Infinity],
+    ["t2", 0, 3000, 7000],
+    ["t1", 2, 5000, Infinity],
+    ["t2", 1, 6500, Infinity],
   ], "each track's swaps in turn, the last until the end");
 });
 
 test("timedSwap moves every time of a swap, gains and jumps kept", () => {
-  const s = swap("1", 48000, 24000);
+  const s = swap(1, 48000, 24000);
   assert.deepEqual(timedSwap(s, (t) => 10 + t / 48000), {
-    track: "t2", take: "1", at: 11, heard: 10.5,
+    track: "t2", take: 1, at: 11, heard: 10.5,
     in: [[10.5, 0, true], [11, 1, false]],
     out: [[11, 1, true], [11, 0, true]],
   });

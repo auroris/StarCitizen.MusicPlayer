@@ -1,3 +1,5 @@
+import type { LoggedCommand, SavedLog } from "../types/music-session.d.ts";
+import type { MusicSession } from "./music-session.ts";
 // Saved Music Logic logs, version 2: the seed, the setup, the timeline's
 // command log, the listener's picks and the little display data that cannot
 // be derived again (layer counts). Loading re-simulates; this module only
@@ -5,13 +7,13 @@
 //
 // A log also names the game version it was recorded with (gameVersion),
 // where that is known, and the revision of the engine's timing rules it was
-// recorded by (engine: REVISION in music-engine.js). That is for the reader's
+// recorded by (engine: REVISION in music-engine.ts). That is for the reader's
 // information only: a log from another version or other rules, or with no or
 // an odd value there, loads all the same.
 //
 // A log lists the listener's events the music depends on (required: [{
 // command, input?, as } | { mark, as }], places in its commands and marks; as
-// "open" or "locked", music-session-needs.js), for whoever reads the file. It
+// "open" or "locked", music-session-needs.ts), for whoever reads the file. It
 // is derived, so loading ignores it, and a log without it, or with one that
 // does not fit, loads all the same. It sits at the top level, which players
 // that predate it already let through (they refuse unknown keys on commands).
@@ -23,7 +25,7 @@
 // time. Such a mark also names the change (`command`: its place in the
 // commands), which tells it from another input change at the same moment; a
 // mark without it, or naming no input change of its time, is told by time
-// (music-session-remove.js). Players that predate the field let it through.
+// (music-session-remove.ts). Players that predate the field let it through.
 //
 // Times in a log are absolute: each command's and pick's `at`, the end of the
 // log (head) and a Library handoff ({ at, entered, segment }: where its piece's
@@ -32,27 +34,27 @@
 // elsewhere. Loading then moves only what describes the replay rather than
 // the listener's actions: the end of the log goes where the replay ends (at a
 // Finish) and the handoff to where its piece now comes up
-// (music-session-undo.js). Commands and picks are never re-timed relative to
+// (music-session-undo.ts). Commands and picks are never re-timed relative to
 // the pieces: a log means its commands at their times, and moving them would
 // change what a replay means.
-import { RATE, REVISION } from "./music-engine.js";
-import { CONTINUE, FINISH, INVALID } from "./music-session-record.js";
+import { RATE, REVISION } from "./music-engine.ts";
+import { CONTINUE, FINISH, INVALID } from "./music-session-record.ts";
 
 export const MAX_TEXT = 32 * 1024 * 1024,
   MAX_TIME = 24 * 3600 * RATE,
   MAX_COMMANDS = 100000,
   MAX_MARKS = 100000,
   MAX_LABEL = 100; // of a game version, as shown
-const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const string = (v) => typeof v === "string";
-const count = (v) => Number.isSafeInteger(v) && v >= 0;
-const finite = Number.isFinite;
-const bool = (v) => typeof v === "boolean";
-const every = (v, check) => Array.isArray(v) && v.every(check);
-const dictionary = (v, check) => object(v) && Object.values(v).every(check);
-const sync = (v) => object(v) && dictionary(v.groups, string) && dictionary(v.parameters, finite);
-const opt = (v, check) => v === undefined || check(v);
-const time = (v) => count(v) && v <= MAX_TIME;
+type Check = (value: unknown) => boolean;
+const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const string = (v: unknown): v is string => typeof v === "string";
+const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const bool = (v: unknown): v is boolean => typeof v === "boolean";
+const every = (v: unknown, check: Check) => Array.isArray(v) && v.every(check);
+const dictionary = (v: unknown, check: Check) => object(v) && Object.values(v).every(check);
+const opt = (v: unknown, check: Check) => v === undefined || check(v);
+const time = (v: unknown): v is number => count(v) && v <= MAX_TIME;
 
 // What readLog says of a file it refuses.
 const TOO_LARGE = "The selected file is too large to be a Music Logic log.",
@@ -60,9 +62,9 @@ const TOO_LARGE = "The selected file is too large to be a Music Logic log.",
   TOO_OLD = "This Music Logic log was saved by an earlier version of the player and can no longer be opened.";
 // Whether `e` refuses a log: not one this player can load (readLog), or
 // one that does not replay here (INVALID), rather than loading going wrong.
-export const refused = (e) => [INVALID, TOO_LARGE, NOT_JSON, TOO_OLD].includes(e?.message);
+export const refused = (e: unknown) => object(e) && string(e.message) && [INVALID, TOO_LARGE, NOT_JSON, TOO_OLD].includes(e.message);
 
-function check(condition) {
+function check(condition: boolean): asserts condition {
   if (!condition) throw Error(INVALID);
 }
 
@@ -72,19 +74,19 @@ function check(condition) {
 // these are REVISION: the log is re-simulated with this one's music and
 // rules, so it may play differently. The game version counts where both are
 // known; rules not given count as these. "" when nothing differs.
-export function versionNote(recorded, here, rules = REVISION) {
+export function versionNote(recorded: string | null | undefined, here: string | null | undefined, rules: number | null = REVISION) {
   const game = recorded && here && recorded !== here,
     engine = rules !== REVISION;
   if (game) return "for other game version " + recorded + (engine ? " and engine rules" : "");
   return engine ? "for other engine rules" : "";
 }
 
-export function writeLog(s) {
+export function writeLog(s: MusicSession) {
   return JSON.stringify(logData(s));
 }
 
 // `required`: false leaves out what the music depends on (undo's states).
-export function logData(s, commands = s.timeline.commands, { required: need = true } = {}) {
+export function logData(s: MusicSession, commands: LoggedCommand[] | null = s.timeline?.commands ?? [], { required: need = true } = {}) {
   const required = need ? s.record?.required?.(s.marks) : null;
   return {
     version: 2,
@@ -98,39 +100,42 @@ export function logData(s, commands = s.timeline.commands, { required: need = tr
     commands,
     marks: s.marks,
     carries: true,
-    layers: s.entries.filter((e) => e.layers).map((e) => [e.index, e.layers.total, e.layers.audible]),
+    layers: s.entries.flatMap(e => e.layers ? [[e.index, e.layers.total, e.layers.audible]] : []),
     ...(required && { required }),
   };
 }
 
-export function readLog(text, s) {
+export function readLog(text: string, s: MusicSession) {
   if (typeof text !== "string" || text.length > MAX_TEXT) throw Error(TOO_LARGE);
-  let data;
+  let raw: unknown;
   try {
-    data = JSON.parse(text);
+    raw = JSON.parse(text);
   } catch {
     throw Error(NOT_JSON);
   }
-  if (object(data) && data.version === 1)
+  if (object(raw) && raw.version === 1)
     throw Error(TOO_OLD);
-  const node = (id) => string(id) && Object.hasOwn(s.nodes, id);
-  const event = (id) => node(id) && s.nodes[id].type === "CAkEvent";
-  const values = (check) => (v) => dictionary(v, (x) => x === null || check(x));
-  const draws = values => every(values, x => finite(x) && x >= 0 && x < 1);
-  const playlistPick = p => object(p) && node(p.root) && node(p.target) && node(p.segment) && node(p.probe)
+  const id = object(raw) && typeof raw.startEvent === "string" ? string : count;
+  const sync = (v: unknown) => object(v) && dictionary(v.groups, id) && dictionary(v.parameters, finite);
+  const nodes: Record<string, (typeof s.nodes)[number]> = s.nodes;
+  const node = (key: unknown): key is number | string => id(key) && Object.hasOwn(nodes, key);
+  const event = (id: unknown) => node(id) && nodes[id].type === "CAkEvent";
+  const values = (check: Check) => (v: unknown) => dictionary(v, (x: unknown) => x === null || check(x));
+  const draws = (values: unknown) => every(values, (x: unknown) => finite(x) && x >= 0 && x < 1);
+  const playlistPick = (p: unknown) => object(p) && node(p.root) && node(p.target) && node(p.segment) && node(p.probe)
     && draws(p.draws) && draws(p.jumpDraws);
-  const commands = {
+  const commands: Record<string, (command: Record<string, unknown>) => boolean> = {
     postEvent: (c) => event(c.event),
-    setState: (c) => string(c.group) && (c.value === null || string(c.value)),
-    setSwitch: (c) => string(c.group) && (c.value === null || string(c.value)),
-    setParameter: (c) => string(c.parameter) && (c.value === null || finite(c.value)),
-    resetParameter: (c) => string(c.parameter),
-    setGameSync: (c) => opt(c.groups, values(string)) && opt(c.parameters, values(finite)) && opt(c.playlistPick, playlistPick),
-    postTrigger: (c) => string(c.trigger),
+    setState: (c) => id(c.group) && (c.value === null || id(c.value)),
+    setSwitch: (c) => id(c.group) && (c.value === null || id(c.value)),
+    setParameter: (c) => id(c.parameter) && (c.value === null || finite(c.value)),
+    resetParameter: (c) => id(c.parameter),
+    setGameSync: (c) => opt(c.groups, values(id)) && opt(c.parameters, values(finite)) && opt(c.playlistPick, playlistPick),
+    postTrigger: (c) => id(c.trigger),
     stopLane: (c) => node(c.root),
     stopAll: () => true,
   };
-  const keys = {
+  const keys: Record<string, string[]> = {
     postEvent: ["event"],
     setState: ["group", "value"],
     setSwitch: ["group", "value"],
@@ -142,43 +147,44 @@ export function readLog(text, s) {
     stopAll: ["transitionMs", "curve"],
   };
   const meta = ["type", "at", "by", "input", "gesture", "entry", "option"];
-  const command = (c) =>
+  const command = (c: unknown) =>
     object(c) &&
-    Object.hasOwn(commands, c.type) &&
-    Object.keys(c).every((k) => meta.includes(k) || keys[c.type].includes(k)) &&
+    string(c.type) && Object.hasOwn(commands, c.type) &&
+    Object.keys(c).every((k) => meta.includes(k) || keys[String(c.type)].includes(k)) &&
     time(c.at) &&
     commands[c.type](c) &&
-    opt(c.transitionMs, v => finite(v) && v >= 0 && v <= MAX_TIME / RATE * 1000) && opt(c.curve, string) && opt(c.bypass, bool) &&
-    opt(c.by, (b) => ["start", "keep", "input", "pick", "game"].includes(b)) &&
-    opt(c.input, (v) => every(v, string)) &&
+    opt(c.transitionMs, (v: unknown) => finite(v) && v >= 0 && v <= MAX_TIME / RATE * 1000) && opt(c.curve, string) && opt(c.bypass, bool) &&
+    opt(c.by, (b) => string(b) && ["start", "keep", "input", "pick", "game"].includes(b)) &&
+    opt(c.input, (v: unknown) => every(v, id)) &&
     opt(c.gesture, count) &&
     opt(c.entry, count) &&
     opt(c.option, string);
-  check(
+  const valid = (data: unknown): data is SavedLog & { required?: unknown } =>
     object(data) &&
       data.version === 2 &&
       count(data.seed) &&
       data.seed <= 0xffffffff &&
-      s.starts.some((e) => e.id === data.startEvent) &&
+      s.starts.some(e => e.id === data.startEvent) &&
       sync(data.chosen) &&
+      time(data.head) &&
       (data.handoff === null || (object(data.handoff) && time(data.handoff.at) && time(data.handoff.entered) &&
         data.handoff.at <= data.head && data.handoff.entered <= data.head)) &&
-      time(data.head) &&
       Array.isArray(data.commands) &&
       data.commands.length > 0 &&
       data.commands.length <= MAX_COMMANDS &&
       data.commands.every(command) &&
       Array.isArray(data.marks) &&
       data.marks.length <= MAX_MARKS &&
-      data.marks.every((m) => object(m) && time(m.at) && count(m.entry) && string(m.id) && opt(m.resume, bool) &&
+      data.marks.every((m: unknown) => object(m) && time(m.at) && count(m.entry) && string(m.id) && opt(m.resume, bool) &&
         opt(m.carried, (v) => v === true && m.id === CONTINUE)) &&
       opt(data.carries, bool) &&
       Array.isArray(data.layers) && data.layers.length <= MAX_MARKS &&
-      every(data.layers, (l) => Array.isArray(l) && l.length === 3 && l.every(count)),
-  );
-  const ordered = (list) => list.every((x, i) => i === 0 || list[i - 1].at <= x.at);
+      every(data.layers, l => Array.isArray(l) && l.length === 3 && l.every(count));
+  check(valid(raw));
+  const data = raw;
+  const ordered = (list: { at: number }[]) => list.every((x, i) => i === 0 || list[i - 1].at <= x.at);
   check(ordered(data.commands) && ordered(data.marks) && data.commands[0].at === 0 && data.commands[0].by === "start");
-  check(data.commands.at(-1).at <= data.head && (data.marks.at(-1)?.at ?? 0) <= data.head);
+  check(data.commands.at(-1)!.at <= data.head && (data.marks.at(-1)?.at ?? 0) <= data.head);
   if (!data.carries) {
     const inputs = new Set(data.commands.filter((c) => c.by === "input").map((c) => c.at)),
       last = new Map(); // entry → its last mark's option
@@ -196,13 +202,13 @@ export function readLog(text, s) {
   const label = string(data.gameVersion) ? data.gameVersion.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL) : "";
   if (label) data.gameVersion = label;
   else delete data.gameVersion;
-  if (!(Number.isSafeInteger(data.engine) && data.engine > 0)) delete data.engine;
+  if (!(count(data.engine) && data.engine > 0)) delete data.engine;
   // Nor is a handoff's piece: one not in this music data is as good as none.
-  if (data.handoff && !(string(data.handoff.segment) && s.segments?.has(data.handoff.segment))) delete data.handoff.segment;
+  if (data.handoff && !(data.handoff.segment != null && id(data.handoff.segment) && s.segments?.has(data.handoff.segment))) delete data.handoff.segment;
   // Nor are the marks of what the music depends on: loading derives them again.
-  const need = (x) =>
-    object(x) && ["open", "locked"].includes(x.as) &&
-    (count(x.command) ? x.command < data.commands.length && x.mark === undefined && opt(x.input, string) : count(x.mark) && x.mark < data.marks.length && x.input === undefined);
-  if (data.required !== undefined && !(every(data.required, need) && data.required.length <= MAX_COMMANDS + MAX_MARKS)) delete data.required;
+  const need = (x: unknown) =>
+    object(x) && (x.as === "open" || x.as === "locked") &&
+    (count(x.command) ? x.command < data.commands.length && x.mark === undefined && opt(x.input, id) : count(x.mark) && x.mark < data.marks.length && x.input === undefined);
+  if (data.required !== undefined && !(Array.isArray(data.required) && data.required.every(need) && data.required.length <= MAX_COMMANDS + MAX_MARKS)) delete data.required;
   return data;
 }

@@ -3,14 +3,14 @@
 // is the one that set what was read.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "../public/music-logic.js";
-import { Needs } from "../public/music-session-needs.js";
+import { resolve } from "../public/music-logic.ts";
+import { Needs } from "../public/music-session-needs.ts";
 import { sw } from "./helpers/music-fixtures.js";
 
 // TOP: G picks the branch; under A any H will do, under B, X has a branch of
 // its own and the rest fall to the wildcard.
 const nodes = {
-  TOP: sw([["G", "State"], ["H", "State"]], [["A", "0", "PA"], ["B", "X", "PX"], ["B", "0", "PB"]]),
+  TOP: sw([["G", "State"], ["H", "State"]], [["A", 0, "PA"], ["B", "X", "PX"], ["B", 0, "PB"]]),
   PA: { type: "CAkMusicRanSeqCntr" },
   PX: { type: "CAkMusicRanSeqCntr" },
   PB: { type: "CAkMusicRanSeqCntr" },
@@ -23,7 +23,7 @@ const write = (n, index, id, after, command, type = "group") =>
 test("a wildcard branch counts as read only where its node has branches for other values", () => {
   const n = new Needs({ nodes, settings: {} });
   const steps = (groups) => resolve("TOP", nodes, sync(groups), {}).steps;
-  assert.deepEqual(steps({ G: "A", H: "Y" })[0].values, [["G", "A"], ["H", "0"]], "the engine lists the wildcard");
+  assert.deepEqual(steps({ G: "A", H: "Y" })[0].values, [["G", "A"], ["H", 0]], "the engine lists the wildcard");
   assert.deepEqual(n.reads(steps({ G: "A", H: "Y" })), [["G", "A"]], "nothing else for H under A");
   assert.deepEqual(n.reads(steps({ G: "B", H: "Y" })), [["G", "B"], ["H", null]], "Y fell through past X: H was read");
   assert.deepEqual(n.reads(steps({ G: "B", H: "X" })), [["G", "B"], ["H", "X"]]);

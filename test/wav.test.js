@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { encodeFloat32Wav, wavFits } from "../public/wav.js";
-import { inspectWem } from "../extractor/recordings.js";
+import { encodeFloat32Wav, wavFits } from "../public/wav.ts";
+import { inspectWem } from "../extractor/recordings.ts";
 
 test("encodeFloat32Wav writes a valid stereo IEEE float WAV with interleaved samples", () => {
   const left = new Float32Array([0.25, -0.5, 0.75]);

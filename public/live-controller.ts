@@ -1,15 +1,27 @@
+import type { MusicSession } from "./music-session.ts";
+import type { ChoiceId, LibraryCue } from "./library.ts";
 // Music Logic's wiring that is not DOM: the act() wrapper every view action
 // goes through, the session autosave and its timers, the "Restored last
 // session" notice and the switch between the Library and Music Logic.
-import { createAutosave } from "./live-autosave.js";
+import { createAutosave } from "./live-autosave.ts";
 
 // The Library entry a piece belongs to, if it has one (looked up once per id).
-export function createCueLookup(getCues) {
-  const cueOf = new Map();
-  return (id) => {
+export function createCueLookup(getCues: () => LibraryCue[]) {
+  const cueOf = new Map<ChoiceId, LibraryCue | null>();
+  return (id: ChoiceId) => {
     if (!cueOf.has(id)) cueOf.set(id, getCues().find((q) => q.choices?.includes(id)) ?? null);
     return cueOf.get(id);
   };
+}
+
+export interface ControllerOptions {
+  storage?: Storage; catalog: string; autosave?: ReturnType<typeof createAutosave>;
+  getSession(): MusicSession | undefined; refresh(): void; onStatus(text: string): void;
+  isLive(): boolean; setLive(on: boolean): void; showMode(on: boolean): void;
+  stopLibrary(): void; mount(): void; updateMediaSession(): void;
+  setTimeout?(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout>;
+  clearTimeout?(id: ReturnType<typeof globalThis.setTimeout> | undefined): void;
+  setInterval?(fn: () => void, ms: number): unknown;
 }
 
 // getSession() is the mounted session (or undefined); refresh() redraws the
@@ -32,13 +44,16 @@ export function createLiveController({
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
-}) {
+}: ControllerOptions) {
   // The session is kept across reloads: saved shortly after each thing the
   // listener does (once for a run of them, such as a slider drag), every few
   // seconds while it plays, and (by the caller) when the page is left.
-  const keep = () => getSession() && autosave.save(getSession());
+  const keep = () => {
+    const session = getSession();
+    if (session) autosave.save(session);
+  };
   let restored = false,
-    soon;
+    soon: ReturnType<typeof globalThis.setTimeout> | undefined;
   const keepSoon = () => {
     clearTimeout(soon);
     soon = setTimeout(keep, 400);
@@ -48,28 +63,28 @@ export function createLiveController({
   // Wraps a view action: errors (thrown or rejected) go to the status line,
   // and the view is refreshed and the session saved soon after.
   const act =
-    (fn) =>
-    (...args) => {
+    <Args extends unknown[]>(fn: (...args: Args) => unknown) =>
+    (...args: Args) => {
       const after = () => (refresh(), keepSoon());
       try {
         const done = fn(...args);
-        if (done?.then)
-          done.then(after, (e) => (onStatus(e.message), after()));
+        if (done && typeof done === "object" && "then" in done)
+          Promise.resolve(done).then(after, (e: unknown) => (onStatus(e instanceof Error ? e.message : String(e)), after()));
       } catch (e) {
-        onStatus(e.message);
+        onStatus(e instanceof Error ? e.message : String(e));
       }
       after();
     };
 
   // Loads the saved session into a freshly mounted one; the next switch to
   // Music Logic says so.
-  function restore(session) {
+  function restore(session: MusicSession) {
     restored = autosave.restore(session);
     return restored;
   }
 
   // `fresh`: the caller starts a new log at once, replacing any restored one.
-  function setMode(on, { fresh = false } = {}) {
+  function setMode(on: boolean, { fresh = false } = {}) {
     if (on === isLive()) return;
     setLive(on);
     showMode(on);
@@ -79,7 +94,7 @@ export function createLiveController({
       onStatus(restored && !fresh ? "Restored last session" : "");
       restored = false;
     } else {
-      getSession()?.pause().catch((e) => onStatus(e.message));
+      getSession()?.pause().catch((e: unknown) => onStatus(e instanceof Error ? e.message : String(e)));
       getSession()?.forget();
       onStatus("");
     }

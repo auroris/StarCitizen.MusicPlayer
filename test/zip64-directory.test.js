@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { zip64HeaderOffset, directoryBounds } from "../extractor/zip64-directory.cjs";
+import { zip64HeaderOffset, directoryBounds } from "../extractor/zip64-directory.ts";
 
 test("ZIP64 locator finds the header and requires it to fit inside the archive", () => {
   const tail = Buffer.alloc(42);

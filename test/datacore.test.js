@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { musicRecords } from "../extractor/datacore.js";
+import { musicRecords } from "../extractor/datacore.ts";
 
 const TYPES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 10, 13, 15, 272, 528, 784];
 const SIZES = [1, 1, 2, 4, 8, 1, 2, 4, 8, 4, 8, 16, 4, 4, 4, 8, 8, 20];

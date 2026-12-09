@@ -3,11 +3,11 @@ const HEADER = 58, // bytes before the samples
 
 // A RIFF file's sizes are 32-bit: the RIFF chunk's (all after its first
 // eight bytes) must fit, or it wraps and the file is corrupt.
-export const wavFits = (frames) => HEADER - 8 + frames * BLOCK <= 0xffffffff;
+export const wavFits = (frames: number) => HEADER - 8 + frames * BLOCK <= 0xffffffff;
 
 // Why a WAV of `frames` cannot be written: the longest one that can be, at
 // `sampleRate`, and what to choose instead.
-export function wavTooLong(frames, sampleRate = 48000) {
+export function wavTooLong(frames: number, sampleRate = 48000) {
   const most = Math.floor((0xffffffff - (HEADER - 8)) / BLOCK),
     minutes = Math.floor(most / sampleRate / 60);
   return Error(
@@ -18,7 +18,7 @@ export function wavTooLong(frames, sampleRate = 48000) {
 
 // Builds a 32-bit IEEE float stereo RIFF/WAVE file without loading FFmpeg WASM.
 // One too long for RIFF's 32-bit sizes is refused (wavTooLong).
-export function encodeFloat32Wav(left, right, sampleRate = 48000) {
+export function encodeFloat32Wav(left: Float32Array, right: Float32Array, sampleRate = 48000) {
   const frames = Math.min(left.length, right.length);
   if (!wavFits(frames)) throw wavTooLong(frames, sampleRate);
   const channels = 2;
@@ -27,7 +27,7 @@ export function encodeFloat32Wav(left, right, sampleRate = 48000) {
   const dataBytes = frames * blockAlign;
   const buffer = new ArrayBuffer(HEADER + dataBytes);
   const view = new DataView(buffer);
-  const writeAscii = (offset, text) => {
+  const writeAscii = (offset: number, text: string) => {
     for (let i = 0; i < text.length; i++)
       view.setUint8(offset + i, text.charCodeAt(i));
   };

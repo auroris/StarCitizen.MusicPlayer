@@ -1,22 +1,24 @@
 // The transport: start, play and pause, stop, reset and seek. Starting,
 // resuming and pausing wait for the host; a newer transport action
-// supersedes one still waiting (music-session-state.js). Functions of the
+// supersedes one still waiting (music-session-state.ts). Functions of the
 // session `s`.
-import { MARGIN, REVISION } from "./music-engine.js";
-import { impliedSync } from "./music-advisor.js";
-import { arrival, handoffStart, startCommands, startPlan } from "./music-session-start.js";
-import { Schedule } from "./music-session-schedule.js";
-import { copySync } from "./music-session-sync.js";
-import { endingFinish, leave, newEpoch, restart, standFinished, stretch, tick } from "./music-session-playback.js";
-import { spans } from "./music-session-view.js";
-import { endAudition } from "./music-session-audition.js";
-import { park, settled, supersede, wait } from "./music-session-state.js";
+import type { MusicSession } from "./music-session.ts";
+import type { GameSync } from "./wwise.ts";
+import { MARGIN, REVISION } from "./music-engine.ts";
+import { impliedSync } from "./music-advisor.ts";
+import { arrival, handoffStart, startCommands, startPlan } from "./music-session-start.ts";
+import { Schedule } from "./music-session-schedule.ts";
+import { copySync } from "./music-session-sync.ts";
+import { endingFinish, leave, newEpoch, restart, standFinished, stretch, tick } from "./music-session-playback.ts";
+import { spans } from "./music-session-view.ts";
+import { endAudition } from "./music-session-audition.ts";
+import { park, settled, supersede, wait } from "./music-session-state.ts";
 
-const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 // Starts the music: from the start event and settings, or (`start`, from
 // libraryStart) where a Library piece comes up.
-export async function begin(s, start) {
+export async function begin(s: MusicSession, start?: { event: number; segmentId: number; sync: GameSync }) {
   endAudition(s);
   if (start) {
     reset(s);
@@ -28,7 +30,7 @@ export async function begin(s, start) {
     s.setupState = copySync(start.sync);
     s.library = { segmentId: start.segmentId, sync: copySync(start.sync) };
   }
-  if (s.phase !== "setup" || !s.startEvent || s.awaiting) return;
+  if (s.phase !== "setup" || s.startEvent == null || s.awaiting) return;
   const gen = wait(s, "start");
   try {
     await s.host.activate();
@@ -40,15 +42,16 @@ export async function begin(s, start) {
   }
 }
 
-// A new log from the start, with its start-up planned (music-session-start.js).
-function open(s, seed) {
+// A new log from the start, with its start-up planned (music-session-start.ts).
+function open(s: MusicSession, seed: number) {
+  if (s.startEvent == null) return;
   const start = { catalog: s.catalog, nodes: s.nodes, event: s.startEvent, root: s.musicRoot },
     sync = s.library ? impliedSync(s.library.segmentId, s.nodes, s.library.sync, s.settings) : s.setupState,
     commands = startCommands(s.startEvent, sync),
     mine = s.library ? commands[1].groups : s.chosen.groups,
     found = s.library ? handoffStart(start, seed, commands, mine, s.library.segmentId) : null,
     plan = found?.plan ?? startPlan(start, seed, commands, mine),
-    at = found ? (found.missed ? null : found) : plan.hidden != null ? arrival(start, seed, commands, plan) : null;
+    at = found ? (found.at == null || found.entered == null ? null : { at: found.at, entered: found.entered, segment: found.segment }) : plan.hidden != null ? arrival(start, seed, commands, plan) : null;
   s.clear();
   s.undos = [];
   s.redos = [];
@@ -78,7 +81,7 @@ function open(s, seed) {
 }
 
 // Advances to T, making the scheduled changes that fall due on the way.
-function reach(s, T) {
+function reach(s: MusicSession, T: number) {
   for (let d; (d = s.dueNext()) && d.at <= T; ) {
     s.advanceTo(d.at);
     s.fire(d);
@@ -86,7 +89,7 @@ function reach(s, T) {
   s.advanceTo(T);
 }
 
-export async function playPause(s) {
+export async function playPause(s: MusicSession) {
   // Play during an audition goes back to the log.
   if (s.trial) {
     const resumes = s.trial.resume;
@@ -126,7 +129,7 @@ export async function playPause(s) {
   }
 }
 
-export async function pause(s) {
+export async function pause(s: MusicSession) {
   if (s.trial) s.trial.resume = false;
   endAudition(s);
   if (s.phase !== "playing" && !s.awaiting) return;
@@ -140,7 +143,7 @@ export async function pause(s) {
 }
 
 // Stops at the start of the entry playing; play starts it again.
-export function stop(s) {
+export function stop(s: MusicSession) {
   endAudition(s);
   if (s.phase === "setup") {
     if (s.awaiting) supersede(s);
@@ -158,14 +161,14 @@ export function stop(s) {
 }
 
 // Clears the log back to the situation the listener set, as one undo step.
-export function reset(s) {
+export function reset(s: MusicSession) {
   endAudition(s);
   if (s.phase === "setup") return;
   s.step("reset");
   toSetup(s);
 }
-// Back to setup, the log gone (a reset, or one redone: music-session-undo.js).
-export function toSetup(s) {
+// Back to setup, the log gone (a reset, or one redone: music-session-undo.ts).
+export function toSetup(s: MusicSession) {
   supersede(s);
   s.host.halt();
   Promise.resolve(s.host.resume?.()).catch(() => {});
@@ -175,7 +178,7 @@ export function toSetup(s) {
   s.setupState = s.setupSync();
 }
 
-export function seek(s, index, seconds = 0) {
+export function seek(s: MusicSession, index: number, seconds = 0) {
   endAudition(s);
   const e = s.entries[index];
   if (!e || s.phase === "setup") return;
@@ -186,17 +189,17 @@ export function seek(s, index, seconds = 0) {
     s.position(T);
     // A Finish ends the log at its exit cue: the outro is not sought into,
     // and its end is where the music stands finished, as if played out.
-    if (s.timeline.time < T) {
+    if (s.timeline!.time < T) {
       const f = endingFinish(s);
       if (f?.index === index && seconds >= e.duration) return standFinished(s, f);
-      seconds = s.record.secondsAt(e, s.timeline.time);
+      seconds = s.record!.secondsAt(e, s.timeline!.time);
     }
     playFrom(s, index, seconds);
   });
 }
 
 // Seeks to a time on the whole log's seek bar.
-export function seekLog(s, seconds) {
+export function seekLog(s: MusicSession, seconds: number) {
   const list = spans(s);
   if (!list.length) return;
   const t = list[0].start + Math.max(0, Number(seconds) || 0);
@@ -207,7 +210,7 @@ export function seekLog(s, seconds) {
 
 // After the playhead moved to `seconds` into entry `index`: playing, it is
 // heard from there; otherwise from there on the next play.
-export function playFrom(s, index, seconds) {
+export function playFrom(s: MusicSession, index: number, seconds: number | undefined) {
   if (s.phase === "playing") return restart(s);
   s.moved = true;
   if (s.phase === "stopped") park(s, index, seconds);

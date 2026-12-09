@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCentralDirectory, unsafeArchivePath } from "../extractor/central-directory.js";
+import { parseCentralDirectory, unsafeArchivePath } from "../extractor/central-directory.ts";
 
 function record(name, { method = 0, crc = 0, size = 1, packed = 1, header = 0, extra = Buffer.alloc(0), comment = "" } = {}) {
   const bytes = Buffer.alloc(46);
@@ -72,17 +72,17 @@ test("ZIP64 extra fields supply sizes and offsets that overflow 32 bits", () => 
 });
 
 test("the production filters never keep an empty archive name", async () => {
-  const { musicPath } = await import("../extractor/archive.js");
-  const { archiveFilter } = await import("../extractor/cli-options.js");
+  const { musicPath } = await import("../extractor/archive.ts");
+  const { archiveFilter } = await import("../extractor/cli-options.ts");
   const dir = Buffer.concat([record(""), record("Data/music.bnk")]);
   for (const filter of [musicPath, archiveFilter(true), archiveFilter(false)])
     assert.deepEqual([...parseCentralDirectory(dir, filter).keys()], ["Data/music.bnk"]);
 });
 
 test("an entry is a view of its record: made when asked for, its fields read when asked for, one for each record", async () => {
-  const { entryView } = await import("../extractor/p4k-entry.js");
+  const { entryView } = await import("../extractor/p4k-entry.ts");
   const { entryMetadataAt } = await import("./helpers/entry-metadata.js");
-  const { RECORDINGS, musicPath } = await import("../extractor/archive-entry.js");
+  const { RECORDINGS, musicPath } = await import("../extractor/archive-entry.ts");
   const dir = Buffer.concat([
     record("Data\\Sounds\\wwise\\a.bnk", { method: 100, crc: 0xabcdef01, size: 9, packed: 4, header: 77 }),
     record("Data\\Sounds\\wwise\\Media\\12.wem", { crc: 5, size: 3, packed: 3, header: 900 }),

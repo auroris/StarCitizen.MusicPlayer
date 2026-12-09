@@ -1,5 +1,25 @@
 // The install, index and mount steps behind the renderer's bridge. Electron,
 // the worker and the disk are passed in so their ordering can be tested.
+import type { Worker } from "node:worker_threads";
+import type { Install, identify, fingerprint as fingerprintMusic } from "./install.ts";
+import type { Progress } from "../extractor/catalog.ts";
+import type { Catalog } from "../types/catalog.d.ts";
+import type { entryDigest } from "./entry-digest.ts";
+import type { createAudioService } from "./audio-service.ts";
+type Entries = Catalog["entries"];
+type CheckTarget = Pick<Install, "key" | "archive" | "mtime"> & { entries: Entries };
+type LocalEntries = (key: string) => ReturnType<typeof entryDigest>;
+interface InstallServices {
+  select(choice: string | boolean): Promise<Install | null>;
+  identify: typeof identify;
+  startWorker(folder: string): Worker;
+  localEntries: LocalEntries;
+  audioService: ReturnType<typeof createAudioService>;
+  onProgress(progress: Progress): void;
+  checkMusic?: ((source: CheckTarget) => Promise<unknown>) | null;
+  checkDelay?: number;
+}
+type Job = { worker: Worker | null; finished: Promise<void>; cancelled: boolean };
 function createInstallService({
   select,
   identify,
@@ -9,26 +29,26 @@ function createInstallService({
   onProgress,
   checkMusic = null,
   checkDelay = CHECK_DELAY,
-}) {
-  let install = null,
-    indexing = null, picker = null, closed = false, resetting = 0;
+}: InstallServices) {
+  let install: Install | null = null,
+    indexing: Job | null = null, picker: object | null = null, closed = false, resetting = 0;
   // The music's check, a few seconds after an install's index is mounted or
   // made, once for each (musicCheck, below).
   const checking = new Set();
-  const check = (target, entries) => {
+  const check = (target: Install, entries: Entries) => {
     if (!checkMusic || checking.has(target.key)) return;
     checking.add(target.key);
     const timer = setTimeout(() => checkMusic({ ...target, entries }).catch(() => {}), checkDelay);
     timer.unref?.();
   };
   // A worker that fails to stop must not fail or stall whoever stopped it.
-  const stop = async (worker) => {
+  const stop = async (worker?: Worker | null) => {
     try {
       await worker?.terminate();
     } catch {}
   };
   return {
-    async install(choose) {
+    async install(choose: string | boolean) {
       if (indexing) throw Error("Indexing is already running.");
       if (closed || resetting || picker) throw Error("Installation selection unavailable");
       const selection = picker = {};
@@ -50,17 +70,18 @@ function createInstallService({
         folder: next.folder,
       };
     },
-    async index(key) {
+    async index(key: string) {
       const target = install;
       if (closed || resetting || !target || indexing || key !== target.key) throw Error("Invalid index request");
-      let finish;
-      const job = (indexing = {
+      const { promise: finished, resolve: finish } = Promise.withResolvers<void>();
+      const job: Job = {
         worker: null,
         cancelled: false,
-        finished: new Promise((resolve) => (finish = resolve)),
-      });
+        finished,
+      };
+      indexing = job;
       try {
-        const catalog = await new Promise((resolve, reject) => {
+        const catalog = await new Promise<Catalog>((resolve, reject) => {
           job.worker = startWorker(target.folder);
           job.worker.on("message", ({ progress, catalog }) => {
             if (catalog) resolve(catalog);
@@ -85,7 +106,7 @@ function createInstallService({
         finish();
       }
     },
-    async mount(key, map) {
+    async mount(key: string | null, map?: Entries) {
       if (closed) throw Error("Install service closed");
       if (key === null) {
         picker = null;
@@ -104,7 +125,7 @@ function createInstallService({
       }
       const target = install;
       if (resetting || !target || key !== target.key) throw Error("Archive changed");
-      if (!(await localEntries(key).matches(map))) return false;
+      if (!map || !(await localEntries(key).matches(map))) return false;
       if (closed || resetting || install !== target) throw Error("Archive changed");
       audioService.mount(map);
       check(target, map);
@@ -118,17 +139,17 @@ function createInstallService({
     },
   };
 }
-// An install is known by its size and what its end records say (install.cjs),
+// An install is known by its size and what its end records say (install.ts),
 // so its index is checked in the background against the music where it says
-// the recordings are (extractor/music-fingerprint.js; fingerprint(archive,
+// the recordings are (extractor/music-fingerprint.ts; fingerprint(archive,
 // entries) is a promise of it): the first time the fingerprint is kept, and
 // when the archive's modification time has changed since, it is made again
 // and compared. One that differs is no longer the install's index: it is
 // forgotten, so the next start indexes anew, and `onMismatch` says so. A
 // changed time alone never stops an index mounting.
 const CHECK_DELAY = 3000;
-function musicCheck({ localEntries, fingerprint, onMismatch = () => {} }) {
-  return async ({ key, archive, mtime, entries }) => {
+function musicCheck({ localEntries, fingerprint, onMismatch = () => {} }: { localEntries: LocalEntries; fingerprint: typeof fingerprintMusic; onMismatch?(miss: { key: string; expected: string; found: string }): void }) {
+  return async ({ key, archive, mtime, entries }: CheckTarget) => {
     const store = localEntries(key);
     const known = await store.music();
     if (known && known.mtime === mtime) return "checked";
@@ -142,4 +163,4 @@ function musicCheck({ localEntries, fingerprint, onMismatch = () => {} }) {
     return known ? "checked" : "kept";
   };
 }
-module.exports = { createInstallService, musicCheck, CHECK_DELAY };
+export { createInstallService, musicCheck, CHECK_DELAY };

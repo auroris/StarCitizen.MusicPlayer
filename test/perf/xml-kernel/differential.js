@@ -8,14 +8,14 @@
 //   node test/perf/xml-kernel/differential.js <install folder>...
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Archive, musicPath } from "../../../extractor/archive.js";
-import { isSelectedSource } from "../../../extractor/discovery.js";
-import { oracleXml as xml, pruned } from "../../../extractor/xml-oracle.js";
-import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
-import { xmlScanner } from "../../../extractor/xml-kernel.js";
+import { Archive, musicPath } from "../../../extractor/archive.ts";
+import { isSelectedSource } from "../../../extractor/discovery.ts";
+import { oracleXml as xml, pruned } from "../../../extractor/xml-oracle.ts";
+import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.ts";
+import { xmlScanner } from "../../../extractor/xml-kernel.ts";
 
-import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
-import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.js";
+import { XML_WORDS as WORDS } from "../../../extractor/discovery.ts";
+import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.ts";
 
 // Everything a comparison looks at, as one string: attrs as entries, so a
 // prototype-less object compares as the plain one it stands for, and

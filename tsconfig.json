@@ -1,29 +1,19 @@
 {
-  // Type checking only: nothing is compiled, and the code stays plain
-  // JavaScript. A file is checked once it starts with `// @ts-check`
-  // (docs/developing.md, "Type checking"); `npm run typecheck` runs it.
   "compilerOptions": {
     "allowJs": true,
     "checkJs": false,
     "noEmit": true,
     "strict": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "moduleDetection": "force",
     "target": "esnext",
-    "lib": ["esnext", "dom", "dom.iterable"],
+    "lib": ["esnext", "dom", "dom.iterable", "webworker"],
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "resolveJsonModule": true,
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": [
-    "types/**/*.d.ts",
-    "public/**/*.js",
-    "extractor/**/*.js",
-    "extractor/**/*.cjs",
-    "browser/**/*.js",
-    "desktop/**/*.js",
-    "desktop/**/*.cjs",
-    "server.js",
-    "server-routes.js"
-  ]
+  "include": ["types", "public", "extractor", "browser", "desktop", "server.ts", "server-routes.ts"]
 }

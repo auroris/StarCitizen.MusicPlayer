@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { selectInstall, installKey } from "../desktop/install.cjs";
-import { atomicWrite, atomicWriteSync } from "../desktop/atomic-write.cjs";
+import { selectInstall, installKey } from "../desktop/install.ts";
+import { atomicWrite, atomicWriteSync } from "../desktop/atomic-write.ts";
 
 async function tempRoot(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc-select-"));
@@ -68,9 +68,9 @@ test("install keys combine layout, resolved folder, build id, size, file count a
   const folder = path.join(os.tmpdir(), "LIVE");
   assert.equal(
     installKey({ folder: folder + path.sep + ".", buildId: "123", size: 99, files: 3, directorySize: 40 }),
-    JSON.stringify([10, folder, "123", 99, 3, 40]),
+    JSON.stringify([11, folder, "123", 99, 3, 40]),
   );
-  assert.equal(installKey({ folder, size: 1, files: 0, directorySize: 0 }), JSON.stringify([10, folder, null, 1, 0, 0]));
+  assert.equal(installKey({ folder, size: 1, files: 0, directorySize: 0 }), JSON.stringify([11, folder, null, 1, 0, 0]));
 });
 
 test("atomic writes replace the file and leave no temporary file behind on failure", async (t) => {

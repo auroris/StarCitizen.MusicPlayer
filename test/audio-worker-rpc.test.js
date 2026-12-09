@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { workerRpc } from "../extractor/worker-rpc.js";
-import { handleJob } from "../extractor/audio-job.js";
+import { workerRpc } from "../extractor/worker-rpc.ts";
+import { handleJob } from "../extractor/audio-job.ts";
 
 function fakePort() {
   const port = new EventEmitter();

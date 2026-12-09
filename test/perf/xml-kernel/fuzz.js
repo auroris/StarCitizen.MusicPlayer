@@ -14,11 +14,11 @@
 // spaces, a BOM, PIs, a second root, unclosed and mismatched tags), as text
 // and as CryXML. Each is then spoiled: cut short, bytes flipped, a token put
 // in. With an install, real files from it are spoiled the same way.
-import { oracleXml as xml, pruned } from "../../../extractor/xml-oracle.js";
-import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
-import { xmlScanner } from "../../../extractor/xml-kernel.js";
-import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
-import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.js";
+import { oracleXml as xml, pruned } from "../../../extractor/xml-oracle.ts";
+import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.ts";
+import { xmlScanner } from "../../../extractor/xml-kernel.ts";
+import { XML_WORDS as WORDS } from "../../../extractor/discovery.ts";
+import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.ts";
 
 const kernel = xmlScanner({ words: WORDS, tags: TAGS });
 let seed = 12345;
@@ -218,7 +218,7 @@ for (let i = 0; i < count; i++) {
   check(spoil(doc), "made-up, spoiled");
 }
 if (process.argv[3]) {
-  const { Archive, musicPath } = await import("../../../extractor/archive.js");
+  const { Archive, musicPath } = await import("../../../extractor/archive.ts");
   const archive = new Archive(process.argv[3], musicPath);
   const { named = archive.files } = archive.files;
   const files = [...named.keys()].filter((x) => /gameaudio\/.*\.xml$/i.test(x));

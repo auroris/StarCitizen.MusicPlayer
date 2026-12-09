@@ -1,11 +1,11 @@
 import { buildCatalog } from "./helpers/steps.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assembleCues } from "../extractor/cue-graph.js";
+import { assembleCues } from "../extractor/cue-graph.ts";
 
 test("bank completion order preserves suite overrides, switch branches, and layer order", async () => {
   const bindings = new Map([["event", [{ name: "Test cue" }]]]);
-  const clip = { sourceID: "wem", trackID: "0", fPlayAt: "25" };
+  const clip = { sourceID: "wem", trackID: 0, fPlayAt: 25 };
   const rules = { AkMusicTransitionRule: { srcID: "segment", dstID: "outro" } };
   const suite = {
     file: "MUS_Test.bnk",
@@ -28,7 +28,7 @@ test("bank completion order preserves suite overrides, switch branches, and laye
           AkDecisionTree: {
             pNodes: {
               Node: {
-                key: "0",
+                key: 0,
                 pNodes: { Node: { key: "high", audioNodeId: "segment" } },
               },
             },
@@ -41,7 +41,7 @@ test("bank completion order preserves suite overrides, switch branches, and laye
           type: "CAkMusicSegment",
           bank: "MUS_Test",
           children: ["layer2", "layer1"],
-          fDuration: "1000",
+          fDuration: 1000,
         },
       ],
       ["layer1", { media: ["wem"], pPlaylist: { AkTrackSrcInfo: clip } }],
@@ -86,7 +86,7 @@ test("a container split across banks keeps the children from every copy", async 
   const { objects } = assembleCues(new Map(), banks);
   assert.deepEqual(objects.root.children, ["nyx", "pyro", "stanton"]);
   assert.deepEqual(objects.root.Children, {
-    ulNumChilds: "3",
+    ulNumChilds: 3,
     ulChildID: ["nyx", "pyro", "stanton"],
   });
   assert.deepEqual(banks[0].objects[0][1].children, ["nyx", "pyro"]);
@@ -105,7 +105,7 @@ test("duplicate switch containers across banks do not duplicate conditionalBranc
       AkDecisionTree: {
         pNodes: {
           Node: {
-            key: "0",
+            key: 0,
             pNodes: { Node: { key: "val", audioNodeId: "seg" } },
           },
         },
@@ -164,17 +164,17 @@ test("the catalog retains a stinger outside the suite and its audio tracks", asy
 
 test("the catalog retains a suite container's children from other banks", async () => {
   const { objects, segments, ids } = assembleCues(new Map(), [
-    { file: "a/MUS_Suite.bnk", objects: [["10", { type: "CAkMusicRanSeqCntr", children: ["20"] }]] },
+    { file: "a/MUS_Suite.bnk", objects: [[10, { type: "CAkMusicRanSeqCntr", children: [20] }]] },
     {
       file: "a/music_shared.bnk",
       objects: [
-        ["20", { type: "CAkMusicSegment", children: ["30"], fDuration: "1000.0" }],
-        ["30", { type: "CAkMusicTrack", media: ["99"] }],
-        ["40", { type: "CAkMusicTrack", media: ["unrelated"] }],
+        [20, { type: "CAkMusicSegment", children: [30], fDuration: 1000 }],
+        [30, { type: "CAkMusicTrack", media: [99] }],
+        [40, { type: "CAkMusicTrack", media: ["unrelated"] }],
       ],
     },
   ]);
   assert.deepEqual(Object.keys(objects).sort(), ["10", "20", "30"]);
-  assert.deepEqual(segments.map((s) => [s.id, s.tracks.map((t) => t.id)]), [["20", ["30"]]]);
-  assert.deepEqual([...ids], ["99"]);
+  assert.deepEqual(segments.map((s) => [s.id, s.tracks.map((t) => t.id)]), [[20, [30]]]);
+  assert.deepEqual([...ids], [99]);
 });

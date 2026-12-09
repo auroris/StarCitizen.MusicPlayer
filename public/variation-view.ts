@@ -1,10 +1,15 @@
-import { tabList } from "./ui/choices.js";
+import type { VersionsTab } from "./versions-pane-state.ts";
+import type { ChoiceId, LibraryCue } from "./library.ts";
+import type { Variation, VariationFilter } from "./variation-state.ts";
+import type { VariationBarOptions } from "./variation-model.ts";
+import type { SharedGroup } from "./other-cues.ts";
+import { tabList } from "./ui/choices.ts";
 import {
   filterVariations,
   adjacentVariation,
   emptyVariationFilter,
-} from "./variation-state.js";
-import { filterSharedCues } from "./other-cues.js";
+} from "./variation-state.ts";
+import { filterSharedCues } from "./other-cues.ts";
 import {
   SHARED_FILTER_THRESHOLD,
   countLabel,
@@ -16,8 +21,25 @@ import {
   formatMatchText,
   sharedItemModel,
   sharedVersionTitle,
-} from "./variation-model.js";
-import { el, button, clock } from "./ui.js";
+} from "./variation-model.ts";
+import { el, button, clock } from "./ui.ts";
+
+type Select = (id: ChoiceId) => void;
+interface PanelOptions extends Omit<VariationBarOptions, "segment" | "current"> {
+  segment: { id: ChoiceId } | null;
+  onOpenPane(tab: VersionsTab): void;
+  onSelect: Select;
+}
+interface PaneOptions {
+  segment: { id: ChoiceId } | null; cueId: ChoiceId; items: Variation[]; tab: VersionsTab;
+  shared: SharedGroup[]; sharedQuery: string; expandedShared?: Set<ChoiceId>; filter: VariationFilter;
+  onSelectTab(tab: VersionsTab): void; onClose(): void; onSelect: Select;
+  onOpenCue(cue: LibraryCue, id: ChoiceId): void; onSharedQuery(query: string): void;
+}
+type SharedTab = Pick<PaneOptions, "shared" | "sharedQuery" | "expandedShared" | "onOpenCue" | "onSharedQuery"> & { current: Variation | undefined; totalInCue: number };
+interface CueBody extends HTMLDivElement {
+  cueId?: ChoiceId; cueItems?: Variation[]; cueKey?: string; filterKey: string; selectVersion(id: ChoiceId): void;
+}
 
 export {
   hasActiveFilter,
@@ -37,7 +59,7 @@ export function renderVariationPanel({
   history = null,
   onOpenPane,
   onSelect,
-}) {
+}: PanelOptions) {
   if (!segment) return null;
 
   const current = items.find((item) => item.id === segment.id) || items[0];
@@ -54,7 +76,7 @@ export function renderVariationPanel({
   const wrap = el("div", "", "var-panel");
   const bar = el("div", "", "var-bar");
 
-  if (model.history) {
+  if (model.history && history) {
     const nav = el("div", "", "var-history");
     const backBtn = button("←", history.onBack, "icon-btn");
     backBtn.disabled = model.history.backDisabled;
@@ -75,7 +97,7 @@ export function renderVariationPanel({
   if (model.layout !== "single") {
     const prevBtn = button(
       "◀",
-      () => onSelect(adjacentVariation(choices, segment.id, -1)),
+      () => onSelect(adjacentVariation(choices, segment.id, -1)!),
       "icon-btn",
     );
     prevBtn.title = "Previous version ([)";
@@ -83,7 +105,7 @@ export function renderVariationPanel({
 
     const nextBtn = button(
       "▶",
-      () => onSelect(adjacentVariation(choices, segment.id, 1)),
+      () => onSelect(adjacentVariation(choices, segment.id, 1)!),
       "icon-btn",
     );
     nextBtn.title = "Next version (])";
@@ -99,7 +121,7 @@ export function renderVariationPanel({
         pills.append(pill);
       }
       bar.append(pills, nextBtn);
-    } else {
+    } else if (model.trigger) {
       const t = model.trigger;
       const trigger = button("", () => onOpenPane("cue"), t.className);
       trigger.setAttribute("aria-expanded", String(cueTabOpen));
@@ -149,7 +171,7 @@ export function renderVariationPanel({
   return wrap;
 }
 
-export function renderVersionsPane(pane, {
+export function renderVersionsPane(pane: HTMLElement & { scrollKey?: string }, {
   segment,
   cueId,
   items,
@@ -163,7 +185,7 @@ export function renderVersionsPane(pane, {
   onSelect,
   onOpenCue,
   onSharedQuery,
-}) {
+}: PaneOptions) {
   const frag = document.createDocumentFragment();
   if (!segment) return pane.replaceChildren();
   // The list keeps its place across re-renders of the same cue and tab only.
@@ -203,8 +225,8 @@ export function renderVersionsPane(pane, {
     // The same items object (the app reuses it while the cue stands) needs no
     // comparison; another one is compared by content, which for a cue of
     // hundreds of versions is the costly part.
-    const body = pane.querySelector(".vp-body");
-    const sameCue = body?.cueId === cueId &&
+    const body = pane.querySelector<CueBody>(".vp-body");
+    const sameCue = body && body.cueId === cueId &&
       (body.cueItems === items || cueKey(body) === JSON.stringify([cueId, items]));
     if (sameCue && body.filterKey === JSON.stringify(filter)) {
       body.cueItems = items;
@@ -213,7 +235,7 @@ export function renderVersionsPane(pane, {
       }
       pane.prepend(frag);
       body.selectVersion(segment.id);
-      body.querySelector(".vp-list").scrollTop = scrollTop;
+      body.querySelector(".vp-list")!.scrollTop = scrollTop;
       return;
     }
     const next = buildCueTab({ items, currentId: segment.id, filter, onSelect });
@@ -223,10 +245,10 @@ export function renderVersionsPane(pane, {
   }
 
   const controls = ".shared-item, .shared-group-head, .shared-ver-row";
-  const visibleControls = () => [...pane.querySelectorAll(controls)].filter(e => e.checkVisibility());
-  const index = pane.contains(document.activeElement) ? visibleControls().indexOf(document.activeElement) : -1;
+  const visibleControls = () => [...pane.querySelectorAll<HTMLElement>(controls)].filter(e => e.checkVisibility());
+  const index = document.activeElement && pane.contains(document.activeElement) ? visibleControls().findIndex(e => e === document.activeElement) : -1;
   pane.replaceChildren(frag);
-  pane.querySelector(".vp-list").scrollTop = scrollTop;
+  pane.querySelector(".vp-list")!.scrollTop = scrollTop;
   if (index >= 0) {
     const next = visibleControls();
     next[Math.min(index, next.length - 1)]?.focus({ preventScroll: true });
@@ -234,31 +256,26 @@ export function renderVersionsPane(pane, {
 }
 
 // What a "This cue" body shows, by content; worked out once per body.
-const cueKey = (body) => (body.cueKey ??= JSON.stringify([body.cueId, body.cueItems]));
+const cueKey = (body: CueBody) => (body.cueKey ??= JSON.stringify([body.cueId, body.cueItems]));
 
-function buildCueTab({ items, currentId, filter, onSelect }) {
-  const wrap = el("div", "", "vp-body");
+function buildCueTab({ items, currentId, filter, onSelect }: Pick<PaneOptions, "items" | "filter" | "onSelect"> & { currentId: ChoiceId }) {
+  const wrap = el("div", "", "vp-body") as CueBody;
   const listWrap = el("div", "", "vp-list var-list");
 
   const facets = cueTabFacets(items, filter);
   const { banks, singleBank, anyBpm, showFilters } = facets;
-  const options = (node, list) => {
+  const options = (node: HTMLSelectElement, list: string[][]) => {
     for (const [label, value] of list) node.add(new Option(label, value));
   };
 
   const countEl = el("span", "", "vp-count");
-  let clearBtn = null;
-  let search = null;
-  let bankSelect = null;
-  let layersSelect = null;
-  let lengthSelect = null;
-  let sortSelect = null;
+  let clearBtn: HTMLButtonElement | null = null;
 
   if (showFilters) {
     const controls = el("div", "", "vp-controls");
     const searchRow = el("div", "", "vp-search-row");
 
-    search = el("input", "", "var-search");
+    const search = el("input", "", "var-search");
     search.type = "search";
     search.placeholder = "Jump # or filter marker, bank…";
     search.value = filter.query || "";
@@ -284,31 +301,65 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
 
     const filterRow = el("div", "", "vp-filter-row");
 
-    if (facets.bankOptions) {
-      bankSelect = el("select", "", "var-filter");
+    const bankSelect = facets.bankOptions ? el("select", "", "var-filter") : null;
+    if (bankSelect && facets.bankOptions) {
       bankSelect.setAttribute("aria-label", "Filter by soundbank");
       options(bankSelect, facets.bankOptions);
       bankSelect.value = filter.bank || "";
+      bankSelect.onchange = () => {
+        filter.bank = bankSelect.value;
+        renderRows();
+      };
       filterRow.append(bankSelect);
     }
 
-    layersSelect = el("select", "", "var-filter");
+    const layersSelect = el("select", "", "var-filter");
     layersSelect.setAttribute("aria-label", "Filter by layer count");
     options(layersSelect, facets.layerOptions);
     layersSelect.value = filter.layers || "";
 
-    lengthSelect = el("select", "", "var-filter");
+    const lengthSelect = el("select", "", "var-filter");
     lengthSelect.setAttribute("aria-label", "Filter by duration");
     options(lengthSelect, facets.lengthOptions);
     lengthSelect.value = filter.length || "";
 
-    sortSelect = el("select", "", "var-filter");
+    const sortSelect = el("select", "", "var-filter");
     sortSelect.setAttribute("aria-label", "Sort versions");
     options(sortSelect, facets.sortOptions);
     sortSelect.value = filter.sort || "index";
 
     filterRow.append(layersSelect, lengthSelect, sortSelect);
 
+    search.oninput = () => {
+      filter.query = search.value;
+      renderRows();
+    };
+    search.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        const target = jumpTarget(search.value, items, latestMatched);
+        if (target != null) {
+          e.preventDefault();
+          onSelect(target);
+        }
+      } else if (e.key === "Escape" && search.value) {
+        e.stopPropagation();
+        filter.query = "";
+        search.value = "";
+        renderRows();
+      }
+    };
+    layersSelect.onchange = () => {
+      filter.layers = layersSelect.value;
+      renderRows();
+    };
+    lengthSelect.onchange = () => {
+      filter.length = lengthSelect.value;
+      renderRows();
+    };
+    sortSelect.onchange = () => {
+      filter.sort = sortSelect.value;
+      renderRows();
+    };
     controls.append(searchRow, filterRow);
     wrap.append(controls);
   }
@@ -322,10 +373,10 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
 
   wrap.selectVersion = (id) => {
     currentId = id;
-    const radio = listWrap.querySelector(`input[value="${CSS.escape(String(id))}"]`);
+    const radio = listWrap.querySelector<HTMLInputElement>(`input[value="${CSS.escape(String(id))}"]`);
     if (radio) radio.checked = true;
     else {
-      const previous = listWrap.querySelector(":checked");
+      const previous = listWrap.querySelector<HTMLInputElement>(":checked");
       if (previous) previous.checked = false;
     }
   };
@@ -344,7 +395,7 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
       const radio = el("input");
       radio.type = "radio";
       radio.name = "cue-version";
-      radio.value = item.id;
+      radio.value = String(item.id);
       radio.checked = item.id === currentId;
       radio.onchange = () => onSelect(item.id);
       row.append(radio);
@@ -372,51 +423,6 @@ function buildCueTab({ items, currentId, filter, onSelect }) {
     listWrap.replaceChildren(frag);
   }
 
-  if (search) {
-    search.oninput = () => {
-      filter.query = search.value;
-      renderRows();
-    };
-    search.onkeydown = (e) => {
-      if (e.key === "Enter") {
-        const target = jumpTarget(search.value, items, latestMatched);
-        if (target != null) {
-          e.preventDefault();
-          onSelect(target);
-        }
-      } else if (e.key === "Escape" && search.value) {
-        e.stopPropagation();
-        filter.query = "";
-        search.value = "";
-        renderRows();
-      }
-    };
-  }
-  if (bankSelect) {
-    bankSelect.onchange = () => {
-      filter.bank = bankSelect.value;
-      renderRows();
-    };
-  }
-  if (layersSelect) {
-    layersSelect.onchange = () => {
-      filter.layers = layersSelect.value;
-      renderRows();
-    };
-  }
-  if (lengthSelect) {
-    lengthSelect.onchange = () => {
-      filter.length = lengthSelect.value;
-      renderRows();
-    };
-  }
-  if (sortSelect) {
-    sortSelect.onchange = () => {
-      filter.sort = sortSelect.value;
-      renderRows();
-    };
-  }
-
   renderRows();
   return wrap;
 }
@@ -429,19 +435,18 @@ function buildSharedTab({
   expandedShared,
   onOpenCue,
   onSharedQuery,
-}) {
+}: SharedTab) {
   const wrap = el("div", "", "vp-body");
   const listWrap = el("div", "", "vp-list shared-list");
   const countEl = el("span", "", "vp-count");
 
   let query = sharedQuery || "";
-  let clearBtn = null;
-  let search = null;
+  let clearBtn: HTMLButtonElement | null = null;
 
   if (shared.length > SHARED_FILTER_THRESHOLD || query) {
     const controls = el("div", "", "vp-controls");
     const searchRow = el("div", "", "vp-search-row");
-    search = el("input", "", "shared-search");
+    const search = el("input", "", "shared-search");
     search.type = "search";
     search.placeholder = "Filter other cues…";
     search.value = query;
@@ -460,6 +465,20 @@ function buildSharedTab({
     );
     clearBtn.title = "Clear cue filter";
     searchRow.append(search, clearBtn);
+    search.oninput = () => {
+      query = search.value;
+      onSharedQuery(query);
+      renderGroups();
+    };
+    search.onkeydown = (e) => {
+      if (e.key === "Escape" && search.value) {
+        e.stopPropagation();
+        query = "";
+        search.value = "";
+        onSharedQuery("");
+        renderGroups();
+      }
+    };
     controls.append(searchRow);
     wrap.append(controls);
   }
@@ -556,23 +575,6 @@ function buildSharedTab({
     }
 
     listWrap.replaceChildren(frag);
-  }
-
-  if (search) {
-    search.oninput = () => {
-      query = search.value;
-      onSharedQuery(query);
-      renderGroups();
-    };
-    search.onkeydown = (e) => {
-      if (e.key === "Escape" && search.value) {
-        e.stopPropagation();
-        query = "";
-        search.value = "";
-        onSharedQuery("");
-        renderGroups();
-      }
-    };
   }
 
   renderGroups();

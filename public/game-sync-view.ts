@@ -1,14 +1,18 @@
-import { parameterSlider } from "./ui/parameter-slider.js";
-import { el, button, clean } from "./ui.js";
-import { syncControls } from "./wwise.js";
-import { silenceAt, silenceNote } from "./music-advisor.js";
+import type { PlayableSegment } from "../types/player.d.ts";
+import type { GameSync } from "./wwise.ts";
+import type { GameSyncSettings } from "../types/catalog.js";
+import type { Nodes } from "./wwise.ts";
+import { parameterSlider } from "./ui/parameter-slider.ts";
+import { el, button, clean } from "./ui.ts";
+import { syncControls } from "./wwise.ts";
+import { silenceAt, silenceNote } from "./music-advisor.ts";
 
-const trim = (value) => String(Number(value.toPrecision(4)));
+const trim = (value: number) => String(Number(value.toPrecision(4)));
 
 // The controls for what the game changes while this segment plays: its state
 // groups and game parameters.
 export function gameSyncView(
-  segment,
+  segment: PlayableSegment,
   {
     nodes,
     settings,
@@ -20,6 +24,11 @@ export function gameSyncView(
     registerParameter,
     onPlayInMusicLogic,
     canPlayInMusicLogic = () => Boolean(onPlayInMusicLogic),
+  }: {
+    nodes: Nodes; settings?: Partial<GameSyncSettings>; sync: GameSync; baseline?: GameSync; custom: boolean;
+    onChange(sync: GameSync): void; onReset(sync: GameSync): void;
+    registerParameter?(id: number, update: (value: number, actual: number) => void): void;
+    onPlayInMusicLogic?: (() => void) | null; canPlayInMusicLogic?(sync: GameSync): boolean;
   },
 ) {
   const { groups, parameters } = syncControls(segment, nodes, settings);
@@ -27,7 +36,7 @@ export function gameSyncView(
   const canPlay = () => Boolean(onPlayInMusicLogic && canPlayInMusicLogic(current));
   const panel = el("div", "", "game-sync"),
     note = el("span", "", "game-sync-note");
-  function setCustom(active) {
+  function setCustom(active: boolean) {
     note.hidden = Boolean(active);
   }
   setCustom(custom);
@@ -38,7 +47,7 @@ export function gameSyncView(
     if (playLiveBtn) playLiveBtn.hidden = !canPlay();
     note.textContent = silenceNote(silenceAt(segment, nodes, current, settings));
   }
-  function change(kind, id, value) {
+  function change(kind: "groups" | "parameters", id: number, value: number|undefined) {
     const next = {
       groups: { ...current.groups },
       parameters: { ...current.parameters },
@@ -70,22 +79,22 @@ export function gameSyncView(
     input.setAttribute("aria-label", group.name);
     input.add(new Option("None", ""));
     for (const [id, name] of group.states)
-      input.add(new Option(clean(name), id));
+      input.add(new Option(clean(name), String(id)));
     // A state these layers have no setting for still shows when it is set.
-    const set = current.groups[group.id];
-    if (set && !group.states.some(([id]) => id === set))
+    const set = current.groups?.[group.id];
+    if (set != null && !group.states.some(([id]) => id === set))
       input.add(
-        new Option(clean(settings?.names?.[set] ?? "State " + set), set),
+        new Option(clean(settings?.names?.[set] ?? "State " + set), String(set)),
       );
-    input.value = set ?? "";
-    input.onchange = () => change("groups", group.id, input.value || undefined);
+    input.value = String(set ?? "");
+    input.onchange = () => change("groups", group.id, input.value === "" ? undefined : Number(input.value));
     wrap.append(input);
     fields.append(wrap);
   }
   for (const parameter of parameters) {
     const wrap = el("label", clean(parameter.name), "choice");
     wrap.title = parameter.name + " · default " + trim(parameter.initial);
-    const slider = parameterSlider({ ...parameter, value: current.parameters[parameter.id] ?? parameter.initial },
+    const slider = parameterSlider({ ...parameter, value: current.parameters?.[parameter.id] ?? parameter.initial },
       target => change("parameters", parameter.id, target ?? undefined));
     registerParameter?.(parameter.id, (value, actual) => slider.update({ ...parameter, value }, actual));
     wrap.append(slider.input, slider.value);

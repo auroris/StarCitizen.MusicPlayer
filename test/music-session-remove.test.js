@@ -2,7 +2,7 @@
 // log: the trial replay that says whether the music changes, and the removal.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fromSeconds as S } from "../public/music-engine.js";
+import { fromSeconds as S } from "../public/music-engine.ts";
 import { rule } from "./helpers/music-fixtures.js";
 import { finishWorld, ids, setup } from "./helpers/music-session-setup.js";
 

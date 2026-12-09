@@ -1,32 +1,42 @@
-import { declaredNames, triggerEvents, referencedFiles, READ_ELEMENTS } from "./game-audio-xml.js";
-import { xmlScanner } from "./xml-kernel.js";
+import { isCryXml } from "./cryxml.ts";
+import type { Artifacts } from "./artifacts.ts";
+import type { IndexableArchive } from "./archive-entry.ts";
+import type { EntryMap } from "./central-directory.ts";
+import type { EventBinding, StandaloneTrack } from "../types/catalog.d.ts";
+import type { judge } from "./xml-oracle.ts";
+
+type Verify = typeof judge | null;
+type Trigger = { file: string; trigger: Record<string, string>; event: Record<string, string> };
+
+import { declaredNames, triggerEvents, referencedFiles, READ_ELEMENTS } from "./game-audio-xml.ts";
+import { xmlScanner } from "./xml-kernel.ts";
 import path from "node:path";
-import { xml, serialize } from "./xml.js";
-import { musicPath } from "./archive-entry.js";
-import { wwiseId as hash } from "./fnv.js";
-import { skipLog } from "./skipped.js";
-const stem = (p) => path.posix.parse(p).name;
+import { xml, serialize } from "./xml.ts";
+import { musicPath } from "./archive-entry.ts";
+import { wwiseId as hash } from "./fnv.ts";
+import { skipLog } from "./skipped.ts";
+const stem = (p: string) => path.posix.parse(p).name;
 // Banks, XML and OGG files with a music path, or named "init", are export sources.
-export const isSelectedSource = (file) =>
+export const isSelectedSource = (file: string) =>
   /\.(bnk|xml|ogg)$/i.test(file) &&
   (/music|(?:^|\/)(?:sc_)?mus_|jukebox|soundtrack/i.test(file) ||
     stem(file).toLowerCase() === "init");
-export const standaloneTrack = (file) =>
+export const standaloneTrack = (file: string) =>
   file.endsWith(".ogg") && file.startsWith("mods/JukeboxMusic/")
     ? { id: stem(file), name: stem(file), audio: "sources/" + file, source: file }
     : null;
 // Triggers name banks either by file name or relative to the Wwise folder.
-export const referencedBank = (file, names) =>
+export const referencedBank = (file: string, names: Set<string>) =>
   names.has(path.posix.basename(file).toLowerCase()) ||
   names.has(file.toLowerCase().replace(/^data\/sounds\/wwise\//, ""));
 // The XML files the index looks into: a music source's own, and every game
 // audio file, for its triggers and the names it declares.
-const lookedInto = (file, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
+const lookedInto = (file: string, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
   lower.endsWith(".xml") && (selected || lower.includes("/gameaudio/"));
 
 // What makes an XML file worth parsing, for xml-kernel.c: the music words,
 // in any case, for its triggers (group 0); or the elements that declare
-// names (game-audio-xml.js), as written, for its names (group 1).
+// names (game-audio-xml.ts), as written, for its names (group 1).
 export const XML_WORDS = [
   ...["music", "jukebox", "soundtrack", "piano"].map((word) => ({ word, group: 0, anyCase: true })),
   ...["WwiseState", "WwiseSwitch", "WwiseRtpc"].map((word) => ({ word, group: 1, anyCase: false })),
@@ -34,16 +44,16 @@ export const XML_WORDS = [
 
 // What find() asks of an XML file it reads: whether it holds the music words
 // and the naming ones, and for one worth parsing, the elements the index
-// reads (`root`), or null where xml.js is to read it: when export artifacts
+// reads (`root`), or null where xml.ts is to read it: when export artifacts
 // are wanted, which need whole trees, and for a file the kernel will not
-// read, which xml.js then says what is wrong with.
+// read, which xml.ts then says what is wrong with.
 //
-// `verify` (xml-oracle.js judge(), which `npm run extract -- --snapshot` and
+// `verify` (xml-oracle.ts judge(), which `npm run extract -- --snapshot` and
 // SC_MUSIC_VERIFY_XML=1 pass) also looks at every file the old way, and
 // fails the index where the two differ. `scanner` is for tests.
-export function looker(artifacts, { verify = null, scanner = xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) } = {}) {
+export function looker(artifacts: Artifacts | undefined, { verify = null, scanner = xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) }: { verify?: Verify; scanner?: ReturnType<typeof xmlScanner> } = {}) {
   if (!scanner) throw Error("Reading XML needs WebAssembly, which this player does not have.");
-  return (bytes, selected, file) => {
+  return (bytes: Buffer, selected: boolean, file: string) => {
     const found = scanner.scan(bytes, artifacts ? false : selected ? true : "found");
     const mine = { musical: selected || (found.groups & 1) !== 0, named: (found.groups & 2) !== 0, root: found.root() };
     if (verify) verify(bytes, selected, file, mine);
@@ -56,20 +66,21 @@ export function looker(artifacts, { verify = null, scanner = xmlScanner({ words:
 // with that stem the last in a "media" folder, or else the first, which is
 // what find() makes of the recordings it does go through. Those are `found`:
 // the ones whose stem is not a number spelled as one.
-function recordingFiles(found, numbered) {
-  const file = (id) => {
-    if (found.has(id)) return found.get(id);
-    const names = numbered.names(id);
+function recordingFiles(found: Map<string, string>, numbered: EntryMap["numbered"]) {
+  const file = (id: number) => {
+    const stem = String(id);
+    if (found.has(stem)) return found.get(stem);
+    const names = numbered?.names(stem) ?? [];
     return names.findLast((name) => name.toLowerCase().includes("/media/")) ?? names[0];
   };
-  return { has: (id) => file(id) !== undefined, get: file };
+  return { has: (id: number) => file(id) !== undefined, get: file };
 }
 
 // What the index reads to find the music: a generator of rounds
-// (rounds.js), the first and only one being the XML files it looks into.
-export function* discoverSteps(archive, artifacts, { verifyXml = null } = {}) {
+// (rounds.ts), the first and only one being the XML files it looks into.
+export function* discoverSteps(archive: IndexableArchive, artifacts: Artifacts | undefined, { verifyXml = null }: { verifyXml?: Verify } = {}) {
   // An archive may keep its recordings by number, their names not made
-  // (central-directory.js `numbered`): `named` is then every other name, and
+  // (central-directory.ts `numbered`): `named` is then every other name, and
   // a recording's file is asked for by its id.
   const { named = archive.files, numbered } = archive.files;
   const paths = [...named.keys()].filter(musicPath);
@@ -82,24 +93,24 @@ export function* discoverSteps(archive, artifacts, { verifyXml = null } = {}) {
 }
 
 
-function find(archive, artifacts, paths, numbered, verifyXml) {
-  const sourcePaths = new Set(),
-    banks = new Set(),
-    bankFiles = [],
-    wem = new Map(),
-    standalone = [];
-  const bindings = new Map(),
-    extra = [],
-    extraBanks = new Set(),
-    names = {},
-    initialBindings = [],
+function find(archive: IndexableArchive, artifacts: Artifacts | undefined, paths: string[], numbered: EntryMap["numbered"], verifyXml: Verify) {
+  const sourcePaths = new Set<string>(),
+    banks = new Set<string>(),
+    bankFiles: string[] = [],
+    wem = new Map<string, string>(),
+    standalone: StandaloneTrack[] = [];
+  const bindings = new Map<number, EventBinding[]>(),
+    extra: Trigger[] = [],
+    extraBanks = new Set<string>(),
+    names: Record<number, string> = {},
+    initialBindings: Trigger[] = [],
     skipped = skipLog();
-  function bind({ file, trigger, event }) {
+  function bind({ file, trigger, event }: Trigger) {
     const name = event.wwise_name;
     if (!name) return;
     const id = hash(name);
     if (!bindings.has(id)) bindings.set(id, []);
-    bindings.get(id).push({
+    bindings.get(id)!.push({
       name,
       atl: trigger.atl_name ?? null,
       path: trigger.path ?? null,
@@ -116,7 +127,7 @@ function find(archive, artifacts, paths, numbered, verifyXml) {
   const xmlMs = { read: 0, test: 0, parse: 0, walk: 0 };
   const look = looker(artifacts, { verify: verifyXml });
   let clock = performance.now();
-  const lap = (part) => {
+  const lap = (part: keyof typeof xmlMs) => {
     const now = performance.now();
     xmlMs[part] += now - clock;
     clock = now;
@@ -201,7 +212,7 @@ function find(archive, artifacts, paths, numbered, verifyXml) {
         artifacts.source(file, archive.read(file));
   return {
     banks, bindings, sourcePaths, standalone, bankFiles, names,
-    wem: numbered ? recordingFiles(wem, numbered) : wem,
+    wem: recordingFiles(wem, numbered),
     externalRecordings: externalRecordings + (numbered?.size ?? 0),
     // How many XML files were read, and how many of those were worth parsing.
     xmlRead, xmlParsed, xmlMs,

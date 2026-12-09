@@ -14,7 +14,7 @@ Open **Manage versions** (or click the build badge in the header, such as `PTU /
 2. Electron indexes the archive in a background worker thread, running fully offline once dependencies and the audio decoder are installed.
 3. Keep `Data.p4k` accessible for playback; the player reads and decodes each recording in five-second pieces as it is needed, starting with the part that plays first.
 
-The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the file count and directory length in the archive's end records. Matching builds load immediately from cache, and the music where the index says it is gets checked in the background a few seconds later (again whenever `Data.p4k` is modified); an index it finds wanting is forgotten, and the next start indexes anew; updated builds re-index automatically while preserving the prior index as the comparison baseline. So does a build indexed by an older player whose index lacks what this one reads (the index layout: 8 adds the music's insert effects; 9 names an archive by its tail; 10 by its end records, checked by its music); older indexes and snapshots still open, and play without what they lack. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
+The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the file count and directory length in the archive's end records. Matching builds load immediately from cache, and the music where the index says it is gets checked in the background a few seconds later (again whenever `Data.p4k` is modified); an index it finds wanting is forgotten, and the next start indexes anew; updated builds re-index automatically while preserving the prior index as the comparison baseline. Catalog format v2 uses index layout 11. To use a build previously indexed in v1, index its original Data.p4k again. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
 
 ### Audio vs. Index only versions
 
@@ -28,7 +28,7 @@ Double-click a row (or select it and click **Open …**) to switch the active bu
 - **Export:** Saves any version's cue graph and metadata as `Music index <label>.json.gz`.
 - **Import:** Click **↑ Import index…** or drop a `.json.gz` / `.json` file onto **Manage versions** to add it without closing the active Library.
 
-The repo bundles the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz) for comparing newer builds against LIVE 4.10. When an imported snapshot matches a local `Data.p4k`, Electron verifies saved recording offsets against a local indexing digest before enabling playback and re-indexes if the digest is missing or differs.
+Snapshot imports and comparisons require v2 indexes. When an imported snapshot matches a local `Data.p4k`, Electron verifies saved recording offsets against a local indexing digest before enabling playback and re-indexes if the digest is missing or differs.
 
 ### Reset the desktop cache and storage
 
@@ -62,7 +62,7 @@ An index holds byte offsets into `Data.p4k`, so it is only good for the archive 
 Beside those two, an index's id carries the **index layout** (raised when the player starts reading something older indexes lack, which makes it build the index anew) and the **game build's id**:
 
 - The desktop app reads the build id and version from the install's `build_manifest.id`, so its builds are named `LIVE / 4.10.201.48085`. It also keys an install by its folder, and re-indexes when the archive changes.
-- The web player is handed `Data.p4k` alone. It finds a published snapshot by size and hash and takes the build's id and version from it, filing the archive under the same id the desktop app would. A snapshot from an older index layout still names the archive, though the index itself is then built in the browser. An archive with no published snapshot has no build id, and is shown as `Data.p4k · <hash>`.
+- The web player is handed `Data.p4k` alone. It matches the archive's identity against published v2 snapshots and uses a match to supply the build's id and version, filing the archive under the same id the desktop app would. An archive with no published snapshot has no build id, and is shown as `Data.p4k · <size in GB>`.
 
 Importing a snapshot of an archive you have installed, whichever player exported it, is recognised as that install's index rather than added as a second version.
 
@@ -75,7 +75,7 @@ $install = Read-Host 'Folder containing Data.p4k'
 npm run extract -- --install "$install" --snapshot --output snapshots/LIVE-4.10.201.48085.json.gz
 ```
 
-This indexes the archive and writes a snapshot in the format of the desktop app's **Export**, which works as well. Commit it under `snapshots/`; the next build of the site lists it.
+This indexes the archive and writes a snapshot in the format of the desktop app's **Export**, which works as well. Commit it under `snapshots/`; the next build of the site lists it. The site build skips v1 snapshots. To publish those game builds again, extract new v2 snapshots from their original archives.
 
 ## Compare game builds
 
@@ -103,7 +103,7 @@ Requires Node.js 24+:
 npm ci
 ```
 
-`postinstall` downloads and SHA-256-verifies the pinned `vgmstream` WebAssembly decoder (the release `DECODER_VERSION` in `extractor/decoder.js` names) into `.extract-tools/vgm-wasm-<version>` (run `npm run extract:setup` if install scripts were skipped).
+`postinstall` downloads and SHA-256-verifies the pinned `vgmstream` WebAssembly decoder (the release `DECODER_VERSION` in `extractor/decoder.ts` names) into `.extract-tools/vgm-wasm-<version>` (run `npm run extract:setup` if install scripts were skipped).
 
 Allow room for decoded audio and temporary WEM files during conversion. The measured 5.0 PTU catalog contains about 9.4 GiB of decoded audio and 3.3 GiB of raw WEMs. Output writes to a sibling staging directory and moves into place atomically, so pass an unused destination path.
 

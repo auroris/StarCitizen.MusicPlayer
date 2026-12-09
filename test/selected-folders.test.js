@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { selectInstall } from "../desktop/install.cjs";
+import { selectInstall } from "../desktop/install.ts";
 
 test("only native folder selections and the legacy picker setting authorize switching", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc-folders-"));

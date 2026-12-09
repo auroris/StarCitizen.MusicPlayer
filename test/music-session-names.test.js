@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eventLabel, segmentName, trackName } from "../public/music-session-names.js";
-import { MusicSession } from "../public/music-session.js";
+import { eventLabel, segmentName, trackName } from "../public/music-session-names.ts";
+import { MusicSession } from "../public/music-session.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { EVENTS } from "./helpers/music-session-setup.js";
 

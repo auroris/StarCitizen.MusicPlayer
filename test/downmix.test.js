@@ -1,10 +1,10 @@
 // Folding many channels to stereo as Wwise does (public/downmix.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { foldInterleaved, foldPlanes, stereoGains } from "../public/downmix.js";
-import { Player } from "../public/engine.js";
-import { directPart } from "../public/library-resolve.js";
-import { Recordings } from "../public/recordings.js";
+import { foldInterleaved, foldPlanes, stereoGains } from "../public/downmix.ts";
+import { Player } from "../public/engine.ts";
+import { directPart } from "../public/library-resolve.ts";
+import { Recordings } from "../public/recordings.ts";
 
 const H = Math.SQRT1_2;
 
@@ -73,8 +73,8 @@ test("the player asks for each recording with the channel mask the catalog gives
     8: { audio: "audio/8.wem", sampleRate: 48000, channels: 2 },
   };
   const player = new Player(media, {}, new Recordings());
-  const [twelve] = player.prepare(directPart("9", media[9].audio, 10)).clips,
-    [two] = player.prepare(directPart("8", media[8].audio, 10)).clips;
+  const [twelve] = player.prepare(directPart(9, media[9].audio, 10)).clips,
+    [two] = player.prepare(directPart(8, media[8].audio, 10)).clips;
   assert.deepEqual([twelve.stream.rate, twelve.stream.mask], [44100, 0x2d63f]);
   assert.deepEqual([two.stream.rate, two.stream.mask], [48000, undefined]);
 });

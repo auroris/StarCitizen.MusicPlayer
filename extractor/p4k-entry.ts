@@ -1,8 +1,17 @@
+export interface DirectoryEntry {
+  header: number;
+  packed: number;
+  size: number;
+  method: number;
+  encrypted: boolean;
+  crc: number;
+}
+
 // An archive directory entry's sizes, data offset and encryption flag, from
 // its record and extra field. The directory holds over a million entries, so
 // the fields are walked in place: nothing is allocated for one but the result.
-const u16 = (bytes, at) => bytes[at] | (bytes[at + 1] << 8);
-const u32 = (bytes, at) =>
+const u16 = (bytes: Uint8Array, at: number) => bytes[at] | (bytes[at + 1] << 8);
+const u32 = (bytes: Uint8Array, at: number) =>
   (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16)) + bytes[at + 3] * 0x1000000;
 
 // Where the last ZIP64 field (id 1) and the last P4K flags field (0x5002) lie
@@ -12,7 +21,7 @@ const seen = { zip64: -1, zip64End: -1, flags: -1, flagsEnd: -1 };
 
 // P4K counts the four-byte header in each field length. Standard ZIP
 // extra fields count only the payload. False when the fields do not add up.
-function walk(bytes, start, end, inclusive) {
+function walk(bytes: Uint8Array, start: number, end: number, inclusive: boolean) {
   seen.zip64 = seen.flags = -1;
   for (let p = start; p < end; ) {
     if (p + 4 > end) return false;
@@ -33,7 +42,7 @@ function walk(bytes, start, end, inclusive) {
 
 // A record's 32-bit value at `at`, or, when that says it overflowed, the next
 // 64-bit one of the ZIP64 field.
-function value(directory, at, bytes) {
+function value(directory: Buffer, at: number, bytes: Uint8Array) {
   const small = directory.readUInt32LE(at);
   if (small !== 0xffffffff) return small;
   const from = seen.zip64;
@@ -51,7 +60,7 @@ const read = { size: 0, packed: 0, header: 0, encrypted: false };
 // Reads the record that starts at `p` of `directory`, its extra field being
 // bytes [start, end) of `bytes`, into `read`, and answers with it; fails
 // where the record does.
-function readRecord(directory, p, bytes, start, end) {
+function readRecord(directory: Buffer, p: number, bytes: Uint8Array, start: number, end: number) {
   if (!(walk(bytes, start, end, true) && seen.flags >= 0) && !walk(bytes, start, end, false))
     throw Error("Invalid ZIP extra fields");
   const flags = seen.flags;
@@ -79,21 +88,21 @@ export const checkEntryAt = readRecord;
 // record that cannot be read fails when the directory is read, as it always
 // has, and a view never fails. It spreads, compares and serialises as a
 // plain object of those six fields.
-const ACROSS = ["size", "packed", "header", "encrypted"];
-export function entryView(directory, p) {
-  const view = {};
-  const keep = (key, value) =>
+const ACROSS = ["size", "packed", "header", "encrypted"] as const;
+export function entryView(directory: Buffer, p: number) {
+  const view = {} as DirectoryEntry;
+  const keep = (key: keyof DirectoryEntry, value: number | boolean) =>
     Object.defineProperty(view, key, { value, enumerable: true, writable: true, configurable: true });
   function hydrate() {
     const x = p + 46 + directory.readUInt16LE(p + 28);
     readRecord(directory, p, directory, x, x + directory.readUInt16LE(p + 30));
     for (const key of ACROSS) keep(key, read[key]);
   }
-  const field = (key, make) => Object.defineProperty(view, key, {
+  const field = (key: keyof DirectoryEntry, make: () => void) => Object.defineProperty(view, key, {
     enumerable: true,
     configurable: true,
     get: () => (make(), view[key]),
-    set: (value) => (make(), (view[key] = value)),
+    set: (value) => (make(), Object.defineProperty(view, key, { value })),
   });
   for (const key of ACROSS) field(key, hydrate);
   field("method", () => keep("method", directory.readUInt16LE(p + 10)));

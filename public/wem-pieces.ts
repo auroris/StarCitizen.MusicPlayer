@@ -8,15 +8,19 @@
 // A recording is read through `read(start, length)` → its bytes (a
 // Uint8Array, or a promise of one: an archive on disk answers at once, a
 // file on a web server after a range request). Shared by the desktop app's
-// audio worker, the web player's archive worker and public/wem-worker.js.
+// audio worker, the web player's archive worker and public/wem-worker.ts.
+
+export type ReadRange = (start: number, length: number) => Uint8Array | Promise<Uint8Array>;
+export interface Recording { size: number; read: ReadRange }
+type Layout = NonNullable<Awaited<ReturnType<typeof vorbisLayout>>>;
 
 const HEAD = 64 * 1024; // read first; the rest of a long seek table follows
-const tag = (bytes, at) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
-const view = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-const ascii = (bytes, at, text) => {
+const tag = (bytes: Uint8Array, at: number) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+const ascii = (bytes: Uint8Array, at: number, text: string) => {
   for (let i = 0; i < text.length; i++) bytes[at + i] = text.charCodeAt(i);
 };
-function join(parts) {
+function join(parts: Uint8Array[]) {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -33,7 +37,7 @@ function join(parts) {
 // stop. `mask` is the speakers its channels are for (Wwise's channel mask), 0
 // when its channels are not speakers (anonymous, ambisonic). `size` is the
 // recording's length in bytes, when known.
-export async function vorbisLayout(read, size = Infinity) {
+export async function vorbisLayout(read: ReadRange, size = Infinity) {
   let head = await read(0, Math.min(size, HEAD));
   if (head.length < 12 || tag(head, 0) !== "RIFF" || tag(head, 8) !== "WAVE") return null;
   let data = view(head),
@@ -91,7 +95,7 @@ export async function vorbisLayout(read, size = Infinity) {
 }
 
 // The first index in sorted `list` whose value is not below `value`.
-function lowerBound(list, value) {
+function lowerBound(list: Uint32Array, value: number) {
   let lo = 0,
     hi = list.length;
   while (lo < hi) {
@@ -106,7 +110,7 @@ function lowerBound(list, value) {
 // stop) to read, which decode from frame `first`, so the frames wanted are
 // the `frames` after the first `skip` decoded. Both ends are kept inside the
 // recording.
-export function pieceSpan(layout, from, count) {
+export function pieceSpan(layout: Layout, from: number, count: number) {
   from = Math.max(0, Math.min(layout.frames, from));
   const to = Math.max(from, Math.min(layout.frames, from + count)),
     a = Math.max(0, lowerBound(layout.at, from + 1) - 1),
@@ -122,7 +126,7 @@ export function pieceSpan(layout, from, count) {
 }
 
 // A recording of `frames` frames made of the packets in `body`.
-export function pieceWem(layout, body, frames) {
+export function pieceWem(layout: Layout, body: Uint8Array, frames: number) {
   const size = layout.fmt.length,
     head = new Uint8Array(28 + size),
     data = view(head);
@@ -145,8 +149,8 @@ const PCM_GUID = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x
 // The frames [skip, skip + frames) of a PCM WAV, as a WAV of their own. With
 // more than two channels and the speakers they are for (`mask`), the WAV says
 // so (WAVE_FORMAT_EXTENSIBLE), as vgmstream's own WAV does not: the player
-// folds such a piece to stereo by its speakers (public/downmix.js).
-export function cutWav(wav, skip, frames, mask = 0) {
+// folds such a piece to stereo by its speakers (public/downmix.ts).
+export function cutWav(wav: Uint8Array, skip: number, frames: number, mask = 0) {
   const data = view(wav);
   let fmt, body;
   for (let p = 12; p + 8 <= wav.length && !body; ) {
@@ -185,7 +189,8 @@ export function cutWav(wav, skip, frames, mask = 0) {
 // WAV, with where they are: { wav, piece: { start, frames, total } }. Null
 // when the recording cannot be cut; the caller then decodes all of it.
 // `decode(wem)` gives a recording's WAV; `layout` may be passed when known.
-export async function decodePiece(recording, from, count, decode, layout) {
+export async function decodePiece(recording: Recording, from: number, count: number,
+  decode: (wem: Uint8Array) => Uint8Array | Promise<Uint8Array>, layout?: Layout | null | Promise<Layout | null>) {
   layout = layout === undefined ? await vorbisLayout(recording.read, recording.size) : await layout;
   if (!layout) return null;
   const span = pieceSpan(layout, from, count);
@@ -202,8 +207,8 @@ export async function decodePiece(recording, from, count, decode, layout) {
 // others came first (least recently used goes). `key` names the recording. A
 // layout that could not be read is asked for again.
 export function layoutMemo(limit = 64) {
-  const known = new Map(); // in order of use, the last used last
-  return (key, recording) => {
+  const known = new Map<string, Promise<Layout | null>>(); // in order of use, the last used last
+  return (key: string, recording: Recording) => {
     let layout = known.get(key);
     known.delete(key);
     if (!layout) {
@@ -211,7 +216,7 @@ export function layoutMemo(limit = 64) {
       layout.catch(() => known.get(key) === layout && known.delete(key));
     }
     known.set(key, layout);
-    if (known.size > limit) known.delete(known.keys().next().value);
+    if (known.size > limit) known.delete(known.keys().next().value!);
     return layout;
   };
 }

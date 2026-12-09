@@ -1,16 +1,14 @@
-// @ts-check
 // Interactive-music structures: tracks, the shared music node prefix
 // (meter and stingers), segment markers, transition rules, playlists and
 // switch decision trees.
-import { append, group, singleton } from "./bank-reader.js";
-import { base, children, graph, source } from "./bank-blocks.js";
-/** @import { Built, Reader } from "./bank-reader.js" */
+import { append, group, singleton } from "./bank-reader.ts";
+import { base, children, graph, source } from "./bank-blocks.ts";
+import type { Built, Reader } from "./bank-reader.ts";
 
 const FADE =
   "transitionTime:s32 eFadeCurve:u32:AkCurveInterpolation iFadeOffset:s32";
 
-/** @param {Reader} r @param {Built} n */
-export function track(r, n) {
+export function track(r: Reader, n: Built) {
   r.list(r.u32(), () => source(r, n));
   r.skip(1);
   const clips = r.list(r.u32(), () =>
@@ -33,7 +31,7 @@ export function track(r, n) {
         a,
         "pArrayGraphPoints",
         "AkRTPCGraphPoint",
-        graph(r, +a.uNumPoints),
+        graph(r, a.uNumPoints),
       );
       return a;
     }),
@@ -44,7 +42,7 @@ export function track(r, n) {
     n.SwitchParams = r.fields(
       "eGroupType:u8:AkGroupType uGroupID:id uDefaultSwitch:id numSwitchAssoc",
     );
-    n.SwitchParams.arSwitchAssoc = r.list(+n.SwitchParams.numSwitchAssoc, () =>
+    n.SwitchParams.arSwitchAssoc = r.list(n.SwitchParams.numSwitchAssoc, () =>
       r.id(),
     );
     n.TransParams = {
@@ -55,8 +53,7 @@ export function track(r, n) {
   }
   Object.assign(n, r.fields("iLookAheadTime:s32"));
 }
-/** @param {Reader} r @param {Built} n */
-export function music(r, n) {
+export function music(r: Reader, n: Built) {
   r.skip(1);
   base(r, n);
   children(r, n);
@@ -75,8 +72,7 @@ export function music(r, n) {
   );
 }
 // What follows the music prefix in a segment: its length and markers.
-/** @param {Reader} r @param {Built} n */
-export function segment(r, n) {
+export function segment(r: Reader, n: Built) {
   n.fDuration = r.d64();
   group(
     n,
@@ -87,21 +83,19 @@ export function segment(r, n) {
     ),
   );
 }
-/** @param {Reader} r @param {Built} n */
-export function transitions(r, n) {
+export function transitions(r: Reader, n: Built) {
   group(
     n,
     "pRules",
     "AkMusicTransitionRule",
     r.list(r.u32(), () => {
-      /** @type {Built} */
-      const o = {};
+      const o: Built = {};
       for (const [count, key] of [
         ["uNumSrc", "srcID"],
         ["uNumDst", "dstID"],
       ]) {
-        o[count] = String(r.u32());
-        const ids = r.list(+o[count], () => r.id());
+        o[count] = r.u32();
+        const ids = r.list(o[count], () => r.id());
         if (ids.length) o[key] = singleton(ids);
       }
       o.AkMusicTransSrcRule = r.fields(
@@ -111,8 +105,8 @@ export function transitions(r, n) {
         FADE +
           " uCueFilterHash uJumpToID:id eJumpToType:u16:AkJumpToSelType eEntryType:u16:AkEntryType bPlayPreEntry:u8 bDestMatchSourceCueName:u8",
       );
-      o.AllocTransObjectFlag = String(r.u8());
-      if (+o.AllocTransObjectFlag) {
+      o.AllocTransObjectFlag = r.u8();
+      if (o.AllocTransObjectFlag) {
         o.AkMusicTransitionObject = {
           segmentID: r.id(),
           fadeInParams: r.fields(FADE),
@@ -124,25 +118,22 @@ export function transitions(r, n) {
     }),
   );
 }
-/** @param {Reader} r @param {Built} n @param {number} count */
-export function playlist(r, n, count, depth = 0) {
+export function playlist(r: Reader, n: Built, count: number, depth = 0) {
   if (depth > 128) throw Error("Unsupported playlist depth");
   const items = r.list(count, () => {
     const o = r.fields(
       "SegmentID:id playlistItemID:id NumChildren eRSType:id:RSType Loop:s16 LoopMin:s16 LoopMax:s16 Weight wAvoidRepeatCount:u16 bIsUsingWeight:u8 bIsShuffle:u8",
     );
-    playlist(r, o, +o.NumChildren, depth + 1);
+    playlist(r, o, o.NumChildren, depth + 1);
     return o;
   });
   group(n, "pPlayList", "AkMusicRanSeqPlaylistItem", items);
 }
 // Appends every nested playlist level to the node's own pPlayList, after
 // the root, as the same objects the tree holds.
-/** @param {Built} n */
-export function flattenPlaylist(n) {
-  /** @param {Built} o */
-  const collect = (o) => {
-    for (const child of /** @type {Built[]} */ ([]).concat(o.AkMusicRanSeqPlaylistItem))
+export function flattenPlaylist(n: Built) {
+  const collect = (o: Built) => {
+    for (const child of ([] as Built[]).concat(o.AkMusicRanSeqPlaylistItem))
       if (child.pPlayList) {
         append(n, "pPlayList", child.pPlayList);
         collect(child.pPlayList);
@@ -150,11 +141,10 @@ export function flattenPlaylist(n) {
   };
   collect(n.pPlayList);
 }
-/** @param {Reader} r @param {Built} n */
-export function switchTree(r, n) {
+export function switchTree(r: Reader, n: Built) {
   // "Continue to play on Switch change": off, a change of one of the
   // container's groups starts its music again, even where it picks the same.
-  n.bIsContinuePlayback = String(r.u8());
+  n.bIsContinuePlayback = r.u8();
   const depth = r.u32();
   if (depth > 128) throw Error("Unsupported switch tree depth");
   const args = r.list(depth, () => r.fields("ulGroup:id"));
@@ -169,8 +159,7 @@ export function switchTree(r, n) {
   const maxNodes = Math.floor(length / 12);
   let expanded = 0;
   const active = new Set();
-  /** @param {number} index @param {number} count @param {number} d @returns {{ Node: Built | Built[] }} */
-  function level(index, count, d) {
+  function level(index: number, count: number, d: number): { Node: Built | Built[] } {
     if (active.has(index) || (expanded += count) > Math.max(maxNodes * 4, 1024))
       throw Error("Invalid switch tree");
     active.add(index);
@@ -194,7 +183,7 @@ export function switchTree(r, n) {
       return o;
     });
     for (const o of nodes)
-      if (+o["children.uCount"]) o.pNodes = level(+o["children.uIdx"], +o["children.uCount"], d + 1);
+      if (o["children.uCount"]) o.pNodes = level(o["children.uIdx"], o["children.uCount"], d + 1);
     active.delete(index);
     return { Node: singleton(nodes) };
   }

@@ -1,13 +1,13 @@
 // A recording that is a file on a web server, read by byte range: the same
 // { size, read(start, length) } as one read out of the game's archive (see
-// vgmstream.js). `size` is the file's length, which the catalog records.
+// vgmstream.ts). `size` is the file's length, which the catalog records.
 // A server that ignores the range and sends the whole file is read from that
 // one answer from then on.
-export function httpRecording(url, size, fetch = globalThis.fetch) {
-  let all = null;
+export function httpRecording(url: string, size: number, fetch = globalThis.fetch) {
+  let all: Uint8Array | null = null;
   return {
     size,
-    async read(start, length) {
+    async read(start: number, length: number) {
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length < 0 || start + length > size)
         throw Error("Invalid recording range");
       if (all) return all.subarray(start, start + length);
@@ -32,8 +32,8 @@ export function httpRecording(url, size, fetch = globalThis.fetch) {
 // is asked for (httpSize) once; a file whose length could not be had is
 // asked for again next time.
 export function httpRecordings(limit = 2, fetch = globalThis.fetch) {
-  const known = new Map(); // url and size → Promise of its httpRecording
-  return (url, size) => {
+  const known = new Map<string, Promise<ReturnType<typeof httpRecording>>>(); // url and size → Promise of its httpRecording
+  return (url: string, size?: number) => {
     const key = url + "|" + (size ?? "");
     let recording = known.get(key);
     known.delete(key);
@@ -42,13 +42,13 @@ export function httpRecordings(limit = 2, fetch = globalThis.fetch) {
       recording.catch(() => known.get(key) === recording && known.delete(key));
     }
     known.set(key, recording);
-    if (known.size > limit) known.delete(known.keys().next().value);
+    if (known.size > limit) known.delete(known.keys().next().value!);
     return recording;
   };
 }
 
 // The length of a file whose catalog does not say.
-export async function httpSize(url, fetch = globalThis.fetch) {
+export async function httpSize(url: string, fetch = globalThis.fetch) {
   const response = await fetch(url, { method: "HEAD" });
   const size = Number(response.headers.get("Content-Length"));
   if (!response.ok || !Number.isSafeInteger(size) || size <= 0) throw Error("Missing audio: " + url);

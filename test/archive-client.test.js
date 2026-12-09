@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { archiveClient } from "../browser/archive-client.js";
+import { archiveClient } from "../browser/archive-client.ts";
 
 function fakeWorker() {
   return {

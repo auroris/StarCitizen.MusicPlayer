@@ -1,34 +1,39 @@
 // The app's wiring: the catalog, the Library (selection, playback, detail
 // panel, track list, shortcuts, page links), Music Logic, the OS media
 // controls and the 80 ms loop that keeps them moving.
-import { libraryLinks } from "./library-links.js";
-import { adjacentVariation } from "./variation-state.js";
-import { createLibraryPlayback } from "./library-playback.js";
-import { createLibrarySelection } from "./library-selection.js";
-import { libraryKeyHandler } from "./library-shortcuts.js";
-import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "./media-session.js";
-import { prefs } from "./prefs.js";
-import { createSidebar } from "./sidebar.js";
+import type { CatalogEvent } from "../types/catalog.d.ts";
+import type { ImpliedFor, PlayerCatalog, Playback, ResolveChoice, Selection } from "../types/library-ui.d.ts";
+import type { Draft, PlayableSegment, Takes } from "../types/player.d.ts";
+import type { GameSync } from "./wwise.ts";
+import type { LibraryCue, ChoiceId } from "./library.ts";
+import { libraryLinks } from "./library-links.ts";
+import { adjacentVariation } from "./variation-state.ts";
+import { createLibraryPlayback } from "./library-playback.ts";
+import { createLibrarySelection } from "./library-selection.ts";
+import { libraryKeyHandler } from "./library-shortcuts.ts";
+import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "./media-session.ts";
+import { prefs } from "./prefs.ts";
+import { createSidebar } from "./sidebar.ts";
 import {
   impliedFor as impliedState,
   resolveChoice,
   takesFor,
-} from "./library-resolve.js";
-import { libraryDiff } from "./index-snapshot.js";
-import { regionFor, regionOptions, renderLibrary, selectLibraryCue, stepTrack } from "./library-view.js";
-import { createDownloads, exportDialogElements } from "./downloads.js";
-import { buildLibrary } from "./library.js";
-import { Player } from "./engine.js";
-import { fetchPiece, setPieceReader } from "./recording-source.js";
-import { syncAt } from "./wwise.js";
-import { initialSync, startEvents } from "./music-advisor.js";
-import { createLibraryDetail } from "./library-detail.js";
-import { versionsPaneState } from "./versions-pane-state.js";
-import { setupMusicLogic } from "./live-setup.js";
-import { gameVersionLabel, loadCatalog } from "./app-catalog.js";
-import { startAppLoop } from "./app-loop.js";
-import { segmented } from "./ui/choices.js";
-import { $, el, status, typingTarget } from "./ui.js";
+} from "./library-resolve.ts";
+import { libraryDiff, type LibraryChanges } from "./index-snapshot.ts";
+import { regionFor, regionOptions, renderLibrary, selectLibraryCue, stepTrack } from "./library-view.ts";
+import { createDownloads, exportDialogElements } from "./downloads.ts";
+import { buildLibrary } from "./library.ts";
+import { Player } from "./engine.ts";
+import { fetchPiece, setPieceReader } from "./recording-source.ts";
+import { syncAt } from "./wwise.ts";
+import { initialSync, startEvents } from "./music-advisor.ts";
+import { createLibraryDetail } from "./library-detail.ts";
+import { versionsPaneState } from "./versions-pane-state.ts";
+import { setupMusicLogic } from "./live-setup.ts";
+import { gameVersionLabel, loadCatalog } from "./app-catalog.ts";
+import { startAppLoop } from "./app-loop.ts";
+import { segmented } from "./ui/choices.ts";
+import { $, el, status, typingTarget } from "./ui.ts";
 
 const { openDownload } = createDownloads(exportDialogElements());
 
@@ -36,21 +41,24 @@ const { openDownload } = createDownloads(exportDialogElements());
 // (the Library's entries), events, media, nodes, segments, settings (the
 // game sync settings), baseline (the game state the Library starts from)
 // and audioAvailable.
-const catalog = {
+const catalog: PlayerCatalog = {
+  cues: [], events: [], media: {}, nodes: {}, segments: new Map(),
+  settings: { names: {}, parameters: {}, switchGroups: {}, stateGroups: {} },
   baseline: { groups: {}, parameters: {} },
   audioAvailable: true,
 };
-let player,
-  logic = null, // Music Logic, where there is audio
-  links = null,
-  toggleSidebarFn = null,
-  changes = new Map();
+let player: Player;
+let logic: ReturnType<typeof setupMusicLogic> | null = null;
+let links: ReturnType<typeof libraryLinks> | null = null;
+let toggleSidebarFn: ((collapsed: boolean) => void) | null = null;
+let changes: LibraryChanges = new Map();
+let loadedCatalog = false;
 
 const isLive = () => logic?.isLive() ?? false;
 const appPrefs = prefs();
 const panes = versionsPaneState(appPrefs);
 
-const playback = createLibraryPlayback({
+const playback: Playback = createLibraryPlayback({
   getPlayer: () => player,
   getSelection: () => selection,
   mix: () => detail.currentMix(),
@@ -59,14 +67,14 @@ const playback = createLibraryPlayback({
   onStatus: status,
 });
 
-const resolve = (id) => resolveChoice(catalog, id);
-const impliedFor = (id, from) => impliedState(catalog, id, from);
+const resolve: ResolveChoice = (id) => resolveChoice(catalog, id);
+const impliedFor: ImpliedFor = (id, from) => impliedState(catalog, id, from);
 
 function takes(
-  base = selection.segment,
-  settings = selection.draft,
+  base: PlayableSegment | null = selection.segment ?? null,
+  settings: Draft = selection.draft,
   customTakes = settings?.custom,
-) {
+): Takes {
   return takesFor(
     catalog,
     syncAt(player.sync, player.ctx?.currentTime ?? 0),
@@ -76,7 +84,7 @@ function takes(
   );
 }
 
-const selection = createLibrarySelection({
+const selection: Selection = createLibrarySelection({
   catalog,
   getPlayer: () => player,
   resolve,
@@ -113,17 +121,17 @@ const detail = createLibraryDetail({
 
 // A click or Up/Down selects a track: while something plays, the new track
 // plays from its start; otherwise nothing starts. Enter or a double-click
-// plays it from its start (library-shortcuts.js). Picking the selected track
+// plays it from its start (library-shortcuts.ts). Picking the selected track
 // again leaves it alone.
-const pickTrack = (q) => {
+const pickTrack = (q: LibraryCue) => {
   if (q !== selection.selected) choose(q);
 };
 
 function browse() {
-  renderLibrary(catalog.cues, selection.selected, pickTrack, changes, $("#added-only").checked);
+  renderLibrary(catalog.cues, selection.selected, pickTrack, changes, $<HTMLInputElement>("#added-only").checked);
 }
 
-let mediaSession = null;
+let mediaSession: ReturnType<typeof createMediaSession> | null = null;
 
 function updateMediaSession() {
   if (!mediaSession) return;
@@ -173,7 +181,7 @@ function setupSidebar() {
   return () => setCollapsed();
 }
 
-function showEmptyDesktop(message) {
+function showEmptyDesktop(message: string) {
   const wrap = el("div", "", "empty-state");
   wrap.append(
     el("h2", "No music library loaded"),
@@ -186,7 +194,7 @@ function showEmptyDesktop(message) {
   $("#detail")?.replaceChildren(wrap);
 }
 
-function setupShortcuts(toggleSidebar) {
+function setupShortcuts(toggleSidebar: () => void) {
   window.addEventListener("keydown", libraryKeyHandler({
     isLive,
     linksActive: () => Boolean(links),
@@ -223,25 +231,26 @@ async function init() {
 
   const loaded = await loadCatalog();
   const { media, nodes, gameSync, channel, build, setupComparison } = loaded;
-  // The game's events until the Library is built from them below.
-  Object.assign(catalog, { cues: loaded.events, events: loaded.events, media, nodes });
+  loadedCatalog = true;
+  Object.assign(catalog, { events: loaded.events, media, nodes });
   catalog.audioAvailable = loaded.audioAvailable;
   const gameVersion = gameVersionLabel(channel, build);
   $("#build").textContent = gameVersion + (catalog.audioAvailable ? "" : " · Index only");
-  const segments = (catalog.segments = new Map(loaded.segmentList.map((s) => [s.id, s])));
+  const segments = new Map(loaded.segmentList.map(s => [s.id, s]));
+  catalog.segments = new Map(segments);
   // The desktop app decodes recordings piece by piece, four at a time.
   if (window.desktopMusic) setPieceReader(fetchPiece, 4);
   player = new Player(media, nodes);
-  player.settings = catalog.settings = gameSync ?? {};
+  player.settings = catalog.settings = gameSync ?? catalog.settings;
   // The Library starts from where the game's music starts: what its global
   // start event and the silent controllers' opening cues set.
-  const start = gameSync && startEvents(catalog.events, nodes)[0];
+  const start = gameSync && startEvents(catalog.events.filter((event): event is CatalogEvent => !("audio" in event)), nodes)[0];
   if (start)
     catalog.baseline = initialSync(start.id, nodes, segments, media, player.settings);
   player.sync = structuredClone(catalog.baseline);
   const cues = (catalog.cues = buildLibrary(catalog.events, segments, nodes, media, gameSync?.names));
   if (setupComparison) {
-    $("#added-only").onchange = browse;
+    $<HTMLInputElement>("#added-only").onchange = browse;
     await setupComparison(older => {
       changes = older ? libraryDiff(cues, segments, media, older) : new Map();
       browse();
@@ -249,14 +258,15 @@ async function init() {
   }
   if (catalog.audioAvailable)
     logic = setupMusicLogic({
-      catalog,
+      catalog: { ...catalog, segments },
+      hasGameState: Boolean(gameSync?.names),
       getPlayer: () => player,
       catalogKey: [channel, build].join("/"),
       gameVersion,
       viewSwitch,
       playback,
       selection,
-      openInLibrary: (cue, segmentId, sync) => {
+      openInLibrary: (cue: LibraryCue, segmentId: ChoiceId, sync: GameSync) => {
         choose(cue, segmentId, { autoPlay: false });
         detail.applyGameSync(sync, true);
       },
@@ -268,12 +278,12 @@ async function init() {
   for (const { label, value, disabled } of regionOptions(cues)) {
     const option = new Option(label, value);
     option.disabled = disabled;
-    $("#region").add(option);
+    $<HTMLSelectElement>("#region").add(option);
   }
-  $("#region").onchange = () => browse();
-  $("#search").oninput = () => browse();
+  $<HTMLSelectElement>("#region").onchange = () => browse();
+  $<HTMLInputElement>("#search").oninput = () => browse();
   $("#results").ondblclick = (e) => {
-    if (catalog.audioAvailable && selection.selected && e.target.closest?.("label"))
+    if (catalog.audioAvailable && selection.selected && e.target instanceof Element && e.target.closest("label"))
       playback.play(0).catch((err) => status(err.message));
   };
   browse();
@@ -286,14 +296,14 @@ async function init() {
         routes: document.documentElement.hasAttribute("data-static-build")
           ? (await import("/song-routes.js")).default : [],
         select(cue, variation) {
-          if (isLive()) logic.setMode(false);
+          if (isLive()) logic?.setMode(false);
           choose(cue, variation, { recordHistory: false, autoPlay: false });
         },
         reveal() {
-          $("#region").value = regionFor(selection.selected);
-          $("#search").value = "";
-          $("#added-only").checked = false;
-          toggleSidebarFn(false);
+          $<HTMLSelectElement>("#region").value = regionFor(selection.selected);
+          $<HTMLInputElement>("#search").value = "";
+          $<HTMLInputElement>("#added-only").checked = false;
+          toggleSidebarFn?.(false);
           browse();
           $("#results input:checked")?.closest("label")?.scrollIntoView({ block: "nearest" });
         },
@@ -303,7 +313,7 @@ async function init() {
   }
 
   startAppLoop({
-    step: () => (isLive() ? logic.tick() : detail.tick()),
+    step: () => (isLive() ? logic?.tick() : detail.tick()),
     onError: status,
   });
 }
@@ -311,5 +321,5 @@ async function init() {
 init().catch((e) => {
   const message = e?.message ?? String(e);
   status(message);
-  if (window.desktopMusic && !catalog.cues) showEmptyDesktop(message);
+  if (window.desktopMusic && !loadedCatalog) showEmptyDesktop(message);
 });

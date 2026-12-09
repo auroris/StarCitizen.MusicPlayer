@@ -1,15 +1,38 @@
+import type { DownloadSelection } from "./downloads.ts";
+import type { ControllerOptions } from "./live-controller.ts";
+import type { PlayerCatalog, Playback, Selection } from "../types/library-ui.d.ts";
+import type { LiveLine, PointedOption, RemovalTrial } from "../types/live.d.ts";
+import type { CatalogEvent, Segment } from "../types/catalog.d.ts";
+import type { LibraryCue } from "./library.ts";
+import type { GameSync } from "./wwise.ts";
 // Music Logic in the page: the session plays through a host on a player of
 // its own, so neither mode can disturb the other's voices; switching modes
 // stops the one left. Built on first use (setup mounts it at once), with the
 // view's actions going to the session through the controller's act().
-import { Player } from "./engine.js";
-import { MusicHost } from "./music-host.js";
-import { MusicSession } from "./music-session.js";
-import { createLiveView, removalStatus } from "./live-view.js";
-import { createCueLookup, createLiveController } from "./live-controller.js";
-import { switchPathNames } from "./library.js";
-import { downloadBlob as saveBlob } from "./downloads.js";
-import { $, el } from "./ui.js";
+import { Player } from "./engine.ts";
+import { MusicHost } from "./music-host.ts";
+import { MusicSession } from "./music-session.ts";
+import { createLiveView, removalStatus } from "./live-view.ts";
+import { createCueLookup, createLiveController } from "./live-controller.ts";
+import { switchPathNames } from "./library.ts";
+import { downloadBlob as saveBlob } from "./downloads.ts";
+import { $, el } from "./ui.ts";
+
+interface Mounted {
+  session: MusicSession; host: MusicHost; player: Player; view: ReturnType<typeof createLiveView>;
+  playFromLibrary(): void; transport: { playPause(): void; pause(): void; stop(): void };
+}
+interface SetupOptions {
+  hasGameState?: boolean; catalog: Omit<PlayerCatalog, "segments"> & { segments: Map<number, Segment> };
+  getPlayer(): Player; catalogKey: string; gameVersion: string; viewSwitch: { set(value: string): void };
+  playback: Pick<Playback, "cue" | "rest">; selection: Pick<Selection, "segment">;
+  openInLibrary(cue: LibraryCue, segmentId: number, sync: GameSync): void;
+  onStatus(text: string): void; openDownload(selection: DownloadSelection): void; updateMediaSession(): void;
+  downloadBlob?: typeof saveBlob; win?: Window & { scMusic?: Partial<Mounted> & { livePlayer?: Player } }; doc?: Document;
+  container?: () => HTMLElement;
+  make?: { Player: typeof Player; MusicHost: typeof MusicHost; MusicSession: typeof MusicSession; createLiveView: typeof createLiveView };
+  controllerOptions?: Partial<ControllerOptions>;
+}
 
 export const NO_GAME_STATE =
   "Music Logic needs game state data, which this catalog does not have. Export the catalog again with the current extractor (npm run extract) or use the desktop app.";
@@ -17,7 +40,11 @@ export const NO_GAME_STATE =
 // What each of the view's controls does to session `c`. `act` wraps an
 // action (status line on error, redraw and save after); `openInLibrary(index)`
 // takes a log entry's piece to the Library.
-export function liveViewHandlers(c, { act, onStatus, openDownload, downloadBlob, refresh, openInLibrary }) {
+export function liveViewHandlers(c: MusicSession, { act, onStatus, openDownload, downloadBlob, refresh, openInLibrary }: {
+  act: ReturnType<typeof createLiveController>["act"]; onStatus(text: string): void;
+  openDownload(selection: DownloadSelection): void; downloadBlob: typeof saveBlob;
+  refresh(): void; openInLibrary(index: number): void;
+}) {
   return {
     onBegin: act(() => c.begin()),
     onPlayPause: act(() => c.playPause()),
@@ -26,7 +53,7 @@ export function liveViewHandlers(c, { act, onStatus, openDownload, downloadBlob,
     onSaveLog: act(() => {
       downloadBlob(new Blob([c.saveLog()], { type: "application/json" }), "Music Logic log.json");
     }),
-    onLoadLog: act(async (file) => {
+    onLoadLog: act(async (file: File) => {
       c.loadLog(await file.text());
       onStatus(["Loaded " + file.name, c.logNote].filter(Boolean).join("; "));
     }),
@@ -37,29 +64,29 @@ export function liveViewHandlers(c, { act, onStatus, openDownload, downloadBlob,
         render: () => c.render().finally(refresh),
       }),
     ),
-    onSeek: act((index, seconds) => c.seek(index, seconds)),
-    onSeekLog: act((seconds) => c.seekLog(seconds)),
-    onChoose: act((index, id, when) => c.choose(index, id, when)),
-    onPoint: act((option) => c.point(option)),
-    onAudition: act((index, id, when) => c.audition(index, id, when)),
+    onSeek: act((index: number, seconds: number) => c.seek(index, seconds)),
+    onSeekLog: act((seconds: number) => c.seekLog(seconds)),
+    onChoose: act((index: number, id: string, when?: string) => c.choose(index, id, when)),
+    onPoint: act((option: PointedOption | null) => c.point(option)),
+    onAudition: act((index: number, id: string, when?: string) => c.audition(index, id, when)),
     // Pointing at an audition gets its audio ready; nothing is redrawn.
-    onConsider: (p) => c.consider(p),
+    onConsider: (p: PointedOption | null) => c.consider(p),
     // The other way from "Play in Music Logic": the piece, in the Library,
     // with the game state it had in the log.
     onOpenInLibrary: act(openInLibrary),
-    onCondition: act((group, value) => c.setCondition(group, value)),
-    onParameter: act((id, value, gesture) => c.setParameter(id, value, gesture)),
+    onCondition: act((group: number, value?: number | null) => c.setCondition(group, value)),
+    onParameter: act((id: number, value: number | null, gesture?: object) => c.setParameter(id, value, gesture)),
     onUndo: act(() => c.undo()),
     onRedo: act(() => c.redo()),
     // Trying a removal changes nothing: nothing to redraw or save.
-    onTrial: (line) => c.removal(line),
-    onRemove: act((line) => {
+    onTrial: (line: LiveLine): RemovalTrial | null => c.removal(line),
+    onRemove: act((line: LiveLine) => {
       const done = c.remove(line);
       if (done) onStatus(removalStatus(done));
     }),
-    onCancelHeld: act((id) => c.cancelHeld(id)),
-    onInputTiming: act((when) => c.setInputTiming(when)),
-    onStartEvent: act((id) => c.setStartEvent(id)),
+    onCancelHeld: act((id: number) => c.cancelHeld(id)),
+    onInputTiming: act((when: string) => c.setInputTiming(when)),
+    onStartEvent: act((id: number) => c.setStartEvent(id)),
   };
 }
 
@@ -71,6 +98,7 @@ export function liveViewHandlers(c, { act, onStatus, openDownload, downloadBlob,
 // controls. The rest is injectable for tests.
 export function setupMusicLogic({
   catalog,
+  hasGameState = true,
   getPlayer,
   catalogKey,
   gameVersion,
@@ -87,11 +115,11 @@ export function setupMusicLogic({
   container = () => $("#live"),
   make = { Player, MusicHost, MusicSession, createLiveView },
   controllerOptions = {},
-}) {
+}: SetupOptions) {
   let liveMode = false,
-    live = null;
+    live: Partial<Mounted> | null = null;
   const refresh = () => {
-    if (!live?.view || !liveMode) return;
+    if (!live?.view || !live.session || !liveMode) return;
     live.session.tick();
     live.view.update(live.session.snapshot());
     updateMediaSession();
@@ -105,10 +133,10 @@ export function setupMusicLogic({
     refresh,
     onStatus,
     isLive: () => liveMode,
-    setLive: (on) => {
+    setLive: (on: boolean) => {
       liveMode = on;
     },
-    showMode: (on) => {
+    showMode: (on: boolean) => {
       viewSwitch.set(on ? "live" : "library");
       // Back in the Library, the selection's opening is decoded again.
       if (!on && catalog.audioAvailable) playback.cue();
@@ -125,7 +153,7 @@ export function setupMusicLogic({
   function mount() {
     if (live) return;
     const player = getPlayer();
-    if (!player.settings?.names) {
+    if (!hasGameState || !player.settings?.names) {
       live = {};
       container().replaceChildren(el("p", NO_GAME_STATE, "live-empty"));
       return;
@@ -139,29 +167,29 @@ export function setupMusicLogic({
     // Its own owner on the shared store: never the Library's claims.
     const livePlayer = new make.Player(media, nodes, player.audio, "live");
     livePlayer.settings = player.settings;
-    const onError = (e) => console.error(e);
-    const host = new make.MusicHost({
+    const onError = (e: unknown) => console.error(e);
+    const host: MusicHost = new make.MusicHost({
       player: livePlayer,
       nodes,
       segments,
       media,
       // Audio that fails to load is a line in the listener's log (only ever
       // reported once the session below exists).
-      onNote: (text) => session.note("segment", text),
+      onNote: (text: string) => session.note("segment", text),
       // The seed of the log in force keys each voice's Randomizer draws.
       seed: () => session.seed,
       onError,
     });
-    const session = new make.MusicSession({
+    const session: MusicSession = new make.MusicSession({
       host,
       nodes,
       segments,
       media,
-      events: catalog.events,
+      events: catalog.events.filter((event): event is CatalogEvent => !("audio" in event)),
       settings: player.settings,
       gameVersion,
-      label: (id) => names.get(id) ?? paths(id).join(" · "),
-      inLibrary: (id) => Boolean(libraryCue(id)),
+      label: (id: number) => names.get(id) ?? paths(id).join(" · "),
+      inLibrary: (id: number) => Boolean(libraryCue(id)),
       onError,
     });
     const c = session;
@@ -171,15 +199,16 @@ export function setupMusicLogic({
       openDownload,
       downloadBlob,
       refresh,
-      openInLibrary: (index) => {
+      openInLibrary: (index: number) => {
         const piece = c.libraryPiece(index),
           cue = piece && libraryCue(piece.segmentId);
-        if (!cue) return;
+        if (!cue || !piece) return;
         setMode(false);
         openInLibrary(cue, piece.segmentId, piece.sync);
       },
     }));
     const playFromLibrary = act(async () => {
+      if (!selection.segment || typeof selection.segment.id !== "number") return;
       const route = c.libraryStart(selection.segment.id, getPlayer().sync);
       if (!route) return;
       const start = { ...route, sync: structuredClone(getPlayer().sync) };

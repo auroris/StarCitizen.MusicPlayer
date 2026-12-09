@@ -10,9 +10,9 @@
 // "Reading, every record kept" gives the filter a byte test with no tables,
 // so that every name is tested in script.
 import { parseArgs } from "node:util";
-import { parseCentralDirectory } from "../../extractor/central-directory.js";
-import { directoryWalker } from "../../extractor/directory-walk.js";
-import { RECORDINGS, musicPath } from "../../extractor/archive-entry.js";
+import { parseCentralDirectory } from "../../extractor/central-directory.ts";
+import { directoryWalker } from "../../extractor/directory-walk.ts";
+import { RECORDINGS, musicPath } from "../../extractor/archive-entry.ts";
 import { directoryRecord } from "../helpers/p4k-builder.js";
 import { MB, compare, fillerName, random, wantsCollections, webBuffer } from "./common.js";
 

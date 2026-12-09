@@ -8,7 +8,7 @@ import {
   renderLibrary,
   selectLibraryCue,
   stepTrack,
-} from "../public/library-view.js";
+} from "../public/library-view.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
 const cue = (id, name, locations = [], choices = ["a"]) => ({

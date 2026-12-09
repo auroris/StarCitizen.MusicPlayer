@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-export async function writeStaged(dest, write) {
+export async function writeStaged(dest: string, write: (stage: string) => Promise<void>) {
   if (fs.existsSync(dest)) throw Error("Choose an unused output path: " + dest);
   const parent = path.dirname(dest);
   fs.mkdirSync(parent, { recursive: true });
@@ -15,7 +15,7 @@ export async function writeStaged(dest, write) {
     try {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
     } catch (error) {
-      console.warn("Could not remove extraction staging directory", tmp, error.message);
+      console.warn("Could not remove extraction staging directory", tmp, error instanceof Error ? error.message : error);
     }
   }
 }

@@ -2,8 +2,8 @@
 // built against a contract, and these check they agree on it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MusicSession } from "../public/music-session.js";
-import { MusicHost } from "../public/music-host.js";
+import { MusicSession } from "../public/music-session.ts";
+import { MusicHost } from "../public/music-host.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeOfflineContext, FakePlayer, fakeAudio } from "./helpers/music-host-fakes.js";
 import { EVENTS, logged, near } from "./helpers/music-session-setup.js";

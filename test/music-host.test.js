@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MusicHost } from "../public/music-host.js";
-import { MusicEngine, fromSeconds as S, toSeconds } from "../public/music-engine.js";
-import { Player } from "../public/engine.js";
-import { amplitude, cutoffHz } from "../public/wwise.js";
+import { MusicHost } from "../public/music-host.ts";
+import { MusicEngine, fromSeconds as S, toSeconds } from "../public/music-engine.ts";
+import { Player } from "../public/engine.ts";
+import { amplitude, cutoffHz } from "../public/wwise.ts";
 import { world } from "./helpers/music-fixtures.js";
 import {
   FakeOfflineContext,
@@ -25,7 +25,7 @@ function rec(o = {}) {
     kind: "segment",
     role: "start",
     segment: "a1",
-    takes: { ta1: "0" },
+    takes: { ta1: 0 },
     silent: false,
     origin: 0,
     start: 0,
@@ -172,17 +172,17 @@ test("ids are used as given, a missing held flag means not held", async () => {
 
 test("takes changing before the start load the new audio", async () => {
   const { host, player, w, sync } = await setup({ base: 0 });
-  const v = rec({ segment: "r1", takes: { tr1: "0" }, start: S(3), committed: false });
+  const v = rec({ segment: "r1", takes: { tr1: 0 }, start: S(3), committed: false });
   host.want([v]);
   host.want([v]);
   assert.equal(player.prepared.length, 1, "idempotent");
   sync([v], 0);
-  const changed = { ...v, takes: { tr1: "1" } };
+  const changed = { ...v, takes: { tr1: 1 } };
   sync([changed], 1);
-  assert.deepEqual(player.prepared, [["r1", { tr1: "0" }], ["r1", { tr1: "1" }]]);
+  assert.deepEqual(player.prepared, [["r1", { tr1: 0 }], ["r1", { tr1: 1 }]]);
   assert.equal(host.ready(changed), true);
   sync([{ ...changed, committed: true }], 2.1);
-  assert.deepEqual(player.voices[0].takes, { tr1: "1" });
+  assert.deepEqual(player.voices[0].takes, { tr1: 1 });
   assert.ok(w.segments.get("r1"));
 });
 
@@ -374,7 +374,7 @@ test("game sync reaches the player; immediate sets the mix without fades", async
   nodes.a1.pStateChunks = {
     AkStateGroupChunk: {
       ulStateGroupID: "G",
-      pStates: { AkState: [{ ulStateID: "C", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: "-6" } } } }] },
+      pStates: { AkState: [{ ulStateID: "C", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: -6 } } } }] },
     },
   };
   const fader = { set: (...args) => param.events.push(args) };
@@ -423,7 +423,7 @@ const rtpcVolume = (w) => {
       rtpcType: { label: "GameParameter" },
       ParamID: { label: "Volume" },
       eScaling: { label: "dB" },
-      pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "-1" }, { From: "100", To: "0" }] },
+      pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: -1 }, { From: 100, To: 0 }] },
     },
   };
 };
@@ -492,7 +492,7 @@ test("render places voices at their times with their envelopes, cuts and game sy
         AkStateGroupChunk: {
           ulStateGroupID: "H",
           eStateSyncType: { label: "Immediate" },
-          pStates: { AkState: [{ ulStateID: "X", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: "-12" } } } }] },
+          pStates: { AkState: [{ ulStateID: "X", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { label: "Volume" }, pValue: -12 } } } }] },
         },
       };
     },
@@ -529,8 +529,8 @@ test("tracks play through the game's low-pass and high-pass filters", async () =
     // segment adds HPF 20; its clip sweeps the LPF from 20 more to none over 4 s.
     w.nodes.tb1 = {
       pProps: { AkPropBundle: [prop("Volume", -3), prop("LPF", 50)] },
-      pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "1", To: "-30", Interp: { label: "Constant" } }] } } },
-      pItems: { AkClipAutomation: { uClipIndex: "0", eAutoType: { label: "LPF" }, pArrayGraphPoints: { AkRTPCGraphPoint: [{ From: "0", To: "20", Interp: { label: "Linear" } }, { From: "4", To: "0", Interp: { label: "Constant" } }] } } },
+      pRTPCMgr: { RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: 0, Interp: { label: "Linear" } }, { From: 1, To: -30, Interp: { label: "Constant" } }] } } },
+      pItems: { AkClipAutomation: { uClipIndex: 0, eAutoType: { label: "LPF" }, pArrayGraphPoints: { AkRTPCGraphPoint: [{ From: 0, To: 20, Interp: { label: "Linear" } }, { From: 4, To: 0, Interp: { label: "Constant" } }] } } },
     };
     w.nodes.b1.pProps = { AkPropBundle: [prop("HPF", 20)] };
   };
@@ -723,13 +723,13 @@ test("overlapping renders both finish and busy stays set until the latest does",
 const switching = (w) => {
   w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
   const track = w.segments.get("b1").tracks[0];
-  track.clips.push({ ...track.clips[0], trackID: "1", sourceID: "m2" });
+  track.clips.push({ ...track.clips[0], trackID: 1, sourceID: "m2" });
 };
 // ... and goes through a low-pass filter that game parameter P moves.
 const lowPass = (w) => {
   switching(w);
   w.nodes.tb1.pRTPCMgr = {
-    RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: "0", To: "0", Interp: { label: "Linear" } }, { From: "1", To: "30", Interp: { label: "Constant" } }] } },
+    RTPC: { RTPCID: "P", rtpcType: { label: "GameParameter" }, ParamID: { label: "LPF" }, pRTPCMgr: { AkRTPCGraphPoint: [{ From: 0, To: 0, Interp: { label: "Linear" } }, { From: 1, To: 30, Interp: { label: "Constant" } }] } },
   };
 };
 // As the engine gives a swap (MusicEngine.voices(): swaps): `take` from `at`
@@ -739,7 +739,7 @@ const swapTo = (take, at, lead = 1) => ({
   in: [[S(at - lead), 0, true], [S(at), 1, false]],
   out: [[S(at), 1, true], [S(at), 0, true]],
 });
-const piece = (o = {}) => rec({ segment: "b1", takes: { tb1: "0" }, stopAt: S(8), endAt: S(8), exitAt: S(8), ...o });
+const piece = (o = {}) => rec({ segment: "b1", takes: { tb1: 0 }, stopAt: S(8), endAt: S(8), exitAt: S(8), ...o });
 const settle = async () => {
   for (let i = 0; i < 20; i++) await tick();
 };
@@ -772,20 +772,20 @@ test("a switch track's swaps reach its piece's one player voice, on the audio cl
   assert.equal(player.voices.length, 1);
   const [voice] = player.voices;
   assert.equal(voice.swaps, undefined, "a piece that does not change sub-track is scheduled as any other");
-  const swapped = { ...v, swaps: [swapTo("1", 3)] };
+  const swapped = { ...v, swaps: [swapTo(1, 3)] };
   sync([swapped], 11.6);
   sync([swapped], 11.7);
   assert.equal(player.voices.length, 1, "no voice of its own");
-  assert.deepEqual(player.swapped, [[voice, [{ track: "tb1", take: "1", at: 13, heard: 12, in: [[12, 0, true], [13, 1, false]], out: [[13, 1, true], [13, 0, true]] }]]], "given once");
+  assert.deepEqual(player.swapped, [[voice, [{ track: "tb1", take: 1, at: 13, heard: 12, in: [[12, 0, true], [13, 1, false]], out: [[13, 1, true], [13, 0, true]] }]]], "given once");
   // The piece fades out: its one envelope covers every sub-track.
   const fading = { ...swapped, points: [[0, 1, true], [S(4), 1, true], [S(5), 0, false]], stopAt: S(5) };
   sync([fading], 13.5);
   assert.deepEqual(voice.master.gain.events.slice(-3), [["set", 1, 14], ["ramp", 0, 15], ["set", 0, 15]]);
   // A swap added later is given with the one before; taken back before it is heard, it goes.
-  sync([{ ...fading, swaps: [...fading.swaps, swapTo("0", 4.8, 0.5)] }], 13.7);
-  assert.deepEqual(voice.swaps.map((s) => [s.take, s.at]), [["1", 13], ["0", 14.8]]);
+  sync([{ ...fading, swaps: [...fading.swaps, swapTo(0, 4.8, 0.5)] }], 13.7);
+  assert.deepEqual(voice.swaps.map((s) => [s.take, s.at]), [[1, 13], [0, 14.8]]);
   sync([fading], 13.8);
-  assert.deepEqual(voice.swaps.map((s) => [s.take, s.at]), [["1", 13]]);
+  assert.deepEqual(voice.swaps.map((s) => [s.take, s.at]), [[1, 13]]);
   assert.equal(player.swapped.length, 3);
   assert.deepEqual(player.ended, []);
   assert.deepEqual(host.layers("v1"), { total: 0, audible: 0 });
@@ -801,7 +801,7 @@ test("the audio a switch track changes to is claimed for decoding, and the swap 
   assert.deepEqual(playing(), [{ segment: "b1", at: 0, until: 8, ahead: true }], "the voice's own takes");
   player.unprimed.add("tb1=1");
   // To 1 at 3 s, back to 0 at 6 s: each sub-track from where it comes in until it goes or the piece stops.
-  const swapped = { ...v, swaps: [swapTo("1", 3), swapTo("0", 6)] };
+  const swapped = { ...v, swaps: [swapTo(1, 3), swapTo(0, 6)] };
   sync([swapped], 1.6);
   assert.deepEqual(playing(), [
     { segment: "b1", at: 0, until: 8, ahead: true },
@@ -811,11 +811,11 @@ test("the audio a switch track changes to is claimed for decoding, and the swap 
   assert.deepEqual(player.swapped, [], "the swap waits for its audio, and the one after it on the track with it");
   player.unprimed.clear();
   sync([swapped], 1.7);
-  assert.deepEqual(player.swapped.map(([, swaps]) => swaps.map((s) => s.take)), [["1", "0"]]);
+  assert.deepEqual(player.swapped.map(([, swaps]) => swaps.map((s) => s.take)), [[1, 0]]);
   // A sub-track without audio has nothing to wait for or claim.
   player.unprimed.add("tb1=-1");
-  sync([{ ...v, swaps: [swapTo("-1", 3)] }], 1.8);
-  assert.deepEqual(player.swapped.at(-1)[1].map((s) => s.take), ["-1"]);
+  sync([{ ...v, swaps: [swapTo(-1, 3)] }], 1.8);
+  assert.deepEqual(player.swapped.at(-1)[1].map((s) => s.take), [-1]);
   assert.deepEqual(playing(), [{ segment: "b1", at: 0, until: 8, ahead: true }]);
 });
 
@@ -824,7 +824,7 @@ test("the other sub-tracks of a piece's switch tracks are kept decoded a few sec
   const three = (w) => {
     switching(w);
     const track = w.segments.get("b1").tracks[0];
-    track.clips.push({ ...track.clips[0], trackID: "2", sourceID: "m2" });
+    track.clips.push({ ...track.clips[0], trackID: 2, sourceID: "m2" });
   };
   const { host, player, sync } = await setup({ tweak: three });
   const standby = () => claimsOf(player, "standby").at(-1);
@@ -844,15 +844,15 @@ test("the other sub-tracks of a piece's switch tracks are kept decoded a few sec
   sync([v], 27);
   assert.deepEqual(standby()[1].map((i) => [i.at, i.until]), [[25, 30], [25, 30]], "and ends with it");
   // On sub-track 1 the others are 0 and 2; one without audio is left out.
-  sync([piece({ id: "other", takes: { tb1: "1" }, stopAt: S(30), endAt: S(30) })], 27);
+  sync([piece({ id: "other", takes: { tb1: 1 }, stopAt: S(30), endAt: S(30) })], 27);
   assert.deepEqual(standby()[1].map((i) => i.sub), ["tb1=0", "tb1=2"]);
-  sync([piece({ id: "silent", takes: { tb1: "-1" }, stopAt: S(30), endAt: S(30) })], 27);
+  sync([piece({ id: "silent", takes: { tb1: -1 }, stopAt: S(30), endAt: S(30) })], 27);
   assert.deepEqual(standby()[1].map((i) => i.sub), ["tb1=0", "tb1=1", "tb1=2"], "from silence, any of them");
   // A swap that comes finds its audio there: it is given at once.
   const fresh = await setup({ tweak: three });
   fresh.sync([v], 0);
-  fresh.sync([{ ...v, swaps: [swapTo("2", 3)] }], 1.6);
-  assert.deepEqual(fresh.player.swapped.map(([, swaps]) => swaps.map((s) => s.take)), [["2"]]);
+  fresh.sync([{ ...v, swaps: [swapTo(2, 3)] }], 1.6);
+  assert.deepEqual(fresh.player.swapped.map(([, swaps]) => swaps.map((s) => s.take)), [[2]]);
   sync([], 28);
   assert.deepEqual(standby(), ["standby", [], 0.5]);
   host.forget();
@@ -872,7 +872,7 @@ test("a switch track's sub-tracks play in turn inside the voice's graph, through
   assert.equal(voice.filters.length, 1);
   // The switch moves: sub-track 1 fades in over the second before 4 s (audio time), where 0 is cut.
   // Its audio was decoded ahead, in case: the swap is played the moment it comes.
-  const swapped = { ...v, swaps: [swapTo("1", 3)] };
+  const swapped = { ...v, swaps: [swapTo(1, 3)] };
   sync([swapped], 2.7);
   assert.deepEqual(heard(voice, ctx), {
     sources: [[1, 0, "tb1|0", true], [3, 2, "tb1|1", false]],
@@ -887,7 +887,7 @@ test("a switch track's sub-tracks play in turn inside the voice's graph, through
   assert.deepEqual(voice.master.gain.events.slice(-3), [["set", 1, 5], ["ramp", 0, 6], ["set", 0, 6]]);
   // Back to 0 from 5.3 s: its audio plays again from there, and only that:
   // what played of 0 before stopped at 4 s and does not sound with it.
-  sync([{ ...fading, swaps: [...fading.swaps, swapTo("0", 4.8, 0.5)] }], 4.6);
+  sync([{ ...fading, swaps: [...fading.swaps, swapTo(0, 4.8, 0.5)] }], 4.6);
   const back = heard(voice, ctx);
   assert.deepEqual(back.sources, [[1, 0, "tb1|0", true], [3, 2, "tb1|1", true], [5.3, 4.3, "tb1|0", false]]);
   assert.deepEqual(ctx.sources.map((s) => s.stopped), [4, 5.8, undefined], "1's audio stops once it has faded out");
@@ -918,13 +918,13 @@ test("a sub-track without audio plays nothing: no gain, no sources", async () =>
   await settle();
   sync([v], 0.3);
   const [voice] = player.voices;
-  sync([{ ...v, swaps: [swapTo("-1", 3)] }], 2.6);
+  sync([{ ...v, swaps: [swapTo(-1, 3)] }], 2.6);
   assert.deepEqual(heard(voice, player.ctx), { sources: [[1, 0, "tb1|0", true]], gains: { "tb1|0": [["set", 0, 4]] } });
   assert.equal(player.ctx.sources[0].stopped, 4, "0 stops once cut");
 });
 
 test("render plays a switch track's sub-tracks as live playback does", async () => {
-  const v = piece({ swaps: [swapTo("1", 3)] });
+  const v = piece({ swaps: [swapTo(1, 3)] });
   const { host, player } = await setup({ tweak: switching });
   player.audio = fakeAudio();
   const { made, Recorder } = renderer();

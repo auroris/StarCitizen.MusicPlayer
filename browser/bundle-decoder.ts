@@ -1,13 +1,13 @@
 // The audio decoder for a site that serves an exported catalog: the files
-// public/wem-worker.js loads from /decoder/.
+// public/wem-worker.ts loads from /decoder/.
 //
-//   node browser/bundle-decoder.js <site folder>     e.g. public
+//   node browser/bundle-decoder.ts <site folder>     e.g. public
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.js";
-import { isEntryPoint } from "../extractor/entry-point.js";
+import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
+import { isEntryPoint } from "../extractor/entry-point.ts";
 
-export async function bundleDecoder(out) {
+export async function bundleDecoder(out: string) {
   const decoder = await ensureDecoder();
   await mkdir(path.join(out, "decoder"), { recursive: true });
   await writeFile(path.join(out, "decoder", "vgmstream-runtime.js"), await browserRuntime(decoder));

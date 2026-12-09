@@ -1,10 +1,22 @@
-import { displayBpm } from "./wwise.js";
-import { availableTakes } from "./mix-state.js";
+import type { PlayableSegment } from "../types/player.d.ts";
+import type { Catalog } from "../types/catalog.d.ts";
+import type { ChoiceId } from "./library.ts";
 
-const toList = (x) => (x == null ? [] : Array.isArray(x) ? x : [x]);
+import { displayBpm, list } from "./wwise.ts";
+import { availableTakes } from "./mix-state.ts";
+
+export type ResolveVariation = (id: ChoiceId) => PlayableSegment | undefined | null;
+interface VariationCatalog {
+  resolve: ResolveVariation;
+  nodes?: Catalog["objects"];
+  media?: Catalog["media"];
+}
+export type Variation = ReturnType<typeof describeVariations>[number];
+export type VariationFilter = ReturnType<typeof emptyVariationFilter>;
+export interface CueHistoryEntry { cueId: ChoiceId; segmentId: ChoiceId; cueName: string; number: number; total: number }
 
 // Soundbank name without its music prefix, for display: "MUS_Pyro_Space" → "Pyro Space".
-export const shortBankName = (bank) =>
+export const shortBankName = (bank?: string) =>
   String(bank || "")
     .replace(/^(?:MUS|ENVP_Music|ENVA_Music|MXGS)_/i, "")
     .replaceAll("_", " ");
@@ -19,20 +31,20 @@ export const emptyVariationFilter = () => ({
 });
 
 export function describeVariations(
-  choices,
-  { resolve, nodes = {}, media = {} },
+  choices: ChoiceId[],
+  { resolve, nodes = {}, media = {} }: VariationCatalog,
 ) {
   return choices.map((id, index) => {
     const seg = resolve(id);
-    const node = nodes[id];
-    const durationMs = Number(seg?.durationMs || 0);
+    const node = typeof id === "number" ? nodes[id] : undefined;
+    const durationMs = seg?.durationMs ?? 0;
     const tracks = seg?.tracks || [];
     const layers = tracks.length;
     const altTakeLayers = tracks.filter(
       (t) => availableTakes(t, media).length > 1,
     ).length;
-    const bpm = displayBpm(id, nodes);
-    const markers = toList(seg?.markers?.AkMusicMarkerWwise)
+    const bpm = displayBpm(typeof id === "number" ? id : undefined, nodes);
+    const markers = list(seg?.markers?.AkMusicMarkerWwise)
       .map((m) => (m?.pMarkerName || "").trim())
       .filter((name) => name && !/^(entry|exit)\b/i.test(name));
     const bank = seg?.bank || node?.bank || "";
@@ -68,15 +80,15 @@ export function describeVariations(
 // same objects. A cue's choices are replaced, never edited in place, and the
 // catalog does not change under a list.
 export function variationDescriber() {
-  let last = null;
-  return (choices, { resolve, nodes, media }) => {
-    if (last?.choices !== choices || last.resolve !== resolve || last.nodes !== nodes || last.media !== media)
+  let last: (VariationCatalog & { choices: ChoiceId[]; items: Variation[] }) | undefined;
+  return (choices: ChoiceId[], { resolve, nodes, media }: VariationCatalog) => {
+    if (!last || last.choices !== choices || last.resolve !== resolve || last.nodes !== nodes || last.media !== media)
       last = { choices, resolve, nodes, media, items: describeVariations(choices, { resolve, nodes, media }) };
     return last.items;
   };
 }
 
-export function filterVariations(items, filter = {}) {
+export function filterVariations(items: Variation[], filter: Partial<VariationFilter> = {}) {
   const query = (filter.query || "").trim().toLowerCase();
   const bank = filter.bank || "";
   const length = filter.length || "";
@@ -96,7 +108,7 @@ export function filterVariations(items, filter = {}) {
       if (/^#\d+$/.test(query)) {
         if (String(item.number) !== query.slice(1)) return false;
       } else if (/^\d+$/.test(query)) {
-        if (String(item.number) !== query && !item.id.includes(query)) return false;
+        if (String(item.number) !== query && !String(item.id).includes(query)) return false;
       } else if (!item.searchText.includes(query)) {
         return false;
       }
@@ -114,7 +126,7 @@ export function filterVariations(items, filter = {}) {
   return result;
 }
 
-export function adjacentVariation(choices, currentId, delta) {
+export function adjacentVariation(choices: ChoiceId[], currentId: ChoiceId, delta: number) {
   if (choices.length < 2) return null;
   const idx = choices.indexOf(currentId);
   const start = idx >= 0 ? idx : 0;
@@ -122,12 +134,12 @@ export function adjacentVariation(choices, currentId, delta) {
 }
 
 export function createNavHistory(limit = 50) {
-  let entries = [];
+  let entries: CueHistoryEntry[] = [];
   let index = -1;
 
   return {
-    visit(entry) {
-      if (!entry?.cueId) return;
+    visit(entry: CueHistoryEntry) {
+      if (entry?.cueId == null) return;
       if (index >= 0 && entries[index].cueId === entry.cueId) {
         entries[index] = { ...entries[index], ...entry };
         return;
@@ -137,7 +149,7 @@ export function createNavHistory(limit = 50) {
       if (entries.length > limit) entries.shift();
       index = entries.length - 1;
     },
-    updateCurrent(patch) {
+    updateCurrent(patch: Partial<CueHistoryEntry>) {
       if (index < 0 || !patch) return;
       entries[index] = { ...entries[index], ...patch };
     },

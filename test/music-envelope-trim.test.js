@@ -2,8 +2,8 @@
 // music-engine-envelope.js, checked against the inline forms they replaced.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { before, rampOut, silenceFrom, startFrom, valueAt } from "../public/music-engine-envelope.js";
-import { clip, natural } from "../public/music-session-voices.js";
+import { before, rampOut, silenceFrom, startFrom, valueAt } from "../public/music-engine-envelope.ts";
+import { clip, natural } from "../public/music-session-voices.ts";
 
 const ENVELOPES = [
   [],

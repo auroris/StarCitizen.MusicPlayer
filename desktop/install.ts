@@ -1,11 +1,14 @@
-const { readTail } = require("../extractor/zip64-directory.cjs");
-const { parseBuildManifest } = require("../extractor/build-manifest.cjs");
-const { INDEX_LAYOUT } = require("../extractor/index-layout.cjs");
-const { atomicWrite } = require("./atomic-write.cjs");
-const fs = require("node:fs/promises");
-const path = require("node:path");
-const crypto = require("node:crypto");
-async function readFully(f, buf, offset) {
+import { readTail } from "../extractor/zip64-directory.ts";
+import { parseBuildManifest } from "../extractor/build-manifest.ts";
+import { INDEX_LAYOUT } from "../public/catalog-format.ts";
+import { atomicWrite } from "./atomic-write.ts";
+import fs from "node:fs/promises";
+import path from "node:path";
+import crypto from "node:crypto";
+import type { Catalog } from "../types/catalog.d.ts";
+
+export type Install = Awaited<ReturnType<typeof identify>>;
+async function readFully(f: fs.FileHandle, buf: Buffer, offset: number) {
   let pos = 0;
   while (pos < buf.length) {
     const { bytesRead } = await f.read(buf, pos, buf.length - pos, offset + pos);
@@ -16,30 +19,30 @@ async function readFully(f, buf, offset) {
 }
 // What names the archive with its size (index layout 10): the count of its
 // files and the length of its directory, from one read of 64 KB
-// (zip64-directory.cjs readTail).
-async function endRecords(file, size) {
+// (zip64-directory.ts readTail).
+async function endRecords(file: string, size: number) {
   const f = await fs.open(file, "r");
   try {
-    const { files, length } = await readTail(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
+    const { files, length } = await readTail(size, (offset: number, n: number) => readFully(f, Buffer.alloc(n), offset));
     return { files, directorySize: length };
   } finally {
     await f.close();
   }
 }
 // The fingerprint of the music where an index's `entries` say it is in the
-// archive (extractor/music-fingerprint.js), which install-service.cjs checks
+// archive (extractor/music-fingerprint.ts), which install-service.ts checks
 // an install's index against in the background.
-async function fingerprint(file, entries) {
-  const { musicFingerprint } = await import("../extractor/music-fingerprint.js");
+async function fingerprint(file: string, entries: Catalog["entries"]) {
+  const { musicFingerprint } = await import("../extractor/music-fingerprint.ts");
   const f = await fs.open(file, "r");
   try {
-    return await musicFingerprint(entries, (offset, n) => readFully(f, Buffer.alloc(n), offset),
-      (bytes) => crypto.createHash("sha256").update(bytes).digest());
+    return await musicFingerprint(entries, (offset: number, n: number) => readFully(f, Buffer.alloc(n), offset),
+      (bytes: Uint8Array) => crypto.createHash("sha256").update(bytes).digest());
   } finally {
     await f.close();
   }
 }
-async function identify(folder) {
+async function identify(folder: string) {
   const archive = path.join(folder, "Data.p4k");
   const [stat, manifest] = await Promise.all([
     fs.stat(archive),
@@ -48,7 +51,7 @@ async function identify(folder) {
       .catch((e) => (e.code === "ENOENT" ? null : Promise.reject(e))),
   ]);
   if (!stat.isFile()) throw Error("Data.p4k must be a file");
-  let build = { version: null, buildId: null };
+  let build: ReturnType<typeof parseBuildManifest> = { version: null, buildId: null };
   try { build = parseBuildManifest(manifest); } catch { /* The archive still identifies the build. */ }
   return {
     folder,
@@ -65,20 +68,20 @@ async function identify(folder) {
     }),
   };
 }
-// The leading number is the index layout (extractor/index-layout.cjs says
+// The leading number is the index layout (public/catalog-format.ts says
 // when to raise it). The size, file count and directory length are what make
 // an index this archive's; the folder and build id say which install it is.
-function installKey({ folder, buildId = null, size, files, directorySize }) {
+function installKey({ folder, buildId = null, size, files, directorySize }: { folder: string; buildId?: string | number | null; size: number; files: number; directorySize: number }) {
   return JSON.stringify([INDEX_LAYOUT, path.resolve(folder), buildId ?? null, size, files, directorySize]);
 }
 // The old settings format stored the most recent successful native picker result.
 // A corrupt or malformed file authorizes nothing; the next Add installation replaces it.
-async function selectedFolders(settings) {
+async function selectedFolders(settings: string): Promise<string[]> {
   let saved;
   try {
     saved = JSON.parse(await fs.readFile(settings, "utf8"));
   } catch (error) {
-    if (error.code === "ENOENT" || error instanceof SyntaxError) return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return [];
     throw error;
   }
   const folders = typeof saved === "string" ? [saved] : saved;
@@ -88,7 +91,7 @@ async function selectedFolders(settings) {
 }
 
 // identify is injectable for tests; the default reads the real installation.
-async function selectInstall(settings, choice, pickFolder, { identify: identifyFolder = identify } = {}) {
+async function selectInstall(settings: string, choice: string | boolean | undefined, pickFolder: () => Promise<string | null>, { identify: identifyFolder = identify } = {}) {
   if (choice === true) {
     const folder = await pickFolder();
     if (!folder) return null;
@@ -101,7 +104,7 @@ async function selectInstall(settings, choice, pickFolder, { identify: identifyF
   if (choice === false || choice === undefined) {
     for (const folder of folders.reverse()) {
       try { return await identifyFolder(folder); }
-      catch (error) { if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error; }
+      catch (error) { if (!["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
     }
     return null;
   }
@@ -109,4 +112,4 @@ async function selectInstall(settings, choice, pickFolder, { identify: identifyF
     throw Error("Select this folder using Add installation before opening it.");
   return identifyFolder(choice);
 }
-module.exports = { identify, selectInstall, installKey, fingerprint };
+export { identify, selectInstall, installKey, fingerprint };

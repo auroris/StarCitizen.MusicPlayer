@@ -6,7 +6,7 @@ import {
   emptyVariationFilter,
   filterVariations,
   variationDescriber,
-} from "../public/variation-state.js";
+} from "../public/variation-state.ts";
 import {
   formatSummary,
   countLabel,
@@ -17,8 +17,8 @@ import {
   jumpTarget,
   sharedItemModel,
   sharedVersionTitle,
-} from "../public/variation-model.js";
-import { renderVariationPanel, renderVersionsPane } from "../public/variation-view.js";
+} from "../public/variation-model.ts";
+import { renderVariationPanel, renderVersionsPane } from "../public/variation-view.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
 const item = (n, extra = {}) => ({

@@ -1,23 +1,15 @@
 // The music index: the snapshot file the player loads, and the catalog the
-// extractor writes into it (extractor/catalog.js buildCatalogAsync). These
+// extractor writes into it (extractor/catalog.ts buildCatalogAsync). These
 // types are only for the type checker (`npm run typecheck`); nothing imports
 // them at run time.
 //
-// Catalog format version 1 keeps the bank's numbers as decimal text, the way
-// wwiser printed them (extractor/bank-reader.js Reader.fields). Two aliases
-// name that text, so moving the catalog to real numbers is a change to these
-// two lines, after which the checker lists every place that still treats
-// them as text.
-
-/** A Wwise object, event, state, switch, game parameter or recording id:
- * unsigned 32-bit, in decimal; "-1" stands for 0xFFFFFFFF and "0" for none. */
-export type Id = string;
-/** A number from a bank as decimal text: integers as "12", floats as "1.0",
- * "-0.0" or "1e-05" (bank-reader.js floating). */
-export type Decimal = string;
+/** A Wwise short id. The bank uses -1 for 0xFFFFFFFF and 0 for none. */
+export type Id = number;
+/** A numeric field from a bank, including counts, times and property values. */
+export type Decimal = number;
 
 /** One value, or several. The extractor stores a list of one as the item
- * alone (bank-reader.js singleton); read it with list() (public/wwise.js). */
+ * alone (bank-reader.ts singleton); read it with list() (public/wwise.ts). */
 export type OneOrMany<T> = T | T[];
 
 /** An enum field: the stored value and Wwise's name for it ("?" when unknown). */
@@ -29,7 +21,7 @@ export interface Enum<Label extends string = string> {
 // ── Snapshot ─────────────────────────────────────────────────────────────
 
 /** What a saved or published index says of the archive it was made from
- * (public/index-snapshot.js). Layout 10 and later name it by size, file
+ * (public/index-snapshot.ts). Layout 10 and later name it by size, file
  * count and directory length; earlier layouts by size and the hash of its
  * tail. */
 export interface ArchiveIdentity {
@@ -43,13 +35,13 @@ export interface ArchiveIdentity {
   hash?: string;
   /** SHA-256 of the whole central directory (older indexes only). */
   directory?: string;
-  /** SHA-256 of the music the index found (extractor/music-fingerprint.js). */
+  /** SHA-256 of the music the index found (extractor/music-fingerprint.ts). */
   music?: string;
 }
 
 export interface Snapshot {
   format: "sc-music-index";
-  version: 1;
+  version: 2;
   archive: ArchiveIdentity;
   /** "LIVE", "PTU" and so on. */
   channel: string;
@@ -59,9 +51,10 @@ export interface Snapshot {
 // ── Catalog ──────────────────────────────────────────────────────────────
 
 export interface Catalog {
+  version: 2;
   /** The game's version text, such as "4.10.201.48085". */
   build: string | null;
-  events: CatalogEvent[];
+  events: (CatalogEvent | StandaloneTrack)[];
   /** Every Wwise object the music reaches, by id. */
   objects: Record<Id, WwiseObject>;
   segments: Segment[];
@@ -72,9 +65,8 @@ export interface Catalog {
   gameSync: GameSyncSettings;
 }
 
-/** A game audio trigger and what playing it reaches (cue-graph.js
- * assembleCues), or a standalone recording such as a jukebox track
- * (discovery.js), which has `audio` and `source` instead. */
+/** A game audio trigger and what playing it reaches (cue-graph.ts
+ * assembleCues). */
 export interface CatalogEvent {
   id: Id;
   name: string;
@@ -84,17 +76,21 @@ export interface CatalogEvent {
   directMedia?: Id[];
   conditionalBranches?: ConditionalBranch[];
   stingers?: EventStinger[];
-  /** Standalone recordings only: the audio path in `entries`. */
-  audio?: string;
-  /** Standalone recordings only: the file in the archive. */
-  source?: string;
+}
+
+/** A jukebox recording identified by filename (discovery.ts). */
+export interface StandaloneTrack {
+  id: string;
+  name: string;
+  audio: string;
+  source: string;
 }
 
 /** Where the game's audio XML names the event. */
 export interface EventBinding {
   name: string;
-  atl: string;
-  path: string;
+  atl: string | null;
+  path: string | null;
   /** The XML file it was found in. */
   source: string;
 }
@@ -123,7 +119,6 @@ export interface EventStinger extends Stinger {
 export interface Segment {
   id: Id;
   bank: string;
-  /** Number(fDuration): one of the few fields already a number. */
   durationMs: number;
   markers: { AkMusicMarkerWwise?: OneOrMany<Marker> };
   tracks: SegmentTrack[];
@@ -155,7 +150,7 @@ export interface Marker {
   pMarkerName: string;
 }
 
-/** A recording's format, from its head (extractor/recordings.js). */
+/** A recording's format, from its head (extractor/recordings.ts). */
 export interface Media {
   audio: string;
   channels: number;
@@ -168,7 +163,7 @@ export interface Media {
   silent?: true;
 }
 
-/** An archive entry (extractor/archive.js descriptor). */
+/** An archive entry (extractor/archive.ts descriptor). */
 export interface ArchiveEntry {
   offset: number;
   packed: number;
@@ -180,7 +175,7 @@ export interface ArchiveEntry {
   length?: number;
 }
 
-/** Init.bnk's project settings and the names of ids (bank-settings.js). */
+/** Init.bnk's project settings and the names of ids (bank-settings.ts). */
 export interface GameSyncSettings {
   stateGroups: Record<Id, StateGroupSettings>;
   /** Switch groups driven by a game parameter. */
@@ -212,7 +207,7 @@ export interface ParameterRamp {
 
 // ── Wwise objects ────────────────────────────────────────────────────────
 // The HIRC objects the catalog keeps, under wwiser's names for their fields
-// (extractor/bank-objects.js, bank-blocks.js, bank-music.js).
+// (extractor/bank-objects.ts, bank-blocks.ts, bank-music.ts).
 
 export type ActionType =
   | "CAkActionStop" | "CAkActionPause" | "CAkActionResume" | "CAkActionPlay"
@@ -225,13 +220,14 @@ export type NodeType =
   | "CAkMusicSegment" | "CAkMusicTrack" | "CAkMusicSwitchCntr" | "CAkMusicRanSeqCntr";
 
 export type ObjectType =
-  | "CAkEvent" | ActionType | NodeType | "CAkAttenuation" | "CAkFxCustom" | "CAkFxShareSet";
+  | "CAkEvent" | ActionType | NodeType | "CAkAttenuation" | "CAkFxCustom" | "CAkFxShareSet"
+  | "CAkBus" | "CAkAuxBus" | "CAkDialogueEvent";
 
 /**
  * Any object the catalog keeps. The player walks them generically (parents,
  * children, property blocks), so this is one shape whose fields are each
  * present only on the types that have them, as noted; `type` tells which.
- * NodeBaseParams (bank-blocks.js base) gives every node of the actor-mixer
+ * NodeBaseParams (bank-blocks.ts base) gives every node of the actor-mixer
  * and music hierarchies `parent` and may give the property, state, curve
  * and effect blocks.
  */
@@ -280,7 +276,7 @@ export interface WwiseObject {
   pArguments?: { AkGameSync: OneOrMany<{ ulGroup: Id; eGroupType: Enum }> };
   AkDecisionTree?: { pNodes: DecisionTree };
   /** Music random/sequence containers: the root item, then every nested
-   * level after it (bank-music.js flattenPlaylist). */
+   * level after it (bank-music.ts flattenPlaylist). */
   pPlayList?: OneOrMany<{ AkMusicRanSeqPlaylistItem: OneOrMany<PlaylistItem> }>;
   // Music tracks
   pPlaylist?: { AkTrackSrcInfo: OneOrMany<Clip> };
@@ -396,9 +392,9 @@ export interface FxParams {
 export interface FxSlot {
   uFXIndex: Decimal;
   fxID: Id;
-  bBypass: "0" | "1";
-  bShareSet: "0" | "1";
-  bRendered: "0" | "1";
+  bBypass: 0 | 1;
+  bShareSet: 0 | 1;
+  bRendered: 0 | 1;
 }
 
 export interface MeterInfo {
@@ -474,9 +470,9 @@ export interface DecisionTree {
 }
 
 export interface DecisionNode {
-  /** The switch or state this branch matches; "0" matches any. */
+  /** The switch or state this branch matches; 0 matches any. */
   key: Id;
-  /** A leaf: the object it plays. */
+  /** The object a leaf plays, or 0 for silence. */
   audioNodeId?: Id;
   "children.uIdx"?: Decimal;
   "children.uCount"?: Decimal;

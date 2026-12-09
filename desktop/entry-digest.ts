@@ -1,16 +1,16 @@
-const fs = require("node:fs/promises");
-const path = require("node:path");
-const { createHash } = require("node:crypto");
+import fs from "node:fs/promises";
+import path from "node:path";
+import { createHash } from "node:crypto";
 
-function hash(value) {
+function hash(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
 // Only the main process records a digest, using the local index worker's result.
 // Beside it, `music`: the fingerprint of the music where the index says it is
 // and the archive's modification time when it was last checked
-// (install-service.cjs musicCheck).
-function entryDigest(directory, key) {
+// (install-service.ts musicCheck).
+function entryDigest(directory: string, key: string) {
   const file = path.join(directory, hash(key));
   const checked = file + ".music";
   return {
@@ -18,11 +18,11 @@ function entryDigest(directory, key) {
       try {
         return JSON.parse(await fs.readFile(checked, "utf8"));
       } catch (error) {
-        if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
+        if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return null;
         throw error;
       }
     },
-    async recordMusic(value) {
+    async recordMusic(value: { music: string; mtime: number }) {
       await fs.mkdir(directory, { recursive: true });
       await fs.writeFile(checked, JSON.stringify(value));
     },
@@ -31,19 +31,19 @@ function entryDigest(directory, key) {
     async forget() {
       await Promise.all([file, checked].map((f) => fs.rm(f, { force: true })));
     },
-    async record(entries) {
+    async record(entries: Record<string, unknown>) {
       await fs.mkdir(directory, { recursive: true });
       await fs.writeFile(file, hash(JSON.stringify(entries)));
     },
-    async matches(entries) {
+    async matches(entries: Record<string, unknown>) {
       try {
         return (await fs.readFile(file, "utf8")) === hash(JSON.stringify(entries));
       } catch (error) {
-        if (error.code === "ENOENT") return false;
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
         throw error;
       }
     },
   };
 }
 
-module.exports = { entryDigest };
+export { entryDigest };

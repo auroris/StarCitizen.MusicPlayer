@@ -4,16 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { Archive, musicPath } from "../extractor/archive.js";
-import { buildCatalogAsync } from "../extractor/catalog.js";
-import { runRoundsAsync } from "../extractor/rounds.js";
-import { indexableArchive } from "../extractor/archive-entry.js";
-import { archiveSession } from "../browser/archive-session.js";
+import { Archive, musicPath } from "../extractor/archive.ts";
+import { buildCatalogAsync } from "../extractor/catalog.ts";
+import { runRoundsAsync } from "../extractor/rounds.ts";
+import { indexableArchive } from "../extractor/archive-entry.ts";
+import { archiveSession } from "../browser/archive-session.ts";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
 import { PATHS, themeBank, triggers } from "./helpers/music-archive.js";
-import { ENTRY_KEY } from "../extractor/archive-entry.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.ts";
 
 // A made-up archive with something in every round: XML files (one
 // encrypted), music banks, other banks sought through (a recording only a
@@ -164,7 +164,7 @@ test("the web worker's index with reads made ahead is the desktop app's", async 
   // Decryption as the app does it.
   const desktop = await outcome(dir, asItGoes);
   assert.ok(desktop.catalog);
-  const { aesCbcDecryptor } = await import("../browser/aes.js");
+  const { aesCbcDecryptor } = await import("../browser/aes.ts");
   const aes = aesCbcDecryptor(Buffer.from(ENTRY_KEY, "hex"));
   const session = archiveSession({
     read: (file, offset, length) => file.bytes.subarray(offset, offset + length),

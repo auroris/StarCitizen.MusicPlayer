@@ -3,11 +3,11 @@
 // stubbed, so what is checked is the stack handling and what adopt sets.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { INVALID } from "../public/music-session-record.js";
-import { readLog } from "../public/music-session-log.js";
-import { Schedule } from "../public/music-session-schedule.js";
-import { TOO_LONG } from "../public/music-session-run.js";
-import { adopt, checkpoint, revert } from "../public/music-session-undo.js";
+import { INVALID } from "../public/music-session-record.ts";
+import { readLog } from "../public/music-session-log.ts";
+import { Schedule } from "../public/music-session-schedule.ts";
+import { TOO_LONG } from "../public/music-session-run.ts";
+import { adopt, checkpoint, revert } from "../public/music-session-undo.ts";
 import { world } from "./helpers/music-fixtures.js";
 
 const START = [

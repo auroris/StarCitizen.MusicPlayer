@@ -2,7 +2,7 @@
 // the log as it stood and the moment it was changed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fromSeconds as S } from "../public/music-engine.js";
+import { fromSeconds as S } from "../public/music-engine.ts";
 import { setState } from "./helpers/music-fixtures.js";
 import { ids, near, setup } from "./helpers/music-session-setup.js";
 
@@ -237,7 +237,7 @@ test("redo brings back game input changes still held back", async () => {
 
 test("undo during start-up keeps the start settings still to be kept", async () => {
   const late = (w) => {
-    w.nodes.s5 = setState("G", "A", "900");
+    w.nodes.s5 = setState("G", "A", 900);
     w.nodes.START.actions.push("s5");
   };
   const { c, run } = await setup(late, { before: (s) => s.setCondition("G", "B") });

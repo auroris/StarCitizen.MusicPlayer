@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { webHost } from "../browser/web-hosts.js";
+import { webHost } from "../browser/web-hosts.ts";
 
 // A browser as far as webHost looks at one: workers that note their messages,
 // channels, and, when asked for, Chromium's userAgentData and a file picker.

@@ -1,4 +1,9 @@
-import { identityOf, sameArchive } from "../public/index-snapshot.js";
+import type { ArchiveIdentity, Snapshot, Catalog } from "../types/catalog.d.ts";
+import type { ArchiveClient } from "./archive-client.ts";
+import type { PublishedVersion } from "./published.ts";
+import type { VersionStore } from "../public/version-store.ts";
+import { CATALOG_VERSION } from "../public/catalog-format.ts";
+import { identityOf, sameArchive } from "../public/index-snapshot.ts";
 
 // The index a picked archive opens with, the cheapest that is its own:
 //
@@ -13,7 +18,7 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 // layout: an older layout lacks what this player reads, so it is built anew,
 // as the desktop app does. Copies of one build share those numbers whatever
 // the launcher rewrote in them; the music where the index says it is checks
-// it in the background (music-check.js). `archive` is what the worker's
+// it in the background (music-check.ts). `archive` is what the worker's
 // `open` answered, { layout, build, size, files, directorySize }.
 //
 // Answers { data, source, save }: `data` is the index as it is stored
@@ -28,14 +33,26 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 //
 //   db           the version store, or undefined without browser storage
 //   cachedId     the id `db` holds for this browser's last archive
-//   published()  a promise of the published list (browser/published.js)
+//   published()  a promise of the published list (browser/published.ts)
 //   download(row) a promise of one published index
 //   onStage(stage, row)  hears "published" before a download and "index"
 //                before a build
 //   distrusted   ids of published indexes this browser found were not their
-//                archive's after all (music-check.js): never used
-export async function archiveIndex({ archive, client, db, cachedId, published, download, distrusted = new Set(), onStage = () => {} }) {
-  const own = (id) => {
+//                archive's after all (music-check.ts): never used
+type Source = "saved" | "published" | "built";
+type IndexResult = { data: Snapshot; source: Source; save: boolean };
+interface IndexOptions {
+  archive: ArchiveIdentity;
+  client: ArchiveClient;
+  db?: VersionStore;
+  cachedId?: string;
+  published(): Promise<PublishedVersion[]>;
+  download(row: PublishedVersion): Promise<Snapshot>;
+  distrusted?: Set<string>;
+  onStage?(stage: "published" | "index", row?: PublishedVersion): void;
+}
+export async function archiveIndex({ archive, client, db, cachedId, published, download, distrusted = new Set(), onStage = () => {} }: IndexOptions): Promise<IndexResult> {
+  const own = (id: string) => {
     const known = identityOf(id);
     return known && sameArchive(known, archive) ? known : null;
   };
@@ -43,7 +60,7 @@ export async function archiveIndex({ archive, client, db, cachedId, published, d
     // A named index before one known only by its hash.
     const rows = (await db.versions())
       .filter((row) => own(row.id)?.layout === archive.layout)
-      .sort((a, b) => (own(b.id).build != null) - (own(a.id).build != null));
+      .sort((a, b) => Number(own(b.id)?.build != null) - Number(own(a.id)?.build != null));
     for (const row of rows) {
       const saved = await db.get(row.id);
       // Only an index made or checked against this archive here is trusted
@@ -80,15 +97,15 @@ export async function archiveIndex({ archive, client, db, cachedId, published, d
 
 // An index built here, as it is stored. `named` is a published index of the
 // same archive in another layout, which names its build.
-function built(archive, catalog, named) {
+function built(archive: ArchiveIdentity, catalog: Catalog, named?: { row: PublishedVersion; known: ArchiveIdentity }): IndexResult {
   return {
     data: named
       ? {
-          format: "sc-music-index", version: 1, channel: named.row.channel,
+          format: "sc-music-index", version: CATALOG_VERSION, channel: named.row.channel,
           archive: { ...archive, build: named.known.build },
           catalog: { ...catalog, build: catalog.build ?? named.row.build },
         }
-      : { format: "sc-music-index", version: 1, channel: "Data.p4k", archive, catalog },
+      : { format: "sc-music-index", version: CATALOG_VERSION, channel: "Data.p4k", archive, catalog },
     source: "built",
     save: true,
   };

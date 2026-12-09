@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
-import { typingTarget } from "../public/ui.js";
-import { gameSyncView } from "../public/game-sync-view.js";
+import { typingTarget } from "../public/ui.ts";
+import { gameSyncView } from "../public/game-sync-view.ts";
 
 test("player shortcuts yield to text entry but not to rows, checkboxes or sliders", () => {
   const input = (type) => ({ tagName: "INPUT", type });

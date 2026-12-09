@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { xml } from "../extractor/xml.js";
-import { declaredNames, triggerEvents, referencedFiles } from "../extractor/game-audio-xml.js";
+import { xml } from "../extractor/xml.ts";
+import { declaredNames, triggerEvents, referencedFiles } from "../extractor/game-audio-xml.ts";
 
 test("game audio declarations retain document order and direct trigger ownership", () => {
   const root = xml(Buffer.from(`<ATLConfig>

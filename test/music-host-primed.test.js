@@ -2,8 +2,8 @@
 // stop waits only for audio that will be decoded (Player.primed).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MusicHost } from "../public/music-host.js";
-import { fromSeconds as S } from "../public/music-engine.js";
+import { MusicHost } from "../public/music-host.ts";
+import { fromSeconds as S } from "../public/music-engine.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { FakePlayer } from "./helpers/music-host-fakes.js";
 
@@ -11,7 +11,7 @@ const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-6, msg + ": " + a + "
 
 function voice(o = {}) {
   const v = {
-    id: "v1", lane: "l1", root: "MUSIC", kind: "segment", role: "start", segment: "a1", takes: { ta1: "0" },
+    id: "v1", lane: "l1", root: "MUSIC", kind: "segment", role: "start", segment: "a1", takes: { ta1: 0 },
     silent: false, origin: 0, start: 0, entryAt: S(1), exitAt: S(9), stopAt: S(9.9), endAt: S(9.9),
     points: null, sync: null, planned: false, held: false, committed: true, ...o,
   };

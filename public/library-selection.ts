@@ -1,13 +1,17 @@
-import { localRecordingReader, recordingBlob } from "./recording-source.js";
+import type { PlayerCatalog, TakesFor, ResolveChoice, ImpliedFor, Playback } from "../types/library-ui.d.ts";
+import type { LibraryCue, ChoiceId } from "./library.ts";
+import type { Player } from "./engine.ts";
+import type { PlayableSegment, Takes, Draft } from "../types/player.d.ts";
+import { localRecordingReader, recordingBlob } from "./recording-source.ts";
 // The Library's selection: the cue, its choices and the segment open, the
 // per-[cue, segment] mix drafts, the takes playing, the cue/version history,
 // and the view state that resets with them (Versions filter and search,
 // shared-cue groups). `catalog` is a live view
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
-import { createNavHistory, emptyVariationFilter } from "./variation-state.js";
-import { forgetCues, matchingCues } from "./other-cues.js";
-import { directPart } from "./library-resolve.js";
+import { createNavHistory, emptyVariationFilter } from "./variation-state.ts";
+import { forgetCues, matchingCues } from "./other-cues.ts";
+import { directPart } from "./library-resolve.ts";
 
 export function createLibrarySelection({
   catalog,
@@ -21,19 +25,23 @@ export function createLibrarySelection({
   onSelectCue,
   onChange,
   onStatus,
+}: {
+  catalog: PlayerCatalog; getPlayer: () => Player; resolve: ResolveChoice; impliedFor: ImpliedFor; takes: TakesFor; playback: Playback;
+  makeAudio?: () => HTMLAudioElement; onSegment: (cue: LibraryCue, id?: ChoiceId) => void;
+  onSelectCue: (cue: LibraryCue) => void; onChange: () => void; onStatus: (text: string) => void;
 }) {
-  let selected,
-    segment,
-    variants = {},
-    metadata,
-    draft,
-    choices = [],
+  let selected: LibraryCue,
+    segment: PlayableSegment | null | undefined,
+    variants: Takes = {},
+    metadata: Promise<boolean> | null = null,
+    draft: Draft,
+    choices: ChoiceId[] = [],
     sharedQuery = "",
-    sharedCache = { key: "", groups: [] };
+    sharedCache: { key: string; groups: ReturnType<typeof matchingCues> } = { key: "", groups: [] };
   const navHistory = createNavHistory(50);
-  const expandedShared = new Set();
+  const expandedShared = new Set<ChoiceId>();
   const varFilter = emptyVariationFilter();
-  const drafts = new Map();
+  const drafts = new Map<string, Draft>();
 
   function getSharedCues() {
     if (!selected || !segment) return [];
@@ -47,7 +55,7 @@ export function createLibrarySelection({
     return sharedCache.groups;
   }
 
-  function navigateHistory(dir) {
+  function navigateHistory(dir: number) {
     const entry = dir < 0 ? navHistory.back() : navHistory.forward();
     if (!entry) return;
     const target = catalog.cues.find((q) => q.id === entry.cueId);
@@ -63,7 +71,7 @@ export function createLibrarySelection({
   }
 
   function choose(
-    q,
+    q: LibraryCue,
     variation = q.choices[0],
     { recordHistory = true, autoPlay = true } = {},
   ) {
@@ -91,7 +99,7 @@ export function createLibrarySelection({
     setSegment(variation, { renderNow: !wasPlaying, from: catalog.baseline });
     if (catalog.audioAvailable && !segment && q.audio) {
       // A cue with only a recording: its segment once the duration is known.
-      const audio = makeAudio();
+      const audio = makeAudio(), path = q.audio;
       audio.preload = "metadata";
       metadata = new Promise((ready) => {
         audio.onerror = () => ready(false);
@@ -99,8 +107,7 @@ export function createLibrarySelection({
           if (selected !== q || !Number.isFinite(audio.duration))
             return ready(false);
           const id = "file:" + q.audio;
-          catalog.segments.set(id, directPart(id, q.audio, audio.duration));
-          catalog.segments.get(id).id = id;
+          catalog.segments.set(id, directPart(id, path, audio.duration));
           choices = q.choices = [id];
           // The cue now plays a segment the shared-audio index has not seen.
           forgetCues(catalog.cues);
@@ -114,7 +121,7 @@ export function createLibrarySelection({
           audio.addEventListener("loadedmetadata", () => URL.revokeObjectURL(url), { once: true });
           audio.addEventListener("error", () => URL.revokeObjectURL(url), { once: true });
           audio.src = url;
-        }).catch(() => audio.onerror());
+        }).catch(() => audio.dispatchEvent(new Event("error")));
       } else audio.src = "/data/" + q.audio;
     }
     onSelectCue(q);
@@ -126,12 +133,12 @@ export function createLibrarySelection({
     }
   }
 
-  function setSegment(id, { renderNow = true, from = getPlayer().sync } = {}) {
-    segment = id ? resolve(id) : null;
+  function setSegment(id: ChoiceId | undefined, { renderNow = true, from = getPlayer().sync } = {}) {
+    segment = id != null ? resolve(id) : null;
     expandedShared.clear();
     sharedQuery = "";
     sharedCache = { key: "", groups: [] };
-    if (selected && id) {
+    if (selected && id != null) {
       const varIdx = choices.indexOf(id);
       navHistory.updateCurrent({
         segmentId: id,
@@ -141,7 +148,7 @@ export function createLibrarySelection({
     }
     // Opening an entry puts the game where it plays, so "… · Combat" starts
     // with combat set and its combat-only layers audible.
-    const implied = id && impliedFor(id, from);
+    const implied = id != null && impliedFor(id, from);
     const player = getPlayer();
     if (implied && JSON.stringify(implied) !== JSON.stringify(player.sync))
       player.gameSync(implied);
@@ -183,7 +190,7 @@ export function createLibrarySelection({
     get variants() {
       return variants;
     },
-    setVariants(next) {
+    setVariants(next: Takes) {
       variants = next;
     },
     get history() {
@@ -192,7 +199,7 @@ export function createLibrarySelection({
     get sharedQuery() {
       return sharedQuery;
     },
-    setSharedQuery(query) {
+    setSharedQuery(query: string) {
       sharedQuery = query;
     },
     get expandedShared() {

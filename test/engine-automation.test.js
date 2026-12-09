@@ -1,9 +1,9 @@
 // How a voice's faders and filters move (public/engine-automation.js).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { automate, clipAutomation, cutoffSweep, filterAutomation, moveFaders } from "../public/engine-automation.js";
+import { automate, clipAutomation, cutoffSweep, filterAutomation, moveFaders } from "../public/engine-automation.ts";
 import { Param } from "./helpers/music-host-fakes.js";
-import { cutoffHz } from "../public/wwise.js";
+import { cutoffHz } from "../public/wwise.ts";
 
 const point = (x, y, shape = "Linear") => ({ From: String(x), To: String(y), Interp: { label: shape } });
 const auto = (index, label, points) => ({ uClipIndex: String(index), eAutoType: { label }, pArrayGraphPoints: { AkRTPCGraphPoint: points } });

@@ -39,7 +39,7 @@ const wholeArchive = (files) => ({
 });
 
 async function index(archive, files) {
-  const ids = Object.keys(files).map((name) => name.replace(".wem", ""));
+  const ids = Object.keys(files).map((name) => Number(name.replace(".wem", "")));
   const { media, entries, skipped } = await indexRecordings(
     archive,
     new Set(ids),
@@ -181,8 +181,8 @@ test("a recording packed, encrypted or empty in the archive is read whole, as be
         : { descriptor: stored, recording: () => ({ size: wem.length, read: (start, length) => wem.subarray(start, start + length) }) },
     };
     const { media, entries, skipped } = await indexRecordings(
-      archive, new Set(["1", "2"]),
-      { wem: new Map([["1", "1.wem"], ["2", "2.wem"]]), embedded: new Map(), standalone: [] }, () => {});
+      archive, new Set([1, 2]),
+      { wem: new Map([[1, "1.wem"], [2, "2.wem"]]), embedded: new Map(), standalone: [] }, () => {});
     assert.deepEqual(entries["audio/2.wav"], stored);
     if (bytes.length) assert.deepEqual([Object.keys(media), entries["audio/1.wav"]], [["1", "2"], entry]);
     // The empty one is skipped for the reason it always was.
@@ -201,7 +201,7 @@ test("an entry that cannot be read in part at all fails the index, as reading it
     }),
   };
   await assert.rejects(async () => indexRecordings(
-    archive, new Set(["1"]), { wem: new Map([["1", "1.wem"]]), embedded: new Map(), standalone: [] }, () => {}),
+    archive, new Set([1]), { wem: new Map([[1, "1.wem"]]), embedded: new Map(), standalone: [] }, () => {}),
   /Incomplete archive entry/);
 });
 
@@ -215,15 +215,15 @@ test("a bank's embedded recordings and recordings to be copied out are still rea
     peek: () => assert.fail("peeked"),
   };
   const sources = {
-    wem: new Map([["2", "2.wem"]]),
-    embedded: new Map([["1", { file: "bank", start: 10, length: wem.length }]]),
+    wem: new Map([[2, "2.wem"]]),
+    embedded: new Map([[1, { file: "bank", start: 10, length: wem.length }]]),
     standalone: [],
   };
   // Embedded: the bank is read once for all it holds.
-  const { media } = await indexRecordings(archive, new Set(["1"]), sources, () => {});
+  const { media } = await indexRecordings(archive, new Set([1]), sources, () => {});
   assert.deepEqual([Object.keys(media), reads], [["1"], ["bank"]]);
   // Copied out: the bytes themselves are wanted.
   const written = [];
-  await indexRecordings(archive, new Set(["2"]), sources, () => {}, { recording: (id, bytes) => written.push([id, bytes.length]) });
-  assert.deepEqual(written, [["2", wem.length]]);
+  await indexRecordings(archive, new Set([2]), sources, () => {}, { recording: (id, bytes) => written.push([id, bytes.length]) });
+  assert.deepEqual(written, [[2, wem.length]]);
 });

@@ -1,7 +1,7 @@
 // The session's transport and playback state, which several modules of the
 // layer change, with the rules that hold between its parts and the small
 // functions that change it. The log itself (timeline, record, marks, head)
-// is music-session-run.js's; what is held back, music-session-schedule.js's.
+// is music-session-run.ts's; what is held back, music-session-schedule.ts's.
 //
 // The transport's wait for the host (s.awaiting, s.transportGen):
 //   null      nothing waits
@@ -13,7 +13,7 @@
 // another (supersede() when it does not wait itself), and a wait that
 // settles under a newer generation leaves the state to that action.
 //
-// Playback (music-session-playback.js):
+// Playback (music-session-playback.ts):
 //   s.epoch      timeline time mapped onto the host's clock: one per stretch
 //                of playback (playback.stretch)
 //   s.stalled    the epoch waits for its first audio. Only while playing:
@@ -34,7 +34,7 @@
 //                           past the exit cue with the outro heard out (a
 //                           Finish), or the end of what played
 //                at() reads shownAt(); Play and the autosave read seconds.
-//   s.trial      an audition (music-session-audition.js), which pauses the
+//   s.trial      an audition (music-session-audition.ts), which pauses the
 //                session and sets s.moved; trial.resume: the session plays on
 //                when it ends (it was playing when the audition began, and no
 //                pause came meanwhile).
@@ -42,31 +42,32 @@
 // ── The transport's wait ───────────────────────────────────────────────
 // Starts waiting for the host (`kind`: "start" or "pause"): the generation
 // to settle with.
-export function wait(s, kind) {
+import type { MusicSession } from "./music-session.ts";
+export function wait(s: MusicSession, kind: "start" | "pause") {
   s.awaiting = kind;
   return ++s.transportGen;
 }
 // The wait of generation `gen` is over: true when it is still the current
 // transport action, which then waits no longer.
-export function settled(s, gen) {
+export function settled(s: MusicSession, gen: number) {
   if (gen !== s.transportGen) return false;
   s.awaiting = null;
   return true;
 }
 // A transport action that does not wait takes over from any that does.
-export function supersede(s) {
+export function supersede(s: MusicSession) {
   s.transportGen++;
   s.awaiting = null;
 }
 // What the view shows as starting: a start waiting for the host, or playing
 // waiting for its first audio.
-export const starting = (s) => s.awaiting === "start" || (s.phase === "playing" && !!s.stalled);
+export const starting = (s: MusicSession) => s.awaiting === "start" || (s.phase === "playing" && !!s.stalled);
 
 // ── Where a stopped session stands ─────────────────────────────────────
 // Parks the playhead of a stopped session: Play starts entry `index` from
 // `seconds`; it shows at `shown`, when given.
-export function park(s, index, seconds = 0, shown) {
+export function park(s: MusicSession, index: number, seconds = 0, shown?: number) {
   s.parked = shown == null ? { index, seconds } : { index, seconds, shown };
 }
 // Where a parked playhead shows.
-export const shownAt = (p) => p.shown ?? p.seconds;
+export const shownAt = (p: NonNullable<MusicSession["parked"]>) => p.shown ?? p.seconds;

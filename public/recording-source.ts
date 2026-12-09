@@ -1,21 +1,25 @@
-export let localRecordingReader;
-export function setLocalRecordingReader(read) {
+type RecordingReader = (path: string, signal?: AbortSignal) => Promise<ArrayBuffer>;
+export type AudioPiece = { bytes: ArrayBuffer; piece?: { start: number; frames: number; total: number } };
+export type PieceReader = (path: string, from: number, frames: number, signal?: AbortSignal) => Promise<AudioPiece>;
+
+export let localRecordingReader: RecordingReader | null;
+export function setLocalRecordingReader(read: RecordingReader | null) {
   localRecordingReader = read;
 }
 
 // A recording's file as the server has it.
-export async function fetchRecording(path, signal) {
+export async function fetchRecording(path: string, signal?: AbortSignal) {
   const response = await fetch("/data/" + path, { signal });
   if (!response.ok) throw Error("Missing audio: " + path);
   return response.arrayBuffer();
 }
 
 // A whole recording in a form the browser plays: WAV, or Ogg as it is.
-export async function recordingBytes(path, signal) {
+export async function recordingBytes(path: string, signal?: AbortSignal) {
   return localRecordingReader ? localRecordingReader(path, signal) : fetchRecording(path, signal);
 }
 
-export async function recordingBlob(path) {
+export async function recordingBlob(path: string) {
   return new Blob([await recordingBytes(path)], { type: path.endsWith(".ogg") ? "audio/ogg" : "audio/wav" });
 }
 
@@ -25,13 +29,13 @@ export async function recordingBlob(path) {
 // those frames and where they are ({ start, frames, total }). Without `piece`
 // the bytes are the whole recording, still encoded. `lanes` is how many
 // requests the source works on at once.
-export let pieceSource = null;
-export function setPieceReader(read, lanes = 1) {
+export let pieceSource: { read: PieceReader; lanes: number } | null = null;
+export function setPieceReader(read: PieceReader | null, lanes = 1) {
   pieceSource = read ? { read, lanes } : null;
 }
 
 // The desktop app decodes pieces behind its /data/ route.
-export async function fetchPiece(path, from, frames, signal) {
+export async function fetchPiece(path: string, from: number, frames: number, signal?: AbortSignal): Promise<AudioPiece> {
   const response = await fetch("/data/" + path + "?from=" + from + "&frames=" + frames, { signal });
   if (!response.ok) throw Error("Missing audio: " + path);
   const [start, count, total] = (response.headers.get("X-Audio-Piece") ?? "").split(" ").map(Number);
@@ -41,7 +45,7 @@ export async function fetchPiece(path, from, frames, signal) {
 
 // Frames [from, from + frames) of a recording, or all of it where the source
 // cannot cut recordings (an exported catalog's files).
-export async function readPiece(path, from, frames, signal) {
+export async function readPiece(path: string, from: number, frames: number, signal?: AbortSignal): Promise<AudioPiece> {
   if (pieceSource) return pieceSource.read(path, from, frames, signal);
   return { bytes: await recordingBytes(path, signal) };
 }

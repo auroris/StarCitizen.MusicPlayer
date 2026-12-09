@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MusicSession } from "../public/music-session.js";
-import { REVISION, fromSeconds as S, toSeconds } from "../public/music-engine.js";
+import { MusicSession } from "../public/music-session.ts";
+import { REVISION, fromSeconds as S, toSeconds } from "../public/music-engine.ts";
 import { world } from "./helpers/music-fixtures.js";
 import { FakeHost } from "./helpers/music-session-host.js";
 import { finishWorld, game, ids, logged, loopWorld, near, setup, voicesOf } from "./helpers/music-session-setup.js";
@@ -454,11 +454,11 @@ test("stop clears finish state so picking afterwards does not continue", async (
     w.segments.get("a1").durationMs = 15000;
     w.nodes.PA.pPlayList = {
       AkMusicRanSeqPlaylistItem: {
-        SegmentID: "0",
-        NumChildren: "1",
+        SegmentID: 0,
+        NumChildren: 1,
         eRSType: { label: "ContinuousSequence" },
-        Loop: "0",
-        pPlayList: { AkMusicRanSeqPlaylistItem: { SegmentID: "a1", NumChildren: "0", Loop: "1" } },
+        Loop: 0,
+        pPlayList: { AkMusicRanSeqPlaylistItem: { SegmentID: "a1", NumChildren: 0, Loop: 1 } },
       },
     };
   });
@@ -477,7 +477,7 @@ test("stop clears finish state so picking afterwards does not continue", async (
 test("a music lane with nothing left to play and no game timers stops playback with the log kept", async () => {
   const { c, run } = await setup((w) => {
     w.nodes.START.actions = ["p1", "s1"];
-    w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = "1";
+    w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = 1;
   });
   run(28);
   assert.equal(c.phase, "playing", "the last piece still sounds");
@@ -485,7 +485,7 @@ test("a music lane with nothing left to play and no game timers stops playback w
   assert.equal(c.phase, "stopped");
   assert.deepEqual(ids(c), ["a1", "a2"]);
   assert.ok(logged(c, /Nothing more to play/));
-  const kept = await setup((w) => (w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = "1"));
+  const kept = await setup((w) => (w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = 1));
   kept.run(40);
   assert.equal(kept.c.phase, "playing", "logic timers still run: silence plays on");
 });
@@ -536,13 +536,13 @@ test("a Library handoff while a plain start is activating wins", async () => {
   const c = new MusicSession({ host, ...world(), events: [{ id: "START", name: "Play_Global_Music" }], random: () => 0 });
   const plain = c.begin();
   const sync = { groups: { G: "A", I: "Low" }, parameters: {} };
-  const handoff = c.begin({ ...c.libraryStart("a2", sync), sync, takes: { ta2: "0" } });
+  const handoff = c.begin({ ...c.libraryStart("a2", sync), sync, takes: { ta2: 0 } });
   for (const release of releases) release();
   await Promise.all([plain, handoff]);
   assert.equal(c.phase, "playing");
   assert.equal(c.log.filter((e) => e.text.startsWith("Started:")).length, 1);
   assert.deepEqual(ids(c), ["a2"]);
-  assert.deepEqual(c.entries[0].record.takes, { ta2: "0" });
+  assert.deepEqual(c.entries[0].record.takes, { ta2: 0 });
 });
 
 test("overlapping render calls keep busy set until the latest finishes", async () => {
@@ -628,11 +628,11 @@ test("a Library handoff starts where the chosen piece comes up and continues in 
   assert.equal(route.event, "START");
   assert.equal(c.libraryStart("file:standalone", sync), null);
   assert.equal(c.libraryStart("cl", sync), null);
-  await c.begin({ ...route, sync, takes: { ta2: "1" } });
+  await c.begin({ ...route, sync, takes: { ta2: 1 } });
   run(4);
   assert.deepEqual(ids(c), ["a2"]);
   assert.deepEqual(c.entries[0].record.sync, { groups: { ...sync.groups, H: "X" }, parameters: sync.parameters }, "the game's delayed action fired before");
-  assert.deepEqual(c.entries[0].record.takes, { ta2: "0" }, "forced takes are ignored");
+  assert.deepEqual(c.entries[0].record.takes, { ta2: 0 }, "forced takes are ignored");
   near(voicesOf(host, "a2")[0].start, 2.05, "from its pre-entry, at once");
   assert.equal(voicesOf(host, "a1").length, 1, "nothing from before the handoff is played");
   near(c.snapshot().current.position, 1.95, "the log starts at the handoff");
@@ -735,7 +735,7 @@ test("a Library handoff keeps the chosen situation past the controller's opening
 
 test("a Library handoff whose piece never comes up starts from the top and says so", async () => {
   const { c, run } = await setup((w) => {
-    w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem[0].Loop = "0";
+    w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem[0].Loop = 0;
   });
   const sync = { groups: { G: "A", I: "Low" }, parameters: {} };
   await c.begin({ ...c.libraryStart("a2", sync), sync, takes: {} });

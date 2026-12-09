@@ -8,9 +8,9 @@
 // rows matter as much as the last: there it is what one call costs, not how
 // fast the blocks go.
 import crypto from "node:crypto";
-import { aesCbcDecryptor } from "../../browser/aes.js";
+import { aesCbcDecryptor } from "../../browser/aes.ts";
 import { MB } from "./common.js";
-import { ENTRY_KEY } from "../../extractor/archive-entry.js";
+import { ENTRY_KEY } from "../../extractor/archive-entry.ts";
 
 const key = Buffer.from(ENTRY_KEY, "hex");
 const worker = aesCbcDecryptor(key);

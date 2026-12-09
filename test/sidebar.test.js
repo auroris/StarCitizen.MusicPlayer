@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
 import { memoryStorage } from "./helpers/memory-storage.js";
-import { prefs } from "../public/prefs.js";
-import { SIDEBAR_MIN, clampSidebar, createSidebar, sidebarMax } from "../public/sidebar.js";
+import { prefs } from "../public/prefs.ts";
+import { SIDEBAR_MIN, clampSidebar, createSidebar, sidebarMax } from "../public/sidebar.ts";
 
 test("sidebar clamp: table", () => {
   const rows = [

@@ -1,22 +1,23 @@
-import { DATA_CSP, NOSNIFF, SERVER_TYPES, cspFor, rangeResponse } from "./desktop/http-policy.cjs";
-import { resolveServerRequest } from "./server-routes.js";
+import { DATA_CSP, NOSNIFF, SERVER_TYPES, cspFor, rangeResponse } from "./desktop/http-policy.ts";
+import { resolveServerRequest } from "./server-routes.ts";
+import { rendererSource, rendererScript } from "./desktop/renderer-source.ts";
 import http from "node:http";
 import { createReadStream } from "node:fs";
 import { stat, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { browserRuntime, decoderFile, installedDecoder } from "./extractor/decoder.js";
-import { isEntryPoint } from "./extractor/entry-point.js";
+import { browserRuntime, decoderFile, installedDecoder } from "./extractor/decoder.ts";
+import { isEntryPoint } from "./extractor/entry-point.ts";
 
 const self = fileURLToPath(import.meta.url);
 const defaultRoot = path.dirname(self);
 
-// The audio decoder for the page's worker (public/wem-worker.js), from the one
+// The audio decoder for the page's worker (public/wem-worker.ts), from the one
 // npm ci installed: the runtime script and the WebAssembly it runs, each
 // checked against its release and kept once made.
 function decoderFiles(folder = installedDecoder) {
-  const made = new Map();
-  return (name) => {
+  const made = new Map<string, Promise<Buffer>>();
+  return (name: string) => {
     if (!made.has(name))
       made.set(
         name,
@@ -25,12 +26,13 @@ function decoderFiles(folder = installedDecoder) {
           return name.endsWith(".js") ? browserRuntime(dir).then((text) => Buffer.from(text)) : decoderFile(dir, name);
         }),
       );
-    made.get(name).catch(() => made.delete(name));
-    return made.get(name);
+    made.get(name)!.catch(() => made.delete(name));
+    return made.get(name)!;
   };
 }
 
-export function createHandler({ catalog, root = defaultRoot, decoder }) {
+interface ServerOptions { catalog: string; root?: string; decoder?: typeof installedDecoder }
+export function createHandler({ catalog, root = defaultRoot, decoder }: ServerOptions): http.RequestListener {
   const decoderAsset = decoderFiles(decoder);
   return async (req, res) => {
     try {
@@ -38,7 +40,7 @@ export function createHandler({ catalog, root = defaultRoot, decoder }) {
         { host: req.headers.host, method: req.method, url: req.url },
         { root, catalog },
       );
-      if (route.status) {
+      if (route.status !== undefined) {
         res.writeHead(route.status).end();
         return;
       }
@@ -54,7 +56,7 @@ export function createHandler({ catalog, root = defaultRoot, decoder }) {
         return;
       }
       const base = await realpath(route.base);
-      const file = await realpath(path.resolve(base, route.name));
+      const file = await realpath(path.resolve(base, route.kind === "public" ? rendererSource(route.name) : route.name));
       const relative = path.relative(base, file);
       if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw Error();
       const info = await stat(file);
@@ -66,11 +68,14 @@ export function createHandler({ catalog, root = defaultRoot, decoder }) {
         ...NOSNIFF,
         "Content-Security-Policy": route.kind === "data" ? DATA_CSP : cspFor(route.name),
       };
-      const range = rangeResponse(req.method, req.headers.range, info.size);
+      const script = route.kind === "public" && file.endsWith(".ts") ? Buffer.from(await rendererScript(file)) : null;
+      const size = script?.length ?? info.size;
+      const range = rangeResponse(req.method, req.headers.range, size);
       Object.assign(headers, range.headers);
       if (range.status === 416) return res.writeHead(416, headers).end();
       res.writeHead(range.status, headers);
-      if (req.method === "HEAD" || !info.size) res.end();
+      if (req.method === "HEAD" || !size) res.end();
+      else if (script) res.end(script.subarray(range.start, range.end + 1));
       else {
         const stream = createReadStream(file, { start: range.start, end: range.end });
         res.on("close", () => stream.destroy());
@@ -83,7 +88,7 @@ export function createHandler({ catalog, root = defaultRoot, decoder }) {
   };
 }
 
-export function createServer(options) {
+export function createServer(options: ServerOptions) {
   return http.createServer(createHandler(options));
 }
 
@@ -104,7 +109,7 @@ if (isEntryPoint(import.meta.url)) {
   server.listen(port, "127.0.0.1", () =>
     console.log(
       "Music player: http://127.0.0.1:" +
-        server.address().port +
+        (server.address() as import("node:net").AddressInfo).port +
         "\nCatalog: " +
         catalog,
     ),

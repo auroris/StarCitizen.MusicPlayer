@@ -1,7 +1,7 @@
 // Shared set-up for the Music Logic session tests.
 import assert from "node:assert/strict";
-import { MusicSession } from "../../public/music-session.js";
-import { RATE } from "../../public/music-engine.js";
+import { MusicSession } from "../../public/music-session.ts";
+import { RATE } from "../../public/music-engine.ts";
 import { world } from "./music-fixtures.js";
 import { FakeHost } from "./music-session-host.js";
 

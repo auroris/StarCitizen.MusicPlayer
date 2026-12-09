@@ -5,9 +5,9 @@ import {
   comparisonKey,
   storedActive,
   versionManagerState,
-} from "../public/version-manager-state.js";
-import { identityKey } from "../public/index-snapshot.js";
-import { prefs } from "../public/prefs.js";
+} from "../public/version-manager-state.ts";
+import { identityKey } from "../public/index-snapshot.ts";
+import { prefs } from "../public/prefs.ts";
 
 function memoryStorage(entries = {}) {
   const map = new Map(Object.entries(entries));

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fnv1, wwiseId } from "../extractor/fnv.js";
-import { isSelectedSource, standaloneTrack, referencedBank } from "../extractor/discovery.js";
+import { fnv1, wwiseId } from "../extractor/fnv.ts";
+import { isSelectedSource, standaloneTrack, referencedBank } from "../extractor/discovery.ts";
 
 test("FNV-1 matches the published 32-bit values", () => {
   assert.equal(fnv1(""), 2166136261);
@@ -9,11 +9,11 @@ test("FNV-1 matches the published 32-bit values", () => {
   assert.equal(fnv1("foobar"), 0x31f0b262);
 });
 
-test("Wwise IDs hash the lower-cased UTF-8 name as a decimal string", () => {
-  assert.equal(wwiseId("play_theme"), "2479442773");
-  assert.equal(wwiseId("Play_Theme"), "2479442773");
+test("Wwise IDs hash the lower-cased UTF-8 name as an unsigned 32-bit number", () => {
+  assert.equal(wwiseId("play_theme"), 2479442773);
+  assert.equal(wwiseId("Play_Theme"), 2479442773);
   // Non-ASCII names hash their UTF-8 bytes.
-  assert.equal(wwiseId("CAFÉ"), "1719915377");
+  assert.equal(wwiseId("CAFÉ"), 1719915377);
 });
 
 test("export sources are music banks, XML and OGG files, or files named init", () => {

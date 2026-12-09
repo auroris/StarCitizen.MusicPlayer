@@ -1,4 +1,4 @@
-const {
+import {
   app,
   BrowserWindow,
   dialog,
@@ -7,27 +7,29 @@ const {
   screen,
   session,
   net,
-} = require("electron");
-const fs = require("node:fs/promises");
-const path = require("node:path");
-const { identify, selectInstall, fingerprint } = require("./install.cjs");
-const { entryDigest } = require("./entry-digest.cjs");
-const { createAudioService } = require("./audio-service.cjs");
-const { createInstallService, musicCheck } = require("./install-service.cjs");
-const { loadWindowState, saveWindowState } = require("./window-state.cjs");
-const audioService = createAudioService();
-const { Worker } = require("node:worker_threads");
-const { pathToFileURL } = require("node:url");
-const { NOSNIFF } = require("./http-policy.cjs");
-const {
+} from "electron";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { identify, selectInstall, fingerprint } from "./install.ts";
+import { entryDigest } from "./entry-digest.ts";
+import { createAudioService } from "./audio-service.ts";
+import { createInstallService, musicCheck } from "./install-service.ts";
+import { loadWindowState, saveWindowState } from "./window-state.ts";
+import { Worker } from "node:worker_threads";
+import { pathToFileURL } from "node:url";
+import { NOSNIFF } from "./http-policy.ts";
+import {
   APP_ORIGIN,
   resolveAppRequest,
   statusForError,
   isAppUrl,
   isAppFrame,
-} = require("./app-routes.cjs");
+} from "./app-routes.ts";
 
-const root = path.resolve(__dirname, ".."),
+import { rendererScript } from "./renderer-source.ts";
+
+const audioService = createAudioService();
+const root = path.resolve(import.meta.dirname, ".."),
   origin = APP_ORIGIN;
 protocol.registerSchemesAsPrivileged([
   {
@@ -42,7 +44,7 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
-let window;
+let window: BrowserWindow;
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -52,8 +54,8 @@ if (!app.requestSingleInstanceLock()) {
     window.focus();
   });
 }
-function handle(name, fn) {
-  ipcMain.handle(name, (event, ...args) => {
+function handle<Args extends unknown[]>(name: string, fn: (...args: Args) => unknown) {
+  ipcMain.handle(name, (event, ...args: Args) => {
     if (!isAppFrame(window, event.senderFrame, origin)) throw Error("Invalid app frame");
     return fn(...args);
   });
@@ -64,7 +66,7 @@ function settings() {
 function windowStatePath() {
   return path.join(app.getPath("userData"), "window-state.json");
 }
-function localEntries(key) {
+function localEntries(key: string) {
   return entryDigest(path.join(app.getPath("userData"), "recording-indexes"), key);
 }
 const installService = createInstallService({
@@ -78,7 +80,7 @@ const installService = createInstallService({
     }),
   identify,
   startWorker: (folder) =>
-    new Worker(path.join(__dirname, "index-worker.js"), { workerData: folder }),
+    new Worker(path.join(import.meta.dirname, "index-worker.ts"), { workerData: folder }),
   localEntries,
   audioService,
   onProgress(progress) {
@@ -107,8 +109,13 @@ app.whenReady().then(async () => {
   protocol.handle("scmusic", async (req) => {
     try {
       const route = resolveAppRequest(req.url, root);
-      if (route.status) return new Response(null, { status: route.status });
+      if (route.status !== undefined) return new Response(null, { status: route.status });
       if (route.kind === "audio") return await audioService.audio(req, route.name, route.piece);
+      if (route.target.endsWith(".ts")) {
+        return new Response(await rendererScript(route.target), { headers: {
+          "Content-Type": route.contentType, "Content-Security-Policy": route.csp, ...NOSNIFF,
+        } });
+      }
       await fs.access(route.target);
       const resource = await net.fetch(pathToFileURL(route.target).href);
       const headers = new Headers(resource.headers);
@@ -127,7 +134,7 @@ app.whenReady().then(async () => {
     screen.getAllDisplays(),
   );
   window = new BrowserWindow({
-    icon: path.join(__dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
+    icon: path.join(import.meta.dirname, process.platform === "win32" ? "icon.ico" : "icon.png"),
     backgroundColor: "#0b151d",
     show: false,
     width: savedWindow.width,
@@ -140,13 +147,13 @@ app.whenReady().then(async () => {
       titleBarOverlay: { color: "#0d1d29", symbolColor: "#e8f3fa", height: 40 },
     }),
     webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
+      preload: path.join(import.meta.dirname, "preload.cjs"),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
-  let saveTimer;
+  let saveTimer: ReturnType<typeof setTimeout>;
   const persistWindow = () => {
     if (!window || window.isDestroyed() || window.isMinimized()) return;
     const maximized = window.isMaximized();
@@ -177,7 +184,7 @@ app.whenReady().then(async () => {
   });
   window.webContents.on("will-attach-webview", event => event.preventDefault());
   await window.loadURL(origin + "/").catch(error => {
-    if (error.code !== "ERR_ABORTED" && error.errno !== -3) throw error;
+    if ((error as NodeJS.ErrnoException).code !== "ERR_ABORTED" && (error as NodeJS.ErrnoException).errno !== -3) throw error;
   });
 }).catch(error => {
   console.error("Could not open the music player", error);

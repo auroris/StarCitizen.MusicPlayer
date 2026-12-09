@@ -4,9 +4,9 @@
 // first audio is ready; that part is left to the whole-session tests.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MARGIN, RATE } from "../public/music-engine.js";
-import { Schedule } from "../public/music-session-schedule.js";
-import { clock, feedHost, leave, newEpoch, restart, tick, unfinish } from "../public/music-session-playback.js";
+import { MARGIN, RATE } from "../public/music-engine.ts";
+import { Schedule } from "../public/music-session-schedule.ts";
+import { clock, feedHost, leave, newEpoch, restart, tick, unfinish } from "../public/music-session-playback.ts";
 
 const voice = (id, start, stopAt, o = {}) => ({
   id,

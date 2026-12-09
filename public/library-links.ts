@@ -1,12 +1,13 @@
-export function libraryHash(cue, variation) {
-  const params = new URLSearchParams({ song: cue.id });
+import type { LibraryCue, ChoiceId } from "./library.ts";
+export function libraryHash(cue: { id: ChoiceId; audio?: string | null }, variation?: ChoiceId | null) {
+  const params = new URLSearchParams({ song: String(cue.id) });
   // A direct recording's synthetic segment only exists after metadata loads.
   if (variation != null && !(cue.audio && variation === "file:" + cue.audio))
-    params.set("variation", variation);
+    params.set("variation", String(variation));
   return "#" + params;
 }
 
-export function linkedSelection(hash, cues) {
+export function linkedSelection(hash: string, cues: LibraryCue[]) {
   const params = new URLSearchParams(hash.slice(1));
   const id = params.get("song");
   if (!id) return null;
@@ -20,12 +21,12 @@ export function linkedSelection(hash, cues) {
 
 // pushState leaves the running player's document and its selected File in place.
 // The published paths use the snapshot’s variation order, even if the open build differs.
-export function libraryLinks({ cues, defaultCue, select, reveal, status, routes = [] }) {
+export function libraryLinks({ cues, defaultCue, select, reveal, status, routes = [] }: { cues: LibraryCue[]; defaultCue: LibraryCue; select: (cue: LibraryCue, variation?: ChoiceId) => void; reveal: (cue: LibraryCue) => void; status: (message: string) => void; routes?: [string, ChoiceId, ChoiceId[]][] }) {
   let restoring = false;
   const index = () => history.state?.libraryIndex ?? 0;
   let last = index();
 
-  const byCue = new Map(), byPath = new Map();
+  const byCue = new Map<string,string>(), byPath = new Map<string,string>();
   for (const [slug, id, choices] of routes) {
     const cue = { id };
     for (const [i, variation] of (choices.length ? choices : [null]).entries()) {
@@ -35,11 +36,11 @@ export function libraryLinks({ cues, defaultCue, select, reveal, status, routes 
       byCue.set(hash, path);
     }
   }
-  const address = (cue, variation) => {
+  const address = (cue: LibraryCue, variation?: ChoiceId) => {
     const hash = libraryHash(cue, variation);
     return byCue.get(hash) ?? "/" + hash;
   };
-  let handledUrl;
+  let handledUrl: string | undefined;
   function restore() {
     if (handledUrl === location.href) return;
     const target = location.hash || byPath.get(location.pathname) || "";
@@ -63,7 +64,7 @@ export function libraryLinks({ cues, defaultCue, select, reveal, status, routes 
       window.addEventListener("hashchange", restore);
       restore();
     },
-    record(cue, variation) {
+    record(cue: LibraryCue, variation?: ChoiceId) {
       const url = address(cue, variation);
       if (restoring || location.pathname + location.hash === url) return;
       last = index() + 1;

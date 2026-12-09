@@ -3,7 +3,7 @@
 // start settings kept past the start event's own timers.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fromSeconds as S } from "../public/music-engine.js";
+import { fromSeconds as S } from "../public/music-engine.ts";
 import { action, rule, setState, sw } from "./helpers/music-fixtures.js";
 import { ids, near, setup, voicesOf } from "./helpers/music-session-setup.js";
 
@@ -155,7 +155,7 @@ test("a held-back pick too late for its piece is made at once", async () => {
 
 test("a start setting the start event's own timer would undo is kept", async () => {
   const late = (w) => {
-    w.nodes.s5 = setState("G", "A", "900");
+    w.nodes.s5 = setState("G", "A", 900);
     w.nodes.START.actions.push("s5");
   };
   const { c, run } = await setup(late, { before: (s) => s.setCondition("G", "B") });
@@ -202,7 +202,7 @@ test("start-up that moves the music at once is left to finish unheard, then the 
 
 test("before a start setting is kept, the prediction already counts on it", async () => {
   const late = (w) => {
-    w.nodes.s5 = setState("G", "A", "900");
+    w.nodes.s5 = setState("G", "A", 900);
     w.nodes.START.actions.push("s5");
   };
   const { c, run } = await setup(late, { before: (s) => s.setCondition("G", "B") });

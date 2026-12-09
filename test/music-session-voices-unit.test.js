@@ -2,7 +2,7 @@
 // records: no engine, no session.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clip, fadeStart, natural, present, shift } from "../public/music-session-voices.js";
+import { clip, fadeStart, natural, present, shift } from "../public/music-session-voices.ts";
 
 // A voice from 100 to 1000 whose exit cue is at 800, cut there by a fade.
 const voice = (o = {}) => ({
@@ -75,9 +75,9 @@ test("shift moves every time onto the epoch's clock and prefixes the id with it"
   assert.deepEqual(r.points, [[110, 1, true], [810, 1, true], [910, 0, false]]);
   assert.ok(!("swaps" in r), "none to move");
   // A switch track's swaps move with it.
-  const swap = { track: "t", take: "1", at: 400, heard: 300, in: [[300, 0, true], [400, 1, false]], out: [[400, 1, true], [400, 0, true]] };
+  const swap = { track: "t", take: 1, at: 400, heard: 300, in: [[300, 0, true], [400, 1, false]], out: [[400, 1, true], [400, 0, true]] };
   assert.deepEqual(shift({ ...voice(), swaps: [swap] }, epoch()).swaps, [
-    { track: "t", take: "1", at: 410, heard: 310, in: [[310, 0, true], [410, 1, false]], out: [[410, 1, true], [410, 0, true]] },
+    { track: "t", take: 1, at: 410, heard: 310, in: [[310, 0, true], [410, 1, false]], out: [[410, 1, true], [410, 0, true]] },
   ]);
 });
 

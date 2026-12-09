@@ -4,11 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { fingerprint, identify } from "../desktop/install.cjs";
-import { Archive, musicPath } from "../extractor/archive.js";
+import { fingerprint, identify } from "../desktop/install.ts";
+import { Archive, musicPath } from "../extractor/archive.ts";
 import { buildCatalog } from "./helpers/steps.js";
-import { archiveSnapshot } from "../extractor/snapshot.js";
-import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "../public/index-snapshot.js";
+import { archiveSnapshot } from "../extractor/snapshot.ts";
+import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "../public/index-snapshot.ts";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
@@ -59,7 +59,7 @@ test("the desktop app's index of an install is the snapshot the CLI writes of it
   assert.equal(identityKey(archiveIdentity(found.key)), identityKey(cli.archive), "both know the archive by the same things");
   const { catalog, steps } = await new Promise((resolve, reject) => {
     const seen = [];
-    const worker = new Worker(new URL("../desktop/index-worker.js", import.meta.url), { workerData: folder });
+    const worker = new Worker(new URL("../desktop/index-worker.ts", import.meta.url), { workerData: folder });
     worker.on("message", ({ progress, catalog }) => (catalog ? resolve({ catalog, steps: seen }) : seen.push(progress.step)));
     worker.on("error", reject);
     worker.on("exit", (code) => code && reject(Error("The index worker left with " + code)));

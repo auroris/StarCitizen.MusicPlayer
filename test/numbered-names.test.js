@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseCentralDirectory } from "../extractor/central-directory.js";
-import { numberedNames } from "../extractor/numbered-names.js";
-import { RECORDINGS, musicPath } from "../extractor/archive-entry.js";
+import { parseCentralDirectory } from "../extractor/central-directory.ts";
+import { numberedNames } from "../extractor/numbered-names.ts";
+import { RECORDINGS, musicPath } from "../extractor/archive-entry.ts";
 import { discover } from "./helpers/steps.js";
 
 // A central directory record: `name` as the archive writes it (a string, or

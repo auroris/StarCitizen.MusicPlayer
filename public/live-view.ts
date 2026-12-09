@@ -1,9 +1,24 @@
-import { segmented } from "./ui/choices.js";
-import { seekBar } from "./ui/seek-bar.js";
-import { parameterSlider } from "./ui/parameter-slider.js";
-import { el, button, typingTarget, setText, toggle } from "./ui.js";
-import { createOptionsWindow } from "./live-options.js";
-import { prefs } from "./prefs.js";
+import type { LiveSnapshot, LiveEntry, LiveParameter, LiveCondition, KeyedOption } from "../types/live.d.ts";
+import type { HistoryRow } from "./live-history-lines.ts";
+import type { liveViewHandlers } from "./live-setup.ts";
+
+interface EntryButton { b: HTMLButtonElement; id: string; badge?: string; label?: string }
+interface EntryRow {
+  node: HTMLLIElement; index: number; num: HTMLElement; name: HTMLElement; path: HTMLElement; tags: HTMLElement;
+  fading: HTMLElement; layers: HTMLElement; library: HTMLButtonElement; seek: ReturnType<typeof seekBar>;
+  entryTick: HTMLElement; exitTick: HTMLElement; anywhere: HTMLElement; points: HTMLElement; pointsSig: string | null;
+  landings: HTMLElement[]; ghost: ReturnType<typeof ghostMarks>; options: HTMLElement; optionsSig: string | null;
+  buttons: EntryButton[]; quick: HTMLElement; more: HTMLButtonElement; picked: HTMLElement; history: HTMLUListElement;
+}
+type IndexedEntry = { entry: LiveEntry; index: number };
+type GameInput = { c: LiveCondition; p?: undefined } | { p: LiveParameter; c?: undefined };
+
+import { segmented } from "./ui/choices.ts";
+import { seekBar } from "./ui/seek-bar.ts";
+import { parameterSlider } from "./ui/parameter-slider.ts";
+import { el, button, typingTarget, setText, toggle } from "./ui.ts";
+import { createOptionsWindow } from "./live-options.ts";
+import { prefs } from "./prefs.ts";
 import {
   FAMILIES,
   LANDINGS,
@@ -20,9 +35,9 @@ import {
   rowOptions,
   shownFamilies,
   shownLines,
-} from "./live-view-model.js";
-import { ghostMarks, keyed, place, setAttr, setPercent, watchUse } from "./live-dom.js";
-import { createHistoryLines } from "./live-history-lines.js";
+} from "./live-view-model.ts";
+import { ghostMarks, keyed, place, setAttr, setPercent, watchUse } from "./live-dom.ts";
+import { createHistoryLines } from "./live-history-lines.ts";
 
 // Music Logic: an audio log. A transport on top, the log below it (newest
 // track first, each with its own seek bar and the choice for what follows),
@@ -63,10 +78,10 @@ export {
   SHOWN_KEY,
   shownFamilies,
   shownLines,
-} from "./live-view-model.js";
+} from "./live-view-model.ts";
 // True when a keypress belongs to a form control, not to the choice keys.
 export { typingTarget };
-export { timeLabel } from "./ui/seek-bar.js";
+export { timeLabel } from "./ui/seek-bar.ts";
 
 // ── The view ───────────────────────────────────────────────────────────
 
@@ -82,8 +97,8 @@ const defaultStorage = () => {
 
 // `timers`: setTimeout and clearTimeout, for the tests; `storage`: where the
 // families shown in history are remembered.
-export function createLiveView(handlers, { setTimeout: later = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout, storage = defaultStorage() } = {}) {
-  let snap = null;
+export function createLiveView(handlers: ReturnType<typeof liveViewHandlers>, { setTimeout: later = globalThis.setTimeout, clearTimeout: cancel = globalThis.clearTimeout, storage = defaultStorage() } = {}) {
+  let snap: LiveSnapshot | null = null;
   const root = el("div", "", "live is-setup");
 
   // ── Top panel: the Library transport's look ──
@@ -107,7 +122,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   file.accept = ".json,application/json";
   file.hidden = true;
   file.onchange = () => {
-    const selected = file.files[0];
+    const selected = file.files?.[0];
     file.value = "";
     if (selected) handlers.onLoadLog(selected);
   };
@@ -156,7 +171,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   logHead.append(preview, filter);
   const log = el("ol", "", "live-log");
   log.setAttribute("aria-label", "Log");
-  const renderLog = keyed(log);
+  const renderLog = keyed<IndexedEntry, EntryRow>(log);
   const announce = el("div", "", "live-announce");
   announce.setAttribute("aria-live", "polite");
   let announced = "";
@@ -173,7 +188,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   const startWrap = el("label", "Start", "live-inline live-label");
   const start = el("select");
   start.setAttribute("aria-label", "Start event");
-  start.onchange = () => handlers.onStartEvent(start.value);
+  start.onchange = () => handlers.onStartEvent(Number(start.value));
   startWrap.append(start);
   const idleToggle = el("button", "", "tiny-btn");
   idleToggle.type = "button";
@@ -198,12 +213,12 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   // listener, even when the music's needs change; the grid catches up once
   // they are done with it.
   const gridUse = watchUse(grid, () => snap && update(snap));
-  const renderGrid = keyed(grid, () => gridUse.busy);
+  const renderGrid = keyed<GameInput, ReturnType<typeof buildCondition> | ReturnType<typeof buildParameter>>(grid, () => gridUse.busy);
   setup.append(setupHead, grid);
 
   // ── Where next: every way on from a piece, in a window of its own ──
   // The inputs the option pointed at would set, shown on the Game Inputs.
-  let pointed = new Map();
+  let pointed = new Map<number, string>();
   const ways = createOptionsWindow({
     onChoose: (index, id, when) => handlers.onChoose(index, id, when),
     onAudition: (index, id, when) => handlers.onAudition?.(index, id, when),
@@ -231,22 +246,22 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     setAttr(idleToggle, "aria-expanded", String(open));
   }
 
-  function buildCondition(c) {
+  function buildCondition(c: LiveCondition) {
     const node = el("label", "", "live-cond");
     node.title = c.name;
     const input = el("select");
     input.setAttribute("aria-label", c.name);
     input.add(new Option("—", ""));
     for (const o of c.options) {
-      const option = new Option(o.name, o.id);
+      const option = new Option(o.name, String(o.id));
       option.title = o.name;
       input.add(option);
     }
-    input.onchange = () => handlers.onCondition(c.id, input.value);
+    input.onchange = () => handlers.onCondition(c.id, input.value === "" ? null : Number(input.value));
     node.append(el("span", c.name, "live-cond-name"), input);
-    return { node, input };
+    return { node, input, extra: null as HTMLOptionElement | null };
   }
-  function patchCondition(r, c) {
+  function patchCondition(r: ReturnType<typeof buildCondition>, c: LiveCondition) {
     const { node, input } = r;
     toggle(node, "idle", c.relevant === false);
     toggle(node, "unset", !c.value);
@@ -257,10 +272,10 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     // The option pointed at in "Where next" would set this input.
     const would = pointed.get(c.id) ?? "";
     toggle(node, "would-set", !!would);
-    const name = node.firstElementChild;
+    const name = node.firstElementChild as HTMLElement;
     if (name && (name.dataset.would ?? "") !== would) name.dataset.would = would;
     // The game can set a value this container never tests; show it, not "—".
-    const extra = c.value && !c.options.some((o) => o.id === c.value) ? c.value : "";
+    const extra = c.value && !c.options.some((o) => o.id === c.value) ? String(c.value) : "";
     const swapped = (r.extra?.value ?? "") !== extra;
     if (swapped) {
       r.extra?.remove();
@@ -268,10 +283,10 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
       if (r.extra) input.add(r.extra);
     }
     // A focused select is left alone, unless the option it showed just went.
-    if (input.value !== (c.value ?? "") && (swapped || document.activeElement !== input))
-      input.value = c.value ?? "";
+    if (input.value !== String(c.value ?? "") && (swapped || document.activeElement !== input))
+      input.value = String(c.value ?? "");
   }
-  function buildParameter(p) {
+  function buildParameter(p: LiveParameter) {
     const node = el("label", "", "live-cond live-param");
     node.title = p.name + " · double-click for the default";
     const name = el("span", "", "live-cond-name");
@@ -280,18 +295,18 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     node.append(name, slider.input);
     return { node, slider };
   }
-  function patchParameter(r, p) {
+  function patchParameter(r: ReturnType<typeof buildParameter>, p: LiveParameter) {
     toggle(r.node, "waiting", !!p.waiting);
     const would = pointed.get(p.id) ?? "";
     toggle(r.node, "would-set", !!would);
-    r.node.firstElementChild.dataset.would = would;
+    (r.node.firstElementChild as HTMLElement).dataset.would = would;
     r.slider.update(p, p.actual);
   }
 
   // ── Log entries ──
-  function buildEntry({ entry: e }) {
+  function buildEntry({ entry: e }: IndexedEntry) {
     const node = el("li", "", "live-entry");
-    const r = { node, index: -1 };
+    const r = { node, index: -1 } as EntryRow;
     const head = el("div", "", "live-entry-head");
     r.num = el("span", "", "live-entry-num");
     r.name = el("h3", "");
@@ -349,10 +364,10 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   // A button whose option is still there is kept and patched (its key badge
   // comes and goes as the row stops or starts being the current one), so a
   // focused or pointed-at button is not swapped out from under the listener.
-  function buildOptions(r, options) {
-    const had = new Map(r.buttons.map((x) => [x.id, x]));
+  function buildOptions(r: EntryRow, options: KeyedOption[]) {
+    const had = new Map<string, EntryButton>(r.buttons.map((x) => [x.id, x]));
     r.buttons = options.map((o) => {
-      const x = had.get(o.id) ?? { b: el("button", "", "live-option"), id: o.id };
+      const x = had.get(o.id) ?? { b: el("button", "", "live-option"), id: o.id, badge: undefined, label: undefined };
       const { b } = x;
       b.type = "button";
       const badge = o.key ? String(o.key) : "";
@@ -377,14 +392,14 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
       r.buttons.map((x) => x.b),
     );
   }
-  function patchTicks(r, e) {
-    const at = (seconds) => fraction(seconds, e.duration);
+  function patchTicks(r: EntryRow, e: LiveEntry) {
+    const at = (seconds: number) => fraction(seconds, e.duration);
     const points = e.points?.at ?? [],
       sig = e.duration + "|" + points.join(",");
     if (sig !== r.pointsSig) {
       r.pointsSig = sig;
       r.points.replaceChildren(
-        ...points.map((t) => {
+        ...points.map((t: number) => {
           const tick = el("span", "", "live-tick point");
           tick.style.left = (at(t) * 100).toFixed(2) + "%";
           return tick;
@@ -400,7 +415,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
       if (hit) setPercent(r.landings[i], "left", at(hit.at));
     });
   }
-  function patchEntry(r, { entry: e, index }) {
+  function patchEntry(r: EntryRow, { entry: e, index }: IndexedEntry) {
     r.index = index;
     toggle(r.node, "current", e.state === "current");
     toggle(r.node, "ahead", e.state === "ahead");
@@ -422,11 +437,12 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     r.history.hidden = !history.length;
     for (let i = 0; i < history.length; i++) {
       const row = r.history.children[i] ?? r.history.appendChild(lines.historyRow(r));
-      lines.patchLine(row, history[i]);
+      lines.patchLine(row as HistoryRow, history[i]);
     }
     while (r.history.children.length > history.length) {
-      lines.release(r.history.lastChild);
-      r.history.lastChild.remove();
+      const last = r.history.lastChild as HistoryRow;
+      lines.release(last);
+      last.remove();
     }
     patchTicks(r, e);
     const { quick, ways: count, picked } = rowOptions(e);
@@ -452,7 +468,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   }
 
   // ── Keyboard: Space plays/pauses; 1–9 picks an option of the current entry ──
-  function onKeydown(ev) {
+  function onKeydown(ev: KeyboardEvent) {
     if (document.querySelector("dialog[open]")) return;
     if (!root.isConnected || root.closest("[hidden]") || !root.offsetParent)
       return;
@@ -464,7 +480,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     const action = liveKeyAction(ev, snap, ways);
     if (!action) return;
     ev.preventDefault();
-    if (action.type === "history") return void handlers[action.handler]?.();
+    if (action.type === "history" && action.handler) return void handlers[action.handler]?.();
     if (action.type === "play") return void (action.handler && handlers[action.handler]());
     if (action.type === "ways") {
       if (action.show) ways.show();
@@ -475,7 +491,8 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   }
   document.addEventListener("keydown", onKeydown);
 
-  function update(s) {
+  function update(s: LiveSnapshot | null) {
+    if (!s) return;
     snap = s;
     for (const phase of ["setup", "playing", "paused", "stopped"])
       toggle(root, "is-" + phase, s.phase === phase);
@@ -528,11 +545,11 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     if (start.dataset.key !== startKey) {
       start.dataset.key = startKey;
       start.replaceChildren(
-        ...s.startEvents.map((e) => new Option(e.name, e.id)),
+        ...s.startEvents.map((e) => new Option(e.name, String(e.id))),
       );
     }
-    if (start.value !== s.startEvent && document.activeElement !== start)
-      start.value = s.startEvent;
+    if (start.value !== String(s.startEvent) && document.activeElement !== start)
+      start.value = String(s.startEvent);
     begin.hidden = s.phase !== "setup";
     patchIdleToggle();
     renderGrid(
@@ -546,7 +563,10 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
           ? JSON.stringify([x.c.name, x.c.options.map((o) => [o.id, o.name])])
           : x.p.name,
       (x) => (x.c ? buildCondition(x.c) : buildParameter(x.p)),
-      (r, x) => (x.c ? patchCondition(r, x.c) : patchParameter(r, x.p)),
+      (r, x) => {
+        if ("input" in r && x.c) patchCondition(r, x.c);
+        if ("slider" in r && x.p) patchParameter(r, x.p);
+      },
     );
     lines.paintGhost();
   }

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryStorage } from "./helpers/memory-storage.js";
-import { prefs } from "../public/prefs.js";
-import { PANE_OPEN_KEY, PANE_TAB_KEY, versionsPaneState } from "../public/versions-pane-state.js";
+import { prefs } from "../public/prefs.ts";
+import { PANE_OPEN_KEY, PANE_TAB_KEY, versionsPaneState } from "../public/versions-pane-state.ts";
 
 test("the Versions pane starts closed on This cue, or as it was left", () => {
   const fresh = versionsPaneState(prefs(memoryStorage()));

@@ -1,14 +1,14 @@
-import { clock, el } from "../ui.js";
+import { clock, el } from "../ui.ts";
 
-export const timeLabel = (position, duration) =>
+export const timeLabel = (position: number, duration: number) =>
   clock(position) + " / " + clock(duration);
 
-export function seekBar(label, onSeek, track) {
+export function seekBar(label: string, onSeek: (seconds: number) => void, track?: HTMLElement) {
   const input = el("input", "", "seek-slider");
   const time = el("span", "", "time");
   input.type = "range";
-  input.min = 0;
-  input.step = 0.01;
+  input.min = "0";
+  input.step = "0.01";
   input.setAttribute("aria-label", label);
 
   let dragging = false;
@@ -22,7 +22,7 @@ export function seekBar(label, onSeek, track) {
     input.addEventListener(event, release);
 
   function paintTrack() {
-    const percent = Number(input.max) > 0 ? 100 * input.value / input.max : 0;
+    const percent = Number(input.max) > 0 ? 100 * Number(input.value) / Number(input.max) : 0;
     (track ?? input).style.backgroundSize = percent + "% 4px, 100% 4px";
   }
   input.oninput = () => {
@@ -34,11 +34,11 @@ export function seekBar(label, onSeek, track) {
     onSeek(Number(input.value));
   };
 
-  function update(position, duration) {
+  function update(position: number, duration: number) {
     if (dragging) return false;
     const max = String(Math.max(0, duration || 0));
     if (input.max !== max) input.max = max;
-    if (Math.abs(Number(input.value) - position) > 0.005) input.value = position;
+    if (Math.abs(Number(input.value) - position) > 0.005) input.value = String(position);
     paintTrack();
     const text = timeLabel(position, duration);
     if (time.textContent !== text) time.textContent = text;

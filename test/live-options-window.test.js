@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createOptionsWindow } from "../public/live-options.js";
+import { createOptionsWindow } from "../public/live-options.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 import { memoryStorage } from "./helpers/memory-storage.js";
 

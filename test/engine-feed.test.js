@@ -2,8 +2,8 @@
 // Player reports a voice that cannot be fed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FEED_AHEAD, feedEach, feedVoice, moment, offline, stopSources } from "../public/engine-feed.js";
-import { Player } from "../public/engine.js";
+import { FEED_AHEAD, feedEach, feedVoice, moment, offline, stopSources } from "../public/engine-feed.ts";
+import { Player } from "../public/engine.ts";
 
 const RATE = 48000;
 

@@ -29,8 +29,8 @@ const GAINS = new Map([
 // two channels or fewer, or a mask that is missing, names a speaker the table
 // has not got (back centre, height back centre), or does not name as many
 // speakers as there are channels.
-export function stereoGains(mask, channels) {
-  if (!(channels > 2) || !Number.isInteger(mask) || mask <= 0) return null;
+export function stereoGains(mask: number | undefined, channels: number) {
+  if (!(channels > 2) || !Number.isInteger(mask) || mask == null || mask <= 0) return null;
   const gains = [];
   for (let bit = 1; bit <= mask && bit > 0; bit *= 2) {
     if (!(mask & bit)) continue;
@@ -44,7 +44,7 @@ export function stereoGains(mask, channels) {
 // `frames` frames of `gains.length` channels, each scaled by `scale`, added
 // into [left, right] (silent to begin with, as a new buffer is). `at(c, i)`
 // is channel c's sample i.
-function fold(at, gains, frames, scale, [left, right]) {
+function fold(at: (channel: number, frame: number) => number, gains: number[][], frames: number, scale: number, [left, right]: Float32Array[]) {
   gains.forEach(([l, r], c) => {
     const sl = l * scale,
       sr = r * scale;
@@ -58,12 +58,12 @@ function fold(at, gains, frames, scale, [left, right]) {
 }
 
 // Interleaved samples (16-bit, say, with `scale` 1 / 32768) to [left, right].
-export function foldInterleaved(samples, gains, frames, scale = 1, out = [new Float32Array(frames), new Float32Array(frames)]) {
+export function foldInterleaved(samples: Int16Array, gains: number[][], frames: number, scale = 1, out = [new Float32Array(frames), new Float32Array(frames)]) {
   const n = gains.length;
   return fold((c, i) => samples[i * n + c], gains, frames, scale, out);
 }
 
 // One array per channel to [left, right].
-export function foldPlanes(planes, gains, out = [new Float32Array(planes[0].length), new Float32Array(planes[0].length)]) {
+export function foldPlanes(planes: Float32Array[], gains: number[][], out = [new Float32Array(planes[0].length), new Float32Array(planes[0].length)]) {
   return fold((c, i) => planes[c][i], gains, planes[0].length, 1, out);
 }

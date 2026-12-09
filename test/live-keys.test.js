@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { liveKeyAction, liveTransportModel, createLiveView, typingTarget } from "../public/live-view.js";
-import { typingTarget as uiTypingTarget } from "../public/ui.js";
+import { liveKeyAction, liveTransportModel, createLiveView, typingTarget } from "../public/live-view.ts";
+import { typingTarget as uiTypingTarget } from "../public/ui.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 
 const entry = (extra = {}) => ({

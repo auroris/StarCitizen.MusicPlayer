@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CATALOG_UNAVAILABLE, gameVersionLabel, loadCatalog } from "../public/app-catalog.js";
+import { CATALOG_UNAVAILABLE, gameVersionLabel, loadCatalog } from "../public/app-catalog.ts";
 
 test("the game version names what is known", () => {
   assert.equal(gameVersionLabel("LIVE", "4.1"), "LIVE / 4.1");
@@ -10,7 +10,7 @@ test("the game version names what is known", () => {
 
 test("the server build fetches the manifest and the files it names", async () => {
   const files = {
-    "catalog.json": { build: "4.1", channel: "LIVE", events: "e.json", media: "m.json", objects: "o.json", segments: "s.json", gameSync: "g.json", recordings: "wem" },
+    "catalog.json": { version: 2, build: "4.1", channel: "LIVE", events: "e.json", media: "m.json", objects: "o.json", segments: "s.json", gameSync: "g.json", recordings: "wem" },
     "e.json": [{ name: "Play" }], "m.json": { 1: {} }, "o.json": { 2: {} }, "s.json": [{ id: "s" }], "g.json": { names: {} },
   };
   const asked = [];
@@ -26,6 +26,8 @@ test("the server build fetches the manifest and the files it names", async () =>
     events: files["e.json"], media: files["m.json"], nodes: files["o.json"], segmentList: files["s.json"],
     gameSync: files["g.json"], channel: "LIVE", build: "4.1", setupComparison: undefined, audioAvailable: true,
   });
+  files["catalog.json"].version = 1;
+  await assert.rejects(loadCatalog({ win: {}, fetch }), /Unsupported catalog version/);
   assert.equal(wem, files["m.json"], "a .wem catalog is decoded from byte ranges");
   await assert.rejects(loadCatalog({ win: {}, fetch: async () => ({ ok: false }) }), { message: CATALOG_UNAVAILABLE });
 });

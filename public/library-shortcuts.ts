@@ -12,7 +12,12 @@
 // state: { liveMode, dialogOpen, typing, focus, paneOpen, canBack,
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
 // playing }.
-export function libraryKeyAction(e, state) {
+import type { Playback, Selection, Panes } from "../types/library-ui.d.ts";
+import type { ChoiceId } from "./library.ts";
+
+type ShortcutState = Record<"liveMode" | "dialogOpen" | "typing" | "paneOpen" | "canBack" | "canForward" | "selected" | "audioAvailable" | "hasVariations" | "looping" | "auditioning" | "playing", boolean> & { focus?: ReturnType<typeof focusKind> };
+type Action = { type: "sidebar" | "closePane" | "stop" | "pause" | "play" | "begin" | "none" } | { type: "history" | "variation" | "track"; step: number };
+export function libraryKeyAction(e: KeyboardEvent, state: ShortcutState): Action | null {
   // The Library's keys belong to the Library; Music Logic has its own.
   if (state.liveMode) return null;
   // A focused control (such as a fader's role="button" readout) handled it.
@@ -65,11 +70,11 @@ export function libraryKeyAction(e, state) {
 // track row), "radio" (any other radio button), "slider", "button" (a
 // button, summary, link, or role=button/tab), "input" (any other input),
 // or "page".
-export function focusKind(node) {
+export function focusKind(node: (Element & { type?: string }) | null) {
   const tag = node?.tagName, role = node?.getAttribute?.("role");
-  if (tag === "INPUT" && node.type === "radio") return node.closest?.("#results") ? "list" : "radio";
-  if ((tag === "INPUT" && node.type === "range") || role === "slider") return "slider";
-  if (["BUTTON", "SUMMARY", "A"].includes(tag) || role === "button" || role === "tab") return "button";
+  if (tag === "INPUT" && node?.type === "radio") return node.closest?.("#results") ? "list" : "radio";
+  if ((tag === "INPUT" && node?.type === "range") || role === "slider") return "slider";
+  if (["BUTTON", "SUMMARY", "A"].includes(tag ?? "") || role === "button" || role === "tab") return "button";
   if (tag === "INPUT") return "input";
   return "page";
 }
@@ -95,11 +100,16 @@ export function libraryKeyHandler({
   typingTarget,
   onStatus,
   doc = document,
+}: {
+  isLive: () => boolean; linksActive: () => boolean; selection: Selection; playback: Playback; panes: Panes;
+  audioAvailable: () => boolean; toggleSidebar: () => void; closeVersionsPane: () => void;
+  selectVariation: (id: ChoiceId | null) => void; adjacentVariation: (choices: ChoiceId[], id: ChoiceId, step: number) => ChoiceId | null;
+  stepTrack: (step: number) => void; typingTarget: (el: HTMLElement | null) => boolean; onStatus: (message: string) => void; doc?: Document;
 }) {
-  return (e) => {
+  return (e: KeyboardEvent) => {
     if (isLive()) return;
     if (linksActive() && e.altKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    const active = doc.activeElement;
+    const active = doc.activeElement as HTMLElement | null;
     const action = libraryKeyAction(e, {
       liveMode: isLive(),
       dialogOpen: Boolean(doc.querySelector("dialog[open]")),
@@ -125,7 +135,7 @@ export function libraryKeyHandler({
     else if (action.type === "play") playback.play().catch((err) => onStatus(err.message));
     else if (action.type === "track") stepTrack(action.step);
     else if (action.type === "begin") playback.play(0).catch((err) => onStatus(err.message));
-    else if (action.type === "variation")
+    else if (action.type === "variation" && selection.segment)
       selectVariation(adjacentVariation(selection.choices, selection.segment.id, action.step));
   };
 }

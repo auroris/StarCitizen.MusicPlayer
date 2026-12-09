@@ -1,12 +1,12 @@
-const fs = require("node:fs");
-const path = require("node:path");
-const crypto = require("node:crypto");
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
 
 // Write to a unique sibling and rename it over file, so readers never see a
 // partial file. The temporary file is removed whether or not the rename lands.
-const tempName = (file) => file + "." + crypto.randomUUID() + ".tmp";
+const tempName = (file: string) => file + "." + crypto.randomUUID() + ".tmp";
 
-async function atomicWrite(file, data) {
+async function atomicWrite(file: string, data: string) {
   const tmp = tempName(file);
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
   try {
@@ -17,7 +17,7 @@ async function atomicWrite(file, data) {
   }
 }
 
-function atomicWriteSync(file, data) {
+function atomicWriteSync(file: string, data: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = tempName(file);
   try {
@@ -28,4 +28,4 @@ function atomicWriteSync(file, data) {
   }
 }
 
-module.exports = { atomicWrite, atomicWriteSync };
+export { atomicWrite, atomicWriteSync };

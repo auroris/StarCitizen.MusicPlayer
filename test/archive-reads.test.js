@@ -4,15 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { Archive, musicPath } from "../extractor/archive.js";
-import { HEADER_ROOM, RECORDING_HEAD, locateEntry } from "../extractor/archive-entry.js";
+import { Archive, musicPath } from "../extractor/archive.ts";
+import { HEADER_ROOM, RECORDING_HEAD, locateEntry } from "../extractor/archive-entry.ts";
 import { buildCatalog } from "./helpers/steps.js";
-import { inspectWem } from "../extractor/recordings.js";
+import { inspectWem } from "../extractor/recordings.ts";
 import { indexRecordings } from "./helpers/steps.js";
-import { archiveSnapshot } from "../extractor/snapshot.js";
-import { musicFingerprint } from "../extractor/music-fingerprint.js";
-import { profiler, profileRows, staged } from "../extractor/profile.js";
-import { parseSnapshot } from "../public/index-snapshot.js";
+import { archiveSnapshot } from "../extractor/snapshot.ts";
+import { musicFingerprint } from "../extractor/music-fingerprint.ts";
+import { profiler, profileRows, staged } from "../extractor/profile.ts";
+import { parseSnapshot } from "../public/index-snapshot.ts";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
@@ -258,7 +258,7 @@ test("a recording a packed bank holds is indexed as a slice of that bank", async
   assert.deepEqual([entry.method, entry.encrypted], [100, true]);
   assert.deepEqual(archive.read(PATHS.bank).subarray(start, start + length), held);
   // No file has it, and a bank may: the other banks were read for it too.
-  assert.deepEqual(notes.otherBanks, { banks: 1, read: 1, soughtFor: ["124"] });
+  assert.deepEqual(notes.otherBanks, { banks: 1, read: 1, soughtFor: [124] });
 });
 
 test("a snapshot of an install names its archive as the desktop app does, and reads back as an index", async (t) => {
@@ -277,8 +277,8 @@ test("a snapshot of an install names its archive as the desktop app does, and re
   const music = await musicFingerprint(catalog.entries, (offset, length) => bytes.subarray(offset, offset + length),
     (data) => createHash("sha256").update(data).digest());
   assert.deepEqual(await archiveSnapshot(archive, catalog), {
-    format: "sc-music-index", version: 1,
-    archive: { layout: 10, build: null, size: bytes.length, files: 3, directorySize: end - start, music },
+    format: "sc-music-index", version: 2,
+    archive: { layout: 11, build: null, size: bytes.length, files: 3, directorySize: end - start, music },
     channel: "PTU",
     catalog,
   });

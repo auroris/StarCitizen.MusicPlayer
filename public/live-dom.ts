@@ -2,20 +2,20 @@
 // many times a second: writes that skip an unchanged value, ordered
 // placement that never detaches a node already in place, and the ghost
 // playhead a history line shows on a seek bar.
-import { el, setText } from "./ui.js";
-import { fraction, historyTime } from "./live-view-model.js";
+import { el, setText } from "./ui.ts";
+import { fraction, historyTime } from "./live-view-model.ts";
 
-export const setAttr = (node, name, value) => {
+export const setAttr = (node: Element, name: string, value: string) => {
   if (node.getAttribute(name) !== value) node.setAttribute(name, value);
 };
-export const setPercent = (node, prop, f) => {
+export const setPercent = (node: HTMLElement, prop: "left" | "width", f: number) => {
   const v = (f * 100).toFixed(2) + "%";
   if (node.style[prop] !== v) node.style[prop] = v;
 };
 
 // Puts `nodes` into `box` in order with the fewest moves: nodes already in
 // place are never detached, so a focused or dragged control survives.
-export function place(box, nodes) {
+export function place(box: Element, nodes: Element[]) {
   const keep = new Set(nodes);
   for (const child of [...box.children]) if (!keep.has(child)) child.remove();
   nodes.forEach((node, i) => {
@@ -29,10 +29,10 @@ export function place(box, nodes) {
 // rebuilt, taken away or moved: items still there are patched, new ones go
 // on the end, and those that went stay in place, classed "gone", until the
 // next render after the hold ends sorts the box out.
-export function keyed(box, held = () => false) {
-  const cache = new Map();
-  return (items, keyOf, sigOf, build, patch) => {
-    const seen = new Set();
+export function keyed<Item, Row extends { node: HTMLElement; sig?: string }>(box: Element, held = () => false) {
+  const cache = new Map<string, Row>();
+  return (items: Item[], keyOf: (item: Item) => string, sigOf: (item: Item) => string, build: (item: Item) => Row, patch: (row: Row, item: Item) => void) => {
+    const seen = new Set<string>();
     if (held()) {
       for (const item of items) {
         const key = keyOf(item);
@@ -72,16 +72,16 @@ export function keyed(box, held = () => false) {
 // or pressed in it, one of its selects open, or a key pressed in it within
 // the last `linger` ms. `settled` is called each time all of that has ended,
 // so whatever was held back can land.
-export function watchUse(box, settled, linger = 1500) {
+export function watchUse(box: HTMLElement, settled: () => void, linger = 1500) {
   let over = false,
     pressed = false,
-    open = null,
-    typing = null;
+    open: EventTarget | null = null,
+    typing: ReturnType<typeof setTimeout> | undefined;
   const busy = () => over || pressed || open != null || typing != null;
   const check = () => {
     if (!busy()) settled();
   };
-  const isSelect = (t) => t?.tagName === "SELECT";
+  const isSelect = (t: EventTarget | null) => (t as Element | null)?.tagName === "SELECT";
   box.addEventListener("pointerenter", () => (over = true));
   box.addEventListener("pointerleave", () => {
     over = false;
@@ -104,11 +104,11 @@ export function watchUse(box, settled, linger = 1500) {
     if (isSelect(ev.target) && ["Escape", "Enter", "Tab"].includes(ev.key)) open = null;
     clearTimeout(typing);
     typing = setTimeout(() => {
-      typing = null;
+      typing = undefined;
       check();
     }, linger);
   });
-  const shut = (ev) => {
+  const shut = (ev: Event) => {
     if (ev.target !== open) return;
     open = null;
     check();
@@ -121,7 +121,7 @@ export function watchUse(box, settled, linger = 1500) {
     },
     dispose() {
       clearTimeout(typing);
-      typing = null;
+      typing = undefined;
       surface?.removeEventListener("pointerup", up, true);
       surface?.removeEventListener("pointercancel", up, true);
     },
@@ -140,7 +140,7 @@ export function ghostMarks() {
 }
 // Puts the ghost at `at` (and the landing at `when`) seconds of a bar
 // `duration` long; with `at` null it goes.
-export function placeGhost(g, at, when, duration) {
+export function placeGhost(g: ReturnType<typeof ghostMarks>, at: number | null, when?: number | null, duration = 0) {
   g.at.hidden = at == null;
   g.when.hidden = at == null || when == null;
   if (at == null) return;

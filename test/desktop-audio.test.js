@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createAudioService } from "../desktop/audio-service.cjs";
-import { openRecording } from "../extractor/archive.js";
-import { entryDigest } from "../desktop/entry-digest.cjs";
+import { createAudioService } from "../desktop/audio-service.ts";
+import { openRecording } from "../extractor/archive.ts";
+import { entryDigest } from "../desktop/entry-digest.ts";
 
 // The bytes a fake worker answers with: the whole recording the entry names.
 function readRecording(archive, entry) {

@@ -1,3 +1,7 @@
+import type { PlayableSegment, Voice, LoopVoice, Prepared, PreparedClip, Mix, Takes, Layer, Feed, ClipWindow, Automation, Modulation } from "../types/player.d.ts";
+import type { Swap } from "./engine-policy.ts";
+import type { GameSync, ParamPoint } from "./wwise.ts";
+import type { Catalog, SegmentTrack, GameSyncSettings } from "../types/catalog.d.ts";
 // The Web Audio player of the Library and of Music Logic. prepare() lists
 // what a piece plays for chosen sub-tracks (its clips and their recordings);
 // schedule() makes a voice of it: one audio graph from a start time, where
@@ -12,23 +16,23 @@
 // feeds its layer directly; the Library's voices have no swaps.
 //
 // The Player coordinates; the parts live alongside it: switch-track
-// stretches (engine-stretches.js), feeding pieces to a voice
-// (engine-feed.js), fader, filter and effect automation
-// (engine-automation.js), the insert effects' nodes (engine-effects.js),
-// clip timing, levels and meters (engine-levels.js), the decisions as plain
-// functions (engine-policy.js) and who claims audio at what rank
-// (engine-ranks.js).
-import { Fader, amplitude, ancestors, effectSlots, envelope, filterUse, groupDb, hasGameSync, mixedSync, offsetSum, parameterDb, randomOffsets, syncAt, syncDb, writePoints } from "./wwise.js";
-import { cues, switchTracks, takeOf } from "./music-logic.js";
-import { RATE } from "./music-engine-catalog.js";
-import { PIECE, Recordings } from "./recordings.js";
-import { authoredDb, clipNeed, clipRun, clipWindow, glidePoints, layerGain, stretchWindow, syncMoves } from "./engine-policy.js";
-import { FILTERS, automate, cutoffSweep, effectSweep, moveFaders, refreshFaders } from "./engine-automation.js";
-import { effectChain } from "./engine-effects.js";
-import { feedEach, feedVoice, moment, offline, stopSources } from "./engine-feed.js";
-import { analyser, clipParts, inheritedDb, peak, previewLayerDb, timing, voiceLayerDb } from "./engine-levels.js";
-import { RANK } from "./engine-ranks.js";
-import { restretch, takeKey } from "./engine-stretches.js";
+// stretches (engine-stretches.ts), feeding pieces to a voice
+// (engine-feed.ts), fader, filter and effect automation
+// (engine-automation.ts), the insert effects' nodes (engine-effects.ts),
+// clip timing, levels and meters (engine-levels.ts), the decisions as plain
+// functions (engine-policy.ts) and who claims audio at what rank
+// (engine-ranks.ts).
+import { Fader, amplitude, ancestors, effectSlots, envelope, filterUse, groupDb, hasGameSync, mixedSync, offsetSum, parameterDb, randomOffsets, syncAt, syncDb, writePoints } from "./wwise.ts";
+import { cues, switchTracks, takeOf } from "./music-logic.ts";
+import { RATE } from "./music-engine-catalog.ts";
+import { PIECE, Recordings } from "./recordings.ts";
+import { authoredDb, clipNeed, clipRun, clipWindow, glidePoints, layerGain, stretchWindow, syncMoves } from "./engine-policy.ts";
+import { FILTERS, automate, cutoffSweep, effectSweep, moveFaders, refreshFaders } from "./engine-automation.ts";
+import { effectChain } from "./engine-effects.ts";
+import { feedEach, feedVoice, moment, offline, stopSources } from "./engine-feed.ts";
+import { analyser, clipParts, inheritedDb, peak, previewLayerDb, timing, voiceLayerDb } from "./engine-levels.ts";
+import { RANK } from "./engine-ranks.ts";
+import { restretch, takeKey } from "./engine-stretches.ts";
 
 export { authoredDb, automate, clipWindow, glidePoints, layerGain, peak, refreshFaders, syncMoves, timing };
 
@@ -44,17 +48,35 @@ function liveContext() {
     return new AudioContext();
   }
 }
-// The Player's audio comes from a Recordings store (public/recordings.js),
+// The Player's audio comes from a Recordings store (public/recordings.ts),
 // in pieces: it claims what it is to play and the store decodes that, the
 // part heard first before the rest. Players may share a store; `owner` names
 // this one's own claim (the track cued or playing), which no other player on
-// the store may use (engine-ranks.js). A voice whose audio cannot be fed is
+// the store may use (engine-ranks.ts). A voice whose audio cannot be fed is
 // reported through onError, once.
 // Voices play through the low-pass and high-pass filters the game's data
 // gives their tracks (see filter()) and the insert effects they inherit
 // (see effects()), in the Library as in Music Logic and the offline renders.
 export class Player {
-  constructor(media, nodes = {}, audio = new Recordings(), owner = "library") {
+  media: Catalog['media'];
+  nodes: Catalog['objects'];
+  audio: Recordings;
+  owner: string;
+  ctx!: AudioContext | OfflineAudioContext;
+  output?: GainNode;
+  stereo?: ReturnType<typeof analyser>[];
+  current?: Voice | null;
+  loopVoice?: LoopVoice | null;
+  last?: { key: string; prepared: Prepared };
+  unwatch?: (() => void) | null;
+  sync: GameSync;
+  settings: GameSyncSettings;
+  onError: (error: Error) => void;
+  generation: number;
+  voices: Set<Voice | LoopVoice>;
+  faulted: WeakSet<Voice | LoopVoice>;
+
+  constructor(media: Catalog['media'], nodes: Catalog['objects'] = {}, audio = new Recordings(), owner = "library") {
     this.nodes = nodes;
     this.media = media;
     this.audio = audio;
@@ -65,7 +87,7 @@ export class Player {
     this.voices = new Set();
     // The game-driven part of the mix: catalog defaults and transition times,
     // and the state and game parameter values currently in force.
-    this.settings = {};
+    this.settings = { names: {}, parameters: {}, switchGroups: {}, stateGroups: {} };
     this.sync = { groups: {}, parameters: {} };
   }
   async activate() {
@@ -81,9 +103,9 @@ export class Player {
     this.loopVoice = null;
     this.audio.poke(); // whoever waits for audio sees it is no longer wanted
   }
-  end(v) {
+  end(v: Voice | LoopVoice) {
     stopSources(v.sources);
-    for (const m of v.modulation?.values() ?? []) stopSources(m.sources);
+    for (const m of ('modulation' in v ? v.modulation.values() : [])) stopSources(m.sources);
     v.master.disconnect();
     this.voices.delete(v);
     if (!this.voices.size) {
@@ -95,15 +117,15 @@ export class Player {
   // ── Audio in pieces ────────────────────────────────────────────────────
   // What a piece plays for the given takes: its clips, each with the stream
   // of its recording. Decodes nothing; see claim().
-  prepare(segment, variants = {}) {
+  prepare(segment: PlayableSegment, variants: Takes = {}) {
     const clips = segment.tracks.flatMap((t) => this.clipsOf(t, takeOf(t, variants)));
     if (!clips.length) throw Error("This selection has no resolved audio.");
     return { segment, takes: variants, clips };
   }
-  // The clips one sub-track of a track plays (music-logic.js: takeClips),
+  // The clips one sub-track of a track plays (music-logic.ts: takeClips),
   // each with its timing, its automation and the stream of its recording
-  // (folded to stereo by its channel mask: recordings.js).
-  clipsOf(track, take) {
+  // (folded to stereo by its channel mask: recordings.ts).
+  clipsOf(track: SegmentTrack, take: number) {
     return clipParts(track, take, this.nodes, this.media, (path, clip) => {
       const m = this.media[clip.sourceID];
       return this.audio.stream(path, m?.sampleRate, m?.channelLayout);
@@ -113,7 +135,7 @@ export class Player {
   // clips }, for claim(), primed(), failure() and complete(): the audio a
   // switch track changes to. The same object each time for a prepared
   // piece; null when the sub-track has no audio.
-  subTrack(prepared, trackId, take) {
+  subTrack(prepared: Prepared, trackId: number, take: number) {
     const memo = (prepared.subTracks ??= new Map()),
       key = trackId + "|" + take;
     if (!memo.has(key)) {
@@ -129,14 +151,14 @@ export class Player {
   }
   // A recording's length in seconds: its own once known, till then the
   // length its clip was authored against.
-  lengthOf(c) {
+  lengthOf(c: PreparedClip) {
     return c.stream.seconds ?? (c.source > 0 ? c.source : Infinity);
   }
   // Has the store decode, under `owner`, what `items` need and drop what
   // that owner claimed before: [{ prepared, at, until, ahead }]. All of a
   // piece's audio by default, what sounds at `at` seconds first; with
   // `ahead`, only what sounds from `at` (up to `until`). Lower ranks first.
-  claim(owner, items = [], rank = 0) {
+  claim(owner: string, items: { prepared: Prepared; at?: number; until?: number; ahead?: boolean }[] = [], rank = 0) {
     const wants = [];
     for (const { prepared, at = 0, until, ahead = false } of items)
       for (const c of prepared.clips ?? []) {
@@ -145,7 +167,7 @@ export class Player {
       }
     this.audio.claim(owner, wants, rank);
   }
-  release(owner) {
+  release(owner: string) {
     this.audio.release(owner);
   }
   // True once what a piece sounds in the first seconds from `at` is decoded
@@ -156,7 +178,7 @@ export class Player {
   // seconds into the piece, where the voice stops: a claim made `ahead` ends
   // there (claim()), so a piece beyond it may never be decoded, and a voice
   // with less than those first seconds left would wait for good.
-  primed(prepared, at = 0, until = Infinity) {
+  primed(prepared: Prepared, at = 0, until = Infinity) {
     // Just short of the end: the claim rounds the same end up to a frame.
     const seconds = Math.min(prepared.segment.durationMs / 1000, until) - STOP_GUARD;
     for (const c of prepared.clips ?? []) {
@@ -175,11 +197,11 @@ export class Player {
     return true;
   }
   // The error of the first of a piece's recordings that could not be read.
-  failure(prepared) {
+  failure(prepared: Prepared) {
     return (prepared.clips ?? []).find((c) => c.stream.failed)?.stream.failed ?? null;
   }
   // Resolves once all of a piece's audio is decoded (something must claim it).
-  complete(prepared) {
+  complete(prepared: Prepared) {
     const seconds = prepared.segment.durationMs / 1000;
     return this.audio.until(() => {
       const error = this.failure(prepared);
@@ -192,7 +214,7 @@ export class Player {
   }
   // The track about to be played: its opening is decoded so that Play starts
   // at once, the rest when it is played. Replaces what was cued before.
-  cue(segment, variants = {}, at = 0, all = false) {
+  cue(segment: PlayableSegment, variants: Takes = {}, at = 0, all = false) {
     const key = JSON.stringify([segment.id, variants]);
     const prepared = this.last?.key === key ? this.last.prepared : this.prepare(segment, variants);
     this.last = { key, prepared };
@@ -224,21 +246,22 @@ export class Player {
   // sub-tracks play in turn, each through a gain of its own into the track's
   // one layer: `swaps` [{ track, take, out, in }] (times in context seconds,
   // in order; see swap()) say when it changes sub-track, and how the two fade.
-  // `random(key)` draws the voice's Randomizer offsets (wwise.js:
+  // `random(key)` draws the voice's Randomizer offsets (wwise.ts:
   // randomOffsets), once, here: they hold for the voice's life, through
   // every change of game sync. One draw per voice, for each track and each
   // object above them with a range, is an assumption: the documentation says
   // an object draws "when played", not what counts as a music track playing.
   // Music Logic passes a source keyed by the voice (MusicHost.random); the
   // Library's plays draw afresh.
-  schedule(prepared, start, offset = 0, fade = 0, mix = {}, swaps = [], random = Math.random) {
+  schedule(prepared: Prepared, start: number, offset = 0, fade = 0, mix: Mix = {}, swaps: Swap[] = [], random: (key: string) => number = Math.random) {
     const { segment, clips } = prepared,
       ctx = this.ctx,
       master = ctx.createGain();
     const volume = ctx.createGain();
     const above = ancestors(segment.id, this.nodes),
       offsets = randomOffsets([...(segment.tracks ?? []).map((t) => t.id), ...above], this.nodes, random);
-    const v = {
+    const v: Voice = {
+      systemBus: ctx.createGain(),
       id: segment.id,
       segment,
       start,
@@ -272,14 +295,13 @@ export class Player {
       stretches: new Map(),
       swaps: [],
     };
-    v.systemBus = ctx.createGain();
     ancestors(segment.id, this.nodes)
-      .reduce((node, id) => this.follow(v, id, node, start), v.systemBus)
+      .reduce<AudioNode>((node, id) => this.follow(v, id, node, start), v.systemBus)
       .connect(volume)
       .connect(master)
       .connect(this.outputBus());
     volume.gain.value = amplitude(mix.master ?? 0);
-    writePoints(master.gain, [[start, fade ? 0 : 1, true], ...(fade ? [[start + fade, 1, false]] : [])]);
+    writePoints(master.gain, [[start, fade ? 0 : 1, true], ...(fade ? [[start + fade, 1, false] as ParamPoint] : [])]);
     for (const c of clips) {
       if (c.stream.failed || v.switched.has(c.track)) continue;
       const w = clipWindow(c, offset, this.lengthOf(c), segment.durationMs / 1000);
@@ -294,7 +316,7 @@ export class Player {
   // Objects with states or game parameter curves get a gain of their own
   // that gameSync() moves during playback, set for the sync in force at
   // `at`: `node` connects through it; returns the last node.
-  follow(v, id, node, at) {
+  follow(v: Voice, id: number, node: AudioNode, at: number) {
     if (!hasGameSync(id, this.nodes)) return node;
     const ctx = this.ctx,
       mixed = mixedSync(id, this.nodes);
@@ -315,7 +337,7 @@ export class Player {
   // A track's layer in a voice, made when it first has a clip to play: its
   // input (the manual level, see mixLayer()) feeds its effects, if any, and
   // then its game-sync faders, then the objects above it.
-  layer(v, track, at) {
+  layer(v: Voice, track: number, at: number) {
     if (!v.layers.has(track)) {
       const ctx = this.ctx,
         input = ctx.createGain(),
@@ -334,12 +356,12 @@ export class Player {
       v.layers.set(track, layer);
       this.mixLayer(v, track, layer, v.mix);
     }
-    return v.layers.get(track);
+    return v.layers.get(track)!;
   }
   // Clip `c` in voice `v` over its window `w` (clipWindow): its envelopes
   // shape one chain, then its filters, into `out`; each piece of its audio
   // plays through (feed()). Returns its feed.
-  addClip(v, c, w, out) {
+  addClip(v: Voice, c: PreparedClip, w: ClipWindow, out: AudioNode) {
     const ctx = this.ctx,
       { at, skip, len } = w,
       when = v.start + at,
@@ -358,52 +380,52 @@ export class Player {
     }
     if (!v.clipGains.has(c.track)) v.clipGains.set(c.track, []);
     const shown = { start: when, end: when + len, gains };
-    v.clipGains.get(c.track).push(shown);
+    v.clipGains.get(c.track)!.push(shown);
     const before = v.filters.length,
       into = this.filter(v, c, when, skip + (c.envelopeSkip ?? 0), out);
     tail?.connect(into);
-    const f = { stream: c.stream, clip: c, w, when, cursor: 0, into: head ?? into, sources: [], filters: v.filters.slice(before), shown };
+    const f: Feed = { stream: c.stream, clip: c, w, when, cursor: 0, into: head ?? into, sources: [], filters: v.filters.slice(before), shown };
     v.feeds.push(f);
     return f;
   }
   // Gives a sounding voice its switch tracks' swaps anew (as schedule() takes
   // them): a swap added later, or one not yet heard taken back or replaced.
   // What already plays goes on; from now, each sub-track follows its fades.
-  swap(v, swaps = []) {
+  swap(v: Voice, swaps: Swap[] = []) {
     this.restretch(v, swaps, Math.max(this.ctx.currentTime ?? 0, v.start));
     this.feed(v);
   }
-  // Each switch track plays its sub-tracks in stretches (engine-stretches.js):
+  // Each switch track plays its sub-tracks in stretches (engine-stretches.ts):
   // a stretch already playing keeps its audio nodes, and only its end moves;
   // one no longer wanted stops; a new one gets its clips, through the gain
   // of its sub-track, which follows the fades of all its stretches from `now`.
-  restretch(v, swaps, now) {
+  restretch(v: Voice, swaps: Swap[], now: number) {
     restretch(v, swaps, now, {
       window: (c, s) => this.stretch(v, c, s),
       clips: (track, take) => this.subTrack(v.prepared, track, take)?.clips ?? [],
       add: (c, w, s) => this.addClip(v, c, w, this.takeGain(v, s.track, s.take, now)),
-      drop: (f) => this.drop(v, f),
+      drop: (f: Feed) => this.drop(v, f),
       cut: (f, frames) => stopSources(f.sources, this.moment(f, frames)),
       automate,
     });
   }
   // Where clip `c` plays in a stretch { from, until } of voice `v`.
-  stretch(v, c, { from, until = Infinity }) {
+  stretch(v: Voice, c: PreparedClip, { from, until = Infinity }: { from: number; until?: number }) {
     return stretchWindow(c, v.offset, this.lengthOf(c), v.segment.durationMs / 1000, from - v.start, until - v.start);
   }
   // The gain one sub-track of a switch track plays through, into its layer.
-  takeGain(v, track, take, at) {
+  takeGain(v: Voice, track: number, take: number, at: number) {
     const key = takeKey(track, take);
     if (!v.takeGains.has(key)) {
       const node = this.ctx.createGain();
       node.connect(this.layer(v, track, at).input);
       v.takeGains.set(key, { node, stamp: "[]" });
     }
-    return v.takeGains.get(key).node;
+    return v.takeGains.get(key)!.node;
   }
   // Takes a clip's feed out of a voice: its audio nodes stop, its filters
   // no longer follow the game sync.
-  drop(v, f) {
+  drop(v: Voice, f: Feed) {
     stopSources(f.sources);
     for (const s of f.sources) {
       const i = v.sources.indexOf(s);
@@ -420,7 +442,7 @@ export class Player {
   // the offsets of the game's states and parameters, of the voice's
   // Randomizer draws and of the clip's own automation. Returns the node the
   // clip feeds: the first filter, or `out` when it has none.
-  filter(v, c, when, skip, out) {
+  filter(v: Voice, c: PreparedClip, when: number, skip: number, out: AudioNode) {
     const chain = [c.track, ...ancestors(v.segment.id, this.nodes)];
     let first = out;
     for (const [name, type] of [...FILTERS].reverse()) {
@@ -442,21 +464,21 @@ export class Player {
   // Sets a filter's cutoff, or an effect's parameter, from `from` on: where
   // it stands, and along the clip's automation and the game parameters
   // still gliding.
-  tune(f, sync, from) {
-    writePoints(f.param, f.effect ? effectSweep(f.effect, sync, from, this.settings) : cutoffSweep(f, sync, from, this.nodes, this.settings), from);
+  tune(f: Automation, sync: GameSync, from: number) {
+    writePoints(f.param, 'effect' in f ? effectSweep(f.effect, sync, from, this.settings) : cutoffSweep(f, sync, from, this.nodes, this.settings), from);
   }
-  // The insert effects track `track` plays through in voice `v` (wwise.js
-  // effectSlots, engine-effects.js), as one chain of nodes of its own, or
+  // The insert effects track `track` plays through in voice `v` (wwise.ts
+  // effectSlots, engine-effects.ts), as one chain of nodes of its own, or
   // null when it has none the player plays: a track with no effects gets no
   // nodes. Their modulation is the voice's, shared by its tracks under the
   // same effect, and stopped with it (end()); the parameters the game sync
   // moves are tuned with the filters.
-  effects(v, track) {
+  effects(v: Voice, track: number) {
     const slots = effectSlots(track, this.nodes, [track, ...ancestors(v.segment.id, this.nodes)]);
     if (!slots.length) return null;
-    const shared = (key, make) => {
+    const shared = (key: string, make: () => Modulation) => {
       if (!v.modulation.has(key)) v.modulation.set(key, make());
-      return v.modulation.get(key);
+      return v.modulation.get(key)!;
     };
     const chain = effectChain(this.ctx, slots.map((s) => ({ key: s.owner + "|" + s.slot, fx: this.nodes[s.id] })), { shared, start: v.start, end: v.end });
     for (const effect of chain?.params ?? []) {
@@ -467,18 +489,18 @@ export class Player {
     return chain;
   }
   // Gives a voice's clips the audio nodes for the pieces decoded so far that
-  // sound soon (engine-feed.js).
-  feed(v) {
+  // sound soon (engine-feed.ts).
+  feed(v: Voice | LoopVoice) {
     feedVoice(v, this.ctx);
   }
   // The context time at which `cursor` frames into feed `f`'s window sound.
-  moment(f, cursor) {
+  moment(f: Feed, cursor: number) {
     return moment(f, cursor, this.ctx.sampleRate);
   }
   // Feeds every voice; one whose feeding fails is reported once and the
   // others play on.
   feedAll() {
-    feedEach(this.voices, (v) => this.feed(v), (e, v) => this.onError?.(Error("Could not play the audio of " + (v.id ?? "a voice") + ": " + (e?.message ?? e), { cause: e })), this.faulted);
+    feedEach(this.voices, (v) => this.feed(v), (e, v) => this.onError?.(Error("Could not play the audio of " + ('id' in v ? v.id : 'a voice') + ": " + (e instanceof Error ? e.message : String(e)), { cause: e })), this.faulted);
   }
   // While anything plays: new pieces reach it as they are decoded, and those
   // further on as their time comes, also in a page that is not shown.
@@ -492,7 +514,7 @@ export class Player {
       clearInterval(timer);
     };
   }
-  async play(segment, variants = {}, offset = 0, mix = {}) {
+  async play(segment: PlayableSegment, variants: Takes = {}, offset = 0, mix: Mix = {}) {
     this.stop();
     const gen = this.generation,
       current = () => gen === this.generation;
@@ -513,7 +535,7 @@ export class Player {
         mix,
       );
   }
-  async loop(id, mix = {}) {
+  async loop(id: number, mix: Mix = {}) {
     this.stop();
     const gen = this.generation,
       media = this.media[id];
@@ -533,7 +555,7 @@ export class Player {
       return stream.covers();
     });
     if (gen !== this.generation) return;
-    const buffer = this.audio.join(stream);
+    const buffer = this.audio.join(stream)!;
     this.audio.release(this.owner);
     const s = this.ctx.createBufferSource(),
       master = this.ctx.createGain();
@@ -566,7 +588,7 @@ export class Player {
   // The gain of object `id` from `now` while game parameters glide
   // (sync.glides, times in context seconds), as [time, gain] points; null
   // when no glide moves it.
-  glidePath(id, sync, now, pieces = 16) {
+  glidePath(id: number, sync: GameSync, now: number, pieces = 16) {
     return glidePoints(id, this.nodes, this.settings, sync, now, pieces);
   }
   // Applies new state and game parameter values to everything playing, the
@@ -574,12 +596,13 @@ export class Player {
   // moves over that group's transition time. Parameters follow at once, or
   // along their glides (next.glides, times in context seconds).
   // `at` applies the change at that context time instead (offline renders).
-  gameSync(next, at) {
+  gameSync(next: GameSync, at?: number) {
     const before = this.sync;
     this.sync = next;
     if (!this.ctx) return;
     const now = at ?? this.ctx.currentTime;
     for (const v of this.voices) {
+      if (!('segment' in v)) continue;
       if (v.faders?.size)
         moveFaders(v, {
           nodes: this.nodes,
@@ -588,15 +611,15 @@ export class Player {
           next,
           now,
           origin: v.start + cues(v.segment).entry / 1000 - v.offset,
-          glidePath: (key, sync, t) => this.glidePath(key, sync, t),
+          glidePath: (key: number, sync: GameSync, t: number) => this.glidePath(key, sync, t),
         });
       for (const f of v.filters ?? []) if (f.moves) this.tune(f, next, Math.max(now, v.start));
     }
   }
   // A layer's level for the mixer's strip, before the user-controlled
-  // master (engine-levels.js): read from the voice playing `segment`, or,
+  // master (engine-levels.ts): read from the voice playing `segment`, or,
   // with none, worked out at the transport cursor `position`.
-  layerDb(segment, track, take, position, mix) {
+  layerDb(segment: PlayableSegment, track: SegmentTrack, take: number, position: number, mix: Mix) {
     const voice = this.current;
     if (voice?.segment === segment)
       return voiceLayerDb(voice, track.id, ancestors(segment.id, this.nodes), Math.max(this.ctx.currentTime, voice.start));
@@ -613,12 +636,12 @@ export class Player {
       now: this.ctx?.currentTime ?? 0,
     });
   }
-  layerGain(voice, id, mix) {
+  layerGain(voice: Voice, id: number, mix: Mix) {
     return layerGain(voice, id, mix, this.nodes);
   }
   // Keep the system chain running while bypassed so releasing a fader
   // rejoins its current state transition or parameter glide.
-  mixLayer(voice, id, layer, settings) {
+  mixLayer(voice: Voice, id: number, layer: Layer, settings: Mix) {
     const overridden = settings.levels?.[id] != null,
       out = layer.out ?? layer.input;
     if (layer.overridden !== overridden) {
@@ -630,7 +653,7 @@ export class Player {
     }
     layer.input.gain.value = this.layerGain(voice, id, settings);
   }
-  mix(settings = {}, voice = this.current) {
+  mix(settings: Mix = {}, voice = this.current) {
     if (this.loopVoice)
       this.loopVoice.master.gain.value = amplitude(settings.master ?? 0);
     if (!voice) return;

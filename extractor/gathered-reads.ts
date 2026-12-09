@@ -1,3 +1,8 @@
+export type ReadAt = (offset: number, length: number) => Buffer;
+export type ReadAsync = (offset: number, length: number) => Promise<Buffer>;
+interface Run { start: number; end: number; bytes: Buffer | null }
+interface ReadOptions { gap?: number; limit?: number; budget?: number; inFlight?: number }
+
 // Reads of an archive that lie close together, made as one.
 //
 // A read costs its round trip far more than its bytes: in a browser about
@@ -36,8 +41,8 @@ const BUDGET = 512 * 1024 * 1024;
 // range lies in one run or in none: where the limit parts two stretches that
 // overlap, the later run starts where the earlier one ends, and the stretch
 // across that seam is read on its own when it is asked for.
-function plan(spans, gap, limit) {
-  const runs = [];
+function plan(spans: number[][], gap: number, limit: number) {
+  const runs: Run[] = [];
   let total = 0;
   for (const [start, end] of spans) {
     const last = runs.at(-1);
@@ -55,7 +60,7 @@ function plan(spans, gap, limit) {
 }
 
 // The runs for `spans` within the budget, or null when none fit it.
-function runsFor(spans, { gap = GAP, limit = LIMIT, budget = BUDGET } = {}) {
+function runsFor(spans: number[][], { gap = GAP, limit = LIMIT, budget = BUDGET }: ReadOptions = {}) {
   const sorted = spans
     .filter(([start, end]) => Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && end > start)
     .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
@@ -68,7 +73,7 @@ function runsFor(spans, { gap = GAP, limit = LIMIT, budget = BUDGET } = {}) {
 // making up to `inFlight` reads at once: a promise of the readAt. A run that
 // cannot be read this way is left to be read when asked for, so whatever
 // fails fails there and then, with what readAt says, never here.
-export async function prefetchReads(spans, readAt, readAsync, { inFlight = 8, ...options } = {}) {
+export async function prefetchReads(spans: number[][], readAt: ReadAt, readAsync: ReadAsync, { inFlight = 8, ...options }: ReadOptions = {}) {
   const runs = runsFor(spans, options);
   if (!runs) return readAt;
   let next = 0;
@@ -91,8 +96,8 @@ export async function prefetchReads(spans, readAt, readAsync, { inFlight = 8, ..
 
 // A readAt answering from `runs`, each read when first wanted if it has not
 // been already.
-function servedFrom(runs, readAt) {
-  return (offset, length) => {
+function servedFrom(runs: Run[], readAt: ReadAt) {
+  return (offset: number, length: number) => {
     // The last run starting at or before the offset.
     let low = 0,
       high = runs.length - 1,

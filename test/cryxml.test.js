@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readCryXml } from "../extractor/cryxml.js";
-import { xml, serialize } from "../extractor/xml.js";
+import { readCryXml } from "../extractor/cryxml.ts";
+import { xml, serialize } from "../extractor/xml.ts";
 
 const document = '<root id="abc"><second></second><first>hello</first></root>';
 

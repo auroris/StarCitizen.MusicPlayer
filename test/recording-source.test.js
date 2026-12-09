@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchPiece, pieceSource, readPiece, setPieceReader } from "../public/recording-source.js";
-import { Recordings } from "../public/recordings.js";
-import { cutWav } from "../public/wem-pieces.js";
+import { fetchPiece, pieceSource, readPiece, setPieceReader } from "../public/recording-source.ts";
+import { Recordings } from "../public/recordings.ts";
+import { cutWav } from "../public/wem-pieces.ts";
 import { blank, wavBytes } from "./helpers/fake-audio.js";
 
 test("fetchPiece asks the data route for frames and reads where they are from the answer", async (t) => {

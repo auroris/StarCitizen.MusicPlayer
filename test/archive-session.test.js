@@ -4,15 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { archiveSession } from "../browser/archive-session.js";
-import { aesCbcDecryptor } from "../browser/aes.js";
-import { Archive, musicPath } from "../extractor/archive.js";
+import { archiveSession } from "../browser/archive-session.ts";
+import { aesCbcDecryptor } from "../browser/aes.ts";
+import { Archive, musicPath } from "../extractor/archive.ts";
 import { buildCatalog } from "./helpers/steps.js";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
 import { PATHS, themeBank, triggers } from "./helpers/music-archive.js";
-import { ENTRY_KEY } from "../extractor/archive-entry.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.ts";
 
 const wem = recording({ packets: 2000 }),
   jukebox = Buffer.from("OggS" + "a standalone track".repeat(20));
@@ -73,7 +73,7 @@ test("opening an archive reads its end records, and nothing more", async (t) => 
     s = session(undefined, { reads });
   const identity = await s.call("open", s.file);
   const { files, length } = onDisk(t, s.bytes).directory;
-  assert.deepEqual(identity, { layout: 10, build: null, size: s.bytes.length, files, directorySize: length });
+  assert.deepEqual(identity, { layout: 11, build: null, size: s.bytes.length, files, directorySize: length });
   assert.ok(files > 0);
   const { stages } = await s.call("profile");
   assert.deepEqual(stages.map((row) => [row.stage, row.read?.calls]), [["locate", 1]]);

@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { crc32 } from "node:zlib";
-import { fileDifference, bankSignatures, diffSignatures } from "../extractor/bank-diff.js";
-import { isMusicSuite, isMusicSuiteBank } from "../extractor/music-suite.js";
+import { fileDifference, bankSignatures, diffSignatures } from "../extractor/bank-diff.ts";
+import { isMusicSuite, isMusicSuiteBank } from "../extractor/music-suite.ts";
 
 test("files compare by CRC and size, or are uncompared without another archive", () => {
   const files = new Map([["a", { crc: 1, size: 2 }], ["b", { crc: 1, size: 2 }], ["c", { crc: 1, size: 2 }], ["d", { crc: 1, size: 2 }]]);
@@ -21,14 +21,14 @@ test("bank signatures key each scanned object by ID with its type and CRC", () =
     onObject(11, two);
   };
   const bank = Buffer.from("bank");
-  assert.deepEqual(bankSignatures(bank, scan), new Map([["1", "4/" + crc32(one)], ["258", "11/" + crc32(two)]]));
+  assert.deepEqual(bankSignatures(bank, scan), new Map([[1, "4/" + crc32(one)], [258, "11/" + crc32(two)]]));
   assert.deepEqual(scanned, [bank]);
 });
 
 test("signature diffs list added, removed and changed IDs in sorted order", () => {
-  const a = new Map([["3", "4/1"], ["10", "4/2"], ["2", "2/5"], ["7", "2/7"]]);
-  const b = new Map([["2", "2/5"], ["7", "2/8"], ["9", "4/1"], ["1", "4/0"]]);
-  assert.deepEqual(diffSignatures(a, b), { added: ["10", "3"], removed: ["1", "9"], changed: ["7"] });
+  const a = new Map([[3, "4/1"], [10, "4/2"], [2, "2/5"], [7, "2/7"]]);
+  const b = new Map([[2, "2/5"], [7, "2/8"], [9, "4/1"], [1, "4/0"]]);
+  assert.deepEqual(diffSignatures(a, b), { added: [3, 10], removed: [1, 9], changed: [7] });
   assert.deepEqual(diffSignatures(new Map(), new Map()), { added: [], removed: [], changed: [] });
 });
 

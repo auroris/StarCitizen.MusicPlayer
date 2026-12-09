@@ -4,7 +4,7 @@
 // read them.
 import zlib from "node:zlib";
 import { createCipheriv } from "node:crypto";
-import { ENTRY_KEY } from "../../extractor/archive-entry.js";
+import { ENTRY_KEY } from "../../extractor/archive-entry.ts";
 
 const KEY = Buffer.from(ENTRY_KEY, "hex");
 

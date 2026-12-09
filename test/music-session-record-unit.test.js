@@ -4,12 +4,12 @@
 // and note sink; the engine is real, on the shared fixture catalog.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Catalog } from "../public/music-engine-catalog.js";
-import { MusicTimeline } from "../public/music-engine-timeline.js";
-import { RATE } from "../public/music-engine.js";
-import { setupBundles } from "../public/music-advisor.js";
-import { CONTINUE, FINISH, INVALID, Record } from "../public/music-session-record.js";
-import { startCommands } from "../public/music-session-start.js";
+import { Catalog } from "../public/music-engine-catalog.ts";
+import { MusicTimeline } from "../public/music-engine-timeline.ts";
+import { RATE } from "../public/music-engine.ts";
+import { setupBundles } from "../public/music-advisor.ts";
+import { CONTINUE, FINISH, INVALID, Record } from "../public/music-session-record.ts";
+import { startCommands } from "../public/music-session-start.ts";
 import { EXIT, meter, rule, setState, world } from "./helpers/music-fixtures.js";
 import { EVENTS } from "./helpers/music-session-setup.js";
 
@@ -234,22 +234,22 @@ test("a game input change is a history line naming who made it", () => {
   const s = sessionOf();
   const { r, command, to } = run(s);
   to(RATE);
-  command({ type: "setState", group: "H", value: "X", by: "game" });
-  command({ type: "setGameSync", groups: { H: "Y", J: "1" }, by: "input", input: ["H"] });
-  command({ type: "setGameSync", groups: { H: "Z" }, by: "keep" });
-  command({ type: "setGameSync", groups: { H: "Z" }, by: "start" });
+  command({ type: "setState", group: 103, value: 201, by: "game" });
+  command({ type: "setGameSync", groups: { 103: 202, J: 1 }, by: "input", input: [103] });
+  command({ type: "setGameSync", groups: { 103: 203 }, by: "keep" });
+  command({ type: "setGameSync", groups: { 103: 203 }, by: "start" });
   const lines = told(r.current()).map((h) => h.text);
   // J was not among the listener's inputs; start commands write no line.
   assert.deepEqual(lines, [
-    "Game · Group H None → Value X",
-    "You set · Group H Value X → Value Y",
-    "Kept start setting · Group H Value Y → Value Z",
+    "Game · Group 103 None → Value 201",
+    "You set · Group 103 Value 201 → Value 202",
+    "Kept start setting · Group 103 Value 202 → Value 203",
   ]);
   // Only the listener's own line names the logged command behind it.
   assert.deepEqual(told(r.current()).map(({ kind, input, commands }) => ({ kind, input, commands })), [
-    { kind: "game", input: "H", commands: undefined },
-    { kind: "input", input: "H", commands: [3] },
-    { kind: "kept", input: "H", commands: undefined },
+    { kind: "game", input: 103, commands: undefined },
+    { kind: "input", input: 103, commands: [3] },
+    { kind: "kept", input: 103, commands: undefined },
   ]);
 });
 
@@ -257,7 +257,7 @@ test("one input command changing several inputs is one line per input, each nami
   const s = sessionOf();
   const { r, command, to } = run(s);
   to(RATE);
-  command({ type: "setGameSync", groups: { H: "Y", J: "1" }, by: "input", input: ["H", "J"] });
+  command({ type: "setGameSync", groups: { H: "Y", J: 1 }, by: "input", input: ["H", "J"] });
   assert.deepEqual(told(r.current()).map(({ kind, input, commands }) => [kind, input, commands]), [
     ["input", "H", [2]],
     ["input", "J", [2]],
@@ -268,8 +268,8 @@ test("a change an in-music event makes is the game's, named after the event", ()
   const s = sessionOf();
   const r = new Record(s);
   r.entries.push({ origin: 0, duration: 10, history: [], changes: [] });
-  r.note({ kind: "gameSyncChanged", at: RATE, source: { event: "ev" }, changes: [{ type: "group", id: "H", after: "X" }] }, { gameSync: () => ({ groups: {}, parameters: {} }) });
-  assert.deepEqual(r.current().history, [{ at: 1, text: "Eev · Group H None → Value X", kind: "game", input: "H" }]);
+  r.note({ kind: "gameSyncChanged", at: RATE, source: { event: "ev" }, changes: [{ type: "group", id: 103, after: 201 }] }, { gameSync: () => ({ groups: {}, parameters: {} }) });
+  assert.deepEqual(r.current().history, [{ at: 1, text: "Eev · Group 103 None → Value 201", kind: "game", input: 103 }]);
 });
 
 test("one gesture is one history line, updated as it goes", () => {
@@ -336,7 +336,7 @@ test("voice records follow the engine, and sounded lists what was heard in order
 
 // ── The music system's and the logic lanes' lines ──
 const lines = (e, ...kinds) => e.history.filter((h) => kinds.includes(h.kind)).map((h) => [h.at, h.text, ...(h.when == null ? [] : [h.when])]);
-const cue = (eventID, ms) => ({ trackID: "0", sourceID: "0", eventID, fPlayAt: String(ms), fBeginTrimOffset: "0" });
+const cue = (eventID, ms) => ({ trackID: 0, sourceID: 0, eventID, fPlayAt: String(ms), fBeginTrimOffset: 0 });
 
 test("an in-music event is a line of its own, unless its effect is a game line naming it", () => {
   const s = sessionOf((w) => {
@@ -355,7 +355,7 @@ test("an in-music event is a line of its own, unless its effect is a game line n
 
 test("a stinger is a line where it is triggered, landing where it plays", () => {
   const s = sessionOf((w) => {
-    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0", SyncPlayAt: { label: "NextBar" } } };
+    w.nodes.PA.pStingers = { CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: 0, SyncPlayAt: { label: "NextBar" } } };
   });
   const { r, command, to } = run(s, { live: false });
   to(1.5 * RATE);
@@ -368,7 +368,7 @@ test("a switch track's swap is a line landing where it is heard; one taken back 
   const s = sessionOf((w) => {
     w.nodes.tb1 = {
       SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] },
-      TransParams: { srcFadeParams: {}, eSyncType: { label: "Immediate" }, uCueFilterHash: "0", destFadeParams: { transitionTime: "1000", iFadeOffset: "-1000" } },
+      TransParams: { srcFadeParams: {}, eSyncType: { label: "Immediate" }, uCueFilterHash: 0, destFadeParams: { transitionTime: 1000, iFadeOffset: -1000 } },
     };
     Object.assign(w.settings.names, { S: "Swap", s1: "Swap_High" });
   });
@@ -394,14 +394,14 @@ test("a switch track's swap is a line landing where it is heard; one taken back 
 test("a bridge is a line on the piece it leads from; a transition says what the engine could not do", () => {
   const s = sessionOf((w) => {
     const missing = rule("PB", "NextBar");
-    missing.AllocTransObjectFlag = "1";
+    missing.AllocTransObjectFlag = 1;
     missing.AkMusicTransitionObject = { segmentID: "nope" };
     const bridged = rule("PC", "NextBar");
-    bridged.AllocTransObjectFlag = "1";
-    bridged.AkMusicTransitionObject = { segmentID: "tr", fadeInParams: {}, fadeOutParams: {}, bPlayPreEntry: "1", bPlayPostExit: "1" };
+    bridged.AllocTransObjectFlag = 1;
+    bridged.AkMusicTransitionObject = { segmentID: "tr", fadeInParams: {}, fadeOutParams: {}, bPlayPreEntry: 1, bPlayPostExit: 1 };
     w.nodes.MUSIC.pRules.AkMusicTransitionRule.splice(0, 2, missing, bridged);
     w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
-    w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+    w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 2000 }] } });
   });
   const { r, command, to } = run(s, { live: false });
   to(RATE);

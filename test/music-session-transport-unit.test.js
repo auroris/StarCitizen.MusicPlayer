@@ -4,9 +4,9 @@
 // timeline and is left to the session tests.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MARGIN, RATE } from "../public/music-engine.js";
-import { Schedule } from "../public/music-session-schedule.js";
-import { begin, pause, playFrom, playPause, reset, seek, seekLog, stop } from "../public/music-session-transport.js";
+import { MARGIN, RATE } from "../public/music-engine.ts";
+import { Schedule } from "../public/music-session-schedule.ts";
+import { begin, pause, playFrom, playPause, reset, seek, seekLog, stop } from "../public/music-session-transport.ts";
 
 const entry = (index, origin, o = {}) => ({ index, voice: "v" + index, origin: origin * RATE, enteredAt: origin * RATE, duration: 10, exit: 10, ...o });
 

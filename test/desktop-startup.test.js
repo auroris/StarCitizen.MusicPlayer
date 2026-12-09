@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chooseStartup, openInstall, resolveStartup } from "../public/desktop-startup.js";
-import { identityKey } from "../public/index-snapshot.js";
+import { chooseStartup, openInstall, resolveStartup } from "../public/desktop-startup.ts";
+import { identityKey } from "../public/index-snapshot.ts";
 
 const hash = (c) => c.repeat(64);
 // Install keys carry the folder; identities drop it.

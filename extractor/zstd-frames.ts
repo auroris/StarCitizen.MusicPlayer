@@ -2,7 +2,7 @@ export const ZSTD_MAGIC = 0xfd2fb528;
 
 // Length of the consecutive Zstandard frames at the start of bytes, so
 // trailing padding can be dropped before decompression.
-export function zstdFramesEnd(bytes) {
+export function zstdFramesEnd(bytes: Buffer) {
   if (bytes.length < 4 || bytes.readUInt32LE(0) !== ZSTD_MAGIC) throw Error("Invalid Zstandard frame");
   let end = 0;
   do {

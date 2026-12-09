@@ -1,4 +1,4 @@
-// Who claims audio from a shared Recordings store (public/recordings.js), and
+// Who claims audio from a shared Recordings store (public/recordings.ts), and
 // in what order the store decodes it: lower ranks first, a tie in the order
 // claimed. Every Player names its own claim (Player.owner); the Library's
 // player, Music Logic's player and each export share one store, so no two may
@@ -13,7 +13,7 @@
 //   rest       the remainder of what Music Logic plays
 //   rendering  an export of the Music Logic log: after all of live playback,
 //              so it never gets ahead of what is about to sound
-//   mix        an export of the Library's selection (downloads.js), claimed
+//   mix        an export of the Library's selection (downloads.ts), claimed
 //              as the Library's own track is
 export const RANK = { library: 0, playing: 0, standby: 0.5, hover: 2, next: 3, rest: 4, rendering: 5, mix: 0 };
 

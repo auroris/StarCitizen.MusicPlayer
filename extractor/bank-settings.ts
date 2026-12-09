@@ -1,25 +1,20 @@
-// @ts-check
-import { Reader } from "./bank-reader.js";
-import { SETTINGS_HEADER } from "./bank-layout.js";
-/** @import { GameSyncSettings, Id, ParameterRamp, StateGroupSettings, SwitchGroupSettings } from "../types/catalog.js" */
+import { Reader } from "./bank-reader.ts";
+import { SETTINGS_HEADER } from "./bank-layout.ts";
+import type { GameSyncSettings, Id, ParameterRamp, StateGroupSettings, SwitchGroupSettings } from "../types/catalog.d.ts";
 
 // Init.bnk STMG: the project-wide defaults that drive runtime mixing.
-/** @param {Buffer} bytes @returns {Omit<GameSyncSettings, "names">} */
-export function parseSettings(bytes) {
+export function parseSettings(bytes: Buffer): Omit<GameSyncSettings, "names"> {
   const r = new Reader(bytes),
-    /** @type {Record<Id, StateGroupSettings>} */
-    stateGroups = {},
-    /** @type {Record<Id, SwitchGroupSettings>} */
-    switchGroups = {},
-    /** @type {Record<Id, number>} */
-    parameters = {};
+    stateGroups: Record<Id, StateGroupSettings> = {},
+    switchGroups: Record<Id, SwitchGroupSettings> = {},
+    parameters: Record<Id, number> = {};
   r.skip(SETTINGS_HEADER);
   r.list(r.u32(), () => {
     const id = r.id(),
       transitionMs = r.u32();
     stateGroups[id] = {
       transitionMs,
-      transitions: r.list(r.u32(), () => /** @type {[Id, Id, number]} */ ([r.id(), r.id(), r.u32()])),
+      transitions: r.list(r.u32(), () => [r.id(), r.id(), r.u32()]),
     };
   });
   // A switch group can follow a game parameter: each point names the switch
@@ -29,19 +24,15 @@ export function parseSettings(bytes) {
       parameter = r.id();
     r.skip(1);
     const points = r.list(r.u32(), () => {
-      const point = [
-        r.bytes.readFloatLE(r.pos),
-        r.bytes.readUInt32LE(r.pos + 4),
-      ];
-      r.skip(12);
-      return /** @type {[number, Id]} */ ([point[0], String(point[1])]);
+      const point: [number, Id] = [r.f32(), r.id()];
+      r.skip(4);
+      return point;
     });
     if (points.length) switchGroups[id] = { parameter, points };
   });
   // A game parameter's default, then its interpolation: slew rate (units
   // per second) or filtering over time (seconds), rising and falling.
-  /** @type {Record<Id, ParameterRamp>} */
-  const ramps = {};
+  const ramps: Record<Id, ParameterRamp> = {};
   r.list(r.u32(), () => {
     const id = r.id();
     parameters[id] = r.bytes.readFloatLE(r.pos);

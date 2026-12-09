@@ -1,28 +1,45 @@
-import { displayBpm } from "./wwise.js";
-function sourceIds(segment) {
-  const ids = new Set();
+import type { ChoiceId, LibraryCue } from "./library.ts";
+import type { PlayableSegment } from "../types/player.d.ts";
+import type { ResolveVariation } from "./variation-state.ts";
+import type { Nodes } from "./wwise.ts";
+import { displayBpm } from "./wwise.ts";
+
+type SourceKey = number | string;
+interface Owner {
+  cue: LibraryCue; id: ChoiceId; number: number; durationMs: number; layers: number; bpm: number; sources: Set<SourceKey>;
+}
+export type SharedVersion = Omit<Owner, "sources"> & { shared: number; currentTotal: number; targetTotal: number; exact: boolean };
+export interface SharedGroup {
+  cue: LibraryCue; versions: SharedVersion[]; shared: number; currentTotal: number; exact: boolean; searchText: string;
+}
+
+function sourceIds(segment: PlayableSegment) {
+  const ids = new Set<SourceKey>();
   for (const track of segment?.tracks || [])
-    for (const clip of track.clips || [])
-      if (clip.sourceID && clip.sourceID !== "0") ids.add(clip.sourceID);
+    for (const clip of track.clips || []) {
+      if (clip.sourceID) ids.add(clip.sourceID);
+      // File-only cues have a path and no Wwise recording ID.
+      else if (clip.audio) ids.add(clip.audio);
+    }
   return ids;
 }
 
 // Keyed by the cue list: built once and reused while the list stands. A
 // caller that changes a cue's choices in place must forgetCues(cues).
-const indexCache = new WeakMap();
+const indexCache = new WeakMap<LibraryCue[], { resolve: ResolveVariation; nodes: Nodes | null; bySource: Map<SourceKey, Owner[]> }>();
 
-export function forgetCues(cues) {
+export function forgetCues(cues: LibraryCue[]) {
   indexCache.delete(cues);
 }
 
-function getSourceIndex(cues, resolve, nodes) {
+function getSourceIndex(cues: LibraryCue[], resolve: ResolveVariation, nodes: Nodes | null) {
   const cached = indexCache.get(cues);
   if (cached && cached.resolve === resolve && cached.nodes === nodes)
     return cached.bySource;
 
   // A segment can appear under both Global Music and a specific named cue;
   // attribute each segment to the narrowest cue that contains it.
-  const owners = new Map();
+  const owners = new Map<ChoiceId, Owner>();
   for (const cue of cues) {
     const totalChoices = cue.choices.length;
     for (const [index, id] of cue.choices.entries()) {
@@ -32,20 +49,20 @@ function getSourceIndex(cues, resolve, nodes) {
       if (!segment) continue;
       const sources = sourceIds(segment);
       if (!sources.size) continue;
-      const bpm = displayBpm(id, nodes);
+      const bpm = displayBpm(typeof id === "number" ? id : undefined, nodes);
       owners.set(id, {
         cue,
         id,
         number: index + 1,
         sources,
-        durationMs: Number(segment.durationMs || 0),
+        durationMs: segment.durationMs ?? 0,
         layers: segment.tracks?.length || 0,
         bpm,
       });
     }
   }
 
-  const bySource = new Map();
+  const bySource = new Map<SourceKey, Owner[]>();
   for (const owner of owners.values()) {
     for (const source of owner.sources) {
       let bucket = bySource.get(source);
@@ -61,7 +78,7 @@ function getSourceIndex(cues, resolve, nodes) {
   return bySource;
 }
 
-export function matchingCues(current, cues, resolve, choices = [], nodes = null) {
+export function matchingCues(current: PlayableSegment | null | undefined, cues: LibraryCue[], resolve: ResolveVariation, choices: ChoiceId[] = [], nodes: Nodes | null = null) {
   if (!current || !cues?.length) return [];
   const inCue = new Set(choices);
   const sources = sourceIds(current);
@@ -69,22 +86,19 @@ export function matchingCues(current, cues, resolve, choices = [], nodes = null)
   if (!currentTotal) return [];
 
   const bySource = getSourceIndex(cues, resolve, nodes);
-  const counts = new Map();
-  const ownersById = new Map();
+  const counts = new Map<Owner, number>();
 
   for (const source of sources) {
     const bucket = bySource.get(source);
     if (!bucket) continue;
     for (const owner of bucket) {
       if (inCue.has(owner.id)) continue;
-      counts.set(owner.id, (counts.get(owner.id) || 0) + 1);
-      if (!ownersById.has(owner.id)) ownersById.set(owner.id, owner);
+      counts.set(owner, (counts.get(owner) || 0) + 1);
     }
   }
 
-  const groups = new Map();
-  for (const [id, shared] of counts) {
-    const owner = ownersById.get(id);
+  const groups = new Map<ChoiceId, SharedGroup>();
+  for (const [owner, shared] of counts) {
     const targetTotal = owner.sources.size;
     const exact = shared === currentTotal && shared === targetTotal;
     let group = groups.get(owner.cue.id);
@@ -127,7 +141,7 @@ export function matchingCues(current, cues, resolve, choices = [], nodes = null)
   );
 }
 
-export function filterSharedCues(groups, query = "") {
+export function filterSharedCues(groups: SharedGroup[], query = "") {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!tokens.length) return groups;
   return groups.filter((group) =>

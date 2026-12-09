@@ -1,41 +1,27 @@
-// @ts-check
 // Little-endian cursor over one HIRC object and the catalog output helpers.
 import enums from "./bank-enums.json" with { type: "json" };
-/** @import { Decimal, Enum, Id } from "../types/catalog.js" */
+import type { Decimal, Enum, Id } from "../types/catalog.d.ts";
 
 /** An object a parser is still filling in, under wwiser's field names: its
- * finished shape is in types/catalog.d.ts. @typedef {Record<string, any>} Built */
-/** Wwise's names for enum values, by enum and value (bank-enums.json).
- * @type {Record<string, Record<string, string>>} */
-export const labels = enums;
+ * finished shape is in types/catalog.d.ts. */
+export type Built = Record<string, any>;
+/** Wwise's names for enum values, by enum and value (bank-enums.json). */
+export const labels: Record<string, Record<string, string>> = enums;
 
-/** @template T @param {T[]} xs @returns {T | T[]} */
-export const singleton = (xs) => (xs.length === 1 ? xs[0] : xs);
-/** @param {Built} obj @param {string} key @param {unknown} value */
-export function append(obj, key, value) {
+export const singleton = <T>(xs: T[]): T | T[] => (xs.length === 1 ? xs[0] : xs);
+export function append(obj: Built, key: string, value: unknown) {
   if (!(key in obj)) obj[key] = value;
-  else obj[key] = /** @type {unknown[]} */ ([]).concat(obj[key], value);
-}
-/** wwiser's text for a float: "1.0", "-0.0", "1e-05".
- * @param {number} value @returns {Decimal} */
-export function floating(value) {
-  if (Object.is(value, -0)) return "-0.0";
-  if (Number.isInteger(value) && Math.abs(value) < 1e16) return value + ".0";
-  if (value && Math.abs(value) < 1e-4)
-    return value.toExponential().replace(/e([+-])(\d)$/, "e$10$2");
-  return String(value);
+  else obj[key] = ([] as unknown[]).concat(obj[key], value);
 }
 export class Reader {
-  /** @param {Buffer} bytes */
-  constructor(bytes) {
+  readonly bytes: Buffer;
+  pos = 0;
+  onSource?: (id: Id, banked: boolean) => void;
+
+  constructor(bytes: Buffer) {
     this.bytes = bytes;
-    this.pos = 0;
-    /** Set by whoever wants to hear of the object's sources (bank-blocks.js).
-     * @type {((id: Id, banked: boolean) => void) | undefined} */
-    this.onSource = undefined;
   }
-  /** @param {number} n */
-  skip(n) {
+  skip(n: number) {
     this.pos += n;
     if (this.pos > this.bytes.length) throw Error("Truncated HIRC object");
   }
@@ -52,17 +38,15 @@ export class Reader {
     this.pos += 4;
     return v;
   }
-  /** @returns {Decimal} */
-  f32() {
+  f32(): Decimal {
     const v = this.bytes.readFloatLE(this.pos);
     this.pos += 4;
-    return floating(v);
+    return v;
   }
-  /** @returns {Decimal} */
-  d64() {
+  d64(): Decimal {
     const v = this.bytes.readDoubleLE(this.pos);
     this.pos += 8;
-    return floating(v);
+    return v;
   }
   vari() {
     let count = 0, v = 0,
@@ -74,10 +58,9 @@ export class Reader {
     } while (b & 128);
     return v;
   }
-  /** @returns {Id} */
-  id() {
+  id(): Id {
     const n = this.u32();
-    return String(n === 0xffffffff ? -1 : n);
+    return n === 0xffffffff ? -1 : n;
   }
   str() {
     const end = this.bytes.indexOf(0, this.pos);
@@ -86,35 +69,34 @@ export class Reader {
     this.pos = end + 1;
     return v;
   }
-  /** @template T @param {number} count @param {(index: number) => T} fn @returns {T[]} */
-  list(count, fn) {
+  list<T>(count: number, fn: (index: number) => T): T[] {
     if (count > this.bytes.length - this.pos)
       throw Error("Invalid bank list length " + count);
     return Array.from({ length: count }, (_, i) => fn(i));
   }
-  // Layout tokens are field:type:optionalEnum. Catalog fields retain their
-  // decimal text and optional Wwise labels for existing player sessions.
-  /** @param {string} spec @returns {Record<string, any>} */
-  fields(spec) {
-    /** @type {Record<string, Decimal | Enum>} */
-    const out = {};
+  // Layout tokens are field:type:optionalEnum. Only str fields contain text.
+  fields(spec: string): Built {
+    const out: Record<string, Decimal | string | Enum> = {};
     for (const token of spec.split(" ")) {
       const [key, type = "u32", fmt] = token.split(":");
+      if (type === "str") {
+        out[key] = this.str();
+        continue;
+      }
       const v =
         type === "s32"
           ? this.u32() | 0
           : type === "s16"
             ? (this.u16() << 16) >> 16
-            : this[/** @type {"u8" | "u16" | "u32" | "f32" | "d64" | "vari" | "id" | "str"} */ (type)]();
+            : this[type as "u8" | "u16" | "u32" | "f32" | "d64" | "vari" | "id"]();
       out[key] = fmt
-        ? { value: String(v), label: labels[fmt][v] ?? "?" }
-        : String(v);
+        ? { value: v, label: labels[fmt][v] ?? "?" }
+        : v;
     }
     return out;
   }
 }
-/** Adds `{ [name]: items }` under `key`, a list of one as the item alone.
- * @param {Built} out @param {string} key @param {string} name @param {unknown[]} items */
-export function group(out, key, name, items) {
+/** Adds `{ [name]: items }` under `key`, a list of one as the item alone. */
+export function group(out: Built, key: string, name: string, items: unknown[]) {
   if (items.length) append(out, key, { [name]: singleton(items) });
 }

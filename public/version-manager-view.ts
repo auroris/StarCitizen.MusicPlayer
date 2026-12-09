@@ -1,6 +1,8 @@
-import { button, el } from "./ui.js";
+import { button, el } from "./ui.ts";
 
-export function parseVersionMeta(item) {
+import type { VersionInfo, InstallRow } from "./version-store.ts";
+
+export function parseVersionMeta(item: VersionInfo) {
   const label = String(item?.label ?? "");
   const parts = label.split(/\s*\/\s*/);
   const channel = item?.channel || (parts.length > 1 ? parts[0] : "BUILD");
@@ -16,14 +18,14 @@ export function parseVersionMeta(item) {
   };
 }
 
-export function channelTone(channel) {
+export function channelTone(channel: string) {
   const upper = String(channel || "").toUpperCase();
   if (upper === "LIVE") return "live";
   if (upper.includes("PTU")) return "ptu";
   return "other";
 }
 
-export function sortVersions(versions) {
+export function sortVersions(versions: VersionInfo[]) {
   return [...versions].sort((a, b) =>
     String(b.label).localeCompare(String(a.label), undefined, {
       numeric: true,
@@ -33,7 +35,7 @@ export function sortVersions(versions) {
 
 // A build's dotted number ("4.10.201.48085") as numbers, or null for a build
 // without one (such as a hash).
-function buildNumbers(item) {
+function buildNumbers(item: VersionInfo) {
   const match = parseVersionMeta(item).build.match(/\d+(?:\.\d+)+/);
   return match ? match[0].split(".").map(Number) : null;
 }
@@ -41,12 +43,12 @@ function buildNumbers(item) {
 // Newest build first, whatever its channel: sortVersions orders by label, so
 // the channel name would win over the build. Channel breaks ties; builds
 // without a number go last.
-export function newestFirst(versions) {
-  const compare = (a, b) => {
+export function newestFirst(versions: VersionInfo[]) {
+  const compare = (a: VersionInfo, b: VersionInfo) => {
     const x = buildNumbers(a), y = buildNumbers(b);
     if (x && !y) return -1;
     if (y && !x) return 1;
-    for (let i = 0; x && i < Math.max(x.length, y.length); i++) {
+    for (let i = 0; x && y && i < Math.max(x.length, y.length); i++) {
       const diff = (y[i] ?? 0) - (x[i] ?? 0);
       if (diff) return diff;
     }
@@ -55,7 +57,7 @@ export function newestFirst(versions) {
   return [...versions].sort(compare);
 }
 
-export function shortVersionLabel(meta) {
+export function shortVersionLabel(meta: { channel: string; build: string }) {
   const build = String(meta.build || "");
   const segments = build.split(".");
   const compactBuild =
@@ -66,8 +68,8 @@ export function shortVersionLabel(meta) {
 }
 
 export function describeVersionEntry(
-  item,
-  { installs = [], activeId = "", activeFolder = "", audioAvailable = false } = {},
+  item: VersionInfo,
+  { installs = [], activeId = "", activeFolder = "", audioAvailable = false }: { installs?: InstallRow[]; activeId?: string; activeFolder?: string; audioAvailable?: boolean } = {},
 ) {
   const meta = parseVersionMeta(item);
   const isActive = Boolean(activeId && item.id === activeId);
@@ -107,7 +109,7 @@ export function primaryActionState({
   compareId = "",
   appliedCompareId = "",
   hasLibrary = false,
-} = {}) {
+}: { selected?: ReturnType<typeof describeVersionEntry> | null; activeId?: string; compareId?: string; appliedCompareId?: string; hasLibrary?: boolean } = {}) {
   if (!selected) {
     return { label: "Open Library", disabled: true, mode: "none" };
   }
@@ -130,7 +132,8 @@ export function primaryActionState({
 
 // The comparison strip: its text pieces ([text, className]) and whether the
 // Clear button shows.
-export function compareSummaryModel(selected, baseline, count) {
+type VersionLabel = { channel: string; build: string };
+export function compareSummaryModel(selected: VersionLabel | null, baseline: VersionLabel | null, count: number) {
   if (selected && baseline) {
     return {
       parts: [
@@ -153,7 +156,13 @@ export function compareSummaryModel(selected, baseline, count) {
   };
 }
 
-export function renderVersionManager(els, state, handlers) {
+export function renderVersionManager(
+  els: Record<"count" | "populated" | "empty" | "list" | "compareSummary" | "clearCompare" | "status", HTMLElement> & { openBtn: HTMLButtonElement },
+  state: { versions: VersionInfo[]; installs: InstallRow[]; activeId: string; activeFolder: string; audioAvailable: boolean;
+    selectedId: string; compareId: string; appliedCompareId: string; hasLibrary: boolean; statusMessage: string; statusTone: string; removeArmed: string },
+  handlers: { onSelect(id: string): void; onActivate(id: string): void; onToggleCompare(id: string): void;
+    onExport(id: string, label: string): void; onRemove(id: string, label: string): void },
+) {
   const sorted = sortVersions(state.versions);
   const entries = sorted.map((item) =>
     describeVersionEntry(item, {
@@ -196,11 +205,11 @@ export function renderVersionManager(els, state, handlers) {
     info.tabIndex = isSelected || (!selectedEntry && index === 0) ? 0 : -1;
 
     row.addEventListener("click", (event) => {
-      if (event.target.closest("button")) return;
+      if ((event.target as Element).closest("button")) return;
       handlers.onSelect(entry.id);
     });
     row.addEventListener("dblclick", (event) => {
-      if (event.target.closest("button")) return;
+      if ((event.target as Element).closest("button")) return;
       handlers.onActivate(entry.id);
     });
     info.addEventListener("keydown", (event) => {
@@ -214,7 +223,7 @@ export function renderVersionManager(els, state, handlers) {
           entries.length;
         const nextId = entries[nextIdx].id;
         handlers.onSelect(nextId);
-        els.list.children[nextIdx]?.querySelector('[role="radio"]')?.focus();
+        els.list.children[nextIdx]?.querySelector<HTMLElement>('[role="radio"]')?.focus();
       }
     });
 

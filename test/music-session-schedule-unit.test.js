@@ -3,11 +3,11 @@
 // shared fixture catalog.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Catalog } from "../public/music-engine-catalog.js";
-import { MusicTimeline } from "../public/music-engine-timeline.js";
-import { MARGIN, RATE } from "../public/music-engine.js";
-import { startCommands } from "../public/music-session-start.js";
-import { Schedule, inputTiming, lastPlan, latest, pickCommand, planOf } from "../public/music-session-schedule.js";
+import { Catalog } from "../public/music-engine-catalog.ts";
+import { MusicTimeline } from "../public/music-engine-timeline.ts";
+import { MARGIN, RATE } from "../public/music-engine.ts";
+import { startCommands } from "../public/music-session-start.ts";
+import { Schedule, inputTiming, lastPlan, latest, pickCommand, planOf } from "../public/music-session-schedule.ts";
 import { rule, world } from "./helpers/music-fixtures.js";
 
 const keep = (at, groups) => ({ kind: "keep", at, heard: at, command: { type: "setGameSync", groups, by: "keep" } });

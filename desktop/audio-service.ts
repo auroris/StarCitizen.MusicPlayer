@@ -1,44 +1,52 @@
-const fs = require("node:fs/promises");
-const { NOSNIFF, rangeResponse } = require("./http-policy.cjs");
-const os = require("node:os");
-const { identify } = require("./install.cjs");
+import fs from "node:fs/promises";
+import { NOSNIFF, rangeResponse } from "./http-policy.ts";
+import os from "node:os";
+import { identify } from "./install.ts";
+import type { Install } from "./install.ts";
+import type { ArchiveEntry, Catalog } from "../types/catalog.d.ts";
+import type { audioWorker } from "../extractor/audio.ts";
+type AudioWorker = Awaited<ReturnType<typeof audioWorker>>;
+type Source = Install & { changed?: boolean };
+type Piece = { from: number; frames: number };
+type Decoded = { wav: Buffer<ArrayBuffer>; piece?: { start: number; frames: number; total: number } };
+type Slot = { active: number; promise: Promise<AudioWorker> };
 function createAudioService({
   maxWorkers = Math.min(4, Math.max(1, os.availableParallelism?.() ?? os.cpus().length)),
   startWorker,
   identifyInstall = identify,
-} = {}) {
-  let install, entries, closed = false;
-  const waiting = [];
+}: { maxWorkers?: number; startWorker?(onExit: () => void): AudioWorker | Promise<AudioWorker>; identifyInstall?: typeof identify } = {}) {
+  let install: Source | null = null, entries: Map<string, ArchiveEntry> | null = null, closed = false;
+  const waiting: { resolve(): void; reject(error: Error): void }[] = [];
   const changed = "Install changed. Reopen the player to rebuild the index.";
   // The whole recording served last stays for the byte ranges an audio
   // element asks of it one after another. Nothing else is kept: pieces are
   // decoded as they are asked for and belong to whoever asked.
-  let last = null;
-  const pending = new Map(),
-    checks = new WeakMap(),
-    pool = [];
+  let last: { key: string; bytes: Buffer<ArrayBuffer> } | null = null;
+  const pending = new Map<string, Promise<Buffer<ArrayBuffer>>>(),
+    checks = new WeakMap<Source, Promise<void>>(),
+    pool: Slot[] = [];
   function spawnWorker() {
-    const slot = { active: 0, promise: null };
     const remove = () => {
       const i = pool.indexOf(slot);
       if (i >= 0) pool.splice(i, 1);
     };
-    slot.promise = (
+    const promise = (
       startWorker
         ? Promise.resolve(startWorker(remove))
-        : import("../extractor/audio.js").then(({ audioWorker }) =>
+        : import("../extractor/audio.ts").then(({ audioWorker }) =>
             audioWorker(remove, { lazyDecoder: true }),
           )
     ).catch((error) => {
       remove();
       throw error;
     });
+    const slot = { active: 0, promise };
     pool.push(slot);
     return slot;
   }
   // The whole recording as WAV (or its own bytes for .ogg); with `piece`
   // ({ from, frames }), { wav, piece } for those frames when it can be cut.
-  async function decode(name, entry, source, piece) {
+  async function decode(name: string, entry: ArchiveEntry, source: Source, piece?: Piece): Promise<Decoded> {
     let slot;
     for (;;) {
       if (closed) throw Error("Audio service closed");
@@ -46,25 +54,25 @@ function createAudioService({
       slot = pool.find(candidate => !candidate.active);
       if (!slot && pool.length < maxWorkers) slot = spawnWorker();
       if (slot) break;
-      await new Promise((resolve, reject) => waiting.push({ resolve, reject }));
+      await new Promise<void>((resolve, reject) => waiting.push({ resolve, reject }));
     }
     slot.active = 1;
     try {
       const worker = await slot.promise;
       if (closed) throw Error("Audio service closed");
-      const reply = await worker.request({ archive: source.archive, entry, passthrough: name.endsWith(".ogg"), piece });
-      const bytes = reply.wav ?? reply;
+      const reply = await worker.request({ archive: source.archive, entry, passthrough: name.endsWith(".ogg"), piece }) as Uint8Array<ArrayBuffer> | { wav: Uint8Array<ArrayBuffer>; piece: Decoded["piece"] };
+      const bytes = "wav" in reply ? reply.wav : reply;
       const wav = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      return reply.piece ? { wav, piece: reply.piece } : wav;
+      return { wav, piece: "piece" in reply ? reply.piece : undefined };
     } finally {
       slot.active = 0;
       waiting.shift()?.resolve();
     }
   }
-  async function audio(req, name, piece) {
+  async function audio(req: Request, name: string, piece?: Piece) {
     if (closed) throw Error("Audio service closed");
     const entry = entries?.get(name);
-    if (!entry) return new Response(null, { status: 404 });
+    if (!entry || !install) return new Response(null, { status: 404 });
     const source = install;
     if (source.changed) throw Error(changed);
     const stat = await fs.stat(source.archive);
@@ -100,16 +108,16 @@ function createAudioService({
           },
         });
       // It cannot be cut: the answer is the whole recording.
-      if (source === install) last = { key, bytes: cut };
+      if (source === install) last = { key, bytes: cut.wav };
     }
     let bytes = last?.key === key ? last.bytes : null;
     if (!bytes) {
       if (!pending.has(key))
         pending.set(
           key,
-          decode(name, entry, source).finally(() => pending.delete(key)),
+          decode(name, entry, source).then(result => result.wav).finally(() => pending.delete(key)),
         );
-      bytes = await pending.get(key);
+      bytes = await pending.get(key)!;
       if (source === install) last = { key, bytes };
     }
     const range = rangeResponse(req.method, req.headers.get("range"), bytes.length);
@@ -128,7 +136,7 @@ function createAudioService({
     );
   }
   return {
-    async audio(req, name, piece) {
+    async audio(req: Request, name: string, piece?: Piece) {
       try {
         return await audio(req, name, piece);
       } catch (error) {
@@ -137,13 +145,13 @@ function createAudioService({
         throw error;
       }
     },
-    select(next) {
+    select(next: Source | null) {
       for (const job of waiting.splice(0)) job.reject(Error("Installation changed"));
       install = next;
       entries = null;
       last = null;
     },
-    mount(map) {
+    mount(map: Catalog["entries"]) {
       entries = new Map(Object.entries(map));
     },
     close() {
@@ -154,4 +162,4 @@ function createAudioService({
     },
   };
 }
-module.exports = { createAudioService };
+export { createAudioService };

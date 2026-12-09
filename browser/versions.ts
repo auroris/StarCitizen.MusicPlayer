@@ -1,12 +1,16 @@
-import { publishedList, publishedSnapshot } from "./published.js";
-import { versionManagerState } from "../public/version-manager-state.js";
-import { versionDialog } from "../public/version-dialog.js";
-import { prefs } from "../public/prefs.js";
+import { publishedList, publishedSnapshot } from "./published.ts";
+import { versionManagerState } from "../public/version-manager-state.ts";
+import { versionDialog } from "../public/version-dialog.ts";
+import { prefs } from "../public/prefs.ts";
 
-export function browserVersions(db, { openVersion, addInstall }) {
-  let published = [];
+import type { VersionInfo, VersionStore } from "../public/version-store.ts";
+import type { PublishedVersion } from "./published.ts";
+import { $ } from "../public/ui.ts";
+
+export function browserVersions(db: VersionStore, { openVersion, addInstall }: { openVersion(id: string): unknown; addInstall(): void }) {
+  let published: PublishedVersion[] = [];
   async function versions() {
-    const rows = new Map(published.map(row => [row.id, row]));
+    const rows = new Map<string, VersionInfo>(published.map(row => [row.id, row]));
     for (const row of await db.versions()) rows.set(row.id, row);
     return [...rows.values()];
   }
@@ -25,21 +29,21 @@ export function browserVersions(db, { openVersion, addInstall }) {
         const row = vm.state.versions.find(item => item.id === key);
         if (!row?.url) continue;
         if (!await db.get(key)) {
-          document.querySelector("#version-status").textContent = "Loading " + row.label + "…";
-          await db.save(await publishedSnapshot(row));
+          $("#version-status").textContent = "Loading " + row.label + "…";
+          await db.save(await publishedSnapshot({ ...row, url: row.url }));
         }
         vm.state.versions = await versions();
       }
     },
   });
   for (const selector of ["#add-install", "#empty-add-install"]) {
-    const button = document.querySelector(selector);
+    const button = $(selector);
     button.textContent = "Open Data.p4k…";
     button.title = "Choose a Star Citizen archive";
   }
-  document.querySelector(".vm-empty-copy").textContent = "Open Data.p4k to play music, or import an index to browse a game build.";
+  $(".vm-empty-copy").textContent = "Open Data.p4k to play music, or import an index to browse a game build.";
   return {
-    async activate(id, available) {
+    async activate(id: string, available: boolean) {
       vm.state.active = { id, folder: available ? "Data.p4k" : "" };
       vm.state.versions = await versions();
       dialog.setAudioAvailable(available);

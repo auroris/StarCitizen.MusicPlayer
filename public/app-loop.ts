@@ -3,12 +3,12 @@
 // the loop runs on. Returns the interval's id.
 export const LOOP_MS = 80;
 
-export function startAppLoop({ step, onError, every = LOOP_MS, setInterval = globalThis.setInterval }) {
+export function startAppLoop({ step, onError, every = LOOP_MS, setInterval = globalThis.setInterval }: { step: () => void; onError: (message: string) => void; every?: number; setInterval?: typeof globalThis.setInterval }) {
   return setInterval(() => {
     try {
       step();
     } catch (e) {
-      onError(e?.message ?? String(e));
+      onError(e instanceof Error ? e.message : String(e));
     }
   }, every);
 }

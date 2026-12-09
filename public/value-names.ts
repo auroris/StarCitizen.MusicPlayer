@@ -1,10 +1,10 @@
 // Readable names for the game's switch, state and event names. Kept free of
 // any UI so the music logic can name things without pulling in the Library.
-export const spaced = (s) =>
+export const spaced = (s: string) =>
   s.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, "$1 $2");
 // Words that open most switch value names without saying anything.
 const FILLER = new Set(["mus", "pu", "sc", "music", "shared", "musiclogic"]);
-export function valueLabel(value, group) {
+export function valueLabel(value: string, group: string) {
   const words = value.split("_").filter(Boolean),
     context = group.toLowerCase().split("_").filter(Boolean);
   let start = 0;

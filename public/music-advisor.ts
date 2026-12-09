@@ -2,9 +2,14 @@
 // for groups and values, the conditions and choices the Music Logic view
 // offers, sync values that reach a chosen piece, CIG's silent logic
 // controllers, setup events, scope selectors and the global start event.
-// None of this is something Wwise itself does; that lives in music-logic.js.
-import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "./wwise.js";
-import { valueLabel } from "./value-names.js";
+// None of this is something Wwise itself does; that lives in music-logic.ts.
+import type { PlayableSegment } from "../types/player.d.ts";
+import type { DecisionNode, GameSyncSettings, Media, Segment, WwiseObject } from "../types/catalog.d.ts";
+import type { GameSync, Nodes } from "./wwise.ts";
+import type { LiveCondition } from "../types/live.d.ts";
+import { applySync, copySync } from "./music-session-sync.ts";
+import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "./wwise.ts";
+import { valueLabel } from "./value-names.ts";
 import {
   MUSIC,
   PLAYLIST,
@@ -17,12 +22,12 @@ import {
   groupsOf,
   resolve,
   silentTracks,
-} from "./music-logic.js";
+} from "./music-logic.ts";
 
 // How much of a piece the game's values silence: everything (a volume on its
 // lineage is at the floor), or some of the layers that have audio.
 const SILENT = -90;
-export function silenceAt(segment, nodes, sync, settings) {
+export function silenceAt(segment: PlayableSegment, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>) {
   const playing = (segment?.tracks ?? []).filter((t) => t.clips.length),
     lineage = ancestors(segment.id, nodes).reduce((sum, id) => sum + syncDb(id, nodes, sync, settings), 0);
   return {
@@ -31,31 +36,31 @@ export function silenceAt(segment, nodes, sync, settings) {
     total: playing.length,
   };
 }
-export const silenceNote = (s, what = "cue") =>
+export const silenceNote = (s: ReturnType<typeof silenceAt>, what = "cue") =>
   s.silenced
     ? "The game silences this " + what + " at these values."
     : s.silent
       ? s.silent + " of " + s.total + " layers silent at these values"
       : "";
 
-export function groupName(id, settings) {
-  const name = settings?.names?.[id];
+export function groupName(id: number | string, settings?: Partial<GameSyncSettings>) {
+  const name = settings?.names?.[id as number];
   return name ? valueLabel(name, "") : "Group " + id;
 }
-export function valueName(value, group, settings) {
-  const name = settings?.names?.[value];
-  if (name) return valueLabel(name, settings.names[group] ?? "");
+export function valueName(value: number | null, group: number | string, settings?: Partial<GameSyncSettings>) {
+  const name = value == null ? undefined : settings?.names?.[value];
+  if (name) return valueLabel(name, settings?.names?.[group as number] ?? "");
   return value === NONE ? "None" : "Value " + value;
 }
 
-const levelKeys = new WeakMap();
+const levelKeys = new WeakMap<WwiseObject, Set<number>[]>();
 // The values a container's tree tests at one level, "0" left out.
-function keysAt(node, depth) {
+function keysAt(node: WwiseObject, depth: number) {
   if (!levelKeys.has(node)) {
-    const levels = [];
-    const walk = (x, d) => {
+    const levels: Set<number>[] = [];
+    const walk = (x: DecisionNode, d: number) => {
       for (const o of list(x.pNodes?.Node)) {
-        if (o.key !== "0") (levels[d] ??= new Set()).add(o.key);
+        if (o.key !== 0) (levels[d] ??= new Set()).add(o.key);
         walk(o, d + 1);
       }
     };
@@ -63,11 +68,11 @@ function keysAt(node, depth) {
     if (root) walk(root, 0);
     levelKeys.set(node, levels);
   }
-  return levelKeys.get(node)[depth] ?? new Set();
+  return levelKeys.get(node)![depth] ?? new Set<number>();
 }
-function treeRows(node) {
-  const rows = [];
-  const walk = (x, values) => {
+function treeRows(node: WwiseObject) {
+  const rows: { node: number; values: number[] }[] = [];
+  const walk = (x: DecisionNode, values: number[]) => {
     for (const o of list(x.pNodes?.Node)) {
       if (o.audioNodeId !== undefined)
         rows.push({ node: o.audioNodeId, values: [...values, o.key] });
@@ -79,8 +84,8 @@ function treeRows(node) {
   return rows;
 }
 
-export function conditions(rootIds, nodes, sync, settings) {
-  const out = [],
+export function conditions(rootIds: number | number[], nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>) {
+  const out: (Omit<LiveCondition, "waiting"> & {kind: string; depth: number; container: number})[] = [],
     seen = new Set();
   for (const root of list(rootIds))
     resolve(root, nodes, sync, settings).steps.forEach((step, depth) => {
@@ -98,7 +103,7 @@ export function conditions(rootIds, nodes, sync, settings) {
           name: groupName(id, settings),
           kind: arg.eGroupType?.label === "State" ? "State" : "Switch",
           value,
-          valueName: value ? valueName(value, id, settings) : "",
+          valueName: value !== "" ? valueName(value, id, settings) : "",
           options: [...keysAt(node, level)]
             .map((v) => ({ id: v, name: valueName(v, id, settings) }))
             .sort((a, b) => a.name.localeCompare(b.name)),
@@ -111,7 +116,7 @@ export function conditions(rootIds, nodes, sync, settings) {
   return out;
 }
 
-const withGroup = (sync, group, value) => ({
+const withGroup = (sync: GameSync, group: number, value: number) => ({
   ...sync,
   groups: { ...sync?.groups, [group]: value },
 });
@@ -120,18 +125,18 @@ const withGroup = (sync, group, value) => ({
 // something to play: the current branch where it leads somewhere, else the
 // first tree row that does. Values `sync` already holds are only overridden
 // when no other way works. Returns `sync` unchanged when nothing works.
-export function completeSync(rootId, nodes, sync, settings, { audible } = {}) {
-  const tested = new Map(),
+export function completeSync(rootId: number, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>, { audible }: { audible?: (id: number) => boolean } = {}) {
+  const tested = new Map<number, Set<string>>(),
     // The group values the switches under `id` test: a branch that asks for
     // values the game has already set is likelier the one it means.
-    under = (id, seen = new Set()) => {
-      if (tested.has(id)) return tested.get(id);
-      const found = new Set();
+    under = (id: number, seen = new Set<number>()): Set<string> => {
+      if (tested.has(id)) return tested.get(id)!;
+      const found = new Set<string>();
       if (nodes[id]?.type === SWITCH && !seen.has(id)) {
         seen.add(id);
         const groups = groupsOf(nodes[id]);
         for (const row of treeRows(nodes[id])) {
-          row.values.forEach((key, level) =>
+          row.values.forEach((key: number, level: number) =>
             found.add(groups[level] + "=" + key),
           );
           for (const pair of under(row.node, seen)) found.add(pair);
@@ -140,19 +145,19 @@ export function completeSync(rootId, nodes, sync, settings, { audible } = {}) {
       tested.set(id, found);
       return found;
     },
-    known = (id) =>
+    known = (id: number) =>
       Object.entries(sync?.groups ?? {}).filter(([g, v]) =>
         under(id).has(g + "=" + v),
       ).length,
-    playable = (s) => {
+    playable = (s: GameSync) => {
       const target = resolve(rootId, nodes, s, settings).target;
-      return target && (!audible || audible(target));
+      return target != null && (!audible || audible(target));
     };
-  function search(id, s, strict, tried) {
+  function search(id: number, s: GameSync, strict: boolean, tried: Set<number>): GameSync | null {
     const node = nodes[id];
     if (node?.type !== SWITCH) return playable(s) ? s : null;
     const current = branch(id, nodes, s, settings);
-    if (current && current.child !== "0") {
+    if (current && current.child !== 0) {
       const done = search(current.child, s, strict, tried);
       if (done) return done;
     }
@@ -160,12 +165,12 @@ export function completeSync(rootId, nodes, sync, settings, { audible } = {}) {
     tried.add(id);
     const groups = groupsOf(node);
     const options = treeRows(node)
-      .filter((row) => row.node !== "0" && row.node !== current?.child)
+      .filter((row) => row.node !== 0 && row.node !== current?.child)
       .map((row) => {
         const set = { ...s.groups };
         let overrides = 0;
-        row.values.forEach((key, level) => {
-          if (key === "0" || set[groups[level]] === key) return;
+        row.values.forEach((key: number, level: number) => {
+          if (key === 0 || set[groups[level]] === key) return;
           if (set[groups[level]] !== undefined) overrides++;
           set[groups[level]] = key;
         });
@@ -196,7 +201,7 @@ export function completeSync(rootId, nodes, sync, settings, { audible } = {}) {
 
 // A named setup event can set companion states (for example the mission beat).
 // Only substitute a bundle when its primary assignment identifies one configuration.
-export function setupBundles(events, nodes) {
+export function setupBundles(events: { id: number; name: string }[],  nodes: Nodes) {
   const bundles = new Map();
   for (const event of events ?? []) {
     if (!/^MUS_(Set|Enter)/i.test(event.name)) continue;
@@ -218,21 +223,21 @@ const scopeSelectors = new Set([
 ]);
 
 // Translate a destination's switch requirements into the controls that drive them.
-function sliderInputs(changes, path, sync, settings) {
-  const groups = Object.fromEntries(changes), parameters = {};
+function sliderInputs(changes: [number, number][], path: ReturnType<typeof resolve>["steps"], sync: GameSync, settings?: Partial<GameSyncSettings>) {
+  const groups: Record<string, number | null> = Object.fromEntries(changes), parameters: Record<number, number> = {};
   const drivers = settings?.switchGroups ?? {};
-  const required = new Map([...path.flatMap(step => step.values).filter(([, v]) => v !== "0"), ...changes]);
+  const required = Object.fromEntries([...path.flatMap((step) => step.values).filter(([, v]) => v !== 0), ...changes]);
   // Only the changed groups' sliders move; each value still has to keep every
   // group on the path that slider drives.
-  const ids = new Set(changes.filter(([g]) => drivers[g]?.points?.length).map(([g]) => drivers[g].parameter));
+  const ids = new Set(changes.flatMap(([g]) => { const driver = drivers[g]; return driver?.points?.length ? [driver.parameter] : []; }));
   if (!ids.size) return {};
   for (const id of ids) {
     const driven = Object.entries(drivers).filter(([, d]) => d.parameter === id && d.points?.length);
     const current = parameterValue(id, sync, settings);
     const candidates = [current, ...driven.flatMap(([, d]) => d.points.map(([x]) => x))
       .sort((a, b) => Math.abs(a - current) - Math.abs(b - current))];
-    const value = candidates.find(x => driven.every(([g]) => !required.has(g) ||
-      groupValue(g, { parameters: { [id]: x } }, settings) === required.get(g)));
+    const value = candidates.find(x => driven.every(([g]) => !Object.hasOwn(required, g) ||
+      groupValue(g as `${number}`, { parameters: { [id]: x } }, settings) === required[g]));
     if (value === undefined) return null;
     parameters[id] = value;
     for (const [g] of driven) {
@@ -243,12 +248,17 @@ function sliderInputs(changes, path, sync, settings) {
   return { inputs: { groups, parameters } };
 }
 
-export function choices(rootId, nodes, sync, settings, { audible, bundles, local = false, classify = false } = {}) {
+export interface Choice {
+  id: string; group: number; value: number; groupName: string; label: string; target: number;
+  depth: number; overlap: number; changes: [number, number][]; elsewhere?: boolean;
+  inputs?: { groups: Record<string, number | null>; parameters: Record<number, number> };
+};
+export function choices(rootId: number, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>, { audible, bundles, local = false, classify = false }: { audible?: (id: number) => boolean; bundles?: Map<string, Record<number, number> | null>; local?: boolean; classify?: boolean } = {}) {
   const current = resolve(rootId, nodes, sync, settings),
-    found = [],
+    found: (Choice & {level: number})[] = [],
     seen = new Set();
   const scopeDepth = local || classify ? current.steps.findLastIndex(step => step.values.some(
-    ([group, value]) => value !== "0" && scopeSelectors.has(settings?.names?.[group]),
+    ([group, value]) => value !== 0 && scopeSelectors.has(settings?.names?.[group as number] ?? ""),
   )) : -1;
   const activeGroups = new Set(current.steps.flatMap(step => step.values.map(([g]) => g)));
   current.steps.forEach((step, depth) => {
@@ -259,35 +269,36 @@ export function choices(rootId, nodes, sync, settings, { audible, bundles, local
         const id = group + "=" + value;
         if (value === now || seen.has(id)) continue;
         const bundle = bundles?.get(id);
-        let next = bundle
+        let next: GameSync = bundle
             ? { ...sync, groups: { ...sync?.groups, ...bundle } }
             : withGroup(sync, group, value),
           dest = resolve(rootId, nodes, next, settings);
         // A branch whose deeper switches the game has not set yet still
         // counts, together with the extra values it needs.
-        if (!dest.target || (audible && !audible(dest.target))) {
+        if (dest.target == null || (audible && !audible(dest.target))) {
           next = completeSync(rootId, nodes, next, settings, { audible });
           dest = resolve(rootId, nodes, next, settings);
-          if (next.groups[group] !== value) continue;
+          if (next.groups?.[group] !== value) continue;
         }
         const target = dest.target;
-        if (!target || target === current.target) continue;
+        if (target == null || target === current.target) continue;
         if (audible && !audible(target)) continue;
         const elsewhere = scopeDepth >= 0 && current.steps.slice(0, scopeDepth + 1).some(
           (step, i) => dest.steps[i]?.child !== step.child,
         );
         if (local && elsewhere) continue;
-        if (bundle && Object.entries(bundle).some(([g, v]) => next.groups[g] !== v)) continue;
+        if (bundle && Object.entries(bundle).some(([g, v]) => next.groups![g] !== v)) continue;
         const overlap = new Set(dest.steps.flatMap(step =>
           step.values.map(([g]) => g).filter(g => activeGroups.has(g)))).size;
-        const changes = Object.keys(next.groups)
-          .filter((g) => g !== group && (Object.hasOwn(bundle ?? {}, g) || next.groups[g] !== sync?.groups?.[g]))
-          .map((g) => [g, next.groups[g]]);
+        const pathGroups = new Map(dest.steps.flatMap(step => step.values.map(([id]) => [String(id), id] as const)));
+        const changes: [number, number][] = Object.keys(next.groups ?? {})
+          .filter((g) => g !== String(group) && (Object.hasOwn(bundle ?? {}, g) || next.groups![g] !== sync?.groups?.[g]))
+          .map((g) => [pathGroups.get(g) ?? Number(g), next.groups![g]]);
         changes.unshift([group, value]);
         const mapped = sliderInputs(changes, dest.steps, sync, settings);
         if (!mapped) continue;
         if (mapped.inputs) {
-          const actual = { groups: { ...sync?.groups, ...mapped.inputs.groups }, parameters: { ...sync?.parameters, ...mapped.inputs.parameters } };
+          const actual = applySync(copySync(sync), mapped.inputs);
           if (resolve(rootId, nodes, actual, settings).target !== target) continue;
         }
         seen.add(id);
@@ -318,12 +329,12 @@ export function choices(rootId, nodes, sync, settings, { audible, bundles, local
     .map(({ level, ...choice }) => choice);
 }
 
-export function switchPath(nodeId, nodes) {
+export function switchPath(nodeId: number | undefined, nodes: Nodes) {
   return ancestors(nodeId, nodes).reverse();
 }
 
 // The fewest group changes that make `parent` pick `child`, or null.
-function leadTo(parent, child, nodes, sync, settings, holds) {
+function leadTo(parent: number, child: number, nodes: Nodes, sync: GameSync, settings: Partial<GameSyncSettings> | undefined, holds: (next: GameSync) => boolean) {
   const node = nodes[parent],
     groups = groupsOf(node);
   let best = null;
@@ -331,9 +342,9 @@ function leadTo(parent, child, nodes, sync, settings, holds) {
     const values = row.values.slice(-groups.length);
     for (const neutral of [false, true]) {
       const set = { ...sync.groups };
-      values.forEach((key, level) => {
+      values.forEach((key: number, level: number) => {
         const group = groups[level];
-        if (key !== "0") set[group] = key;
+        if (key !== 0) set[group] = key;
         else if (neutral) {
           // A fallback row is diverted when the current value is one this
           // level tests; move the group to a value it does not test.
@@ -342,7 +353,7 @@ function leadTo(parent, child, nodes, sync, settings, holds) {
             return;
           delete set[group];
           if (keys.has(groupValue(group, { ...sync, groups: set }, settings)))
-            set[group] = keys.has(NONE) ? "0" : NONE;
+            set[group] = keys.has(NONE) ? 0 : NONE;
         }
       });
       const next = { ...sync, groups: set };
@@ -358,10 +369,10 @@ function leadTo(parent, child, nodes, sync, settings, holds) {
   return best;
 }
 
-export function impliedSync(nodeId, nodes, sync, settings) {
+export function impliedSync(nodeId: number, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>) {
   const chain = switchPath(nodeId, nodes);
   let out = { ...sync, groups: { ...sync?.groups } };
-  const leads = (i, s) =>
+  const leads = (i: number, s: GameSync) =>
     nodes[chain[i]]?.type !== SWITCH ||
     branch(chain[i], nodes, s, settings)?.child === chain[i + 1];
   // A deeper container can test a group an upper one already relies on, so
@@ -373,7 +384,7 @@ export function impliedSync(nodeId, nodes, sync, settings) {
         child = chain[i + 1];
       if (leads(i, out)) continue;
       // Prefer values that keep every container above on the path too.
-      const holds = (s) => chain.slice(0, i).every((_, k) => leads(k, s)),
+      const holds = (s: GameSync) => chain.slice(0, i).every((_, k) => leads(k, s)),
         best = leadTo(parent, child, nodes, out, settings, holds);
       if (best) {
         out = best.next;
@@ -385,10 +396,10 @@ export function impliedSync(nodeId, nodes, sync, settings) {
   return out;
 }
 
-export function logicOnly(containerId, nodes, segmentsById, media) {
+export function logicOnly(containerId: number, nodes: Nodes, segmentsById: Map<number, Segment>, media: Record<number, Media>) {
   const seen = new Set();
   let segments = 0;
-  function silent(id) {
+  function silent(id: number): boolean {
     if (seen.has(id)) return true;
     seen.add(id);
     const segment = segmentsById.get(id);
@@ -402,18 +413,18 @@ export function logicOnly(containerId, nodes, segmentsById, media) {
   return silent(containerId) && segments > 0;
 }
 
-const now = (effects) => effects.filter((e) => e.delayMs === 0);
-const firstSegment = (target, nodes) =>
+const now = (effects: ReturnType<typeof eventEffects>) => effects.filter((e) => e.delayMs === 0);
+const firstSegment = (target: number, nodes: Nodes) =>
   nodes[target]?.type === PLAYLIST
     ? createPlaylist(target, nodes, () => 0).next()
     : target;
 
 export function initialSync(
-  startEventId,
-  nodes,
-  segmentsById,
-  media,
-  settings,
+  startEventId: number,
+  nodes: Nodes,
+  segmentsById: Map<number, Segment>,
+  media: Record<number, Media>,
+  settings?: Partial<GameSyncSettings>,
 ) {
   const effects = eventEffects(startEventId, nodes);
   let sync = applyEffects(
@@ -433,7 +444,8 @@ export function initialSync(
     const before = JSON.stringify(sync);
     for (const id of controllers) {
       const target = resolve(id, nodes, sync, settings).target,
-        segment = target && segmentsById.get(firstSegment(target, nodes));
+        segment = target != null ? segmentsById.get(firstSegment(target, nodes)!) : undefined;
+      if (!segment) continue;
       for (const cue of eventCues(segment)) {
         if (cue.atMs !== 0) continue;
         const key = id + "|" + segment.id + "|" + cue.eventId;
@@ -451,7 +463,7 @@ export function initialSync(
   return sync;
 }
 
-export function startEvents(events, nodes) {
+export function startEvents(events: { id: number; name: string }[],  nodes: Nodes) {
   return list(events)
     .filter((e) =>
       eventEffects(e.id, nodes).some(
@@ -461,7 +473,7 @@ export function startEvents(events, nodes) {
     .map((e) => ({ id: e.id, name: e.name }))
     .sort(
       (a, b) =>
-        (b.name === "Play_Global_Music") - (a.name === "Play_Global_Music") ||
+        Number(b.name === "Play_Global_Music") - Number(a.name === "Play_Global_Music") ||
         a.name.localeCompare(b.name),
     );
 }

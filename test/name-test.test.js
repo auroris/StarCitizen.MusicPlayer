@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nameTest } from "../extractor/name-test.js";
-import { musicPath } from "../extractor/archive.js";
-import { parseCentralDirectory } from "../extractor/central-directory.js";
-import { archiveFilter } from "../extractor/cli-options.js";
+import { nameTest } from "../extractor/name-test.ts";
+import { musicPath } from "../extractor/archive.ts";
+import { parseCentralDirectory } from "../extractor/central-directory.ts";
+import { archiveFilter } from "../extractor/cli-options.ts";
 
 // The music's names as the index told them before the test was made of words.
 const original = /wwise|music|gameaudio|\.ogg|soundbank|jukebox|soundtrack|\.(?:bnk|wem)$/i;

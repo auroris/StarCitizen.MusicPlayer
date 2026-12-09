@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
-import { clipGeometry, laneFraction, playheadLeft, renderTimeline } from "../public/parts-view.js";
+import { clipGeometry, laneFraction, playheadLeft, renderTimeline } from "../public/parts-view.ts";
 
 test("lane clicks map to a clamped fraction of the lane", () => {
   const rect = { left: 100, width: 200 };

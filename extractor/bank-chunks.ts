@@ -1,11 +1,19 @@
+export interface BankVisitors {
+  onMedia?: (id: number, offset: number, length: number) => void;
+  onObject?: (type: number, bytes: Buffer, offset: number) => void;
+  onChunk?: (chunk: { tag: string; offset: number; length: number }) => void;
+  onSettings?: (settings: ReturnType<typeof parseSettings>) => void;
+  parseHierarchy?: boolean;
+}
+
 // Soundbank chunk walker: hands STMG, HIRC objects and embedded media to
 // the caller's callbacks.
-import { parseSettings } from "./bank-settings.js";
-import { BANK_VERSION } from "./bank-layout.js";
+import { parseSettings } from "./bank-settings.ts";
+import { BANK_VERSION } from "./bank-layout.ts";
 
 export function scanBank(
-  bytes,
-  { onMedia, onObject, onChunk, onSettings, parseHierarchy } = {},
+  bytes: Buffer,
+  { onMedia, onObject, onChunk, onSettings, parseHierarchy }: BankVisitors = {},
 ) {
   let index, data, dataEnd;
   for (let p = 0; p < bytes.length;) {
@@ -38,11 +46,11 @@ export function scanBank(
     }
     p = end;
   }
-  if (index && data && onMedia)
+  if (index && data && dataEnd !== undefined && onMedia)
     for (let i = 0; i + 12 <= index.length; i += 12) {
       const start = data + index.readUInt32LE(i + 4),
         length = index.readUInt32LE(i + 8);
       if (start + length <= dataEnd)
-        onMedia(String(index.readUInt32LE(i)), start, length);
+        onMedia(index.readUInt32LE(i), start, length);
     }
 }

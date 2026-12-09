@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { versionStore } from "../public/version-store.js";
-import { identityKey, snapshotCues } from "../public/index-snapshot.js";
+import { versionStore } from "../public/version-store.ts";
+import { identityKey, snapshotCues } from "../public/index-snapshot.ts";
 
 // An in-memory IndexedDB with just what versionStore uses. Requests succeed in
 // microtasks; a transaction completes on the next macrotask, after them all.
@@ -80,9 +80,9 @@ function fakeIndexedDB({ failWrites = false } = {}) {
 }
 
 const index = (build, hashChar = "a", layout = 7) => ({
-  format: "sc-music-index", version: 1, channel: "LIVE",
+  format: "sc-music-index", version: 2, channel: "LIVE",
   archive: { layout, build: null, size: 1, hash: hashChar.repeat(64) },
-  catalog: { build, events: [], segments: [], objects: {}, media: { 1: {}, 2: {} } },
+  catalog: { version: 2, build, events: [], segments: [], objects: {}, media: { 1: {}, 2: {} } },
 });
 const idOf = (data) => identityKey(data.archive);
 

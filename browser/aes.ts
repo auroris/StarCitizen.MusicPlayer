@@ -4,7 +4,7 @@
 // where the browser's own AES (crypto.subtle) answers only later with a
 // promise, which the index cannot wait for mid-read.
 //
-//   const decrypt = aesCbcDecryptor(key);     // the key's schedule, made once
+//   const decrypt = aesCbcDecryptor(key: Uint8Array);     // the key's schedule, made once
 //   const plain = decrypt(bytes);             // a new Uint8Array, as long
 //
 // The work on each block is a small WebAssembly function, put together here
@@ -15,13 +15,13 @@
 // game), so it is written for speed alone: the usual four tables, a block's
 // four words in local variables. test/aes.test.js checks it against Node's.
 
-import { ADD, AND, OR, SHL, SHR, XOR, get, number, one, set, store, wasmModule, word } from "../extractor/wasm-module.js";
+import { ADD, AND, OR, SHL, SHR, XOR, get, number, one, set, store, wasmModule, word } from "../extractor/wasm-module.ts";
 
 // The S-box and its inverse, by the usual walk through the field's powers.
 const SBOX = new Uint8Array(256),
   INVERSE = new Uint8Array(256);
 {
-  const left = (value, by) => ((value << by) | (value >>> (8 - by))) & 255;
+  const left = (value: number, by: number) => ((value << by) | (value >>> (8 - by))) & 255;
   let p = 1,
     q = 1;
   do {
@@ -40,7 +40,7 @@ const SBOX = new Uint8Array(256),
 }
 
 // A byte times another in the field.
-function times(a, b) {
+function times(a: number, b: number) {
   let product = 0;
   for (; b; b >>>= 1) {
     if (b & 1) product ^= a;
@@ -58,12 +58,12 @@ for (let x = 0; x < 256; x++) {
   const word = times(s, 14) | (times(s, 9) << 8) | (times(s, 13) << 16) | (times(s, 11) << 24);
   TABLES.forEach((table, position) => (table[x] = (word << (8 * position)) | (word >>> (32 - 8 * position))));
 }
-const byte = (word, position) => (word >>> (8 * position)) & 255;
+const byte = (word: number, position: number) => (word >>> (8 * position)) & 255;
 
 // The eleven round keys for decryption: the encryption schedule in reverse,
 // the nine middle ones passed through the inverse column mix so that a round
 // is four table look-ups and a round key.
-function schedule(key) {
+function schedule(key: Uint8Array) {
   const keys = new Int32Array(44);
   for (let i = 0; i < 4; i++)
     keys[i] = key[4 * i] | (key[4 * i + 1] << 8) | (key[4 * i + 2] << 16) | (key[4 * i + 3] << 24);
@@ -101,20 +101,20 @@ const TABLE = [0, 1024, 2048, 3072], // the four tables, 256 words each
 // `length` bytes (whole blocks) of memory in place from `at`, starting from
 // the block at BEFORE and leaving the last block it read there.
 function assemble() {
-  const wordAt = (address) => [...number(0), ...word(address)];
+  const wordAt = (address: number) => [...number(0), ...word(address)];
   // Locals: the two parameters, then where the data ends, the block as read
   // (C), the state (S), the state after a round (T) and the block before (P).
   const AT = 0, LENGTH = 1, END = 2, C = 3, S = 7, T = 11, P = 15;
   // Four times byte `position` of a local: where its entry lies in a table.
-  const entry = (local, position) => position
+  const entry = (local: number, position: number) => position
     ? [...get(local), ...number(8 * position - 2), SHR, ...number(1020), AND]
     : [...get(local), ...number(2), SHL, ...number(1020), AND];
-  const part = (local, position) => position === 3
+  const part = (local: number, position: number) => position === 3
     ? [...get(local), ...number(24), SHR]
     : [...get(local), ...(position ? [...number(8 * position), SHR] : []), ...number(255), AND];
   // In column j, byte 0 comes from that column, byte 1 from the one three on,
   // byte 2 from two on and byte 3 from the next: the row shift, undone.
-  const from = (j, position) => S + ((j + (4 - position)) % 4);
+  const from = (j: number, position: number) => S + ((j + (4 - position)) % 4);
   const code = [];
   for (let j = 0; j < 4; j++) code.push(...wordAt(BEFORE + 4 * j), ...set(P + j));
   code.push(...get(AT), ...get(LENGTH), ADD, ...set(END));
@@ -145,18 +145,18 @@ function assemble() {
   return wasmModule({ name: "decrypt", params: 2, locals: 17, pages: PAGES, code }); // seventeen locals
 }
 
-let compiled;
+let compiled: WebAssembly.Module;
 
-export function aesCbcDecryptor(key) {
+export function aesCbcDecryptor(key: Uint8Array) {
   if (key.length !== 16) throw Error("AES-128 takes a key of 16 bytes");
   compiled ??= new WebAssembly.Module(assemble());
-  const { memory, decrypt } = new WebAssembly.Instance(compiled).exports;
+  const { memory, decrypt } = new WebAssembly.Instance(compiled).exports as { memory: WebAssembly.Memory; decrypt(at: number, length: number): void };
   const bytes = new Uint8Array(memory.buffer),
     words = new Int32Array(memory.buffer, 0, (DATA / 4) | 0);
   TABLES.forEach((table, position) => words.set(table, TABLE[position] / 4));
   bytes.set(INVERSE, INVERSES);
   words.set(schedule(key), KEYS / 4);
-  return (data) => {
+  return (data: Uint8Array) => {
     const length = data.length;
     if (length % 16) throw Error("Encrypted data is not whole blocks of 16 bytes");
     const plain = new Uint8Array(length);

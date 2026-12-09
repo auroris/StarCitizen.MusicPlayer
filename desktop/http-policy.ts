@@ -1,14 +1,15 @@
-const { byteRange } = require("./byte-range.cjs");
+import { byteRange } from "./byte-range.ts";
 
-// Shared response policy for the scmusic:// protocol handler, the audio service and server.js.
-const APP_TYPES = {
+// Shared response policy for the scmusic:// protocol handler, the audio service and server.ts.
+const APP_TYPES: Record<string, string> = {
   ".html": "text/html",
+  ".ts": "text/javascript",
   ".js": "text/javascript",
   ".css": "text/css",
   ".json": "application/json",
   ".wasm": "application/wasm",
 };
-const SERVER_TYPES = {
+const SERVER_TYPES: Record<string, string> = {
   ...APP_TYPES,
   ".wav": "audio/wav",
   ".flac": "audio/flac",
@@ -27,25 +28,25 @@ const ENCODER_FILES = Object.freeze(["ffmpeg-core.js", "ffmpeg-core.wasm"]);
 const WASM_WORKERS = ["encode-worker.js", "wem-worker.js"];
 const DECODER_FILES = Object.freeze(["vgmstream-runtime.js", "vgmstream-cli.wasm"]);
 
-function cspFor(name) {
-  return WASM_WORKERS.includes(String(name).toLowerCase()) ? WORKER_CSP : APP_CSP;
+function cspFor(name: string) {
+  return WASM_WORKERS.includes(String(name).toLowerCase().replace(/\.ts$/, ".js")) ? WORKER_CSP : APP_CSP;
 }
 
 // Ranges apply to GET only; 416 carries just Content-Range, everything else adds Content-Length.
-function rangeResponse(method, rangeHeader, size) {
-  const range = method === "GET" && byteRange(rangeHeader, size);
-  if (range?.status === 416) return { status: 416, headers: { ...range.headers } };
+function rangeResponse(method: string | undefined, rangeHeader: string | null | undefined, size: number) {
+  const range = method === "GET" ? byteRange(rangeHeader, size) : null;
+  if (range?.status === 416) return { status: 416 as const, headers: { ...range.headers } };
   const start = range ? range.start : 0,
     end = range ? range.end : size - 1;
   return {
-    status: range ? 206 : 200,
+    status: range ? 206 as const : 200 as const,
     start,
     end,
     headers: { ...range?.headers, "Content-Length": String(end - start + 1) },
   };
 }
 
-module.exports = {
+export {
   APP_TYPES,
   SERVER_TYPES,
   APP_CSP,

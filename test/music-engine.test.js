@@ -8,9 +8,9 @@ import {
   cueHash,
   fromSeconds as S,
   toSeconds,
-} from "../public/music-engine.js";
-import { nextGrid } from "../public/music-engine-catalog.js";
-import { MusicTimeline } from "../public/music-engine-timeline.js";
+} from "../public/music-engine.ts";
+import { nextGrid } from "../public/music-engine-catalog.ts";
+import { MusicTimeline } from "../public/music-engine-timeline.ts";
 import { EXIT, action, meter, rule, setState, world } from "./helpers/music-fixtures.js";
 
 // A run driven like a host would: small steps, every voice seen remembered.
@@ -49,7 +49,7 @@ const sec = (t) => Math.round(toSeconds(t) * 1e6) / 1e6;
 const game = (s, group, value, at) => s.cmd({ type: "setState", group, value }, at);
 const accent = (o = {}) => (w) => {
   w.nodes.PA.pStingers = {
-    CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: "0", ...o },
+    CAkStinger: { TriggerID: "accent", SegmentID: "d1", numSegmentLookAhead: 0, ...o },
   };
 };
 
@@ -81,8 +81,8 @@ test("playlist pieces chain with the next entry cue on the current exit cue", ()
 test("playlist fades follow the source exit and incoming pre-entry", () => {
   const s = setup((w) => {
     const r = rule("a2", "ExitMarker", { fadeOut: 500, fadeIn: 500 });
-    r.AkMusicTransSrcRule.iFadeOffset = "500";
-    r.AkMusicTransDstRule.iFadeOffset = "-500";
+    r.AkMusicTransSrcRule.iFadeOffset = 500;
+    r.AkMusicTransDstRule.iFadeOffset = -500;
     w.nodes.PA.pRules = { AkMusicTransitionRule: r };
   });
   s.run(9.3);
@@ -141,7 +141,7 @@ test("a game event moving the music cuts the source at the bar", () => {
 test("transition fades: a grid change with a source offset and a zero-offset fade", () => {
   const offset = setup((w) => {
     const r = rule("PB", "NextGrid", { fadeOut: 2000 });
-    r.AkMusicTransSrcRule.iFadeOffset = "2000";
+    r.AkMusicTransSrcRule.iFadeOffset = 2000;
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   });
   offset.run(3.2);
@@ -169,7 +169,7 @@ test("a source rule without post-exit cuts at the exit cue; with it the outro pl
   assert.equal(a1.stopAt, a1.endAt, "post-exit plays under the next piece");
   assert.equal(c1.entryAt, S(9.05));
   assert.equal(c1.start, S(8.55), "pre-entry overlaps");
-  const cut = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1].AkMusicTransSrcRule.bPlayPostExit = "0"));
+  const cut = setup((w) => (w.nodes.MUSIC.pRules.AkMusicTransitionRule[1].AkMusicTransSrcRule.bPlayPostExit = 0));
   cut.run(3.2);
   game(cut, "G", "C");
   cut.run(14);
@@ -213,17 +213,17 @@ test("destination entry types: same time, matching cue name and random marker", 
   assert.equal(b1.offset, S(5), "the source's position");
   const marks = (w, names) => {
     w.segments.get("d1").markers.AkMusicMarkerWwise.push(
-      ...names.map(([name, at], i) => ({ id: "d" + i, pMarkerName: name, fPosition: String(at) })),
+      ...names.map(([name, at], i) => ({ id: "d" + i, pMarkerName: name, fPosition: at })),
     );
   };
   // "Match source cue name" narrows a random cue to the one named like the
   // cue the source left at, after a next-cue or a next-custom-cue exit.
-  for (const [sync, filter] of [["NextUserMarker", cueHash("ToHigher")], ["NextMarker", "0"]])
+  for (const [sync, filter] of [["NextUserMarker", cueHash("ToHigher")], ["NextMarker", 0]])
     for (const seed of [1, 2, 3, 4]) {
       const match = setup((w) => {
         marks(w, [["ToLower", 1000], ["ToHigher", 2000], ["Other", 3000]]);
         const r = rule("PD", sync, { filter, entry: "RandomUserMarker" });
-        r.AkMusicTransDstRule.bDestMatchSourceCueName = "1";
+        r.AkMusicTransDstRule.bDestMatchSourceCueName = 1;
         w.nodes.MUSIC.pRules.AkMusicTransitionRule[2] = r;
       }, { seed });
       match.run(3.2);
@@ -235,7 +235,7 @@ test("destination entry types: same time, matching cue name and random marker", 
     }
   const plain = setup((w) => {
     marks(w, [["ToHigher", 2000]]);
-    w.nodes.MUSIC.pRules.AkMusicTransitionRule[2].AkMusicTransDstRule.bDestMatchSourceCueName = "1";
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule[2].AkMusicTransDstRule.bDestMatchSourceCueName = 1;
   });
   plain.run(3.2);
   game(plain, "G", "D");
@@ -264,16 +264,16 @@ test("a transition segment plays between source and destination with its fades",
       ...w.segments.get("b1"),
       id: "tr",
       durationMs: 2000,
-      markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] },
+      markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 2000 }] },
     });
     const r = rule("PB", "NextBar");
-    r.AllocTransObjectFlag = "1";
+    r.AllocTransObjectFlag = 1;
     r.AkMusicTransitionObject = {
       segmentID: "tr",
-      fadeInParams: { transitionTime: "500", iFadeOffset: "0" },
-      fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
-      bPlayPreEntry: "1",
-      bPlayPostExit: "1",
+      fadeInParams: { transitionTime: 500, iFadeOffset: 0 },
+      fadeOutParams: { transitionTime: 0, iFadeOffset: 0 },
+      bPlayPreEntry: 1,
+      bPlayPostExit: 1,
     };
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   });
@@ -300,16 +300,16 @@ test("a change planned while a transition segment plays drops the first destinat
       ...w.segments.get("b1"),
       id: "tr",
       durationMs: 2000,
-      markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] },
+      markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 2000 }] },
     });
     const r = rule("PB", "NextBar");
-    r.AllocTransObjectFlag = "1";
+    r.AllocTransObjectFlag = 1;
     r.AkMusicTransitionObject = {
       segmentID: "tr",
-      fadeInParams: { transitionTime: "0", iFadeOffset: "0" },
-      fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
-      bPlayPreEntry: "1",
-      bPlayPostExit: "1",
+      fadeInParams: { transitionTime: 0, iFadeOffset: 0 },
+      fadeOutParams: { transitionTime: 0, iFadeOffset: 0 },
+      bPlayPreEntry: 1,
+      bPlayPostExit: 1,
     };
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[1] = rule("PC", "Immediate");
@@ -327,7 +327,7 @@ test("a change planned while a transition segment plays drops the first destinat
 });
 
 test("stingers use the host grid and respect their cooldown", () => {
-  const s = setup(accent({ SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: "3000" }));
+  const s = setup(accent({ SyncPlayAt: { label: "NextGrid" }, DontRepeatTime: 3000 }));
   s.run(2.2);
   s.cmd({ type: "postTrigger", trigger: "accent" });
   s.cmd({ type: "postTrigger", trigger: "accent" });
@@ -344,8 +344,8 @@ test("stingers use the host grid and respect their cooldown", () => {
 test("a filtered stinger cue in the next segment requires look-ahead", () => {
   for (const lookAhead of [0, 1]) {
     const s = setup((w) => {
-      w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "1001", pMarkerName: "Accent", fPosition: "2000" });
-      accent({ SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: String(lookAhead) })(w);
+      w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: 1001, pMarkerName: "Accent", fPosition: 2000 });
+      accent({ SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: lookAhead })(w);
     });
     s.run(7);
     s.cmd({ type: "postTrigger", trigger: "accent" });
@@ -357,8 +357,8 @@ test("a filtered stinger cue in the next segment requires look-ahead", () => {
 
 test("a stinger on a dropped next piece goes with it; a sounding one finishes", () => {
   const dropped = setup((w) => {
-    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "1001", pMarkerName: "Accent", fPosition: "2000" });
-    accent({ SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: "1" })(w);
+    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: 1001, pMarkerName: "Accent", fPosition: 2000 });
+    accent({ SyncPlayAt: { label: "NextUserMarker" }, uCueFilterHash: cueHash("Accent"), numSegmentLookAhead: 1 })(w);
   });
   dropped.run(5);
   dropped.cmd({ type: "postTrigger", trigger: "accent" });
@@ -413,8 +413,8 @@ test("an event cue in the logic lane changes a state that moves the music", () =
 // a2's entry cue at 4 s puts its start (5.05) long before a change from a1's
 // exit (9.05) is committed, with an event cue on a2's first frame.
 const lateNext = (w) => {
-  w.segments.get("a2").markers.AkMusicMarkerWwise[0].fPosition = "4000";
-  w.segments.get("a2").tracks[0].clips.push({ trackID: "0", sourceID: "0", eventID: "SET_H", fPlayAt: "0", fBeginTrimOffset: "0" });
+  w.segments.get("a2").markers.AkMusicMarkerWwise[0].fPosition = 4000;
+  w.segments.get("a2").tracks[0].clips.push({ trackID: 0, sourceID: 0, eventID: "SET_H", fPlayAt: 0, fBeginTrimOffset: 0 });
   w.nodes.SET_H = { type: "CAkEvent", actions: ["sh"] };
   w.nodes.sh = setState("H", "Y");
 };
@@ -443,7 +443,7 @@ test("a next piece's event cues fire at its start", () => {
 test("a current piece whose fade ends before its exit cue stays current until the next entry cue", () => {
   const s = setup((w) => {
     const r = rule("a2", "ExitMarker", { fadeOut: 2000 });
-    r.AkMusicTransSrcRule.iFadeOffset = "-1000";
+    r.AkMusicTransSrcRule.iFadeOffset = -1000;
     w.nodes.PA.pRules = { AkMusicTransitionRule: r };
   });
   s.run(8.5);
@@ -457,7 +457,7 @@ test("a current piece whose fade ends before its exit cue stays current until th
 
 test("a change whose sync point lies in the queued next piece lets that piece enter first", () => {
   const s = setup((w) => {
-    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "a2m", fPosition: "900", pMarkerName: "X" });
+    w.segments.get("a2").markers.AkMusicMarkerWwise.push({ id: "a2m", fPosition: 900, pMarkerName: "X" });
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = rule("PB", "NextUserMarker");
   });
   s.run(4.15);
@@ -476,7 +476,7 @@ test("a change whose sync point lies in the queued next piece lets that piece en
 test("a destination enters at its entry cue though the source has stopped before it", () => {
   const s = setup((w) => {
     const r = rule("PB", "NextBar", { fadeOut: 1000 });
-    r.AkMusicTransSrcRule.iFadeOffset = "-1000";
+    r.AkMusicTransSrcRule.iFadeOffset = -1000;
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = r;
   });
   s.run(2);
@@ -513,14 +513,14 @@ test("switch tracks follow the game sync until their piece is committed", () => 
   });
   s.run(3.2);
   game(s, "G", "B");
-  assert.deepEqual(s.e.voices().find((v) => v.segment === "b1").takes, { tb1: "0" });
+  assert.deepEqual(s.e.voices().find((v) => v.segment === "b1").takes, { tb1: 0 });
   game(s, "S", "s1", 3.5);
-  assert.deepEqual(s.e.voices().find((v) => v.segment === "b1").takes, { tb1: "1" });
+  assert.deepEqual(s.e.voices().find((v) => v.segment === "b1").takes, { tb1: 1 });
   s.run(4.5);
   game(s, "S", "s0");
   s.run(6);
   const b1 = voicesOf(s.seen, "b1")[0];
-  assert.equal(b1.takes.tb1, "1", "frozen once committed");
+  assert.equal(b1.takes.tb1, 1, "frozen once committed");
   assert.deepEqual(b1.sync.groups, { G: "B", I: "Low", S: "s0", H: "X" }, "the sync it entered under");
 });
 
@@ -528,11 +528,11 @@ test("sequence tracks step their counter, which is engine state", () => {
   const s = setup((w) => {
     const track = w.segments.get("b1").tracks[0];
     track.trackType = { label: "Sequence" };
-    track.clips.push({ ...track.clips[0], trackID: "1", sourceID: "m2" });
+    track.clips.push({ ...track.clips[0], trackID: 1, sourceID: "m2" });
   }, { sync: { G: "B" } });
   s.run(30);
   const takes = voicesOf(s.seen, "b1").map((v) => v.takes.tb1);
-  assert.deepEqual(takes.slice(0, 4), ["0", "1", "0", "1"]);
+  assert.deepEqual(takes.slice(0, 4), [0, 1, 0, 1]);
   // The counter counts the pieces committed, not the one queued after them.
   assert.equal(s.e.snapshot().sequences.tb1, voicesOf(s.seen, "b1").filter((v) => v.everCommitted).length);
 });
@@ -541,7 +541,7 @@ test("a sequence track steps only for pieces that play, not for changes foreseen
   const s = setup((w) => {
     const track = w.segments.get("b1").tracks[0];
     track.trackType = { label: "Sequence" };
-    track.clips.push({ ...track.clips[0], trackID: "1", sourceID: "m2" });
+    track.clips.push({ ...track.clips[0], trackID: 1, sourceID: "m2" });
   });
   s.run(2);
   for (let i = 0; i < 3; i++) {
@@ -550,10 +550,10 @@ test("a sequence track steps only for pieces that play, not for changes foreseen
   }
   assert.deepEqual(s.e.snapshot().sequences, {}, "planned and cancelled changes use no step");
   game(s, "G", "B");
-  assert.equal(s.e.voices().find((v) => v.segment === "b1").takes.tb1, "0", "foreseen as it will play");
+  assert.equal(s.e.voices().find((v) => v.segment === "b1").takes.tb1, 0, "foreseen as it will play");
   s.run(20);
   const played = voicesOf(s.seen, "b1").filter((v) => v.everCommitted);
-  assert.deepEqual(played.map((v) => v.takes.tb1).slice(0, 3), ["0", "1", "0"]);
+  assert.deepEqual(played.map((v) => v.takes.tb1).slice(0, 3), [0, 1, 0]);
   assert.equal(s.e.snapshot().sequences.tb1, played.length);
 });
 
@@ -577,9 +577,9 @@ test("jumping to a playlist item starts the destination there", () => {
   const jump = (type) => {
     const s = setup((w) => {
       const items = w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
-      items.forEach((item, i) => (item.playlistItemID = String(100 + i)));
+      items.forEach((item, i) => (item.playlistItemID = 100 + i));
       const r = rule("PA", "Immediate");
-      r.AkMusicTransDstRule.uJumpToID = "101";
+      r.AkMusicTransDstRule.uJumpToID = 101;
       r.AkMusicTransDstRule.eJumpToType = { label: type };
       w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
     }, { sync: { G: "B" } });
@@ -600,9 +600,9 @@ test("jumping to a playlist item starts the destination there", () => {
 test("a jump counts when its change commits, however often it is planned", () => {
   const s = setup((w) => {
     const items = w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.pPlayList.AkMusicRanSeqPlaylistItem;
-    items.forEach((item, i) => (item.playlistItemID = String(100 + i)));
+    items.forEach((item, i) => (item.playlistItemID = 100 + i));
     const r = rule("PA", "ExitMarker");
-    r.AkMusicTransDstRule.uJumpToID = "101";
+    r.AkMusicTransDstRule.uJumpToID = 101;
     r.AkMusicTransDstRule.eJumpToType = { label: "SpecificItem" };
     w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
   }, { sync: { G: "B" } });
@@ -664,8 +664,8 @@ test("an immediate change to a same-time destination shares the playing piece's 
 // ends `after` ms past it, the destination's fade-in starts `before` ms ahead.
 const crossfade = (dst, sync, { out = 1000, after = 500, fadeIn = 300, before = 300, ...o } = {}) => {
   const r = rule(dst, sync, { fadeOut: out, fadeIn, ...o });
-  r.AkMusicTransSrcRule.iFadeOffset = String(after);
-  r.AkMusicTransDstRule.iFadeOffset = String(-before);
+  r.AkMusicTransSrcRule.iFadeOffset = after;
+  r.AkMusicTransDstRule.iFadeOffset = -before;
   return r;
 };
 
@@ -717,7 +717,7 @@ test("a change is made at the first sync point that leaves what it plays before 
 
 test("a piece entered part-way starts where its fade-in does", () => {
   const s = setup((w) => {
-    w.segments.get("b1").markers.AkMusicMarkerWwise.push({ id: "b1x", pMarkerName: "X", fPosition: "3000" });
+    w.segments.get("b1").markers.AkMusicMarkerWwise.push({ id: "b1x", pMarkerName: "X", fPosition: 3000 });
     w.nodes.MUSIC.pRules.AkMusicTransitionRule[0] = crossfade("PB", "Immediate", { out: 0, after: 0, fadeIn: 1000, before: 1000, entry: "RandomUserMarker" });
   });
   s.run(3.2);
@@ -775,11 +775,11 @@ test("a same-time destination the source has outrun is entered at its entry cue,
 });
 
 test("a sounding piece's switch track changes sub-track by its own rule", () => {
-  const fadeOf = (time, offset, curve = "Linear") => ({ transitionTime: String(time), iFadeOffset: String(offset), eFadeCurve: { label: curve } });
+  const fadeOf = (time, offset, curve = "Linear") => ({ transitionTime: time, iFadeOffset: offset, eFadeCurve: { label: curve } });
   const switching = (sync, src = fadeOf(0, 0), dst = fadeOf(1000, -1000, "SineRecip")) => (w) => {
     w.nodes.tb1 = {
       SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] },
-      ...(sync && { TransParams: { srcFadeParams: src, eSyncType: { label: sync }, uCueFilterHash: "0", destFadeParams: dst } }),
+      ...(sync && { TransParams: { srcFadeParams: src, eSyncType: { label: sync }, uCueFilterHash: 0, destFadeParams: dst } }),
     };
   };
   const b1 = (s) => s.e.voices().find((v) => v.segment === "b1");
@@ -789,11 +789,11 @@ test("a sounding piece's switch track changes sub-track by its own rule", () => 
   assert.equal(b1(s).swaps, undefined);
   game(s, "S", "s1");
   let [swap] = b1(s).swaps;
-  assert.deepEqual([swap.track, swap.take, swap.at, swap.heard], ["tb1", "1", S(3.05), S(2.05)]);
+  assert.deepEqual([swap.track, swap.take, swap.at, swap.heard], ["tb1", 1, S(3.05), S(2.05)]);
   assert.deepEqual([swap.in[0], swap.in.at(-1)], [[S(2.05), 0, true], [S(3.05), 1, false]]);
   assert.deepEqual(swap.out, [[S(3.05), 1, true], [S(3.05), 0, true]], "no fade-out: the old one is cut there");
-  assert.deepEqual(b1(s).takes, { tb1: "0" }, "what it entered with");
-  assert.ok(s.log.some((n) => n.kind === "trackSwitched" && n.take === "1" && n.switchAt === S(3.05)));
+  assert.deepEqual(b1(s).takes, { tb1: 0 }, "what it entered with");
+  assert.ok(s.log.some((n) => n.kind === "trackSwitched" && n.take === 1 && n.switchAt === S(3.05)));
   // Not heard yet, a change of mind takes it back; once heard, the next swap follows it.
   game(s, "S", "s0", 2.02);
   assert.equal(b1(s).swaps, undefined);
@@ -802,13 +802,13 @@ test("a sounding piece's switch track changes sub-track by its own rule", () => 
   assert.equal(b1(s).swaps.length, 1, "another group's change leaves it where it is");
   assert.equal(b1(s).swaps[0].at, S(3.07));
   game(s, "S", "s0", 2.5);
-  assert.deepEqual(b1(s).swaps.map((x) => [x.take, x.at]), [["1", S(3.07)], ["0", S(4.12)]], "after the first has faded in");
+  assert.deepEqual(b1(s).swaps.map((x) => [x.take, x.at]), [[1, S(3.07)], [0, S(4.12)]], "after the first has faded in");
   assert.ok(b1(s).swaps[1].heard >= Math.max(b1(s).swaps[0].in.at(-1)[0], b1(s).swaps[0].out.at(-1)[0]), "its fades after the first one's");
   game(s, "S", "s1", 2.6);
-  assert.deepEqual(b1(s).swaps.map((x) => x.take), ["1"], "back to what the first swap brings");
+  assert.deepEqual(b1(s).swaps.map((x) => x.take), [1], "back to what the first swap brings");
   // The next piece is entered with the value then in force.
   s.run(8.5);
-  assert.deepEqual(voicesOf(s.seen, "b1").at(-1).takes, { tb1: "1" });
+  assert.deepEqual(voicesOf(s.seen, "b1").at(-1).takes, { tb1: 1 });
 
   // On the beat, with a fade-out before it; without a rule, at once.
   const beat = setup(switching("NextBeat", fadeOf(200, 0), fadeOf(0, 0)), { sync: { G: "B" } });
@@ -835,7 +835,7 @@ test("a sounding piece's switch track changes sub-track by its own rule", () => 
 test("a change is committed its tracks' authored look-ahead before it sounds, a second where none is authored", () => {
   const commit = (lookAhead) => {
     const s = setup((w) => {
-      if (lookAhead != null) w.nodes.tb1 = { iLookAheadTime: String(lookAhead) };
+      if (lookAhead != null) w.nodes.tb1 = { iLookAheadTime: lookAhead };
     });
     s.run(3.2);
     game(s, "G", "B");
@@ -871,8 +871,8 @@ test("a change is committed its tracks' authored look-ahead before it sounds, a 
 test("a playlist left and entered again goes on from where it was", () => {
   // B's playlist steps through b1, c1, d1: one piece per visit.
   const stepping = (w) => {
-    const piece = (SegmentID) => ({ SegmentID, eRSType: { label: "None" }, Loop: "1" });
-    w.nodes.PB.pPlayList = [{ AkMusicRanSeqPlaylistItem: { SegmentID: "0", eRSType: { label: "StepSequence" }, Loop: "1", pPlayList: { AkMusicRanSeqPlaylistItem: ["b1", "c1", "d1"].map(piece) } } }];
+    const piece = (SegmentID) => ({ SegmentID, eRSType: { label: "None" }, Loop: 1 });
+    w.nodes.PB.pPlayList = [{ AkMusicRanSeqPlaylistItem: { SegmentID: 0, eRSType: { label: "StepSequence" }, Loop: 1, pPlayList: { AkMusicRanSeqPlaylistItem: ["b1", "c1", "d1"].map(piece) } } }];
     w.nodes.PB.children = ["b1", "c1", "d1"];
     for (const id of w.nodes.PB.children) w.nodes[id].parent = ["PB"];
     w.nodes.MUSIC.pRules.AkMusicTransitionRule = [rule("PB", "Immediate"), rule("PA", "Immediate")];
@@ -918,7 +918,7 @@ test("a container that does not continue on a switch change starts its music aga
     if (flag != null) w.nodes.MUSIC.bIsContinuePlayback = flag;
     w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(rule("PA", "NextBar"));
   };
-  for (const flag of [undefined, "1"]) {
+  for (const flag of [undefined, 1]) {
     const s = setup(twin(flag));
     s.run(3.2);
     game(s, "G", "A2");
@@ -926,7 +926,7 @@ test("a container that does not continue on a switch change starts its music aga
     assert.equal(planned(s.log).length, 0, "it continues: flag " + flag);
     assert.deepEqual(entered(s.log), ["a1", "a2"]);
   }
-  const s = setup(twin("0"));
+  const s = setup(twin(0));
   s.run(3.2);
   game(s, "H", "Y");
   assert.equal(planned(s.log).length, 0, "another group's change is none of its business");
@@ -942,11 +942,11 @@ test("a container that does not continue on a switch change starts its music aga
 
 // N switches MUSIC to nothing; the rules to and from nothing fade.
 const nothing = (w) => {
-  w.nodes.MUSIC.AkDecisionTree.pNodes.Node.pNodes.Node.push({ key: "N", audioNodeId: "0" });
-  const out = rule("0", "NextBar", { fadeOut: 2000 });
-  out.AkMusicTransSrcRule.iFadeOffset = "2000";
-  const back = rule("-1", "NextBar", { fadeIn: 1000 });
-  back.srcID = "0";
+  w.nodes.MUSIC.AkDecisionTree.pNodes.Node.pNodes.Node.push({ key: "N", audioNodeId: 0 });
+  const out = rule(0, "NextBar", { fadeOut: 2000 });
+  out.AkMusicTransSrcRule.iFadeOffset = 2000;
+  const back = rule(-1, "NextBar", { fadeIn: 1000 });
+  back.srcID = 0;
   w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(out, back);
 };
 
@@ -979,16 +979,16 @@ test("a lane starting from nothing plays the rule's transition segment first", (
   const s = setup(
     (w) => {
       w.nodes.tr = { type: "CAkMusicSegment", AkMeterInfo: meter, parent: ["MUSIC"] };
-      w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: "2000" }] } });
+      w.segments.set("tr", { ...w.segments.get("b1"), id: "tr", durationMs: 2000, markers: { AkMusicMarkerWwise: [{ id: EXIT, fPosition: 2000 }] } });
       const r = rule("PB", "ExitMarker");
-      r.srcID = "0";
-      r.AllocTransObjectFlag = "1";
+      r.srcID = 0;
+      r.AllocTransObjectFlag = 1;
       r.AkMusicTransitionObject = {
         segmentID: "tr",
-        fadeInParams: { transitionTime: "0", iFadeOffset: "0" },
-        fadeOutParams: { transitionTime: "0", iFadeOffset: "0" },
-        bPlayPreEntry: "1",
-        bPlayPostExit: "1",
+        fadeInParams: { transitionTime: 0, iFadeOffset: 0 },
+        fadeOutParams: { transitionTime: 0, iFadeOffset: 0 },
+        bPlayPreEntry: 1,
+        bPlayPostExit: 1,
       };
       w.nodes.MUSIC.pRules.AkMusicTransitionRule.push(r);
     },
@@ -1008,9 +1008,9 @@ test("a stop with a fade lets what sounds fade out as a tail; Stop All stops eve
   const s = setup((w) => {
     w.nodes.FADE = { type: "CAkEvent", actions: ["sf"] };
     w.nodes.sf = action("CAkActionStop", { idExt: "MUSIC", eFadeCurve: { label: "Linear" } });
-    w.nodes.sf.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "2000" }] };
+    w.nodes.sf.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: 2000 }] };
     w.nodes.ALL = { type: "CAkEvent", actions: ["sa"] };
-    w.nodes.sa = action("CAkActionStop", { idExt: "0" });
+    w.nodes.sa = action("CAkActionStop", { idExt: 0 });
   });
   s.run(3);
   s.cmd({ type: "postEvent", event: "FADE" });
@@ -1059,8 +1059,8 @@ test("a game parameter moved over a transition time changes its switches as it c
   const a = setup((w) => {
     driven()(w);
     w.nodes.UP = { type: "CAkEvent", actions: ["up"] };
-    w.nodes.up = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: "100", eFadeCurve: { label: "Linear" } });
-    w.nodes.up.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: "1000" }] };
+    w.nodes.up = action("CAkActionSetGameParameter", { idExt: "P", eValueMeaning: { label: "Independent" }, base: 100, eFadeCurve: { label: "Linear" } });
+    w.nodes.up.pProps = { AkPropBundle: [{ pID: { label: "TransitionTime" }, pValue: 1000 }] };
   });
   a.run(1.2);
   a.cmd({ type: "postEvent", event: "UP" });
@@ -1136,7 +1136,7 @@ test("a change pending to something with nothing to play is left alone by unrela
 });
 
 test("an exhausted playlist leaves its lane idle", () => {
-  const s = setup((w) => (w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = "1"));
+  const s = setup((w) => (w.nodes.PA.pPlayList[0].AkMusicRanSeqPlaylistItem.Loop = 1));
   s.run(40);
   assert.deepEqual(entered(s.log), ["a1", "a2"]);
   assert.ok(s.log.some((n) => n.kind === "laneIdle" && n.root === "MUSIC"));
@@ -1149,7 +1149,7 @@ test("an exhausted playlist leaves its lane idle", () => {
 // a random playlist, a transition replaced while pending, a filtered game
 // parameter driving a switch track, a stop fading out.
 const busyWorld = (w) => {
-  accent({ SyncPlayAt: { label: "NextBeat" }, DontRepeatTime: "500" })(w);
+  accent({ SyncPlayAt: { label: "NextBeat" }, DontRepeatTime: 500 })(w);
   w.nodes.PB.pStingers = w.nodes.PA.pStingers;
   w.nodes.tb1 = { SwitchParams: { uGroupID: "S", uDefaultSwitch: "s0", arSwitchAssoc: ["s0", "s1"] } };
   w.settings.switchGroups = { S: { parameter: "fps", points: [[0, "s0"], [15, "s1"]] } };

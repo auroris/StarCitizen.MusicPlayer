@@ -3,7 +3,7 @@
 // whatever recordings a test puts beside them. Shared by the tests that index
 // an archive, in memory or through a made-up Data.p4k (p4k-builder.js).
 import { bank, base, hircObject, source, w } from "./bank-builder.js";
-import { wwiseId } from "../../extractor/fnv.js";
+import { wwiseId } from "../../extractor/fnv.ts";
 
 export const EVENT = "Play_Theme";
 export const PATHS = {

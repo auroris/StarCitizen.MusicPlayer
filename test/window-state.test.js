@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { loadWindowState, saveWindowState, DEFAULTS } from "../desktop/window-state.cjs";
+import { loadWindowState, saveWindowState, DEFAULTS } from "../desktop/window-state.ts";
 
 test("window state persists bounds and drops off-screen positions", async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "sc-winstate-"));
