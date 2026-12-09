@@ -1,6 +1,6 @@
 # Loader design: as lazy as possible
 
-A proposal, not yet built. Written 2026-12-08 against `optimize-filereader` at `496b3e3`, which is the baseline every number here is measured on. Nothing in it has run against a real `Data.p4k`; the numbers come from the made-up archive of [continuation.md](continuation.md) (1.14 GB, a 346 MB directory of 1.2 million entries).
+A proposal, partly built. Written 2026-12-08 against `optimize-filereader` at `496b3e3`, which is the baseline the early numbers are measured on; those come from the made-up archive of [continuation.md](continuation.md) (1.14 GB, a 346 MB directory of 1.2 million entries). Steps 1 to 5 are done. [Measured on the real archive](#measured-on-the-real-archive) has the game's own numbers, taken 2026-12-09 at `8af66f1`, and which of steps 6 to 9 they make worth doing.
 
 The organising principle is the maintainer's: **as lazy as possible.** No byte is read until something needs it, and no JavaScript object is made from bytes until something asks for it. An object is a thin view: it is made from a buffer, or from a reference to a shared one, plus an offset, and it fills in a field only when the field is asked for. Every part of the design below is that principle applied, and each part says where it bends and why.
 
@@ -208,7 +208,7 @@ Each prototype tests an assumption the plan rests on. They are ordered by how mu
 | The same with a second worker sent a copy to hash | 871–963 |
 | The same with a second worker reading and hashing its own copy | 650–797 |
 
-In Chromium the digest takes the calling worker's thread for as long as it runs: work that touches no memory at all is delayed by the whole digest. Overlap is had only by hashing in another worker. Sending that worker a copy costs more than it saves (the copy, and the transfer), but a worker that reads the directory itself from the `File` runs alongside: 650–797 ms against 784–914 ms, close to the read plus the longer of hash and parse. That bends the principle, since the directory is read twice, once by each worker. The bytes are needed in both places, and the read is the browser's work in its own process, not the parsing worker's. Firefox could not be run where this was measured (no Firefox, and no network to fetch one); `node test/perf/digest-overlap.js <Data.p4k>` and the address it prints, opened in Firefox, settle it.
+In Chromium the digest takes the calling worker's thread for as long as it runs: work that touches no memory at all is delayed by the whole digest. Overlap is had only by hashing in another worker. Sending that worker a copy costs more than it saves (the copy, and the transfer), but a worker that reads the directory itself from the `File` runs alongside: 650–797 ms against 784–914 ms, close to the read plus the longer of hash and parse. That bends the principle, since the directory is read twice, once by each worker. The bytes are needed in both places, and the read is the browser's work in its own process, not the parsing worker's. Firefox could not be run where this was measured. It has since been, on the real archive, and behaves the other way: see [Measured on the real archive](#measured-on-the-real-archive).
 
 So section 3 changes: when the index is known to be needed, the hash is made by a helper worker that reads the directory on its own. The parsing worker reads, parses and starts the index without waiting.
 
@@ -265,3 +265,81 @@ The first visit's total does not move because the helper's hash is its critical 
 - Each kept record is still checked when the directory is read (`checkEntryAt`), so a record that cannot be read fails there with the same message, and a view never fails.
 
 On the made-up archive this changes no timing measurably, as expected: CLI sum of stages 505–588 ms before and 508–536 ms after (four each, by turns); Chromium 158 first visit 784–937 ms and 839–947 ms, saved visit 761–810 ms and 677–784 ms. The catalog hash was the same in every run, and the CLI's `--index-only` file is still byte for byte `2ffd75e`'s. What it changes is how many objects the directory leaves behind, which grows with the number of names a real archive's filter keeps.
+
+## Measured on the real archive
+
+Taken 2026-12-09 at `8af66f1`, on the maintainer's PC (Ryzen 7 3700X, 32 GB), with the two installs it has:
+
+| | LIVE 4.10.201.48085 | PTU 5.0.204.12554 |
+| --- | --- | --- |
+| Archive | 162,369,069,056 bytes | 168,041,472,000 bytes |
+| Directory | 475,537,875 bytes (454 MB) | 485,790,901 bytes (463 MB) |
+| Recordings kept by number (`externalRecordings`) | 118,484 | 120,020 |
+| XML files read / parsed | 2,422 / 58 | 2,460 / 68 |
+| Soundbanks / music banks | 2,410 / 37 | 2,448 / 37 |
+| Recordings the catalog plays | 3,437 | 3,471 |
+| Entries decrypted | 0 | 0 |
+| Other banks read (`otherBanks`) | 0 | 0 |
+
+The archive is over a hundred times the fixture, so it cannot be fetched into a browser: `digest-overlap.js` and `first-visit.js` now wait for it to be picked on a file input instead (`--pick`, and always for an archive over 4 GB). The browsers were driven with Playwright's `setInputFiles`, Chrome 158 by its path and the installed Firefox 162 through `firefox.launch({ channel: "moz-firefox" })`. Firefox refuses port 4190 (a banned port) unless `network.security.ports.banned.override` names it. Every run below except the first of the day read a warm disk cache: that first one, a Chrome first visit to PTU, took 9.3 s, `desktop_media` alone 3.9 s.
+
+### Prototype 1 in both browsers
+
+`digest-overlap.js` on LIVE, five rounds each:
+
+| Run | Chrome 158 | Firefox 162 |
+| --- | --- | --- |
+| `digest` alone | 408–430 ms | 424–483 ms |
+| `parse` alone | 308–315 | 318–380 |
+| `together` | 726–751 | 501–539 |
+| 300 ms of arithmetic with the digest | 698–739 | 467–517 |
+| Picked: as before step 4 (read, hash, parse) | 1,237–1,257 | 1,463–1,514 |
+| Picked: a helper sent a copy | 1,021–1,113 | 1,274–1,391 |
+| Picked: a helper reading its own copy (step 4) | 942–1,050 | 2,253–2,316 |
+
+Chrome is as on the fixture: its digest holds the thread, and a helper reading its own copy is the best of the three. Firefox is the opposite on both counts. Its digest runs beside the worker's own work (`together` is about the longer of the two plus 100 ms), and two workers reading the same `File` at once take about as long as reading it twice one after the other, so step 4's helper is the worst of the three there.
+
+### First visits
+
+PTU, which no published index has the size of, so step 4 starts the index at once. By turns with `7d2d713` (the build before step 4), three of each:
+
+| | Chrome `7d2d713` | Chrome now | Firefox `7d2d713` | Firefox now |
+| --- | --- | --- | --- | --- |
+| Total | 8,526–9,094 ms | 6,652–6,932 ms | 7,652–8,494 ms | 8,348–8,551 ms |
+| `directory` | 454–489 | (in `parse`) | 752–1,224 | (in `parse`) |
+| `hash` (now the helper's) | 434–439 | 1,111–1,214 | 469–542 | 2,841–4,332 |
+| `parse` (now with the read) | 340–375 | 992–1,089 | 342–352 | 2,687–2,834 |
+| `scan` | 2,298–2,351 | 1,740–1,832 | 1,904–1,978 | 1,522–1,601 |
+| `dump` | 354–397 | 338–364 | 513–553 | 506–615 |
+| `desktop_media` | 2,543–2,934 | 1,354–1,382 | 1,483–1,677 | 1,160–1,230 |
+
+The page's own stages after the worker's, in every run of the current build: `save index` 711–781 ms in Chrome and 895–1,268 in Firefox, `start player` 526–589 in both.
+
+The catalog hash was the same in every run of a build, in both browsers and both builds. In Chrome, the branch takes a first visit from about 8.8 s to 6.8 s; the rounds (steps 2 and 3) roughly halve `desktop_media`. In Firefox the rounds gain about as much, and step 4's double read loses it again: `parse`, which now includes the archive worker's read, takes 2.7 s against 1.1–1.6 s for read and parse before.
+
+LIVE does not start early: the published LIVE snapshot (layout 6, never used to skip indexing) has the same size, so `indexNeeded` says "maybe" and the page waits for the hash. Its first visit, by turns with PTU in the same sitting, was 7,056–7,193 ms in Chrome (PTU 6,352–6,683) and 8,582–8,954 ms in Firefox (PTU 8,253–8,726). Re-exporting the published snapshots at layout 8 (continuation.md, "First things to do", item 3) takes LIVE's first visit off this path altogether.
+
+Where a Chrome first visit's time goes now, so: `parse` with the read about 1.0 s, `scan` 1.75 s (about 1,800 reads for 23 MB: the XML files lie scattered, about one read each), `dump` and `catalog` 0.5 s, `desktop_media` 1.35 s (3,600 reads), then the page's 1.3 s.
+
+### The CLI and the desktop app
+
+The desktop index worker runs `buildCatalogAsync` exactly as the CLI's `--index-only` does, so the CLI's stages are its stages. The CLI on PTU, by turns with `2ffd75e`, three of each, wall time: 5,889–5,981 ms before and 2,379–2,528 ms now (the very first `2ffd75e` run, on a cold cache, took 20 s and is left out). Stages now, over six runs on both archives: `directory` 139–148 ms, `parse` 245–257, `scan` 528–577, `dump` 176–206, `catalog` 78–89, `desktop_media` 212–256, `write` 152–240. The desktop app's `identify` hashed the directory in 246–267 ms. The desktop app itself was not launched.
+
+### Catalog parity
+
+`--index-only` from `2ffd75e` and from `8af66f1` wrote byte-for-byte identical files on both archives, three runs each (LIVE `afb6e7e9…`, PTU `17ce05cc…`). Neither run read any non-music soundbank (`otherBanks.read` 0, `soughtFor` empty), which settles the soundbank question in [pending-review.md](pending-review.md) for these two builds.
+
+### What the numbers say about steps 6 to 9
+
+| Step | Verdict | Why |
+| --- | --- | --- |
+| 9. WebCrypto AES | **Drop** | Nothing the index reads is encrypted: `decrypt` was never called on either archive. |
+| 8. Concurrent reads, several workers | **Do first, and widen it to `scan`** | Read round trips are now most of a Chrome first visit: `scan` (1,800 reads) and `desktop_media` (3,600 reads) are 3.1 s of the worker's 4.6 s. Four workers were about 30% faster in the earlier trial, so about 0.9 s, more than any other step. The real archive has 3,437 recordings, twice the 1,700 this document guessed. |
+| New: no double read in Firefox | **Do before 6** | Firefox's digest overlaps in the worker that asks for it, and two workers reading at once cost twice. In Firefox, the archive worker should read the directory once, ask for the digest itself, and parse meanwhile: by prototype 1, about the read plus 0.5 s, against 2.7 s now. This needs the page to choose by browser, or by a measurement it takes. |
+| 6. Streamed directory | **Later, small** | In Chrome the read is 0.5–0.65 s and the walk about 0.35 s of `parse`'s 1.0 s; parsing as it lands could hide the walk, up to 0.35 s. In Firefox the gain depends on the double read being gone first. |
+| 7. Desktop single pass | **Only alongside 6** | It saves the second read of the directory, `directory` 139–148 ms of about 2.1 s (`identify` plus the index). |
+
+Two costs outside steps 6 to 9 are as large:
+
+- **The page after the worker:** `save index` and `start player` are 1.2–1.8 s together, a fifth of a first visit. Nothing has profiled them.
+- **The XML files looked into:** 2,422 read and unpacked to parse 58. Which files are looked into is decided by their names, so a narrower name rule would save reads in every player. It changes nothing in the catalog only if no file it turns away could have held a trigger, which is a parity question to check against both archives before building it.

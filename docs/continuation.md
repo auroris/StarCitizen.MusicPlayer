@@ -29,7 +29,7 @@ Uncommitted when this was written:
 Also:
 
 - **Tests:** 1,379, of which 1,376 pass and 3 are marked todo from before this work. `npm test`.
-- **Not done anywhere:** a run against a real archive, in any player. The desktop app itself has not been launched with these changes; its install identification and index worker run under Node in `test/desktop-index.test.js`, and that is all.
+- **Real archive:** run 2026-12-09 in Chrome, Firefox and the CLI on LIVE and PTU, with byte-for-byte parity against `2ffd75e`; see [Loader design](loader-design.md#measured-on-the-real-archive). The desktop app itself has still not been launched with these changes; its install identification and index worker run under Node in `test/desktop-index.test.js`.
 
 ## How the work has been done
 

@@ -6,6 +6,8 @@ Decisions made while no real `Data.p4k` was at hand to check their results. Each
 
 **Status:** undecided. The code currently skips them where it can. Written 2026-12-08, against commit `2ffd75e` as "before".
 
+**Checked 2026-12-09** on LIVE 4.10.201.48085 and PTU 5.0.204.12554: neither index read any other soundbank (`otherBanks.read` 0, `soughtFor` empty), and `--index-only` wrote byte-for-byte the file `2ffd75e` writes for each. Keeping the skip changes nothing for these builds; the decision is still the maintainer's.
+
 ### What changed
 
 A music object's recording is either a `.wem` file of its own or sits inside a soundbank.

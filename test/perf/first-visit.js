@@ -12,6 +12,9 @@
 //   --firefox           start Firefox for each run, and stop when they are done
 //   --browser <path>    where Firefox is, if not where it is usually installed
 //   --runs <count>      how many runs with --firefox (default 3)
+//   --pick              wait for the archive to be picked on the player's own file input, by
+//                       hand or with Playwright's setInputFiles, instead of fetching it; the
+//                       time runs from the pick. Always so for an archive over 4 GB.
 //
 // The address it prints empties the site's saved indexes and then opens the
 // player, which picks the archive by itself (the page fetches it, and hands
@@ -53,12 +56,20 @@ const { values, positionals } = parseArgs({
     firefox: { type: "boolean" },
     browser: { type: "string" },
     runs: { type: "string", default: "3" },
+    pick: { type: "boolean" },
   },
 });
 const archive = positionals[0] && path.resolve(positionals[0]),
   site = path.resolve(values.site);
 if (positionals.length !== 1 || !existsSync(archive) || !statSync(archive).isFile()) {
   console.error("usage: node test/perf/first-visit.js <Data.p4k> [--site <folder>] [--port <number>] [--label <text>] [--firefox]");
+  process.exit(2);
+}
+// An archive too large to fetch into the browser (the game's is over 100 GB)
+// is picked from disk on the player's own file input instead.
+const pick = values.pick || statSync(archive).size > 4 * 2 ** 30;
+if (pick && values.firefox) {
+  console.error("--firefox fetches the archive, which cannot be done for one picked from disk: drive the browser by hand or with Playwright.");
   process.exit(2);
 }
 if (!existsSync(path.join(site, "index.html"))) {
@@ -96,6 +107,11 @@ try {
     look();
   });
   const input = await until(() => document.querySelector("input[type=file]"), 30000);
+  let from;
+  if (PICK) {
+    // Picked from disk, by hand or by Playwright's setInputFiles: timed from the pick.
+    from = await new Promise((resolve) => input.addEventListener("change", (event) => resolve(event.timeStamp), { once: true, capture: true }));
+  } else {
   const file = await fetch("/__archive").then((answer) => answer.blob()).then((blob) => new File([blob], "Data.p4k"), (error) => {
     throw Error("The archive could not be fetched into the browser (" + error.message + "). It has room for about two: close the tabs of earlier runs.");
   });
@@ -103,8 +119,9 @@ try {
   const picked = new DataTransfer();
   picked.items.add(file);
   input.files = picked.files;
-  const from = performance.now();
+  from = performance.now();
   input.dispatchEvent(new Event("change"));
+  }
   await until(() => window.browserMusic, 600000, 4);
   const total = performance.now() - from;
   await until(() => profile, 3000, 20).catch(() => {});
@@ -157,7 +174,7 @@ const server = http.createServer((request, response) => {
     return;
   }
   if (url.pathname === "/__first-visit") return send(TYPES[".html"], START);
-  if (url.pathname === "/__driver.js") return send(TYPES[".js"], DRIVER);
+  if (url.pathname === "/__driver.js") return send(TYPES[".js"], "const PICK = " + pick + ";" + DRIVER);
   if (url.pathname === "/__archive") {
     response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": statSync(archive).size, "Cache-Control": "no-store" });
     return createReadStream(archive).pipe(response);
@@ -259,5 +276,5 @@ if (values.firefox) {
   server.closeAllConnections();
   if (results.some((result) => result.error)) process.exitCode = 1;
 } else {
-  console.log(`Serving ${site}. Open ${address} for each run; Ctrl+C when done.`);
+  console.log(`Serving ${site}. Open ${address} for each run${pick ? ", then pick " + archive : ""}; Ctrl+C when done.`);
 }

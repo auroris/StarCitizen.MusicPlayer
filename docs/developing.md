@@ -86,7 +86,7 @@ If `scan` still shows about one read per XML file, the build has those files sca
 | Script | What it does |
 | --- | --- |
 | `node test/perf/make-archive.js <folder>` | Writes a made-up `Data.p4k` shaped like the game's: 1.2 million entries, a 330 MB directory, 1,200 game-audio XML files, 800 soundbanks and 300 music recordings, about 1.1 GB in all. With `--small`, a 10 MB one whose two recordings really play. It never writes over an existing file. |
-| `node test/perf/first-visit.js <Data.p4k>` | Serves `dist/web` and times a first visit, in which the page builds its own index: the total, the profile's stages and a hash of the catalog. Open the address it prints, or pass `--firefox` to have it run headless Firefox on an empty profile. `--site`, `--port` and `--label` serve another checkout's build beside it. |
+| `node test/perf/first-visit.js <Data.p4k>` | Serves `dist/web` and times a first visit, in which the page builds its own index: the total, the profile's stages and a hash of the catalog. Open the address it prints, or pass `--firefox` to have it run headless Firefox on an empty profile. An archive over 4 GB, such as the game's, cannot be fetched into a browser, so the page waits for it to be picked on the player's own file input instead (also `--pick`). `--site`, `--port` and `--label` serve another checkout's build beside it. |
 | `node --expose-gc test/perf/directory.js` | Times reading a directory the size of the game's and what discovery makes of its names, with recordings made into names and with them kept by number, under Node's `Buffer` and the web worker's. |
 | `node test/perf/xml-scan.js` | Times the pieces of the scan stage on 20 MB of XML: the latin1 string, the expressions, the parse. |
 | `node test/perf/aes.js` | Times the web worker's AES by entry size, beside Node's own. |
@@ -99,6 +99,7 @@ What these numbers are worth:
 - Timings of the same code differ by a fifth and more between runs on a machine that is doing anything else, so compare within one sitting and quote ranges.
 - The made-up archive has 300 music recordings where the game's music has about 1,700, each read once when indexed; how many XML files and soundbanks the game's archive holds, and what share of its names are recordings, are guesses. A real profile settles them.
 - The browser reads a fetched archive from its own store, not from a disk.
+- `digest-overlap.js` and `first-visit.js` take the game's own `Data.p4k` the same way, picked from disk; Playwright's `setInputFiles` can pick it. Results on the real archive are in [Loader design](loader-design.md#measured-on-the-real-archive).
 
 ## Architecture and source map
 

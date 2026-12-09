@@ -3,10 +3,12 @@
 // worker's own work, or takes the worker's time from it. The loader design's
 // largest saving rests on the first.
 //
-//   node test/perf/digest-overlap.js <Data.p4k> [--port 4190] [--rounds 5]
+//   node test/perf/digest-overlap.js <Data.p4k> [--port 4190] [--rounds 5] [--pick]
 //
 // Open the address it prints in the browser to try (or have Playwright do
-// it). The page fetches the archive (not timed), hands it to a worker, and
+// it). The page fetches the archive (not timed), or, with --pick or for an
+// archive over 4 GB such as the game's, shows a file input to pick it from
+// disk with (or for Playwright's setInputFiles). It hands it to a worker, and
 // the worker reads its directory with FileReaderSync and then, by turns:
 //
 //   digest      the digest alone
@@ -34,21 +36,24 @@ import { build } from "esbuild";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { port: { type: "string", default: "4190" }, rounds: { type: "string", default: "5" } },
+  options: { port: { type: "string", default: "4190" }, rounds: { type: "string", default: "5" }, pick: { type: "boolean" } },
 });
+const PICK_ABOVE = 4 << 30;
 const archive = positionals[0] && path.resolve(positionals[0]);
 if (positionals.length !== 1 || !existsSync(archive) || !statSync(archive).isFile()) {
   console.error("usage: node test/perf/digest-overlap.js <Data.p4k> [--port 4190] [--rounds 5]");
   process.exit(2);
 }
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+// Written into the worker's imports, where a Windows path's backslashes would be escapes.
+const importRoot = root.replaceAll("\\", "/");
 
 // The worker, built from the players' own code as browser/build.js builds
 // the archive worker: the buffer package in place of Node's.
 const WORKER = `
-import { locateDirectory } from "${root}/extractor/zip64-directory.cjs";
-import { parseCentralDirectory } from "${root}/extractor/central-directory.js";
-import { RECORDINGS, musicPath } from "${root}/extractor/archive-entry.js";
+import { locateDirectory } from "${importRoot}/extractor/zip64-directory.cjs";
+import { parseCentralDirectory } from "${importRoot}/extractor/central-directory.js";
+import { RECORDINGS, musicPath } from "${importRoot}/extractor/archive-entry.js";
 const reader = new FileReaderSync();
 const read = (file, offset, length) => Buffer.from(reader.readAsArrayBuffer(file.slice(offset, offset + length)));
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -168,10 +173,15 @@ const built = await build({
 await fs.rm(temporary, { recursive: true });
 const workerCode = built.outputFiles[0].text;
 
-const PAGE = `<!doctype html><meta charset="utf-8"><title>Digest overlap</title><pre id=out>Fetching the archive…</pre><script type="module">
+// An archive too large to fetch into the browser (the game's is over 100 GB)
+// is picked from disk instead, which is also how the player gets it.
+const pick = values.pick || statSync(archive).size > PICK_ABOVE;
+const PAGE = `<!doctype html><meta charset="utf-8"><title>Digest overlap</title>${pick ? `<p>Pick <code>${archive.replace(/[<&]/g, "")}</code>: <input type=file id=picker></p>` : ""}<pre id=out>${pick ? "Waiting for the archive…" : "Fetching the archive…"}</pre><script type="module">
 const post = (data) => fetch("/__result", { method: "POST", body: JSON.stringify(data) });
 try {
-  const file = await fetch("/__archive").then((r) => r.blob());
+  const file = ${pick
+    ? `await new Promise((resolve) => picker.addEventListener("change", () => resolve(picker.files[0]), { once: true }))`
+    : `await fetch("/__archive").then((r) => r.blob())`};
   out.textContent = "Running…";
   const worker = new Worker("/__worker.js");
   worker.onmessage = ({ data }) => post({ ...data, browser: navigator.userAgent.match(/(Firefox|Chrome)\\/[\\d.]+/)?.[0] });
