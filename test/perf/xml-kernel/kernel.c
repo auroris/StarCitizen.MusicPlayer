@@ -11,6 +11,10 @@
 //
 // Built by build.mjs with clang --target=wasm32 -nostdlib: no libc, no
 // runtime, no imports.
+//
+// The text subset is pinned to fast-xml-parser 5.12.1, whose quirks it
+// stays clear of (names it refuses or renames, how deep it nests). Any change
+// to that dependency must run differential.js and fuzz.js again.
 
 typedef unsigned char u8;
 typedef unsigned short u16;
@@ -234,10 +238,13 @@ __attribute__((export_name("scan"))) u32 scan(const u8 *in, u32 len, const u8 *w
 //
 //   - a UTF-8 byte order mark at the start, and <?…?> before the root, of
 //     ASCII bytes only; one root element, and only white space after it;
-//   - names of ASCII letters, digits, _ - . : only; white space is space,
-//     tab, CR and LF only, and no byte above 0x7f anywhere in markup;
+//   - names of ASCII letters, digits, _ - . : only, none that the parser
+//     refuses or renames (constructor, prototype, hasOwnProperty, toString,
+//     valueOf, anything beginning __); white space is space, tab, CR and LF
+//     only, and no byte above 0x7f anywhere in markup;
+//   - elements nested 64 deep at most (the parser refuses more than 100);
 //   - attributes as name="value", no white space around the "=", each name
-//     once in an element, none named __proto__; a value holds no control
+//     once in an element; a value holds no control
 //     byte, no < > & ", and does not begin or end with white space or a byte
 //     above 0x7f (the parser trims with a wider set of spaces);
 //   - no & anywhere (no entities), no <! (comments, CDATA, DOCTYPE), no <?
@@ -249,13 +256,25 @@ static int name_byte(u8 c) {
 typedef struct {
   u32 name, length, own, nearest;
 } Open;
+// A name fast-xml-parser throws on, or gives back renamed.
+static int reserved(const u8 *name, u32 n) {
+  static const char *const names[] = {"constructor", "prototype", "hasOwnProperty", "toString", "valueOf"};
+  if (n >= 2 && name[0] == '_' && name[1] == '_') return 1;
+  for (u32 k = 0; k < sizeof names / sizeof *names; k++) {
+    const char *r = names[k];
+    u32 j = 0;
+    while (j < n && r[j] && name[j] == (u8)r[j]) j++;
+    if (j == n && !r[j]) return 1;
+  }
+  return 0;
+}
 #define MAX_ATTRS 64
 
 static u32 text_xml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u32 scratch_size) {
   Open *stack = (Open *)scratch;
   u32 most = scratch_size / sizeof(Open), depth = 0, i = 0;
   int rooted = 0, closed = 0;
-  if (most > 256) most = 256;
+  if (most > 64) most = 64;
   if (len >= 3 && in[0] == 0xef && in[1] == 0xbb && in[2] == 0xbf) i = 3;
   while (i < len) {
     u8 c = in[i];
@@ -300,7 +319,7 @@ static u32 text_xml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, 
     u32 name = i + 1, j = name;
     while (j < len && name_byte(in[j])) j++;
     u32 n = j - name;
-    if (!n) return NOT_SURE;
+    if (!n || reserved(in + name, n)) return NOT_SURE;
     Open *parent = depth ? &stack[depth - 1] : 0;
     u32 parent_own = parent ? parent->own : 0xffffffffu, parent_nearest = parent ? parent->nearest : 0xffffffffu;
     u32 tag = tag_index(tags, in + name, n), own = 0xffffffffu, count_at = 0;
@@ -322,13 +341,7 @@ static u32 text_xml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, 
       u32 an = j;
       while (j < len && name_byte(in[j])) j++;
       u32 al = j - an;
-      if (!al || j + 1 >= len || in[j] != '=' || in[j + 1] != '"') return NOT_SURE;
-      if (al == 9) {
-        const char *proto = "__proto__";
-        u32 k = 0;
-        while (k < 9 && in[an + k] == (u8)proto[k]) k++;
-        if (k == 9) return NOT_SURE;
-      }
+      if (!al || j + 1 >= len || in[j] != '=' || in[j + 1] != '"' || reserved(in + an, al)) return NOT_SURE;
       if (count == MAX_ATTRS) return NOT_SURE;
       for (u32 a = 0; a < count; a++) {
         if (lengths[a] != al) continue;

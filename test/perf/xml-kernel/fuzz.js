@@ -33,29 +33,59 @@ const uses = (root) => JSON.stringify({
 });
 
 // ── Made-up documents ──────────────────────────────────────────────────────
+// Names the parser treats specially (fast-xml-parser's util.js and what
+// every object has), as element and attribute names.
+const RESERVED = [...Object.getOwnPropertyNames(Object.prototype), "__proto__", "constructor", "prototype",
+  "hasOwnProperty", "toString", "valueOf", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__",
+  "__x", "_x", "ToString", "prototypes"];
 const NAMES = [...TAGS, "Other", "a", "ATLTriggers", "wwiseevent", "x:y"];
-const VALUES = ["Play_Music", "", "music", "Jukebox_1", "a b", " pad", "pad ", " nbsp", "nbsp ", "é", "x&amp;y", "x&lt;y", "1>2", "tab\there", "line\nbreak", " em", "__proto__"];
+// How often a document draws one, which varies by document: often, so that
+// some are refused by the parser; seldom, so that some are otherwise plain.
+let reservedRate = 0.05;
+const name = (list) => (random() < reservedRate ? pick(RESERVED) : pick(list));
+// Mostly plain values, so that most documents are ones the kernel is sure of;
+// now and then an awkward one.
+const PLAIN = ["Play_Music", "", "music", "Jukebox_1", "a b", "é", "Mus_Combat", "x.y", "__proto__", "constructor"];
+const AWKWARD = [" pad", "pad ", "\u00a0nbsp", "nbsp\u00a0", "x&amp;y", "x&lt;y", "1>2", "tab\there", "line\nbreak", "\u2003em"];
+const value = () => (random() < 0.03 ? pick(AWKWARD) : pick(PLAIN));
 const ATTRS = ["wwise_name", "atl_name", "path", "name", "__proto__", "x"];
 function element(depth) {
-  const tag = pick(NAMES);
-  const node = { tag, attrs: {}, children: [], text: "" };
-  for (let n = Math.floor(random() * 3); n > 0; n--) node.attrs[pick(ATTRS)] = pick(VALUES);
+  const tag = name(NAMES);
+  const node = { tag, attrs: Object.create(null), children: [], text: "" };
+  for (let n = Math.floor(random() * 3); n > 0; n--) node.attrs[name(ATTRS)] = value();
+  // A name the parser renames, on an element whose attributes are read.
+  if (TAGS.includes(tag) && random() < 0.1) node.attrs[pick(["toString", "valueOf", "hasOwnProperty", "__lookupGetter__"])] = value();
   if (depth < 4) for (let n = Math.floor(random() * 4); n > 0; n--) node.children.push(element(depth + 1));
-  if (random() < 0.2) node.text = pick(["text", " ", "music", "a>b", "é"]);
+  if (random() < 0.2) node.text = pick(["text", " ", "music", "a>b", "é", "x&amp;y"]);
   return node;
 }
 function text(node) {
   const attrs = Object.entries(node.attrs).map(([k, v]) => {
-    const quote = random() < 0.05 ? "'" : '"';
-    const eq = random() < 0.05 ? " = " : "=";
+    const quote = random() < 0.01 ? "'" : '"';
+    const eq = random() < 0.01 ? " = " : "=";
     return pick([" ", "  ", "\n", "\t"]) + k + eq + quote + v + quote;
   });
-  if (random() < 0.03 && attrs.length) attrs.push(attrs[0]);
-  const inner = (random() < 0.05 ? "<!-- c -->" : "") + (random() < 0.03 ? "<![CDATA[x]]>" : "") + node.text + node.children.map(text).join("");
+  if (random() < 0.01 && attrs.length) attrs.push(attrs[0]);
+  const inner = (random() < 0.01 ? "<!-- c -->" : "") + (random() < 0.01 ? "<![CDATA[x]]>" : "") + node.text + node.children.map(text).join("");
   if (!inner && random() < 0.5) return "<" + node.tag + attrs.join("") + pick(["/>", " />"]);
-  return "<" + node.tag + attrs.join("") + ">" + inner + "</" + (random() < 0.02 ? "Other" : node.tag) + pick([">", " >"]);
+  return "<" + node.tag + attrs.join("") + ">" + inner + "</" + (random() < 0.01 ? "Other" : node.tag) + pick([">", " >"]);
 }
+// Elements nested 90 to 300 deep, with wanted ones on the way down.
+function deep() {
+  const root = { tag: "Other", attrs: {}, children: [], text: "" };
+  let at = root;
+  for (let d = 90 + Math.floor(random() * 211); d > 0; d--) {
+    const child = { tag: random() < 0.1 ? pick(TAGS) : "a", attrs: random() < 0.2 ? { wwise_name: "x" } : {}, children: [], text: "" };
+    at.children.push(child);
+    at = child;
+  }
+  return root;
+}
+// The same without anything awkward, so that the depth alone decides.
+const plain = (node) => "<" + node.tag + Object.entries(node.attrs).map(([k, v]) => " " + k + '="' + v + '"').join("") +
+  (node.children.length ? ">" + node.children.map(plain).join("") + "</" + node.tag + ">" : "/>");
 function textDocument() {
+  if (random() < 0.05) return Buffer.from(plain(deep()));
   let doc = (random() < 0.5 ? "﻿" : "") + (random() < 0.5 ? '<?xml version="1.0" encoding="utf-8"?>\n' : "") + text(element(0));
   if (random() < 0.05) doc += text(element(0));
   if (random() < 0.05) doc += "trailing";
@@ -124,7 +154,7 @@ function spoil(bytes) {
   }
 }
 
-const tally = { files: 0, sure: 0, differ: 0, wordsDiffer: 0 };
+const tally = { files: 0, sure: 0, sureText: 0, differ: 0, wordsDiffer: 0 };
 function check(bytes, label) {
   tally.files++;
   const t = bytes.toString("latin1");
@@ -136,6 +166,7 @@ function check(bytes, label) {
   }
   if (!found.sure) return;
   tally.sure++;
+  if (!found.cry) tally.sureText++;
   let full;
   try {
     full = xml(bytes);
@@ -151,9 +182,22 @@ function check(bytes, label) {
   }
 }
 
+// Cases the parser treats specially, every run.
+const TARGETED = [
+  '<r><constructor/><WwiseFile wwise_name="x"/></r>',
+  '<r><prototype/><WwiseFile wwise_name="x"/></r>',
+  '<r><a constructor="1"/><WwiseFile wwise_name="x"/></r>',
+  '<ATLTrigger toString="1"><WwiseEvent wwise_name="x"/></ATLTrigger>',
+  '<r><ATLTrigger valueOf="1" hasOwnProperty="2" __lookupGetter__="3"><WwiseEvent wwise_name="x"/></ATLTrigger></r>',
+  '<r><toString><WwiseFile wwise_name="x"/></toString></r>',
+  ...[99, 100, 101, 150, 257].map((d) => '<r>' + '<a>'.repeat(d) + '<WwiseFile wwise_name="x"/>' + '</a>'.repeat(d) + '</r>'),
+];
+for (const doc of TARGETED) check(Buffer.from(doc), "targeted");
+
 const count = Number(process.argv[2] ?? 20000);
 for (let i = 0; i < count; i++) {
-  const doc = random() < 0.6 ? textDocument() : cryxml(element(0));
+  reservedRate = random() * 0.1;
+  const doc = random() < 0.6 ? textDocument() : cryxml(random() < 0.05 ? deep() : element(0));
   check(doc, "made-up");
   check(spoil(doc), "made-up, spoiled");
 }
