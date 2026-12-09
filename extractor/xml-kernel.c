@@ -130,10 +130,15 @@ static u32 tag_index(const u8 *tags, const u8 *name, u32 n) {
   return 0xffffffffu;
 }
 
-// ── Output ────────────────────────────────────────────────────────────────
+// ── One scan's state ──────────────────────────────────────────────────────
+// Kept on scan()'s stack and handed down, so that nothing outlives a call:
+// the records written so far, whether every element is asked for, and what
+// and where an ERROR was.
 typedef struct {
   u32 *out;
   u32 at, cap, records;
+  u32 all_elements;
+  u32 err_code, err_at;
 } Out;
 static int put(Out *o, u32 v) {
   if (o->at >= o->cap) return 0;
@@ -148,16 +153,19 @@ typedef struct {
   u32 node, next, own, nearest;
 } Frame;
 
-static u32 strings_at, strings_size, in_len, all_elements;
-static const u8 *bytes;
+// The file and where its string table lies.
+typedef struct {
+  const u8 *bytes;
+  u32 len, at, size;
+} Strings;
 // The end of the string at `i`, as cryxml.js's string(): the first zero byte
 // from there (anywhere in the file), which must lie inside the table.
-static int string_end(u32 i, u32 *start, u32 *end) {
-  u32 s = strings_at + i;
-  if (i > in_len || s > in_len || s < strings_at) return 0;
+static int string_end(const Strings *t, u32 i, u32 *start, u32 *end) {
+  u32 s = t->at + i;
+  if (i > t->len || s > t->len || s < t->at) return 0;
   u32 e = s;
-  while (e < in_len && bytes[e]) e++;
-  if (e >= in_len || e >= strings_at + strings_size) return 0;
+  while (e < t->len && t->bytes[e]) e++;
+  if (e >= t->len || e >= t->at + t->size) return 0;
   *start = s;
   *end = e;
   return 1;
@@ -165,8 +173,6 @@ static int string_end(u32 i, u32 *start, u32 *end) {
 
 static u32 cryxml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u32 scratch_size) {
   if (len < 44) return NOT_SURE;
-  bytes = in;
-  in_len = len;
   u32 nodes = rd32(in + 12), attrs = rd32(in + 20), children = rd32(in + 28), strings = rd32(in + 36);
   u32 node_count = rd32(in + 16), attr_count = rd32(in + 24), child_count = rd32(in + 32), string_size = rd32(in + 40);
   // In 64 bits, as script's numbers would be.
@@ -174,8 +180,7 @@ static u32 cryxml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u3
   if ((unsigned long long)nodes + 28ull * node_count > L || (unsigned long long)attrs + 8ull * attr_count > L ||
       (unsigned long long)children + 4ull * child_count > L || (unsigned long long)strings + string_size > L)
     return NOT_SURE;
-  strings_at = strings;
-  strings_size = string_size;
+  const Strings table = {in, len, strings, string_size};
   // A bit for each node visited, and the stack of the walk.
   u32 bits = (node_count + 7) / 8;
   if (node_count == 0 || bits + 258 * sizeof(Frame) > scratch_size) return NOT_SURE;
@@ -194,13 +199,13 @@ static u32 cryxml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u3
     seen++;
     const u8 *p = in + nodes + 28 * i;
     u32 ts, te, xs, xe;
-    if (!string_end(rd32(p), &ts, &te) || !string_end(rd32(p + 4), &xs, &xe)) return NOT_SURE;
+    if (!string_end(&table, rd32(p), &ts, &te) || !string_end(&table, rd32(p + 4), &xs, &xe)) return NOT_SURE;
     u32 na = rd16(p + 8), nc = rd16(p + 10), fa = rd32(p + 16), fc = rd32(p + 20);
     remaining -= na;
     if (remaining < 0 || (na && (unsigned long long)fa + na > attr_count) || (nc && (unsigned long long)fc + nc > child_count))
       return NOT_SURE;
     u32 tag = tag_index(tags, in + ts, te - ts), own = 0xffffffffu;
-    if (tag != 0xffffffffu || all_elements) {
+    if (tag != 0xffffffffu || o->all_elements) {
       own = o->records++;
       u32 ancestor = parent_own != 0xffffffffu ? parent_own : parent_nearest;
       if (!put(o, tag) || !put(o, ancestor) || !put(o, parent_own != 0xffffffffu) || !put(o, ts) || !put(o, te - ts) ||
@@ -210,7 +215,7 @@ static u32 cryxml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u3
     for (u32 j = 0; j < na; j++) {
       const u8 *a = in + attrs + (fa + j) * 8;
       u32 ns, ne, vs, ve;
-      if (!string_end(rd32(a), &ns, &ne) || !string_end(rd32(a + 4), &vs, &ve)) return NOT_SURE;
+      if (!string_end(&table, rd32(a), &ns, &ne) || !string_end(&table, rd32(a + 4), &vs, &ve)) return NOT_SURE;
       if (own != 0xffffffffu && (!put(o, ns) || !put(o, ne - ns) || !put(o, vs) || !put(o, ve - vs))) return NOT_SURE;
     }
     // Then its children, depth first.
@@ -241,30 +246,27 @@ static u32 cryxml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u3
 
 // ── Text XML ──────────────────────────────────────────────────────────────
 static u32 text_xml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, u32 scratch_size);
-static u32 err_code, err_at;
 
 // The one entry. `scratch` is room for the walk (a few hundred KB).
 __attribute__((export_name("scan"))) u32 scan(const u8 *in, u32 len, const u8 *words, const u8 *tags, u32 *out, u32 cap,
                                              u32 parse, u8 *scratch, u32 scratch_size) {
-  Out o = {out, HEAD, cap, 0};
+  // parse: 0 never, 1 if any word was found, 2 always, 3 always and every
+  // element.
+  Out o = {out, HEAD, cap, 0, parse == 3, 0, 0};
   if (cap < HEAD) return 0;
   u32 cry = len >= 7 && in[0] == 'C' && in[1] == 'r' && in[2] == 'y' && in[3] == 'X' && in[4] == 'm' && in[5] == 'l' && in[6] == 'B';
   out[0] = words_found(in, len, words);
   out[3] = cry;
   out[4] = out[5] = 0;
-  // parse: 0 never, 1 if any word was found, 2 always, 3 always and every
-  // element.
   if (!parse || (parse == 1 && !out[0])) {
     out[1] = UNPARSED;
     out[2] = 0;
     return HEAD;
   }
-  all_elements = parse == 3;
-  err_code = err_at = 0;
   u32 status = cry ? cryxml(in, len, tags, &o, scratch, scratch_size) : text_xml(in, len, tags, &o, scratch, scratch_size);
   out[1] = status;
   out[2] = status == PARSED ? o.records : 0;
-  if (status == ERROR) out[4] = err_code, out[5] = err_at;
+  if (status == ERROR) out[4] = o.err_code, out[5] = o.err_at;
   return status == PARSED ? o.at : HEAD;
 }
 
@@ -315,8 +317,8 @@ static u32 entity(const u8 *in, u32 len, u32 i) {
 }
 #define FAIL(code, where) \
   do {                    \
-    err_code = (code);    \
-    err_at = (where);     \
+    o->err_code = (code); \
+    o->err_at = (where);  \
     return ERROR;         \
   } while (0)
 
@@ -415,7 +417,7 @@ static u32 text_xml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, 
     Open *parent = depth ? &stack[depth - 1] : 0;
     u32 parent_own = parent ? parent->own : 0xffffffffu, parent_nearest = parent ? parent->nearest : 0xffffffffu;
     u32 tag = tag_index(tags, in + name, n), own = 0xffffffffu, count_at = 0, text_at = 0;
-    if (tag != 0xffffffffu || all_elements) {
+    if (tag != 0xffffffffu || o->all_elements) {
       own = o->records++;
       if (!put(o, tag) || !put(o, parent_own != 0xffffffffu ? parent_own : parent_nearest) || !put(o, parent_own != 0xffffffffu) ||
           !put(o, name) || !put(o, n))
