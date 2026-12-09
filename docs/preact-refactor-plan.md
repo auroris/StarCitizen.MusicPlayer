@@ -201,13 +201,21 @@ How this removes the closure web:
 
 ### 6.3 Two clocks in place of the 80 ms loop
 
-**The pump** (`src/audio/pump.ts`) is the engine half of today's loop and stays on `setInterval` at 80 ms: `Player.tick()`, glide settling, take switches during a glide, `MusicSession.tick()`. It belongs to the audio layer, runs whether or not the page is visible, and draws nothing. What it used to let the UI discover by comparison it now reports: `Player` gains an `onEnded(voice)` callback and the session an `onChange(revision)` callback, and the stores turn those into signal writes (`playback.phase`, `live.snapshot`). These two callbacks are the only edits to the engine and session in this plan.
+**The pump** (`src/audio/pump.ts`) is the engine half of today's loop and stays on `setInterval` at 80 ms: `Player.tick()`, glide settling, take switches during a glide, `MusicSession.tick()`. It belongs to the audio layer, runs whether or not the page is visible, and draws nothing. What it used to let the UI discover by comparison it now reports: `Player` gains an `onEnded(voice)` callback, which the `playback` store turns into a signal write, and the pump tells the `live` store after each pass in which the session ran (section 6.4).
 
 **The frame clock** (`src/ui/frame.ts`) is one `requestAnimationFrame` loop that runs only while the page is visible and something moves (`playback.running`, a glide in progress, Music Logic sounding). Components subscribe with `useFrame(callback)` and write straight to a DOM ref: a playhead's `left`, a meter's height, a level readout, a seek bar's position. Nothing that changes every frame goes through a signal or a re-render. This is the same in-place patching the meters do now, with the cadence raised from 12 Hz to the display's rate and the cost dropped to zero when idle.
 
 ### 6.4 Music Logic
 
-The session already publishes snapshots; the work is to stop redrawing everything from each one. The snapshot splits in two: a structural part (entries, options, history lines, phase, what can be undone), republished to `live.snapshot` only when the session reports a new revision, and a moving part (positions, levels) read inside `useFrame`. The pure functions of `live-view-model.ts` become the computeds and stay under their existing tests.
+The session already publishes snapshots; the work is to stop redrawing everything from each one.
+
+Decided 2026-12-09, replacing the earlier idea of a hand-maintained revision counter: **the store finds out what changed by comparing, and the session does not announce it.** Much of what changes in a session changes because time passed (an entry begins or ends, a held change lands, a line joins the history), so a counter bumped by hand at each such place would be one missed bump away from a stale view.
+
+- `session/view.ts` gives two functions. `structure(s)` is everything that only changes when something happens: phase, entries with their options, history, layers, points and landings, conditions, parameters' targets, undo state, the timeline's duration and marks. `moving(s)` is what changes merely because the clock runs: each sounding entry's position, the current position, the timeline position, each parameter's audible value. `snapshot(s)` remains as the two merged, for the logs, the tests and `window.scMusic`.
+- The `live` store calls `structure()` after every `act()` and after every pump pass in which the session ran, compares it part by part with what it last published (top-level fields, and each entry by its id), and writes only the signals whose part differs, inside one `batch`. Components subscribe to their own part, so an entry card re-renders when that entry changed and at no other time.
+- `moving()` is read inside `useFrame` by the components that show a position or a level, and written to their own elements.
+- A Node test advances a playing session's clock in small steps across a stretch where nothing is scheduled and requires `structure()` to stay identical. That is the guard against a moving value leaking into the structural part and re-rendering the view twelve times a second.
+- UI state that more than one component or the key handler reads lives in the `live` store: whether "Where next" is open, which entry it is pinned to, its timing choice, the option pointed at, the history line pointed at. State one component alone uses stays in it: the "Where next" filter text and window position, and the history row armed for removal.
 
 The "hold still while the listener is using it" behaviour of `live-dom.ts` (`keyed` with `held()`, `watchUse`) has no Preact equivalent and must be carried over as a hook, `useHeldList(items, keyOf)`, which freezes order and membership while the box is in use and marks departed rows `gone`. It is the most delicate port in the plan and gets its own browser tests before the view is converted.
 
@@ -310,5 +318,5 @@ During phases 4 to 6 an island and an old view never share a container. An islan
 
 - Whether esbuild's incremental rebuild inside the Electron main process is fast enough on first request, or the desktop dev script should build before launch and watch.
 - The decodable Music Logic fixture of 8.2.
-- Decided 2026-12-09: the session revision, its `onChange` and the structural and moving snapshot split are done at the start of phase 6, with `useHeldList`, not in phase 3. In phase 3 the `live` store holds only the mode, whether Music Logic is mounted and the restored notice. Until phase 6 the old Music Logic view keeps redrawing from a whole snapshot at 80 ms while it sounds, never once per frame. When the revision is added, a Node test compares the structural snapshot before and after every public session method and across `tick()`, and fails if it changed without the revision changing.
+- The Music Logic snapshot split is settled in section 6.4; it is done at the start of phase 6, with `useHeldList`.
 - Whether Electron under Playwright can run headless on the CI image, or the Electron flows stay a local and release-time check.
