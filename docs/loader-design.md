@@ -117,7 +117,7 @@ Checked by `test/perf/xml-kernel/differential.js`: every XML file of both archiv
 | WebCrypto AES | Nothing the index reads is encrypted |
 | A lazy CryXML reader | CryXML is 28–44 ms of `xml()` |
 | Unpacking in the kernel | The copies around the decompressor are well under the 100 ms that would pay for it |
-| A text-XML parser of our own | Parity risk; fast-xml-parser stays the judge of every file the kernel is not sure of |
+| Lazy bank objects, or a bank parser in C | The music banks are 3.5 MB, read and unpacked in 2 ms (Node; in Chrome `dump` waits 25–29 ms on its 30 reads). Walking their chunks takes 3–5 ms, parsing their 23,296 objects 139–193 ms, and the cue graph 49–99 ms (Node, PTU); Chrome `dump` is 201–202 ms and `catalog` 64–71. The catalog keeps 16,895 of the 23,031 distinct objects (every object of a music-suite bank among them) and writes each in full, so leaving the rest unparsed could save at most 40–50 ms, under the 0.1 s that would pay for the change; a parser in C would still have to make the kept objects |
 | AES in plain script; first-letter name matching; a byte test for the XML in script; a dedicated reader thread; a hash table for the numbered recordings | Slower, or no faster, or open to crafted archives (see the history of `name-test.js`, `numbered-names.js`, `browser/aes.js`) |
 
 ## Where the time goes now
