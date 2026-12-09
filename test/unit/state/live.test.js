@@ -243,3 +243,37 @@ test("cue lookup: finds the Library entry for a piece once", () => {
   assert.equal(lookup("zz"), null);
   assert.equal(reads, 3);
 });
+
+test("sync publishes the session's structure; Where next and the history families are the store's", () => {
+  const storage = memoryStorage();
+  const session = { phase: "playing" };
+  let phase = "playing";
+  const ctl = createLive({
+    storage, catalog: "x", getSession: () => session, onStatus() {},
+    setInterval() {}, describe: () => ({ phase, entries: [{ id: "a", state: "current" }] }),
+  });
+  const shownPhase = ctl.structure.field("phase");
+  ctl.sync();
+  assert.equal(shownPhase.value, "playing");
+  assert.deepEqual(ctl.structure.entryIds.value, ["a"]);
+  phase = "paused";
+  ctl.sync();
+  assert.equal(shownPhase.value, "paused");
+
+  ctl.whereNext.show("a");
+  assert.deepEqual(ctl.whereNext.ways.value, { open: true, pinned: "a" });
+  ctl.pointed.value = { index: 0, id: "x", when: "soon", needs: [] };
+  ctl.whereNext.hide();
+  assert.deepEqual(ctl.whereNext.ways.value, { open: false, pinned: null });
+  assert.equal(ctl.pointed.value, null, "closing it lets go of the option pointed at");
+  ctl.whereNext.setTiming("last");
+  ctl.whereNext.remember({ keep: true });
+  assert.deepEqual(JSON.parse(storage.getItem("sc-music.where-next")), { when: "last", keep: true });
+
+  assert.equal(ctl.families.value.logic, false, "Logic timers start hidden");
+  ctl.showFamilies(["yours", "logic"]);
+  assert.deepEqual(ctl.families.value, { yours: true, game: false, system: false, logic: true });
+  const again = createLive({ storage, catalog: "x", getSession: () => session, onStatus() {}, setInterval() {} });
+  assert.equal(again.whereNext.timing.value, "last");
+  assert.equal(again.families.value.logic, true);
+});

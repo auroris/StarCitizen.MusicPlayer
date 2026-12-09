@@ -1,11 +1,23 @@
 import type { MusicSession } from "../music-logic/session/session.ts";
 import type { ChoiceId, LibraryCue } from "../catalog/library.ts";
+import type { LiveLine, LiveNeed, LiveStructure, PointedOption } from "../../types/live.d.ts";
 // The live store: whether Music Logic is shown (`shown`), the act() wrapper
-// every view action goes through, the session autosave and its timers, and
-// the "Restored last session" notice. `news` changes whenever the Music
-// Logic view should be drawn again, so an effect can draw it.
+// every view action goes through, the session autosave and its timers, the
+// "Restored last session" notice, the session's structure as signals
+// (`structure`, published by sync()), and what the view shows of the
+// listener's own doing: the "Where next" window (open, the entry it is
+// pinned to, when a pick takes effect), the option and the history line
+// pointed at, and the families of history lines shown. `news` changes
+// whenever the session did something, so an effect can publish it.
 import { signal, type Signal } from "@preact/signals-core";
 import { createAutosave } from "./live-autosave.ts";
+import { createLiveStructure } from "./live-structure.ts";
+import { structure as structureOf } from "../music-logic/session/view.ts";
+import { prefs } from "./prefs.ts";
+import { FAMILIES, SHOWN_KEY, shownFamilies } from "./live-families.ts";
+
+// Where "Where next" remembers its timing, "Keep open" and its position.
+export const WHERE_NEXT_KEY = "sc-music.where-next";
 
 // The Library entry a piece belongs to, if it has one (looked up once per id).
 export function createCueLookup(getCues: () => LibraryCue[]) {
@@ -25,6 +37,8 @@ export interface LiveOptions {
   setTimeout?(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout>;
   clearTimeout?(id: ReturnType<typeof globalThis.setTimeout> | undefined): void;
   setInterval?(fn: () => void, ms: number): unknown;
+  /** The session's structure (session/view.ts structure()); injectable for tests. */
+  describe?(session: MusicSession): LiveStructure;
 }
 
 // getSession() is the mounted session (or undefined); stopLibrary() and
@@ -42,8 +56,55 @@ export function createLive({
   clearTimeout = (id) => globalThis.clearTimeout(id),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
   shown = signal(false),
+  describe = structureOf,
 }: LiveOptions) {
   const news = signal(0);
+  const structure = createLiveStructure();
+  // Publishes the session's structure; only the parts that changed are written.
+  const sync = () => {
+    const session = getSession();
+    if (session) structure.publish(describe(session));
+  };
+  const remembered = prefs(storage);
+  const saved = (remembered.getJSON(WHERE_NEXT_KEY, {}) ?? {}) as Record<string, unknown>;
+  // "Where next": open or not, the entry it was opened from (null: it
+  // follows playback), and when a pick from it takes effect.
+  const ways = signal<{ open: boolean; pinned: string | null }>({ open: false, pinned: null });
+  const timing = signal<"soon" | "last">(saved.when === "last" ? "last" : "soon");
+  // The option pointed at in "Where next" (Game Inputs show what it would
+  // set) and the history line pointed at (a ghost on its entry's bar).
+  const pointed = signal<(PointedOption & { needs: LiveNeed[] }) | null>(null);
+  const pointedLine = signal<{ entry: string; line: LiveLine } | null>(null);
+  // The families of history lines shown, remembered.
+  const families = signal<Record<string, boolean>>(shownFamilies(remembered.getJSON(SHOWN_KEY, null) as Record<string, unknown> | null));
+  const whereNext = {
+    ways,
+    timing,
+    show(pinned: string | null = null) {
+      ways.value = { open: true, pinned };
+    },
+    hide() {
+      if (!ways.peek().open) return;
+      ways.value = { open: false, pinned: null };
+      pointed.value = null;
+    },
+    follow() {
+      ways.value = { ...ways.peek(), pinned: null };
+    },
+    setTiming(when: "soon" | "last") {
+      timing.value = when;
+      remembered.setJSON(WHERE_NEXT_KEY, { ...((remembered.getJSON(WHERE_NEXT_KEY, {}) ?? {}) as object), when });
+    },
+    /** Merges `more` into what "Where next" remembers (Keep open, position). */
+    remember(more: Record<string, unknown>) {
+      remembered.setJSON(WHERE_NEXT_KEY, { ...((remembered.getJSON(WHERE_NEXT_KEY, {}) ?? {}) as object), ...more });
+    },
+    saved,
+  };
+  function showFamilies(ids: string[]) {
+    families.value = Object.fromEntries(FAMILIES.map((f) => [f.id, ids.includes(f.id)]));
+    remembered.setJSON(SHOWN_KEY, families.peek());
+  }
   const refresh = () => news.value++;
   // The session is kept across reloads: saved shortly after each thing the
   // listener does (once for a run of them, such as a slider drag), every few
@@ -102,5 +163,8 @@ export function createLive({
     refresh();
   }
 
-  return { shown, news, isLive: () => shown.value, act, keep, restore, setMode };
+  return {
+    shown, news, isLive: () => shown.value, act, keep, restore, setMode,
+    structure, sync, whereNext, pointed, pointedLine, families, showFamilies,
+  };
 }
