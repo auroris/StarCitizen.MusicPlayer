@@ -17,9 +17,6 @@ __pycache__/
 *.wav
 *.ogg
 
-# Optional encoder and decoder files for hosting public/ directly
-/public/encoder/
-/public/decoder/
 
 # Browser tests
 test-results/

@@ -36,3 +36,24 @@ Departures from the plan, with reasons:
 - **`renderer/`, not `dist/renderer/`.** electron-builder writes its output to `dist/` and leaves that folder out of the app it packs, so a build there would never ship.
 - **The stylesheet is copied, not bundled, in this phase.** Bundling it through esbuild rewrites its text; it is a single file until phase 2 cuts it, and phase 1 was to change nothing the page receives. Phase 2 bundles it.
 - **`npm run desktop` does not build first.** Run from a checkout, the app builds the renderer itself in memory; only the release scripts need the build on disk, and they make it.
+- **Hosting the checkout's `public/` directly stopped working** (found in phase 2): `public/` holds no `app.js` since this phase. `docs/nginx.md` now serves `renderer/` after `npm run build:renderer`, with the decoder and encoder written into it.
+
+## Phase 2: moves
+
+- Code moved from `public/` to `src/` by area, one commit per area (audio, music-logic, catalog, export, workers, state, ui), each holding `git mv` and import-path edits only; files lost the prefix their folder now states (`music-session-undo.ts` is `music-logic/session/undo.ts`). Tests moved with them to `test/unit/<area>/`, and the rest by host (`extractor`, `desktop`, `browser`, `server`). `npm test` runs `test/unit/**/*.test.js` and `src/ui/**/*.test.ts`; the counts are unchanged (1427 pass, 2 known-bug todos).
+- `public/` keeps only what is served as it is: `index.html`, `icons/`, `manifest.webmanifest`, `social-preview.png`.
+- Under `src/ui/`, everything is still flat unconverted code: `shell/`, `library/`, `live/`, `versions/`, `primitives/`, with `app.ts` and `app-loop.ts` at the top.
+- `style.css` is cut into 16 files under `src/ui/styles/` at its section comments; concatenated in `index.css`'s import order they are the old file byte for byte (checked when cut). The renderer build and the web build bundle `index.css` into the one `style.css`. Normalized for whitespace and comments, the bundle differs from the old file only in quoting (`[type="radio"]` to `[type=radio]`, `url("…")` to `url(…)`) and one escape (`"→"` as `"\2192"`).
+- `test/unit/import-direction.test.js` fails if a domain area imports `state/` or `ui/`, or `state/` imports `ui/`.
+- Behaviour flows: Chromium and the desktop app from source pass unchanged.
+
+Departures from the plan, with reasons (both decided by the planning thread, plan section 4):
+
+- **`app-catalog`, `desktop-catalog` and `desktop-startup` are in `src/ui/shell/`, not `catalog/`.** They open the version dialogs and read the desktop bridge, which the direction rule forbids a domain area; phase 7's host object takes them.
+- **`mix-state` and `variation-state` are in `src/catalog/`, not `state/`.** They are pure functions the catalog itself uses (`library-resolve`, `other-cues`); phase 3 builds the library store on them.
+
+Other changes on the way:
+
+- `RENDERER_SCRIPTS` is `RENDERER_BUNDLES`, since it now holds the stylesheet as well as the scripts. The server test's made-up app writes its sources where that list says, so it follows moves.
+- `.gitignore`'s `catalog/` (the exported catalog) is anchored to the top: unanchored, it also hid new files under `src/catalog/` and `test/unit/catalog/`.
+- The archive picker's background picture (`icons/made-by-the-community.png`, which the stylesheet names) joins the renderer's static files. Phase 1's closed list had left it out, so the local server, which served all of `public/` before, stopped serving it.

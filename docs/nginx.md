@@ -4,8 +4,8 @@ This setup lets listeners open the Library and play music directly from your ser
 
 ## Prepare the files
 
-1. Place the player checkout at `/srv/scmusic/player`. The example below serves its `public/` directory directly.
-2. Run `npm ci` in the checkout to install the audio decoder the player runs in the browser and the encoder used by the Download dialog.
+1. Place the player checkout at `/srv/scmusic/player`. The example below serves its renderer build, `renderer/`, directly.
+2. Run `npm ci` in the checkout to install the audio decoder the player runs in the browser and the encoder used by the Download dialog, then `npm run build:renderer` to build the player into `renderer/`.
 3. Put the exported catalog at `/srv/scmusic/catalog`, with `catalog.json` directly inside it. Keep the JSON files named in that manifest, the `audio/` directory of `.wem` recordings, and any referenced jukebox recordings under `sources/mods/JukeboxMusic/`. Everything you place in this directory is served under `/data/`. [CLI extraction instructions](versions-and-extraction.md#extract-a-catalog-from-the-cli)
 
 ## Configure nginx
@@ -17,7 +17,7 @@ server {
     listen 80;
     server_name music.example.com;
 
-    root /srv/scmusic/player/public;
+    root /srv/scmusic/player/renderer;
     index index.html;
 
     location /data/ {
@@ -30,18 +30,18 @@ Keep the trailing slashes on the data alias. The player requests files from the 
 
 nginx answers range requests for static files by default, which is what the player relies on: it asks for the part of a `.wem` file that holds the next five seconds and receives `206 Partial Content`. Serve `.wem` files uncompressed, as nginx does unless `gzip_types` lists their type, because a range counts bytes of the file as stored. A server that ignores ranges still works; the browser then downloads each recording whole before playing it.
 
-When serving `public/` directly, write the decoder into the document root. Playback needs it.
+When serving `renderer/` directly, write the decoder into the document root. Playback needs it. `npm run build:renderer` empties `renderer/`, so run these steps again after each build.
 
 ```sh
 cd /srv/scmusic/player
-npm run build:decoder -- public
+npm run build:decoder -- renderer
 ```
 
 Copy the two encoder files as well to enable MP3, Vorbis, and Opus downloads. WAV downloads work without them.
 
 ```sh
-mkdir -p public/encoder
-cp node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.js node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm public/encoder/
+mkdir -p renderer/encoder
+cp node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.js node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.wasm renderer/encoder/
 ```
 
 ## Optional song share pages
@@ -60,7 +60,7 @@ root /srv/scmusic/player/dist/catalog-site;
 
 Keep the `/data/` alias. The generated site includes the decoder and the same browser encoder as the Cloudflare site, so nginx serves both from the document root automatically. The build reads the catalog metadata and leaves the recordings in place. Rerun the command when the exported catalog, player, or public hostname changes.
 
-Select a song in Library and copy the address bar. The default variation uses `/song/<name>/`; other variations use paths such as `/song/<name>/v2/`. Opening the link directly loads that variation. Serving `public/` continues to support hash links without a generation step.
+Select a song in Library and copy the address bar. The default variation uses `/song/<name>/`; other variations use paths such as `/song/<name>/v2/`. Opening the link directly loads that variation. Serving `renderer/` continues to support hash links without a generation step.
 
 ## Verify playback
 
