@@ -113,6 +113,7 @@ function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {} 
   note("index", {
     xmlRead: sources.xmlRead,
     xmlParsed: sources.xmlParsed,
+    xmlMs: Object.fromEntries(Object.entries(sources.xmlMs).map(([part, ms]) => [part, Math.round(ms)])),
     banks: sources.bankFiles.length,
     musicBanks: banks.size,
     recordings: Object.keys(media).length,

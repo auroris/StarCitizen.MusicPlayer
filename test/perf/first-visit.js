@@ -12,6 +12,7 @@
 //   --firefox           start Firefox for each run, and stop when they are done
 //   --browser <path>    where Firefox is, if not where it is usually installed
 //   --runs <count>      how many runs with --firefox (default 3)
+//   --keep              leave the saved indexes as they are, to time a visit that finds one
 //   --pick              wait for the archive to be picked on the player's own file input, by
 //                       hand or with Playwright's setInputFiles, instead of fetching it; the
 //                       time runs from the pick. Always so for an archive over 4 GB.
@@ -57,6 +58,7 @@ const { values, positionals } = parseArgs({
     browser: { type: "string" },
     runs: { type: "string", default: "3" },
     pick: { type: "boolean" },
+    keep: { type: "boolean" },
   },
 });
 const archive = positionals[0] && path.resolve(positionals[0]),
@@ -173,7 +175,7 @@ const server = http.createServer((request, response) => {
     });
     return;
   }
-  if (url.pathname === "/__first-visit") return send(TYPES[".html"], START);
+  if (url.pathname === "/__first-visit") return send(TYPES[".html"], values.keep ? START.replace(/for \(const[\s\S]*?\}\);\s*/, "") : START);
   if (url.pathname === "/__driver.js") return send(TYPES[".js"], "const PICK = " + pick + ";" + DRIVER);
   if (url.pathname === "/__archive") {
     response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": statSync(archive).size, "Cache-Control": "no-store" });

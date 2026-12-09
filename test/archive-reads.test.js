@@ -182,8 +182,9 @@ test("an index through the archive is the index of the same files read whole", (
   // Nothing sent it through the game's other banks, and the profile says so.
   const report = profile.report();
   assert.deepEqual(report.notes.otherBanks, { banks: 1, read: 0, soughtFor: [] });
-  assert.deepEqual(report.notes.index,
-    { xmlRead: 1, xmlParsed: 1, banks: 2, musicBanks: 1, recordings: 1, externalRecordings: 1 });
+  const { xmlMs, ...counts } = report.notes.index;
+  assert.deepEqual(counts, { xmlRead: 1, xmlParsed: 1, banks: 2, musicBanks: 1, recordings: 1, externalRecordings: 1 });
+  assert.deepEqual(Object.keys(xmlMs), ["read", "test", "parse", "walk"]);
   assert.deepEqual(report.stages.map((row) => row.stage),
     ["locate", "directory", "parse", "scan", "dump", "catalog", "desktop_media"]);
   const rows = Object.fromEntries(profileRows(report).map((row) => [row.stage, row]));

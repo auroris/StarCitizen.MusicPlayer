@@ -157,8 +157,9 @@ export const inspectWem = (b) => parseWem(whole(b)).info;
 // Whether an entry's bytes can be read where they lie in the archive.
 const inPlace = ({ method, encrypted, packed }) => method === 0 && !encrypted && packed > 0;
 // The music's recordings as the catalog holds them: a generator of rounds
-// (rounds.js), whose one round is the heads of the recordings that are
-// files of their own and the whole of every other file read.
+// (rounds.js), each the heads of a batch of recordings that are files of
+// their own and the whole of every other file in it read.
+const BATCH = 512;
 export function* recordingSteps(
   archive,
   ids,
@@ -184,66 +185,75 @@ export function* recordingSteps(
   // Peeked, below, when it can be: a recording in a file of its own.
   const peeks = (group) => !artifacts && archive.peek && group.length === 1 && group[0][1].start === undefined;
   const files = [...groups];
-  // And the standalone tracks, whose descriptors (below) read their heads.
-  yield {
-    heads: [...files.filter(([, group]) => peeks(group)).map(([file]) => file), ...standalone.map((q) => q.source)],
-    whole: files.filter(([, group]) => !peeks(group)).map(([file]) => file),
-  };
-  for (const [file, group] of groups) {
-    // A recording in a file of its own is known from its head, so that is
-    // all an archive that can read part of an entry (`peek`) is asked for:
-    // the music is gigabytes, its heads a few megabytes. Only an entry stored
-    // as it is can be read in part, which every music recording so far is. A
-    // packed, encrypted or empty one, a bank's embedded recordings, and
-    // recordings that are to be copied out, come from the whole file. Either
-    // way, an archive that cannot be read fails the index here, and a
-    // recording that makes no sense is skipped below.
-    const peeked = peeks(group) ? archive.peek(file) : null;
-    const head = peeked && inPlace(peeked.descriptor) ? peeked.recording() : null;
-    const raw = head ? null : archive.read(file),
-      descriptor = peeked ? peeked.descriptor : archive.descriptor(file);
-    for (const [id, e] of group) {
-      const entry =
-        e.start === undefined
-          ? descriptor
-          : { ...descriptor, start: e.start, length: e.length };
-      const bytes = head
-        ? null
-        : e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
-      const audio = "audio/" + id + ".wav";
-      let info, encoding;
-      try {
-        ({ info, encoding } = parseWem(head ?? whole(bytes)));
-      } catch (error) {
-        // An archive that cannot be read fails the index, as it does when
-        // files are read whole: nothing after it would be read either.
-        if (archiveUnread(error)) throw error;
-        // One unreadable recording leaves its clips silent instead of
-        // costing the whole library; the run reports how many and why.
-        skipped.add("recording", id, error);
-        delete entries[audio];
+  // A round for each BATCH of files, read before that batch is looked at,
+  // so that what a round holds stays the same however many recordings a
+  // build has. The last round also holds the standalone tracks, whose
+  // descriptors (below) read their heads.
+  for (let from = 0; from < files.length || from === 0; from += BATCH) {
+    const batch = files.slice(from, from + BATCH);
+    yield {
+      heads: [
+        ...batch.filter(([, group]) => peeks(group)).map(([file]) => file),
+        ...(from + BATCH >= files.length ? standalone.map((q) => q.source) : []),
+      ],
+      whole: batch.filter(([, group]) => !peeks(group)).map(([file]) => file),
+    };
+    for (const [file, group] of batch) {
+      // A recording in a file of its own is known from its head, so that is
+      // all an archive that can read part of an entry (`peek`) is asked for:
+      // the music is gigabytes, its heads a few megabytes. Only an entry stored
+      // as it is can be read in part, which every music recording so far is. A
+      // packed, encrypted or empty one, a bank's embedded recordings, and
+      // recordings that are to be copied out, come from the whole file. Either
+      // way, an archive that cannot be read fails the index here, and a
+      // recording that makes no sense is skipped below.
+      const peeked = peeks(group) ? archive.peek(file) : null;
+      const head = peeked && inPlace(peeked.descriptor) ? peeked.recording() : null;
+      const raw = head ? null : archive.read(file),
+        descriptor = peeked ? peeked.descriptor : archive.descriptor(file);
+      for (const [id, e] of group) {
+        const entry =
+          e.start === undefined
+            ? descriptor
+            : { ...descriptor, start: e.start, length: e.length };
+        const bytes = head
+          ? null
+          : e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
+        const audio = "audio/" + id + ".wav";
+        let info, encoding;
+        try {
+          ({ info, encoding } = parseWem(head ?? whole(bytes)));
+        } catch (error) {
+          // An archive that cannot be read fails the index, as it does when
+          // files are read whole: nothing after it would be read either.
+          if (archiveUnread(error)) throw error;
+          // One unreadable recording leaves its clips silent instead of
+          // costing the whole library; the run reports how many and why.
+          skipped.add("recording", id, error);
+          delete entries[audio];
+          if (++done % 10 === 0)
+            report({ step: "desktop_media", done, total: ids.size });
+          continue;
+        }
+        entries[audio] = entry;
+        media[id] = {
+          audio,
+          channels: info.channels,
+          sampleRate: info.sampleRate,
+          durationSeconds: info.durationSeconds,
+          loopingInfo: info.loopingInfo,
+          // Its speakers, for folding to stereo (public/downmix.js): only a
+          // recording with more than two channels needs them.
+          ...(info.channels > 2 && info.channelLayout && { channelLayout: info.channelLayout }),
+          ...(info.silent && { silent: true }),
+        };
+        if (artifacts) {
+          artifacts.recording(id, bytes);
+          recordings.set(id, { file, encoding, bytes: bytes.length, ...info });
+        }
         if (++done % 10 === 0)
           report({ step: "desktop_media", done, total: ids.size });
-        continue;
       }
-      entries[audio] = entry;
-      media[id] = {
-        audio,
-        channels: info.channels,
-        sampleRate: info.sampleRate,
-        durationSeconds: info.durationSeconds,
-        loopingInfo: info.loopingInfo,
-        // Its speakers, for folding to stereo (public/downmix.js): only a
-        // recording with more than two channels needs them.
-        ...(info.channels > 2 && info.channelLayout && { channelLayout: info.channelLayout }),
-        ...(info.silent && { silent: true }),
-      };
-      if (artifacts) {
-        artifacts.recording(id, bytes);
-        recordings.set(id, { file, encoding, bytes: bytes.length, ...info });
-      }
-      if (++done % 10 === 0)
-        report({ step: "desktop_media", done, total: ids.size });
     }
   }
   report({ step: "desktop_media", done: ids.size, total: ids.size });

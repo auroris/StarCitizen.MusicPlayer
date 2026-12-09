@@ -21,7 +21,8 @@ import { profiler, staged } from "../extractor/profile.js";
 //                                hashed somewhere else (the web worker's
 //                                helper) so that this thread is free
 //                                meanwhile, and how long that took
-//                                ({ read, digest } in ms) for the profile
+//                                ({ read, digest } in ms) for the profile;
+//                                or null, to have them read and hashed here
 //   decrypt(bytes)               an encrypted entry's bytes, decrypted
 //   inflater()                   a promise of (bytes, size) => decompressed
 //   decoder()                    a promise of the audio decoder (vgmstream.js)
@@ -34,7 +35,9 @@ import { profiler, staged } from "../extractor/profile.js";
 //            index is its own. With `hashRange`, the directory is read and
 //            hashed elsewhere and not here, and `index` may be called while
 //            the hash is made: the page does when it knows no index it has
-//            could be this archive's (archive-index.js).
+//            could be this archive's (archive-index.js). Without it, the
+//            directory is read here, and `index` may be called while it is
+//            hashed: it then parses the bytes read for the hash.
 //   mount    an index's `entries`, made here from this archive before → none
 //   adopt    `entries` made elsewhere from the same archive → whether they
 //            hold here, and are mounted
@@ -89,21 +92,24 @@ export function archiveSession({ read, readAsync, digest, hashRange, decrypt, in
       stage("locate");
       const found = locateDirectory(value.size, reading);
       let hash;
-      if (hashRange) {
-        fits(found.start, found.length);
+      fits(found.start, found.length);
+      const from = performance.now();
+      const elsewhere = hashRange?.(value, found.start, found.length);
+      if (elsewhere) {
         // Open from here: `index` may run while the hash is made.
         [file, readAt, readingAsync, bounds] = [value, reading, readsAsync, found];
         stage("hash");
-        const from = performance.now();
-        const answer = await hashRange(value, found.start, found.length);
+        const answer = await elsewhere;
         hash = answer.hash;
         profile.note("hash", { ms: performance.now() - from, bytes: found.length, ...answer.times });
       } else {
         stage("directory");
         const bytes = reading(found.start, found.length);
+        // Open from here too: where the browser's digest leaves this thread
+        // free (Firefox), `index` parses while it runs.
+        [file, readAt, readingAsync, bounds, directory] = [value, reading, readsAsync, found, bytes];
         stage("hash");
         hash = await digest(bytes);
-        [file, readAt, readingAsync, bounds, directory] = [value, reading, readsAsync, found, bytes];
       }
       return { layout: INDEX_LAYOUT, build: null, size: value.size, hash: Buffer.from(hash).toString("hex") };
     } catch (error) {
@@ -141,12 +147,14 @@ export function archiveSession({ read, readAsync, digest, hashRange, decrypt, in
         };
       },
       ...(readingAsync && {
-        async prefetch({ whole = [], heads = [] }) {
+        // Counted as a whole, so a stage says how long its reads made ahead
+        // kept it waiting, apart from what it did with the bytes.
+        prefetch: profile.count("prefetch", async ({ whole = [], heads = [] }) => {
           const mine = (gathered = await prefetchEntries(entriesOf(whole), file.size, readAt, readingAsync, entriesOf(heads)));
           return () => {
             if (gathered === mine) gathered = undefined;
           };
-        },
+        }),
       }),
     });
   }

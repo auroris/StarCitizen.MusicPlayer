@@ -85,6 +85,16 @@ function find(archive, artifacts, paths, numbered) {
   let externalRecordings = 0,
     xmlRead = 0,
     xmlParsed = 0;
+  // Where the scan's time goes once a file is in hand, for the profile:
+  // reading and unpacking it, testing its text, parsing it, and going
+  // through what it declares.
+  const xmlMs = { read: 0, test: 0, parse: 0, walk: 0 };
+  let clock = performance.now();
+  const lap = (part) => {
+    const now = performance.now();
+    xmlMs[part] += now - clock;
+    clock = now;
+  };
   for (const file of paths) {
     const lower = file.toLowerCase();
     const selected = isSelectedSource(file);
@@ -102,17 +112,21 @@ function find(archive, artifacts, paths, numbered) {
     const track = standaloneTrack(file);
     if (track) standalone.push(track);
     if (!lookedInto(file, lower, selected)) continue;
-    const bytes = archive.read(file),
-      text = bytes.toString("latin1");
+    clock = performance.now();
+    const bytes = archive.read(file);
+    lap("read");
+    const text = bytes.toString("latin1");
     xmlRead++;
     const musical = selected || /music|jukebox|soundtrack|piano/i.test(text);
     // Bank IDs for states, switches and game parameters are hashes of the
     // names these files declare, so they are the only source of readable names.
     const named = /Wwise(?:State|Switch|Rtpc)/.test(text);
+    lap("test");
     if (!musical && !named) continue;
     let root;
     try {
       root = xml(bytes);
+      lap("parse");
     } catch (e) {
       if (selected) throw e;
       // Only a music source's own XML is required; another one that cannot
@@ -146,6 +160,7 @@ function find(archive, artifacts, paths, numbered) {
     }
     if (relevant && !lower.includes("dxhm"))
       for (const name of referencedFiles(root)) extraBanks.add(name.toLowerCase());
+    lap("walk");
   }
   initialBindings.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0).forEach(bind);
   extra.filter((e) => !e.file.toLowerCase().includes("dxhm")).forEach(bind);
@@ -166,7 +181,7 @@ function find(archive, artifacts, paths, numbered) {
     wem: numbered ? recordingFiles(wem, numbered) : wem,
     externalRecordings: externalRecordings + (numbered?.size ?? 0),
     // How many XML files were read, and how many of those were worth parsing.
-    xmlRead, xmlParsed,
+    xmlRead, xmlParsed, xmlMs,
     skipped: skipped.rows(),
   };
 }

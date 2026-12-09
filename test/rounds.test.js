@@ -88,6 +88,30 @@ test("an index whose reads are made ahead is the index read as it goes", async (
   assert.equal(readsAsked, 0, "nothing was read as it went");
 });
 
+test("more recordings than a round holds are read ahead in several rounds, to the same index", async (t) => {
+  // Over two batches of recordings (BATCH in extractor/recordings.js).
+  const many = Array.from({ length: 1100 }, (_, i) => [2000 + i, recording({ packets: 20 + (i % 7) })]);
+  const dir = install(t, p4k([
+    { name: PATHS.xml, data: triggers },
+    { name: PATHS.bank, data: themeBank(many.map(([id]) => ({ media: id }))), zstd: true },
+    ...many.map(([id, data]) => ({ name: PATHS.wem(id), data })),
+  ]));
+  const sync = await outcome(dir, (archive) => buildCatalog(archive));
+  assert.ok(sync.catalog, sync.error);
+  assert.equal(Object.keys(sync.catalog.media).length, many.length);
+  let readsAsked = 0,
+    heads = 0;
+  const asyncResult = await outcome(dir, (archive) => {
+    const { readAt, prefetch } = archive;
+    archive.readAt = (offset, length) => (readsAsked++, readAt(offset, length));
+    archive.prefetch = (round) => (round.heads?.length && heads++, prefetch.call(archive, round));
+    return buildCatalogAsync(archive);
+  });
+  assert.deepEqual(asyncResult, sync);
+  assert.equal(heads, 3, "three rounds of heads");
+  assert.equal(readsAsked, 0, "nothing was read as it went");
+});
+
 test("a broken archive fails the same way, at the same place, whether its reads are made ahead or not", async (t) => {
   const bytes = p4k(files);
   // Where the entries' data ends and the directory begins.

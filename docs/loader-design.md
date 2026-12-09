@@ -343,3 +343,25 @@ Two costs outside steps 6 to 9 are as large:
 
 - **The page after the worker:** `save index` and `start player` are 1.2–1.8 s together, a fifth of a first visit. Nothing has profiled them.
 - **The XML files looked into:** 2,422 read and unpacked to parse 58. Which files are looked into is decided by their names, so a narrower name rule would save reads in every player. It changes nothing in the catalog only if no file it turns away could have held a trigger, which is a parity question to check against both archives before building it.
+
+### Follow-up, the same day
+
+Decided with the maintainer and a design review after the numbers above; measured on PTU, by turns, three runs each, in a quieter sitting than the first (totals are lower throughout).
+
+- **Several reader workers: not built.** Prototype 3 (`test/perf/head-reads.js`, the catalog's 3,474 recording heads of 66 KB): in Chrome 158, 8 `arrayBuffer()` reads in flight from one worker took 703–1,085 ms and 8 reader workers 699–972; in Firefox 162, 465–468 against 393–433. The rounds already read 8 at once, so step 8 as written gains nothing. A smaller window gains little too: in Chrome a read costs its round trip whatever its size (4 KB 624–857 ms, 64 KB 914–979), and though what each recording's first look needs is 5.2 KB at the median, a tenth need more than 16 KB and would cost a second read. `RECORDING_HEAD` stays 64 KB.
+- **Recording heads in rounds of 512** (`BATCH` in `recordings.js`), so a round holds about 36 MB however many recordings a build has; PTU's single round was 234 MB, near the old 256 MB budget past which a round silently went unread ahead. The budget is now 512 MB, at the maintainer's request. `desktop_media` in Chrome: 1,116–1,153 ms against 1,084–1,128 in one round.
+- **One read of the directory by default.** The hash helper runs only where `navigator.userAgentData` exists (Chromium). Elsewhere the archive worker reads the directory once, asks for the digest itself, and parses while it runs. Firefox first visit 3,752–4,215 ms against 4,002–4,169 with the helper; a third way, the archive worker posting a copy to the helper, took 4,941–5,407 in Firefox and 4,357–4,790 in Chrome (against 4,040–4,820), so it was dropped. In this sitting the helper's own read in Firefox took 0.85–0.97 s, against 2.2–2.4 s in the first, so the double read's cost varies with the machine's state; one read is never worse.
+- **Step 9 dropped:** nothing the index reads is encrypted.
+- **Published snapshots re-exported at layout 8:** LIVE 4.10.201.48085 replaced, PTU 5.0.204.12554 added. A first visit to either build now downloads its index.
+
+The common visits, PTU, the page's totals:
+
+| | Chrome 158 | Firefox 162 |
+| --- | --- | --- |
+| Saved here | 1,563–1,637 ms | 1,444–1,492 ms |
+| Published | 1,827–1,893 | 1,917–2,056 |
+| First, building | 4,694–5,265 | 3,638–3,909 |
+
+A saved visit is the directory read and hashed (811–903 ms), the saved index read from IndexedDB (198–289) and the player started (289–360). A published one is the read and hash (826–931), the download (412–449), its save (142–320) and the start (268–300).
+
+The scan split, from the new `xmlMs` note and `prefetch` count. CLI: `scan` 524–590 ms, of which the reads ahead about 70, unpacking 129–144, the text test (a Latin-1 string and four expressions per file) 60–68, `xml()` 195–248 for 58–68 files, and going through what they declare 54–63. Chrome: `scan` 1,184–1,424 ms, of which waiting on the reads ahead 491–568, unpacking 119–158, the text test 228–273, `xml()` 261–324, the rest 54–64. Firefox: 842–859, of which 137–140 waiting, 223–276 testing, 250–260 parsing. Of `xml()`'s time on the CLI, binary CryXML is 28–44 ms (32–35 files) and text XML through fast-xml-parser 114–203 ms (26–33 files).

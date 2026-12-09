@@ -7,7 +7,8 @@ import { archiveSession } from "./archive-session.js";
 
 // The worker around browser/archive-session.js: the file is read with
 // FileReaderSync, its directory read again and hashed by the browser in a
-// helper beside this worker (hash-worker.js), and decrypted (browser/aes.js),
+// helper beside this worker (hash-worker.js) where the page starts one, and
+// decrypted (browser/aes.js),
 // decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
 // runtime the build put in front of this script. The decompressor and the
 // decoder are asked for when an archive is opened and load once; a failed
@@ -48,13 +49,10 @@ const session = archiveSession({
   readAsync: async (file, offset, length) => Buffer.from(await file.slice(offset, offset + length).arrayBuffer()),
   digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
   // The directory, read and hashed by the helper the page started beside
-  // this worker (hash-worker.js), or here when there is none.
+  // this worker (hash-worker.js). Without one (all but Chromium, start.js), the
+  // session reads it once and hashes it here, and parses it meanwhile.
   hashRange(file, start, length) {
-    if (!helper) {
-      const bytes = reader.readAsArrayBuffer(file.slice(start, start + length));
-      if (bytes.byteLength !== length) return Promise.reject(Error("Incomplete archive read"));
-      return crypto.subtle.digest("SHA-256", bytes).then((hash) => ({ hash }));
-    }
+    if (!helper) return null;
     const id = ++asked;
     return new Promise((resolve, reject) => {
       helper.onmessage = ({ data }) => {

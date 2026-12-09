@@ -83,13 +83,23 @@ async function launch(catalog, identity, available, channel = "Data.p4k") {
 
 // The archive worker, and beside it the helper that hashes the directory
 // (browser/hash-worker.js), the two joined by a channel of their own.
+//
+// Only in Chromium, whose digest holds the thread that asks for it: there
+// the helper hashes while the archive worker parses. Elsewhere the archive
+// worker reads the directory once and hashes it itself, parsing meanwhile.
+// In Firefox that is the faster way, because its digest leaves the worker
+// free, and two workers reading the directory at once take as long as
+// reading it twice (docs/loader-design.md, "Measured on the real archive").
+// navigator.userAgentData is Chromium's alone.
+const HELPER = Boolean(globalThis.navigator?.userAgentData);
 function connect(report) {
-  const worker = new Worker(new URL("./archive-worker.js", import.meta.url)),
-    helper = new Worker(new URL("./hash-worker.js", import.meta.url)),
+  const worker = new Worker(new URL("./archive-worker.js", import.meta.url));
+  const client = archiveClient(worker, report);
+  if (!HELPER) return client;
+  const helper = new Worker(new URL("./hash-worker.js", import.meta.url)),
     { port1, port2 } = new MessageChannel();
   helper.postMessage({ port: port2 }, [port2]);
   worker.postMessage({ helper: port1 }, [port1]);
-  const client = archiveClient(worker, report);
   return { ...client, close: () => (helper.terminate(), client.close()) };
 }
 

@@ -29,7 +29,7 @@ const LIMIT = 16 * 1024 * 1024;
 // All the runs are kept until the function is dropped. A plan that would hold
 // more than this joins only stretches that touch, and one that still would
 // is not gathered at all.
-const BUDGET = 256 * 1024 * 1024;
+const BUDGET = 512 * 1024 * 1024;
 
 // The runs for stretches sorted by where they start, and how many bytes they
 // hold in all. Runs never overlap, so each byte is read and kept once, and a

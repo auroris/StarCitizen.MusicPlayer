@@ -30,12 +30,12 @@ const contents = [
 // what the decoder was asked for, and `loads` what was loaded: the
 // decompressor and the decoder.
 const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));
-function session(bytes = p4k(contents), { hashRange } = {}) {
+function session(bytes = p4k(contents), { hashRange, digest, reads = [] } = {}) {
   const decoded = [], progress = [], loads = [];
   const { handle } = archiveSession({
     hashRange,
-    read: (file, offset, length) => file.bytes.subarray(offset, offset + length),
-    digest: async (data) => createHash("sha256").update(data).digest(),
+    read: (file, offset, length) => (reads.push([offset, length]), file.bytes.subarray(offset, offset + length)),
+    digest: digest ?? (async (data) => createHash("sha256").update(data).digest()),
     decrypt: (data) => Buffer.from(aes(data).buffer),
     async inflater() {
       loads.push("inflater");
@@ -238,6 +238,24 @@ test("with a helper, opening reads no directory here, and an index may be built 
   // And the recordings it found play.
   const { wav } = await s.call("piece", { path: "audio/123.wav", from: 0, frames: 10 });
   assert.deepEqual(Buffer.from(wav), wem.subarray(0, 16));
+});
+
+test("with no helper at hand, the directory is read once, and an index may be built while it is hashed here", async (t) => {
+  let release;
+  const reads = [],
+    held = new Promise((resolve) => (release = resolve));
+  const s = session(undefined, {
+    reads,
+    hashRange: () => null,
+    digest: async (data) => (await held, createHash("sha256").update(data).digest()),
+  });
+  const opening = s.call("open", s.file);
+  const catalog = await s.call("index");
+  assert.deepEqual(catalog, buildCatalog(onDisk(t, s.bytes)).catalog);
+  release();
+  assert.equal((await opening).hash, onDisk(t, s.bytes).directoryHash());
+  const { start, length } = onDisk(t, s.bytes).directory;
+  assert.equal(reads.filter(([offset, n]) => offset === start && n === length).length, 1, "the directory read once");
 });
 
 test("with a helper, an archive whose hash fails is not left open", async () => {
