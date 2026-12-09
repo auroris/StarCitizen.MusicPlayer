@@ -147,19 +147,27 @@ test("the export button hands the export dialog what plays", () =>
     assert.equal(calls.download.segment, selection.segment);
   }));
 
-test("a tick with nothing playing or gliding does nothing more", () =>
+test("the pump feeds the player and the frame draws only while something moves", () =>
   withFakeDom(() => {
     const { detail, selection, cues, calls, player, setTick } = library();
     selection.choose(cues[0]);
-    detail.tick(false);
+    assert.equal(detail.pump(), false, "nothing plays or glides");
     assert.equal(calls.ticks, 1);
+    assert.equal(detail.frame(), false);
     assert.deepEqual(calls.mixes, []);
-    // A glide that changes no take only settles.
+    // A glide that changes no take only settles; the frame keeps moving.
     player.sync = { ...player.sync, glides: {} };
-    detail.tick(false);
+    assert.equal(detail.pump(), true);
     assert.deepEqual(calls.mixes, []);
+    assert.equal(detail.frame(), true);
+    delete player.sync.glides;
     // Playing: the meters read the player's peaks.
     setTick({ active: true, loop: false, voice: null });
-    detail.tick(false);
+    assert.equal(detail.pump(), true);
     assert.equal(calls.ticks, 3);
+    assert.equal(detail.frame(), true);
+    // Stopped: one more frame draws the end, then nothing moves.
+    setTick({ active: false, loop: false, voice: null });
+    detail.pump();
+    assert.equal(detail.frame(), false);
   }));

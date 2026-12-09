@@ -72,6 +72,8 @@ export class Player {
   sync: GameSync;
   settings: GameSyncSettings;
   onError: (error: Error) => void;
+  // Called when the segment playing (`current`) reaches its end on its own.
+  onEnded?: (voice: Voice) => void;
   generation: number;
   voices: Set<Voice | LoopVoice>;
   faulted: WeakSet<Voice | LoopVoice>;
@@ -582,7 +584,10 @@ export class Player {
     for (const v of [...this.voices])
       if (now >= v.end) {
         this.end(v);
-        if (this.current === v) this.current = null;
+        if (this.current === v) {
+          this.current = null;
+          this.onEnded?.(v);
+        }
       }
   }
   // The gain of object `id` from `now` while game parameters glide

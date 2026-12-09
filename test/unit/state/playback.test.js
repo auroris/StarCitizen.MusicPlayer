@@ -55,7 +55,11 @@ class LocalPlayer {
   }
   tick() {
     this.calls.push(["tick"]);
-    if (this.current && this.ctx.currentTime >= this.current.end) this.current = null;
+    const voice = this.current;
+    if (voice && this.ctx.currentTime >= voice.end) {
+      this.current = null;
+      this.onEnded?.(voice);
+    }
   }
 }
 
@@ -390,8 +394,9 @@ test("loop reports Looping unless superseded", async () => {
   assert.equal(log.includes("status:Looping part:2"), false);
 });
 
-test("tick resets the position when the segment ends", () => {
+test("tick resets the position when the player says the segment ended", () => {
   const { playback, player, log } = setup();
+  player.onEnded = playback.ended;
   const voice = { start: 0, offset: 0, end: 10 };
   player.current = voice;
   playback.setPosition(3);

@@ -248,17 +248,18 @@ export function createPlayback({
     cursor.seek(seconds, playing(), play)?.catch((e) => onStatus(e.message));
   }
 
-  // Advances the player; a segment that ran out resets the position.
+  // The player's segment ran out (Player.onEnded): the position resets.
+  function ended() {
+    cursor.position = 0;
+    onChange();
+    onStatus("Playback finished");
+  }
+
+  // Advances the player (it calls ended() when the segment runs out).
   function tick() {
     const player = getPlayer();
-    const before = player.current;
     player.tick();
     const voice = player.current;
-    if (before && !voice) {
-      cursor.position = 0;
-      onChange();
-      onStatus("Playback finished");
-    }
     const loopVoice = player.loopVoice;
     return { voice, loop: loopVoice, active: Boolean(voice || loopVoice || audition) };
   }
@@ -296,6 +297,7 @@ export function createPlayback({
     applyMix,
     seek,
     tick,
+    ended,
     settleGlides,
   };
 }

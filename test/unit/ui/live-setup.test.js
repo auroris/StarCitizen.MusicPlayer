@@ -109,7 +109,8 @@ test("without game state data Music Logic says so instead of mounting", () =>
     assert.deepEqual(logic.live, {});
     logic.setMode(true);
     logic.refresh();
-    logic.tick();
+    assert.equal(logic.pump(), false);
+    assert.equal(logic.frame(), false);
   }));
 
 test("Music Logic mounts at once on a player of its own and redraws only while shown", () =>
@@ -128,11 +129,14 @@ test("Music Logic mounts at once on a player of its own and redraws only while s
     assert.ok(log.some((e) => e[0] === "rest"), "Library playback stops");
     const updates = views[0].updates.length;
     assert.ok(updates > 0 && media() > 0);
-    logic.tick();
-    assert.equal(views[0].updates.length, updates, "silent: the loop leaves it alone");
+    assert.equal(logic.pump(), false, "silent: the pump leaves it alone");
     logic.live.session.sounding = true;
-    logic.tick();
-    assert.equal(views[0].updates.length, updates + 1);
+    const mediaBefore = media();
+    assert.equal(logic.pump(), true, "sounding: the session moves on");
+    assert.ok(media() > mediaBefore, "and the OS controls follow");
+    assert.equal(views[0].updates.length, updates, "the pump draws nothing");
+    assert.equal(logic.frame(), true);
+    assert.equal(views[0].updates.length, updates + 1, "the frame draws");
     assert.equal(logic.isLive(), true);
   }));
 

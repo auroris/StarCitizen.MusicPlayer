@@ -1,8 +1,8 @@
 // The Library's detail panel and its orchestration: what render() builds for
 // the selection (transport, version bar, game state, mixer desk, timeline,
 // Versions pane), the partial refreshes that keep it current without a full
-// rebuild, the game-sync and mix edits made from it, and what the 80 ms loop
-// does for the Library each tick.
+// rebuild, the game-sync and mix edits made from it, and the Library's parts
+// of the audio pump and the frame clock.
 //
 // `catalog` is the app's catalog object ({ media, nodes, baseline,
 // audioAvailable }, read at call time); `getPlayer()` the Library's player;
@@ -411,27 +411,42 @@ export function createLibraryDetail({
     return changeVariation(id).catch((err) => onStatus(err.message));
   }
 
-  // The Library's part of the 80 ms loop: glides move the parameter rails and
-  // can switch takes; playing, the transport, playheads, layer levels and
-  // meters follow the audio. `hidden`: the page is not shown.
-  function tick(hidden = document.hidden) {
+  // The Library's part of the audio pump (audio/pump.ts): glides settle and
+  // can switch takes, and the player is fed and its end noticed. Draws
+  // nothing; answers whether anything moves, so the frame clock is woken.
+  let takesStale = false,
+    lastTick: ReturnType<Playback["tick"]> = { voice: null, loop: null, active: false };
+  function pump() {
     const player = getPlayer();
     const gliding = Boolean(player.sync?.glides);
     if (gliding) {
-      refreshParameterRails();
       if (selection.segment && !playback.busy() && updateTakes()) {
         playback.applyMix(true);
-        if (!playback.playing()) refreshTakesViews();
+        if (!playback.playing()) takesStale = true;
       }
       playback.settleGlides();
     }
-    const { voice: v, loop, active } = playback.tick();
+    lastTick = playback.tick();
+    return lastTick.active || gliding;
+  }
+
+  // The Library's part of the frame clock (ui/frame.ts): the parameter rails
+  // while glides move them, and the transport, playheads, layer levels and
+  // meters while something plays. Answers whether it still moves.
+  function frame() {
+    const player = getPlayer();
+    const gliding = Boolean(player.sync?.glides);
+    if (gliding) refreshParameterRails();
+    if (takesStale) {
+      takesStale = false;
+      refreshTakesViews();
+    }
+    const { voice: v, loop, active } = lastTick;
     if (!active && !wasActive) {
       // Paused or stopped, a glide still moves the levels the faders show.
-      if (gliding && !hidden) refreshLayerLevels();
-      return;
+      if (gliding) refreshLayerLevels();
+      return gliding;
     }
-    if (hidden) return;
     wasActive = active;
     refreshLayerLevels();
     const dt = playback.playhead();
@@ -445,12 +460,14 @@ export function createLibraryDetail({
       return peak(v?.meters?.get(key));
     };
     for (const display of meterDisplays) display(readPeak);
+    return active || gliding;
   }
 
   return {
     mount,
     render,
-    tick,
+    pump,
+    frame,
     currentMix,
     applyGameSync,
     selectVariation,

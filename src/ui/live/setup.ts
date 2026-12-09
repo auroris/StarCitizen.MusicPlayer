@@ -251,9 +251,21 @@ export function setupMusicLogic({
     get live() {
       return live;
     },
-    // Music Logic's part of the 80 ms loop: redrawn while it sounds.
-    tick() {
-      if (live?.session?.sounding) refresh();
+    // Music Logic's part of the audio pump, while it is shown and sounds:
+    // the session moves on and the OS media controls follow. Answers
+    // whether it sounds, so the frame clock is woken.
+    pump() {
+      if (!live?.view || !live.session?.sounding || !liveMode) return false;
+      live.session.tick();
+      updateMediaSession();
+      return true;
+    },
+    // Its part of the frame clock: the view drawn from the session. Answers
+    // whether it still sounds.
+    frame() {
+      if (!live?.view || !live.session || !liveMode) return false;
+      live.view.update(live.session.snapshot());
+      return Boolean(live.session.sounding);
     },
   };
 }

@@ -1,6 +1,6 @@
 // The app's wiring: the catalog, the Library (selection, playback, detail
 // panel, track list, shortcuts, page links), Music Logic, the OS media
-// controls and the 80 ms loop that keeps them moving.
+// controls, and the audio pump and frame clock that keep them moving.
 import type { CatalogEvent } from "../../types/catalog.d.ts";
 import type { ImpliedFor, PlayerCatalog, Playback, ResolveChoice, Selection } from "../../types/library-ui.d.ts";
 import type { Draft, PlayableSegment, Takes } from "../../types/player.d.ts";
@@ -32,7 +32,8 @@ import { createAppState } from "../state/app-state.ts";
 import { effect, untracked } from "@preact/signals-core";
 import { setupMusicLogic } from "./live/setup.ts";
 import { gameVersionLabel, loadCatalog } from "./shell/app-catalog.ts";
-import { startAppLoop } from "./app-loop.ts";
+import { startPump } from "../audio/pump.ts";
+import { createFrameClock } from "./frame.ts";
 import { segmented } from "./primitives/choices.ts";
 import { $, el, status as writeStatus, typingTarget } from "./primitives/ui.ts";
 
@@ -276,6 +277,7 @@ async function init() {
   // The desktop app decodes recordings piece by piece, four at a time.
   if (window.desktopMusic) setPieceReader(fetchPiece, 4);
   player = new Player(media, nodes);
+  player.onEnded = playback.ended;
   player.settings = catalog.settings = gameSync ?? catalog.settings;
   // The Library starts from where the game's music starts: what its global
   // start event and the silent controllers' opening cues set.
@@ -340,8 +342,14 @@ async function init() {
     }
   }
 
-  startAppLoop({
-    step: () => (isLive() ? logic?.tick() : detail.tick()),
+  // The engine moves on whether or not the page is shown; what is drawn
+  // follows on the display's frames while it is.
+  const frames = createFrameClock({ onError: status });
+  frames.add(() => (isLive() ? logic?.frame() : detail.frame()));
+  startPump({
+    step: () => {
+      if (isLive() ? logic?.pump() : detail.pump()) frames.wake();
+    },
     onError: status,
   });
 }

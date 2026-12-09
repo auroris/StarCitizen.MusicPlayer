@@ -170,6 +170,32 @@ test("Play, Pause and Stop drive the transport", async ({ page }) => {
   await expectNotPlaying(page);
 });
 
+// The page as a hidden tab has it: document.hidden, and no animation frames.
+async function setHidden(page, hidden) {
+  await page.evaluate((hidden) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    window.shownFrames ??= window.requestAnimationFrame;
+    window.requestAnimationFrame = hidden ? () => 0 : window.shownFrames;
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+test("music keeps playing while the page is hidden", async ({ page }) => {
+  await select(page, "Calm");
+  await main(page).getByRole("button", { name: "▶ Play" }).click();
+  await expectPlaying(page);
+  // Hidden past the first piece of audio decoded (five seconds): only an
+  // engine fed while hidden is still sounding when the page is shown again.
+  await setHidden(page, true);
+  await page.waitForTimeout(6000);
+  await setHidden(page, false);
+  await expectPlaying(page);
+  await playedAtLeast(page, 6);
+  const meter = main(page).getByLabel("Master level left");
+  await expect.poll(async () => (await meter.boundingBox())?.height ?? 0, { timeout: 1500 }).toBeGreaterThan(0);
+});
+
 test("the seek bar moves the position, playing or not", async ({ page }) => {
   await select(page, "Calm");
   const seek = main(page).getByRole("slider", { name: "Seek" });
