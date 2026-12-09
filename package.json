@@ -13,7 +13,7 @@
     "release:windows": "npm run build:renderer && electron-builder --win portable --x64 --publish never",
     "release:linux": "npm run build:renderer && electron-builder --linux AppImage --x64 --publish never",
     "postinstall": "node extractor/run.ts --setup",
-    "test": "node --test \"test/*.test.js\" \"test/unit/**/*.test.js\"",
+    "test": "node --test \"test/unit/**/*.test.js\" \"src/ui/**/*.test.ts\"",
     "test:browser": "npm run build && playwright test",
     "typecheck": "tsc -p tsconfig.json",
     "smoke": "node test/smoke/desktop.js",

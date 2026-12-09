@@ -13,7 +13,7 @@
 // all on the first few hundred calls, which is all a run of small encrypted
 // files ever makes. It keeps no secret (the key ships with every copy of the
 // game), so it is written for speed alone: the usual four tables, a block's
-// four words in local variables. test/aes.test.js checks it against Node's.
+// four words in local variables. test/unit/browser/aes.test.js checks it against Node's.
 
 import { ADD, AND, OR, SHL, SHR, XOR, get, number, one, set, store, wasmModule, word } from "../extractor/wasm-module.ts";
 

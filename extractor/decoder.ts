@@ -9,7 +9,7 @@ import { lazy } from "./lazy.ts";
 const FILES = ["vgmstream-cli.js", "vgmstream-cli.wasm"];
 // The pinned vgmstream release and the folder it installs to under
 // .extract-tools/. package.json's build.files names that folder too, so the
-// desktop app ships it: test/decoder-pin.test.js keeps the two in step.
+// desktop app ships it: test/unit/extractor/decoder-pin.test.js keeps the two in step.
 export const DECODER_VERSION = "r2168";
 export const DECODER_FOLDER = "vgm-wasm-" + DECODER_VERSION;
 // The decoder's files as released.

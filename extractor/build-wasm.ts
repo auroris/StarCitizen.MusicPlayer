@@ -10,7 +10,7 @@
 //   npm run build:wasm
 //
 // Each generated module also says the SHA-256 of the source it was built
-// from, which test/wasm-sources.test.js checks, so that a source changed
+// from, which test/unit/extractor/wasm-sources.test.js checks, so that a source changed
 // without a build fails the tests.
 //
 // CLANG names the compiler; by default LLVM's Windows install. Built with
