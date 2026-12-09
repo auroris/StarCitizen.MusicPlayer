@@ -159,7 +159,9 @@ export function probe() {
     }) ?? null;
   // Picks a value in a Game Inputs select as the listener would: the
   // select's value changes, then a (bubbling) change event.
-  S.select = (name, value) => {
+  // A value may come as the number the session keeps; options hold strings.
+  S.select = (name, given) => {
+    const value = String(given);
     const select = S.cond(name)?.querySelector("select");
     if (!select) throw Error("No Game Input " + name);
     if (![...select.options].some((o) => o.value === value)) throw Error(name + " has no option " + value);

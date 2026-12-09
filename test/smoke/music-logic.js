@@ -560,7 +560,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       const c = __smoke.snap().conditions.find((x) => x.name === "Combat Intensity");
       return { shown: c?.valueName, engine: __smoke.s.sync.groups[c?.id], kept: __smoke.snap().entries.flatMap((e) => e.history.map((h) => h.text)).filter((t) => /start setting kept/.test(t)), entries: __smoke.snap().entries.map((e) => e.name) };
     }, combat.value);
-    ok("An input chosen in set-up is still in force a few seconds in", r.shown === combat.name && r.engine === combat.value, `Combat Intensity ${r.shown}; ${r.entries.join(" → ")}${r.kept.length ? "; " + r.kept[0] : ""}`);
+    ok("An input chosen in set-up is still in force a few seconds in", r.shown === combat.name && String(r.engine) === combat.value, `Combat Intensity ${r.shown}; ${r.entries.join(" → ")}${r.kept.length ? "; " + r.kept[0] : ""}`);
   });
 
   // ── From the Library ───────────────────────────────────────────────────
@@ -592,11 +592,12 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     if (!await look(() => !!document.querySelector("#detail .lane")))
       await page.click(() => document.querySelector("#detail .timeline-toggle"));
     await page.click(() => document.querySelector("#detail .lane"));
-    ok("Seeking the paused Library timeline updates the transport", await look(() => {
+    // The seek bar reads the position on the next frame.
+    ok("Seeking the paused Library timeline updates the transport", await page.until(() => {
       const seek = document.querySelector("#seek");
       return Math.abs(seek.valueAsNumber / Number(seek.max) - 0.5) < 0.02 &&
         seek.parentElement.querySelector(".time").textContent.split(" / ")[0] !== "0:00";
-    }));
+    }, { timeout: 2000, what: "the transport to follow the seek" }).catch(() => false));
     const name = await look(() => document.querySelector("#detail h2")?.textContent ?? "");
     await measure("begin() from the Library (Play in Music Logic)", async () => {
       await page.click(() => __smoke.button("Play in Music Logic"));
