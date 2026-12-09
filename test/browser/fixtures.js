@@ -14,7 +14,10 @@ export const test = base.extend({
     if (testInfo.status === testInfo.expectedStatus) return;
     // Where the page was, and how far it had got.
     const where = await Promise.race([
-      page.evaluate(() => `${location.href}, ${document.readyState}, body: ${document.body?.innerHTML.slice(0, 300) ?? "none"}`),
+      page.evaluate(() => {
+        const text = (selector) => document.querySelector(selector)?.textContent?.trim().slice(0, 200) ?? "none";
+        return `${location.href}, ${document.readyState}; status: ${text("[role=status]")}; track list: ${text("#sidebar")}; desk: ${text("#desk")}`;
+      }),
       new Promise((resolve) => setTimeout(resolve, 5000, `${page.url()}, not answering`)),
     ]).catch((error) => `${page.url()}, not readable: ${error.message}`);
     said.push(`at ${where}`);

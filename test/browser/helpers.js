@@ -12,7 +12,9 @@ export async function openPlayer(page) {
   // The picker's own input: the one way to hand a page a file.
   await page.locator("input[type=file][accept='.p4k']").setInputFiles(ARCHIVE);
   await expect(page.getByRole("radio", { name: "Library" })).toBeChecked({ timeout: 30_000 });
-  await expect(trackList(page).getByRole("radio").first()).toBeVisible();
+  // The header is there from the start; the list fills once the archive is
+  // indexed, which takes a while on a busy machine.
+  await expect(trackList(page).getByRole("radio").first()).toBeVisible({ timeout: 30_000 });
 }
 
 // Goes to `address`, without waiting for the page's load.

@@ -51,7 +51,9 @@ test("a gain fader commits a drag released where it began, once per gesture, and
   const seen = await calls(page);
   expect(seen.at(-1)).toEqual(["drums commit"]);
   expect(seen.filter(([name]) => name === "drums commit")).toHaveLength(1);
-  await drag(page, slider, { until: () => true });
+  // Pressed and let go where the drag left the thumb, under the pointer.
+  await page.mouse.down();
+  await page.mouse.up();
   expect(await calls(page)).toEqual([]);
   // Not resettable: the readout is no button.
   await expect(page.locator(".drums output")).not.toHaveAttribute("role", "button");
