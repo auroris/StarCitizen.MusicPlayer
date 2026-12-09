@@ -88,8 +88,8 @@ If `scan` still shows about one read per XML file, the build has those files sca
 | `node --expose-gc test/perf/directory.js` | Times reading a directory the size of the game's and what discovery makes of its names, with recordings made into names and with them kept by number, under Node's `Buffer` and the web worker's. |
 | `node test/perf/aes.js` | Times the web worker's AES by entry size, beside Node's own. |
 | `node test/perf/head-reads.js <Data.p4k> <catalog.json>` | Times many small reads spread over a picked archive, one at each recording a CLI `--index-only` catalog names: one after another, several at once, from several workers, and (with a list of `--size`s) at several window sizes. |
-| `node test/perf/xml-kernel/differential.js <install>...`, `fuzz.js [count] [install]`, `timing.js <install> [--serve]` | Check `extractor/xml-kernel.c` against fast-xml-parser (`extractor/xml-oracle.js`) on every XML file of an install and on made-up and spoiled ones, and time the scan's XML work both ways under Node and in a browser. Run the first two after `npm run build:wasm` or any change to fast-xml-parser. |
-| `node --expose-gc test/perf/wasm-scan.js` | Times reading the directory with its records walked and names tested in WebAssembly (`extractor/directory-walk.c`) against the same in script. |
+| `node test/perf/xml-kernel/differential.js <install>...`, `fuzz.js [count] [install]` | Check `extractor/xml-kernel.c` against fast-xml-parser (`extractor/xml-oracle.js`) on every XML file of an install, and on made-up and spoiled files that it must always come back from with whole records. Run both after `npm run build:wasm` or any change to fast-xml-parser. |
+| `node --expose-gc test/perf/directory-walk.js` | Times reading a directory the size of the game's with `extractor/directory-walk.c` walking it and testing its names, against walking it and testing every name in script, under Node's `Buffer` and the web worker's. |
 
 To compare two versions of the code, build each in its own checkout (`npm run build`), serve each with `first-visit.js` on its own port, and run them by turns several times. Two builds that print the same catalog hash made the same catalog; for the CLI, compare the files `--index-only` writes. The desktop app's path is checked by `test/desktop-index.test.js`, which runs its install identification and index worker on a made-up install and compares the result with the CLI's snapshot.
 
@@ -98,7 +98,7 @@ What these numbers are worth:
 - Timings of the same code differ by a fifth and more between runs on a machine that is doing anything else, so compare within one sitting and quote ranges.
 - The made-up archive has 300 music recordings where the game's archives have about 3,450, and 1,200 XML files where they have about 2,450.
 - The browser reads a fetched archive from its own store, not from a disk.
-- `digest-overlap.js` and `first-visit.js` take the game's own `Data.p4k` the same way, picked from disk; Playwright's `setInputFiles` can pick it.
+- `first-visit.js` and `head-reads.js` take the game's own `Data.p4k` the same way, picked from disk; Playwright's `setInputFiles` can pick it.
 
 ## Architecture and source map
 
