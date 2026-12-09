@@ -1,7 +1,8 @@
 import type { DownloadSelection } from "../../export/downloads.ts";
 import type { LiveOptions } from "../../state/live.ts";
 import type { PlayerCatalog, Playback, Selection } from "../../../types/library-ui.d.ts";
-import type { LiveLine, PointedOption, RemovalTrial } from "../../../types/live.d.ts";
+import type { LiveLine, LiveMoving, PointedOption, RemovalTrial } from "../../../types/live.d.ts";
+import type { FrameClock } from "../frame.ts";
 import type { CatalogEvent, Segment } from "../../../types/catalog.d.ts";
 import type { LibraryCue } from "../../catalog/library.ts";
 import type { GameSync } from "../../audio/wwise.ts";
@@ -12,7 +13,12 @@ import type { GameSync } from "../../audio/wwise.ts";
 import { Player } from "../../audio/engine.ts";
 import { MusicHost } from "../../music-logic/host/host.ts";
 import { MusicSession } from "../../music-logic/session/session.ts";
-import { createLiveView, removalStatus } from "./view.ts";
+import { removalStatus } from "./view-model.ts";
+import { moving as movingOf } from "../../music-logic/session/view.ts";
+import type { LiveUI } from "./MusicLogic/context.ts";
+import { createRemovals, type Removals } from "./removal.ts";
+import { liveKeys } from "./keys.ts";
+import type { KeyChecks } from "../shortcuts.ts";
 import { createCueLookup, createLive } from "../../state/live.ts";
 import { effect, untracked } from "@preact/signals-core";
 import { switchPathNames } from "../../catalog/library.ts";
@@ -21,7 +27,7 @@ import { $, el } from "../primitives/ui.ts";
 import type { Shell } from "../../state/shell.ts";
 
 interface Mounted {
-  session: MusicSession; host: MusicHost; player: Player; view: ReturnType<typeof createLiveView>;
+  session: MusicSession; host: MusicHost; player: Player; removals: Removals; keys(event: KeyboardEvent, checks: KeyChecks): void;
   playFromLibrary(): void; transport: { playPause(): void; pause(): void; stop(): void };
 }
 interface SetupOptions {
@@ -32,7 +38,13 @@ interface SetupOptions {
   onStatus(text: string): void; openDownload(selection: DownloadSelection): void; updateMediaSession(): void;
   downloadBlob?: typeof saveBlob; win?: Window & { scMusic?: Partial<Mounted> & { livePlayer?: Player } }; doc?: Document;
   container?: () => HTMLElement;
-  make?: { Player: typeof Player; MusicHost: typeof MusicHost; MusicSession: typeof MusicSession; createLiveView: typeof createLiveView };
+  /** The frame clock the view's moving parts are drawn on. */
+  frames?: FrameClock;
+  make?: {
+    Player: typeof Player; MusicHost: typeof MusicHost; MusicSession: typeof MusicSession;
+  };
+  /** Draws the view into the container: the app renders the Music Logic island. */
+  view(container: HTMLElement, ui: LiveUI): void;
   controllerOptions?: Partial<LiveOptions>;
 }
 
@@ -116,15 +128,18 @@ export function setupMusicLogic({
   win = window,
   doc = document,
   container = () => $("#live"),
-  make = { Player, MusicHost, MusicSession, createLiveView },
+  make = { Player, MusicHost, MusicSession },
+  view,
+  frames,
   controllerOptions = {},
 }: SetupOptions) {
-  let live: Partial<Mounted> | null = null,
-    moved = false;
+  let live: Partial<Mounted> | null = null;
+  // The session moves on and its structure is published: the parts of the
+  // view that show what changed are drawn again.
   const refresh = () => {
-    if (!live?.view || !live.session || !store.shown.value) return;
+    if (!live?.session || !store.shown.value) return;
     live.session.tick();
-    live.view.update(live.session.snapshot());
+    store.sync();
     updateMediaSession();
   };
   let storage;
@@ -156,7 +171,9 @@ export function setupMusicLogic({
   effect(() => {
     void store.news.value;
     if (firstNews) firstNews = false;
-    else untracked(() => (refresh(), updateMediaSession()));
+    // Positions can move without the structure changing (a seek while
+    // paused): the frame clock draws them.
+    else untracked(() => (refresh(), updateMediaSession(), frames?.wake()));
   });
   // Saved also when the page is left.
   win.addEventListener("pagehide", keep);
@@ -205,7 +222,7 @@ export function setupMusicLogic({
       onError,
     });
     const c = session;
-    const view = make.createLiveView(liveViewHandlers(c, {
+    const handlers = liveViewHandlers(c, {
       act,
       onStatus,
       openDownload,
@@ -218,7 +235,23 @@ export function setupMusicLogic({
         setMode(false);
         openInLibrary(cue, piece.segmentId, piece.sync);
       },
-    }));
+    });
+    const removals = createRemovals({
+      trial: handlers.onTrial,
+      remove: handlers.onRemove,
+      cancelHeld: handlers.onCancelHeld,
+      logKey: () => store.structure.field("logKey").peek() ?? "",
+    });
+    // What moves with the clock, worked out once a frame however many parts
+    // read it.
+    let now: LiveMoving | null = null;
+    const moving = () => {
+      if (!now) {
+        now = movingOf(c, (store.structure.field("parameters").peek() ?? []).map((p) => p.id));
+        queueMicrotask(() => (now = null));
+      }
+      return now;
+    };
     const playFromLibrary = act(async () => {
       if (!selection.segment || typeof selection.segment.id !== "number") return;
       const route = c.libraryStart(selection.segment.id, getPlayer().sync);
@@ -234,9 +267,11 @@ export function setupMusicLogic({
       pause: act(() => c.pause()),
       stop: act(() => c.stop()),
     };
-    live = { session, host, view, player: livePlayer, playFromLibrary, transport };
-    container().replaceChildren(view.element);
+    live = { session, host, removals, player: livePlayer, playFromLibrary, transport, keys: liveKeys({ live: store, handlers, removals }) };
     restore(session);
+    store.sync();
+    const ui = { live: store, handlers, moving, removals };
+    view(container(), ui);
   }
   // Inspection handle for the desktop checks; read-only use.
   win.scMusic = {
@@ -259,7 +294,7 @@ export function setupMusicLogic({
     setMode,
     isLive: store.isLive,
     // What is mounted: {} without game state data, else { session, host,
-    // view, player, playFromLibrary, transport }.
+    // removals, player, playFromLibrary, transport, keys }.
     get live() {
       return live;
     },
@@ -267,23 +302,16 @@ export function setupMusicLogic({
     // the session moves on and the OS media controls follow. Answers
     // whether it sounds, so the frame clock is woken.
     pump() {
-      if (!live?.view || !live.session?.sounding || !store.shown.value) return false;
+      if (!live?.session?.sounding || !store.shown.value) return false;
       live.session.tick();
+      store.sync();
       updateMediaSession();
-      moved = true;
       return true;
     },
-    // Its part of the frame clock: the view drawn from the whole snapshot,
-    // once for each pass of the pump (80 ms), not on every frame, since a
-    // snapshot costs too much to build at the display's rate. Answers
-    // whether it still sounds.
+    // Its part of the frame clock: the parts that move draw themselves
+    // (useFrame); this answers whether they still move.
     frame() {
-      if (!live?.view || !live.session || !store.shown.value) return false;
-      if (moved) {
-        moved = false;
-        live.view.update(live.session.snapshot());
-      }
-      return Boolean(live.session.sounding);
+      return Boolean(live?.session?.sounding && store.shown.value);
     },
   };
 }

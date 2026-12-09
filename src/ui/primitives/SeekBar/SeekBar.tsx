@@ -16,10 +16,11 @@ export interface SeekBarProps {
   wrap?: string;
   wrapTitle?: string;
   id?: string;
+  disabled?: boolean;
   children?: ComponentChildren;
 }
 
-export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, children }: SeekBarProps) {
+export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, disabled, children }: SeekBarProps) {
   const input = useRef<HTMLInputElement | null>(null),
     track = useRef<HTMLDivElement | null>(null),
     time = useRef<HTMLSpanElement | null>(null),
@@ -43,7 +44,7 @@ export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, children }: 
   const release = () => void (dragging.current = false);
   const bar = (
     <input
-      ref={input} id={id} class="seek-slider" type="range" min="0" step="0.01" aria-label={label}
+      ref={input} id={id} disabled={disabled} class="seek-slider" type="range" min="0" step="0.01" aria-label={label}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);

@@ -1,0 +1,119 @@
+.live-history {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* One history line: a slot for its mark, its time, what happened. Pointing
+   at it shows it on the seek bars; clicking seeks there. */
+.live-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 0 4px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.live-line:hover,
+.live-line:focus-visible {
+  background: var(--cyan-dim);
+  color: var(--text);
+}
+
+.live-line:focus-visible {
+  outline: 1px solid var(--cyan);
+}
+
+.live-line-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2em;
+  align-self: center;
+}
+
+.live-line-mark::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.live-line.kind-input .live-line-mark,
+.live-line.kind-pick .live-line-mark {
+  color: var(--cyan);
+}
+
+/* Each family of lines keeps its dot: the listener's cyan (with the ×), the
+   game's muted, the music system's amber, the game's logic lanes green. The
+   system's lines are a little smaller and dimmer than the listener's and the
+   game's, so those stay easy to pick out. */
+.live-line.kind-transition,
+.live-line.kind-playback,
+.live-line.kind-event,
+.live-line.kind-stinger,
+.live-line.kind-swap,
+.live-line.kind-bridge,
+.live-line.kind-logic {
+  opacity: 0.8;
+}
+
+.live-line.kind-transition:hover,
+.live-line.kind-playback:hover,
+.live-line.kind-event:hover,
+.live-line.kind-stinger:hover,
+.live-line.kind-swap:hover,
+.live-line.kind-bridge:hover,
+.live-line.kind-logic:hover,
+.live-line.kind-transition:focus-visible,
+.live-line.kind-playback:focus-visible,
+.live-line.kind-event:focus-visible,
+.live-line.kind-stinger:focus-visible,
+.live-line.kind-swap:focus-visible,
+.live-line.kind-bridge:focus-visible,
+.live-line.kind-logic:focus-visible {
+  opacity: 1;
+}
+
+.live-line.kind-transition .live-line-mark,
+.live-line.kind-playback .live-line-mark,
+.live-line.kind-event .live-line-mark,
+.live-line.kind-stinger .live-line-mark,
+.live-line.kind-swap .live-line-mark,
+.live-line.kind-bridge .live-line-mark {
+  color: var(--amber);
+}
+
+.live-line.kind-logic .live-line-mark {
+  color: var(--green);
+}
+
+.live-line-time {
+  flex: none;
+}
+
+/* The listener's own lines: a × takes the event out of the log. Muted until
+   the line is pointed at; amber where removing it changes the music; armed,
+   it asks again, with what changes said under the line. */
+.live-line {
+  flex-wrap: wrap;
+}
+
+.live-line-note {
+  flex-basis: 100%;
+  padding-inline-start: calc(1.2em + 6px);
+  color: var(--amber);
+}
+
+/* A change held back, shown where it will be heard */
+.live-line.kind-waiting {
+  color: var(--amber);
+  font-style: italic;
+  cursor: default;
+}

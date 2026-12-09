@@ -89,6 +89,7 @@ function setup({ names = { 1: "One" } } = {}) {
     updateMediaSession: () => media++,
     win,
     container: () => live,
+    view: (container, ui) => views.push({ container, ...ui }),
     make: {
       Player: class { constructor(...args) { this.args = args; } },
       MusicHost: class { constructor(options) { this.options = options; } },
@@ -99,14 +100,9 @@ function setup({ names = { 1: "One" } } = {}) {
           return session;
         }
       },
-      createLiveView: (handlers) => {
-        const view = { element: document.createElement("section"), handlers, updates: [] };
-        view.update = (s) => view.updates.push(s);
-        views.push(view);
-        return view;
-      },
     },
-    controllerOptions: { setInterval: () => 0, setTimeout: () => 0, clearTimeout() {} },
+    // Each publish of the session's structure.
+    controllerOptions: { setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, describe: (s) => (log.push(["publish"]), { phase: s.phase, entries: [] }) },
   });
   return { logic, live, log, views, modes, opened, win, player, session: () => session, media: () => media };
 }
@@ -123,32 +119,32 @@ test("without game state data Music Logic says so instead of mounting", () =>
     assert.equal(logic.frame(), false);
   }));
 
-test("Music Logic mounts at once on a player of its own and redraws only while shown", () =>
+test("Music Logic mounts at once on a player of its own and publishes only while shown", () =>
   withFakeDom(() => {
     const { logic, live, views, modes, log, win, player, media } = setup();
+    const publishes = () => log.filter((e) => e[0] === "publish").length;
     assert.equal(views.length, 1);
-    assert.equal(live.children[0], views[0].element);
+    assert.equal(views[0].container, live);
+    assert.equal(views[0].live.structure.field("phase").value, "setup", "drawn from the session as it stands");
     assert.deepEqual(logic.live.player.args, [{}, {}, "store", "live"], "on the Library player's store, claiming as its own owner");
     assert.equal(logic.live.player.settings, player.settings);
     assert.equal(win.scMusic.session, logic.live.session);
     assert.equal(win.scMusic.player, player);
+    const before = publishes();
     logic.refresh();
-    assert.equal(views[0].updates.length, 0, "the Library is shown");
+    assert.equal(publishes(), before, "the Library is shown");
     logic.setMode(true);
     assert.deepEqual(modes, ["live"]);
     assert.ok(log.some((e) => e[0] === "rest"), "Library playback stops");
-    const updates = views[0].updates.length;
-    assert.ok(updates > 0 && media() > 0);
+    const shown = publishes();
+    assert.ok(shown > before && media() > 0);
     assert.equal(logic.pump(), false, "silent: the pump leaves it alone");
     logic.live.session.sounding = true;
     const mediaBefore = media();
     assert.equal(logic.pump(), true, "sounding: the session moves on");
     assert.ok(media() > mediaBefore, "and the OS controls follow");
-    assert.equal(views[0].updates.length, updates, "the pump draws nothing");
-    assert.equal(logic.frame(), true);
-    assert.equal(views[0].updates.length, updates + 1, "the frame draws");
-    assert.equal(logic.frame(), true);
-    assert.equal(views[0].updates.length, updates + 1, "once for each pass of the pump");
+    assert.equal(publishes(), shown + 1, "and its structure is published");
+    assert.equal(logic.frame(), true, "the frame clock keeps going while it sounds");
     assert.equal(logic.isLive(), true);
   }));
 

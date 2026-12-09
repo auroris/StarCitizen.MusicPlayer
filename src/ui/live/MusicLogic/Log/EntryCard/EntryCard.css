@@ -1,0 +1,30 @@
+.live-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.live-entry.current {
+  background:
+    radial-gradient(
+      ellipse at top right,
+      rgba(30, 86, 126, 0.35),
+      transparent 60%
+    ),
+    var(--surface);
+  border-color: var(--cyan);
+  box-shadow: inset 3px 0 0 var(--cyan);
+}
+
+.live-entry.ahead {
+  opacity: 0.5;
+}
+
+.live-more {
+  color: var(--cyan);
+}

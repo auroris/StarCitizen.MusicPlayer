@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clampTo, needsLabel, optionSections, shownIndex, windowKey } from "../../../src/ui/live/options.ts";
+import { clampTo, needsLabel, optionSections, shownIndex, windowKey } from "../../../src/ui/live/MusicLogic/WhereNext/model.ts";
 
 const need = (name, valueName) => ({ group: name, name, value: valueName, valueName });
 const options = [

@@ -29,7 +29,7 @@ export const playAction = (phase: string): { text: string; handler: "onBegin" | 
       : { text: "▶ Play", handler: "onPlayPause", title: "Play (Space)" };
 
 // What the top bar's buttons and title show for a snapshot.
-export function liveTransportModel(s: LiveSnapshot) {
+export function liveTransportModel(s: Pick<LiveSnapshot, "phase" | "starting" | "canUndo" | "canRedo" | "canDownload" | "busy"> & { current: { index: number; name: string } | null; entries: { length: number } }) {
   const action = playAction(s.phase);
   const c = s.current;
   return {
@@ -57,7 +57,7 @@ export function liveTransportModel(s: LiveSnapshot) {
 // { type: "history", handler }, { type: "play", handler } (handler null
 // while playback is starting), { type: "ways", show } or
 // { type: "choose", index, id, when }; each one is preventDefault-ed.
-export function liveKeyAction(ev: KeyboardEvent, snap: LiveSnapshot | null, ways: { open: boolean; pinned: string | null; when: string }) {
+export function liveKeyAction(ev: KeyboardEvent, snap: (Pick<LiveSnapshot, "phase" | "starting"> & { entries: Pick<LiveEntry, "state" | "options">[] }) | null, ways: { open: boolean; pinned: string | null; when: string }) {
   // A control that handled the key itself (a role=button readout) keeps it.
   if (!snap || ev.defaultPrevented || typingTarget(ev.target as HTMLElement | null)) return null;
   const history = historyKey(ev);
@@ -88,7 +88,7 @@ export const newestFirst = (entries: LiveEntry[]) =>
 // The predicted next track, shown above the log where the log ends with the
 // entry playing. Further back the next track is no prediction: it is the
 // entry above. Null where there is none to show.
-export const predictedNext = (s: LiveSnapshot) =>
+export const predictedNext = (s: Pick<LiveSnapshot, "nextTrackName"> & { current: { index: number } | null; entries: { length: number } }) =>
   s.current && s.nextTrackName && s.current.index === s.entries.length - 1 ? s.nextTrackName : null;
 
 // Structural key of an entry's choice buttons.
@@ -96,14 +96,14 @@ export const optionsKey = (options: KeyedOption[]) =>
   JSON.stringify(options.map((o) => [o.id, o.label, o.detail, o.key]));
 
 // Index of the entry the number keys act on, or -1.
-export const currentIndex = (entries: LiveEntry[]) =>
+export const currentIndex = (entries: readonly Pick<LiveEntry, "state">[]) =>
   entries.findIndex((e) => e.state === "current");
 
 // What an entry's row shows of its options: Continue and Finish as buttons
 // (with their number keys while it is the piece playing, the one the keys
 // act on), how many changes of game input the "Where next"
 // window lists, and the one picked, if any.
-export function rowOptions(e: LiveEntry) {
+export function rowOptions(e: Pick<LiveEntry, "state" | "options" | "selected">) {
   const quick: KeyedOption[] = [],
     inputs: KeyedOption[] = [];
   const keyed = e.state === "current";
@@ -117,7 +117,7 @@ export function rowOptions(e: LiveEntry) {
   };
 }
 
-export const pickedLabel = (e: LiveEntry, picked: LiveOption | null) =>
+export const pickedLabel = (e: Pick<LiveEntry, "waiting">, picked: LiveOption | null) =>
   !picked
     ? ""
     : "→ " + (picked.music || picked.label) +
@@ -161,21 +161,5 @@ export const lineKey = (line: LiveLine) =>
 export const lineSpot = (line: LiveLine) =>
   JSON.stringify([line.kind, line.input, line.commands, line.gesture, line.entry, line.option, line.mark, line.at]);
 
-// "Filter": the families of history lines, by the kinds each holds,
-// and whether each is shown before the listener chooses. Which are shown is
-// the view's alone: the session and its snapshot carry every line.
-export const FAMILIES = [
-  { id: "yours", label: "Yours", kinds: ["input", "pick", "waiting"], on: true, title: "Your changes and picks, and changes still held back" },
-  { id: "game", label: "Game state", kinds: ["game", "kept"], on: true, title: "What the game set, and start settings kept" },
-  { id: "system", label: "Music system", kinds: ["transition", "playback", "event", "stinger", "swap", "bridge"], on: true, title: "Transitions, playback, in-music events, stingers, layer swaps and bridges" },
-  { id: "logic", label: "Logic timers", kinds: ["logic"], on: false, title: "What the game's silent logic lanes play and time" },
-];
-export const SHOWN_KEY = "sc-music.live-history";
-const familyOf = new Map(FAMILIES.flatMap((f) => f.kinds.map((k) => [k, f.id])));
-// The families shown, from what was saved ({ id: boolean }); the defaults
-// where nothing usable was.
-export const shownFamilies = (saved: Record<string, unknown> | null) =>
-  Object.fromEntries(FAMILIES.map((f) => [f.id, typeof saved?.[f.id] === "boolean" ? saved[f.id] as boolean : f.on]));
-// The lines the families shown let through; a line of no family is the game's.
-export const shownLines = (history: LiveLine[], shown: Record<string, boolean>) =>
-  history.filter((line) => shown[familyOf.get(line.kind ?? "game") ?? "game"] !== false);
+// The families of history lines, and which are shown: kept with the live store.
+export { FAMILIES, SHOWN_KEY, shownFamilies, shownLines } from "../../state/live-families.ts";

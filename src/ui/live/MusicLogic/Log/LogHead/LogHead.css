@@ -1,0 +1,62 @@
+/* The predicted next track, on the row above the log with the filter */
+.live-preview {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Above the log: the predicted next track, and at the right the filter for
+   which families of history lines show */
+.live-log-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Independent toggles, so each option is as wide as its label, not all as
+   wide as the widest (the segmented control's way, for a choice of one). */
+.live-filter {
+  flex: none;
+  margin-left: auto;
+  grid-auto-columns: auto;
+}
+
+/* Each option carries its family's dot, as the history lines do: dim while
+   the family is hidden. The options are the shared segmented control's, told
+   apart by their values. */
+.live-filter .seg-btn > span::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+  vertical-align: middle;
+  opacity: 0.35;
+}
+
+.live-filter .seg-btn:has(:checked) > span::before {
+  opacity: 1;
+}
+
+.live-filter .seg-btn:has([value="yours"]) > span::before {
+  background: var(--cyan);
+}
+
+.live-filter .seg-btn:has([value="system"]) > span::before {
+  background: var(--amber);
+}
+
+.live-filter .seg-btn:has([value="logic"]) > span::before {
+  background: var(--green);
+}

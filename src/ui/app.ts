@@ -39,6 +39,8 @@ import { variationDescriber } from "../catalog/variation-state.ts";
 import type { AppState } from "../state/app-state.ts";
 import { effect, untracked } from "@preact/signals-core";
 import { setupMusicLogic } from "./live/setup.ts";
+import { installShortcuts } from "./shortcuts.ts";
+import { MusicLogic } from "./live/MusicLogic/MusicLogic.tsx";
 import { gameVersionLabel, loadCatalog } from "./shell/app-catalog.ts";
 import { startPump } from "../audio/pump.ts";
 import { createFrameClock } from "./frame.ts";
@@ -250,21 +252,25 @@ export function start(state: AppState) {
   }
 
   function setupShortcuts(toggleSidebar: () => void) {
-    window.addEventListener("keydown", libraryKeyHandler({
+    installShortcuts({
       isLive,
-      linksActive: () => Boolean(links),
-      selection,
-      playback,
-      panes,
-      audioAvailable: () => catalog.audioAvailable,
-      toggleSidebar,
-      closeVersionsPane: panes.close,
-      selectVariation: detail.selectVariation,
-      adjacentVariation,
-      stepTrack,
-      typingTarget,
-      onStatus: status,
-    }));
+      live: () => logic?.live?.keys,
+      library: libraryKeyHandler({
+        isLive,
+        linksActive: () => Boolean(links),
+        selection,
+        playback,
+        panes,
+        audioAvailable: () => catalog.audioAvailable,
+        toggleSidebar,
+        closeVersionsPane: panes.close,
+        selectVariation: detail.selectVariation,
+        adjacentVariation,
+        stepTrack,
+        typingTarget,
+        onStatus: status,
+      }),
+    });
   }
 
   async function init() {
@@ -311,6 +317,8 @@ export function start(state: AppState) {
         onStatus: status,
         openDownload,
         updateMediaSession,
+        frames,
+        view: (container, ui) => island(container, state, h(FrameContext.Provider, { value: frames }, h(MusicLogic, ui))),
       });
     showTrackList();
     if (cues.length) {

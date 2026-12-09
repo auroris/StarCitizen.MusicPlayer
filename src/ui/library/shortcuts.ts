@@ -106,14 +106,16 @@ export function libraryKeyHandler({
   selectVariation: (id: ChoiceId | null) => void; adjacentVariation: (choices: ChoiceId[], id: ChoiceId, step: number) => ChoiceId | null;
   stepTrack: (step: number) => void; typingTarget: (el: HTMLElement | null) => boolean; onStatus: (message: string) => void; doc?: Document;
 }) {
-  return (e: KeyboardEvent) => {
+  // `checks`: whether a dialog is open and the focus is typing, as the
+  // page's one key listener (ui/shortcuts.ts) found them.
+  return (e: KeyboardEvent, checks?: { dialogOpen: boolean; typing: boolean }) => {
     if (isLive()) return;
     if (linksActive() && e.altKey && ["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     const active = doc.activeElement as HTMLElement | null;
     const action = libraryKeyAction(e, {
       liveMode: isLive(),
-      dialogOpen: Boolean(doc.querySelector("dialog[open]")),
-      typing: typingTarget(active),
+      dialogOpen: checks?.dialogOpen ?? Boolean(doc.querySelector("dialog[open]")),
+      typing: checks?.typing ?? typingTarget(active),
       focus: focusKind(active),
       paneOpen: panes.open,
       canBack: selection.history.canBack(),

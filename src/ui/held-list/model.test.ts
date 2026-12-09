@@ -19,3 +19,10 @@ test("held, rows keep their places, new items go last and those that went stay, 
   assert.deepEqual(ids(heldRows(rows, [{ id: "b" }, { id: "d" }], key, true)), ["a (gone)", "b", "c (gone)", "d"], "a gone item that comes back is shown again");
   assert.deepEqual(ids(heldRows(rows, [{ id: "d" }, { id: "c" }], key, false)), ["d", "c"], "once let go, the list sorts itself out");
 });
+
+test("a changed signature makes a row afresh, but not while held", () => {
+  const sig = (x: { id: string; v: number }) => String(x.v);
+  const before = heldRows([], [{ id: "a", v: 1 }], key, false, sig);
+  assert.equal(heldRows(before, [{ id: "a", v: 2 }], key, true, sig)[0].build, "1");
+  assert.equal(heldRows(before, [{ id: "a", v: 2 }], key, false, sig)[0].build, "2");
+});

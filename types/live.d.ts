@@ -1,5 +1,4 @@
 import type { HistoryLine, Layers } from "./music-session.d.ts";
-import type { parameterSlider } from "../src/ui/primitives/parameter-slider.ts";
 
 export interface LiveNeed { group: number; name: string; value: number; valueName: string }
 /** A choice of what happens after a log entry, including Continue and Finish. */
@@ -27,7 +26,7 @@ export interface LiveCondition {
   id: number; name: string; value: number | ""; valueName: string; relevant: boolean;
   options: { id: number; name: string }[]; waiting: boolean;
 }
-export type LiveParameter = Parameters<typeof parameterSlider>[0] & { id: number; actual: number; waiting: boolean };
+export interface LiveParameter { id: number; name: string; min: number; max: number; initial: number; value: number; actual: number; waiting: boolean }
 export interface LiveSnapshot {
   phase: string; starting: boolean; startEvents: { id: number; name: string }[]; startEvent: number | null;
   inputTiming: string; warning: string | null; audition: { index: number; id: string } | null;

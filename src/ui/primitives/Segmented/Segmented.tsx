@@ -1,7 +1,7 @@
 // A segmented choice: radios (one id) or checkboxes (`multiple`, a list of
 // ids) drawn as a row of buttons. `value` says what is chosen; a pick calls
 // `onPick` with the new choice, and the owner decides whether it stands.
-import { useId } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { checkOptions, isChosen, type SegmentOption } from "./model.ts";
 
 interface Common {
@@ -18,10 +18,14 @@ type Props = Common & (
   | { multiple: true; value: readonly string[]; onPick: (value: string[]) => void }
 );
 
+let groups = 0;
+
 export function Segmented(props: Props) {
   const { label, options, value, disabled = [], ids = {}, multiple = false } = props;
   checkOptions(options);
-  const name = useId();
+  // Not useId(): each island is a render root of its own, and Preact's ids
+  // repeat across roots, which would join one island's radios to another's.
+  const [name] = useState(() => "segmented-" + ++groups);
   function pick(id: string, checked: boolean) {
     if (props.multiple) props.onPick(options.map(([option]) => option).filter((option) => (option === id ? checked : props.value.includes(option))));
     else props.onPick(id);

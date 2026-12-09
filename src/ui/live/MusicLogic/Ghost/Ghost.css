@@ -1,0 +1,30 @@
+/* The history line pointed at, as a ghost playhead on a seek bar */
+.live-ghost {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 1.5px dashed var(--text);
+  border-radius: 50%;
+  background: rgba(232, 243, 250, 0.12);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.live-ghost-time {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 2px;
+  font: var(--mono);
+  color: var(--text);
+  background: var(--surface-3);
+  white-space: nowrap;
+}
+
+.live-ghost-when {
+  z-index: 2;
+}

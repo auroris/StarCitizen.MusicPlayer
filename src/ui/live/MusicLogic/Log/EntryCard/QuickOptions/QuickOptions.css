@@ -1,0 +1,65 @@
+.live-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.live-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  height: 28px;
+  padding: 0 9px 0 5px;
+  font-size: 12px;
+  background: var(--surface-2);
+}
+
+.live-option-key {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-bright);
+  border-radius: 50%;
+  font:
+    600 10.5px Consolas,
+    monospace;
+  color: var(--muted);
+}
+
+.live-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-option.selected {
+  background: var(--cyan-dim);
+  border-color: var(--cyan);
+  color: #fff;
+}
+
+.live-option:has(.live-option-status) {
+  height: auto;
+  padding-block: 4px;
+  text-align: left;
+}
+
+.live-option-status {
+  display: block;
+  color: var(--muted);
+}
+
+.live-option.selected .live-option-key {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: #051621;
+}
+
+/* A row's own options, and the button that opens "Where next" */
+.live-quick {
+  display: contents;
+}

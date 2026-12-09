@@ -1,0 +1,10 @@
+/* The log, newest first */
+.live-log {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

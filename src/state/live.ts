@@ -1,6 +1,6 @@
 import type { MusicSession } from "../music-logic/session/session.ts";
 import type { ChoiceId, LibraryCue } from "../catalog/library.ts";
-import type { LiveLine, LiveNeed, LiveStructure, PointedOption } from "../../types/live.d.ts";
+import type { LiveNeed, LiveStructure, PointedOption } from "../../types/live.d.ts";
 // The live store: whether Music Logic is shown (`shown`), the act() wrapper
 // every view action goes through, the session autosave and its timers, the
 // "Restored last session" notice, the session's structure as signals
@@ -74,7 +74,7 @@ export function createLive({
   // The option pointed at in "Where next" (Game Inputs show what it would
   // set) and the history line pointed at (a ghost on its entry's bar).
   const pointed = signal<(PointedOption & { needs: LiveNeed[] }) | null>(null);
-  const pointedLine = signal<{ entry: string; line: LiveLine } | null>(null);
+  const pointedLine = signal<{ entry: string; key: string } | null>(null);
   // The families of history lines shown, remembered.
   const families = signal<Record<string, boolean>>(shownFamilies(remembered.getJSON(SHOWN_KEY, null) as Record<string, unknown> | null));
   const whereNext = {
