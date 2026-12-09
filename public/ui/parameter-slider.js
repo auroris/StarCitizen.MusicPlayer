@@ -8,9 +8,21 @@ export function parameterSlider(parameter, change) {
   input.setAttribute("aria-label", parameter.name);
   let initial;
   let gesture, drag;
+  // Where the rail was when the drag began, and the value it last gave. A
+  // range input reads its value from where the pointer is on the rail, so a
+  // rail that moves or resizes mid-drag would set whatever value now lies
+  // under the pointer, often an extreme one. Once it has moved, the drag
+  // gives no more values; the listener lets go and takes hold again.
+  let start, good, shifted;
+  const railMoved = () => {
+    const now = input.getBoundingClientRect();
+    return Math.abs(now.left - start.left) > 0.5 || Math.abs(now.width - start.width) > 0.5;
+  };
   const release = () => {
     drag?.abort();
     drag = undefined;
+    start = undefined;
+    shifted = false;
     delete input.dataset.drag;
     gesture = undefined;
   };
@@ -18,6 +30,8 @@ export function parameterSlider(parameter, change) {
     release();
     drag = new AbortController();
     input.dataset.drag = "yes";
+    start = input.getBoundingClientRect();
+    good = input.value;
     const options = { signal: drag.signal, capture: true };
     const surface = input.ownerDocument?.defaultView ?? input;
     surface.addEventListener("pointerup", release, options);
@@ -30,6 +44,11 @@ export function parameterSlider(parameter, change) {
     if (value.textContent !== text) value.textContent = text;
   }
   input.oninput = () => {
+    if (drag && start && (shifted ||= railMoved())) {
+      input.value = good;
+      return;
+    }
+    good = input.value;
     show(Number(input.value));
     change(Number(input.value), gesture ??= {});
   };

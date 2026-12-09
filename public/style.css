@@ -2470,6 +2470,12 @@ body:not(:has(#mode-live:checked)) > #live,
   display: grid;
 }
 
+/* No longer used by the music, kept in place while the listener is at work
+   in the grid; it goes once they are done. */
+.live-cond.gone {
+  opacity: 0.45;
+}
+
 .live-param output {
   flex: none;
   font: var(--mono);
@@ -3196,4 +3202,15 @@ input[type="range"]::-moz-range-thumb {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* "Where next" rows for a new piece fade in, so the change is noticed. */
+.where-next .arrive {
+  animation: where-next-arrive 0.25s ease-out;
+}
+@keyframes where-next-arrive {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .where-next .arrive { animation: none; }
 }

@@ -21,7 +21,7 @@ import {
   shownFamilies,
   shownLines,
 } from "./live-view-model.js";
-import { ghostMarks, keyed, place, setAttr, setPercent } from "./live-dom.js";
+import { ghostMarks, keyed, place, setAttr, setPercent, watchUse } from "./live-dom.js";
 import { createHistoryLines } from "./live-history-lines.js";
 
 // Music Logic: an audio log. A transport on top, the log below it (newest
@@ -194,7 +194,11 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
     begin,
   );
   const grid = el("div", "", "live-conditions");
-  const renderGrid = keyed(grid);
+  // A control in use is never moved, rebuilt or taken away under the
+  // listener, even when the music's needs change; the grid catches up once
+  // they are done with it.
+  const gridUse = watchUse(grid, () => snap && update(snap));
+  const renderGrid = keyed(grid, () => gridUse.busy);
   setup.append(setupHead, grid);
 
   // ── Where next: every way on from a piece, in a window of its own ──
@@ -342,19 +346,31 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   }
   // Continue and Finish stay on the row; every change of game input is in
   // the "Where next" window.
+  // A button whose option is still there is kept and patched (its key badge
+  // comes and goes as the row stops or starts being the current one), so a
+  // focused or pointed-at button is not swapped out from under the listener.
   function buildOptions(r, options) {
+    const had = new Map(r.buttons.map((x) => [x.id, x]));
     r.buttons = options.map((o) => {
-      const b = el("button", "", "live-option");
+      const x = had.get(o.id) ?? { b: el("button", "", "live-option"), id: o.id };
+      const { b } = x;
       b.type = "button";
-      if (o.key) {
-        const key = el("span", String(o.key), "live-option-key");
-        key.setAttribute("aria-hidden", "true");
-        b.append(key);
+      const badge = o.key ? String(o.key) : "";
+      if (x.badge !== badge || x.label !== o.label) {
+        x.badge = badge;
+        x.label = o.label;
+        const parts = [];
+        if (badge) {
+          const key = el("span", badge, "live-option-key");
+          key.setAttribute("aria-hidden", "true");
+          parts.push(key);
+        }
+        parts.push(el("span", o.label, "live-option-label"));
+        b.replaceChildren(...parts);
       }
-      b.append(el("span", o.label, "live-option-label"));
       b.title = o.label + (o.detail ? " — " + o.detail : "");
       b.onclick = () => handlers.onChoose(r.index, o.id, "soon");
-      return { b, id: o.id };
+      return x;
     });
     place(
       r.quick,
@@ -539,6 +555,7 @@ export function createLiveView(handlers, { setTimeout: later = globalThis.setTim
   // lines fires.
   function destroy() {
     document.removeEventListener("keydown", onKeydown);
+    gridUse.dispose();
     lines.dispose();
   }
 
