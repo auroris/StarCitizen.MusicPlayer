@@ -181,7 +181,7 @@ To check a build locally, run `npm run build` to populate `dist/web`, then `npx 
 
 Generated catalogs, recordings, game archives, and downloaded tool binaries remain local and untracked.
 
-- Wwise v154 parsing builds on format documentation from [wwiser](https://github.com/bnnm/wwiser), including its layouts of the effect plug-ins' parameter blocks. It departs from it in one place, where the game's banks show otherwise: a parameter curve's and a state's property is numbered like an object's own (0 Volume, 1 Pitch, 2 LPF, 3 HPF), not by the older curve-parameter numbering (`extractor/bank-blocks.js` says how the banks show it). On an effect object a curve's parameter is the plug-in's own; which is which is inferred (`public/engine-effects.js`).
+- Wwise v154 parsing builds on format documentation from [wwiser](https://github.com/bnnm/wwiser), including its layouts of the effect plug-ins' parameter blocks. A parameter curve's and a state's property is numbered like an object's own (0 Volume, 1 Pitch, 2 LPF, 3 HPF), not by the curve-parameter numbering of older banks; `extractor/bank-blocks.js` says how the game's banks show it. wwiser reads version 154 the same way since [wwiser issue 72](https://github.com/bnnm/wwiser/issues/72), and a wwiser from before that fix prints Pitch for LPF and LPF for HPF. On an effect object a curve's parameter is the plug-in's own; which is which is inferred (`public/engine-effects.js`).
 - Audio decoding uses the [vgmstream WebAssembly decoder](https://github.com/vgmstream/vgmstream/releases), at the release `DECODER_VERSION` in `extractor/decoder.js` pins.
 - MP3, Ogg Vorbis, and Ogg Opus exports run locally via `@ffmpeg/core` WebAssembly.
 
