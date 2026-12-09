@@ -201,19 +201,36 @@ How this removes the closure web:
 
 ### 6.3 Two clocks in place of the 80 ms loop
 
-**The pump** (`src/audio/pump.ts`) is the engine half of today's loop and stays on `setInterval` at 80 ms: `Player.tick()`, glide settling, take switches during a glide, `MusicSession.tick()`. It belongs to the audio layer, runs whether or not the page is visible, and draws nothing. What it used to let the UI discover by comparison it now reports: `Player` gains an `onEnded(voice)` callback and the session an `onChange(revision)` callback, and the stores turn those into signal writes (`playback.phase`, `live.snapshot`). These two callbacks are the only edits to the engine and session in this plan.
+**The pump** (`src/audio/pump.ts`) is the engine half of today's loop and stays on `setInterval` at 80 ms: `Player.tick()`, glide settling, take switches during a glide, `MusicSession.tick()`. It belongs to the audio layer, runs whether or not the page is visible, and draws nothing. What it used to let the UI discover by comparison it now reports: `Player` gains an `onEnded(voice)` callback, which the `playback` store turns into a signal write, and the pump tells the `live` store after each pass in which the session ran (section 6.4).
 
 **The frame clock** (`src/ui/frame.ts`) is one `requestAnimationFrame` loop that runs only while the page is visible and something moves (`playback.running`, a glide in progress, Music Logic sounding). Components subscribe with `useFrame(callback)` and write straight to a DOM ref: a playhead's `left`, a meter's height, a level readout, a seek bar's position. Nothing that changes every frame goes through a signal or a re-render. This is the same in-place patching the meters do now, with the cadence raised from 12 Hz to the display's rate and the cost dropped to zero when idle.
 
 ### 6.4 Music Logic
 
-The session already publishes snapshots; the work is to stop redrawing everything from each one. The snapshot splits in two: a structural part (entries, options, history lines, phase, what can be undone), republished to `live.snapshot` only when the session reports a new revision, and a moving part (positions, levels) read inside `useFrame`. The pure functions of `live-view-model.ts` become the computeds and stay under their existing tests.
+The session already publishes snapshots; the work is to stop redrawing everything from each one.
+
+Decided 2026-12-09, replacing the earlier idea of a hand-maintained revision counter: **the store finds out what changed by comparing, and the session does not announce it.** Much of what changes in a session changes because time passed (an entry begins or ends, a held change lands, a line joins the history), so a counter bumped by hand at each such place would be one missed bump away from a stale view.
+
+- `session/view.ts` gives two functions. `structure(s)` is everything that only changes when something happens: phase, entries with their options, history, layers, points and landings, conditions, parameters' targets, undo state, the timeline's duration and marks. `moving(s)` is what changes merely because the clock runs: each sounding entry's position, the current position, the timeline position, each parameter's audible value. `snapshot(s)` remains as the two merged, for the logs, the tests and `window.scMusic`.
+- The `live` store calls `structure()` after every `act()` and after every pump pass in which the session ran, compares it part by part with what it last published (top-level fields, and each entry by its id), and writes only the signals whose part differs, inside one `batch`. Components subscribe to their own part, so an entry card re-renders when that entry changed and at no other time.
+- `moving()` is read inside `useFrame` by the components that show a position or a level, and written to their own elements.
+- A Node test advances a playing session's clock in small steps across a stretch where nothing is scheduled and requires `structure()` to stay identical. That is the guard against a moving value leaking into the structural part and re-rendering the view twelve times a second.
+- UI state that more than one component or the key handler reads lives in the `live` store: whether "Where next" is open, which entry it is pinned to, its timing choice, the option pointed at, the history line pointed at. State one component alone uses stays in it: the "Where next" filter text and window position, and the history row armed for removal.
 
 The "hold still while the listener is using it" behaviour of `live-dom.ts` (`keyed` with `held()`, `watchUse`) has no Preact equivalent and must be carried over as a hook, `useHeldList(items, keyOf)`, which freezes order and membership while the box is in use and marks departed rows `gone`. It is the most delicate port in the plan and gets its own browser tests before the view is converted.
 
 ### 6.5 Hosts
 
-Host differences are spread through the page today (`window.desktopMusic` checks in four modules, the `data-static-build` attribute, `browser/start.ts` appending its own buttons into `#detail`). They gather into one `Host` object, built by `browser/start.ts`, the desktop entry or the local-server entry and handed to `createAppState`: how the catalog arrives, the piece reader, whether versions can be managed, whether page links are used, whether an archive must be picked. The web's archive picker and the desktop's empty state become components shown for `catalog.status`. This is the last phase; until then the existing entry code keeps working beside the islands.
+Host differences are spread through the page today (`window.desktopMusic` checks in four modules, the `data-static-build` attribute, `browser/start.ts` appending its own buttons into `#detail`). They gather into one `Host` object, built by `browser/start.ts`, the desktop entry or the local-server entry and handed to `createAppState`: how the catalog arrives, the piece reader, whether versions can be managed, whether page links are used, whether an archive must be picked. The web's archive picker and the desktop's empty state become components shown for `catalog.status`. The full `Host` object is the last phase; until then the existing entry code keeps working beside the islands.
+
+One part comes forward to phase 4 (decided 2026-12-09), because host code writes the status line and the Manage versions button before the app starts: each entry builds `createAppState()` first, mounts the `Header`, and passes that state to the app through an exported `start(state)` in place of a side-effect import. Host code then calls `state.status.say()` and a small `shell` store (Manage versions shown and enabled, `openVersions`) and never writes a node an island owns.
+
+Shape of the `Host`, decided 2026-12-09 for phase 7:
+
+- A plain object of capabilities, typed in `types/hosts.d.ts`, made by the entry and passed to `createAppState(host)`, which keeps it as `state.host`. Each member is named for what it permits, and its absence means the app cannot do that: `loadCatalog()`, `pieceReader` (reader and how many at once), `versions` (the manage-versions API), `pickArchive` (the web's way to open a `Data.p4k`), `songRoutes` (page links; null where there are none), `compressedEncoder`, and the flag the OS media controls need. `kind` exists for messages only. **No code outside the entries asks which host it is on**; it asks whether the capability is there.
+- Host objects live in `src/hosts/` (`web.ts`, `desktop.ts`, `server.ts`). There are two entries: the web's (`browser/start.ts`) and one local entry shared by the desktop app and the local server, which picks `desktop` when the preload bridge is present and `server` otherwise. That is the only place `window.desktopMusic` is tested, and `data-static-build` goes away.
+- One `ui/shell/CatalogGate/` shows, from `catalog.status` and the host's capabilities, the web's archive picker, the desktop's empty state, indexing progress or an error. Entries mount no components of their own.
+- One `App` component renders everything (header, workspace, Music Logic, dialogs) into a single root, and `index.html` is the head and that root. The separate islands of phases 4 to 6 were scaffolding and are folded into it.
 
 ### 6.6 Keyboard
 
@@ -279,7 +296,7 @@ Each phase is one branch, merged only with Aleena's OK, and leaves the three hos
 | 0. Ground | Merge `ts-refactor` into `main` (Aleena). Add Playwright, the fixtures, the characterization flows of 8.3, and CI. | The new suite passes on the current UI in both browsers. |
 | 1. One renderer build | `build-renderer.ts`; the server and Electron load the bundle; the packaged app ships `renderer/`; closed `APP_FILE` list; worker CSP by emitted name. No source file moves, no UI change. | All suites; a packaged build launches; bundles for the web are unchanged apart from paths. |
 | 2. Moves | `public/` to `src/` by area; tests to `test/unit/`; the CSS cut. Pure moves only. | Byte check on the CSS; all suites. |
-| 3. Stores under the old views | Add signals and the stores. The closure web in `app.ts` goes; the old imperative views are driven by `effect()`s instead of `onChange` callbacks. Split the loop into the pump and the frame clock; add `onEnded` and the session revision. No Preact components yet. | Store tests in Node; the characterization suite; a hidden-tab test that music keeps playing. |
+| 3. Stores under the old views | Add signals and the stores. The closure web in `app.ts` goes; the old imperative views are driven by `effect()`s instead of `onChange` callbacks. Split the loop into the pump and the frame clock; add `onEnded`. No Preact components yet. | Store tests in Node; the characterization suite; a hidden-tab test that music keeps playing. |
 | 4. First islands | Preact enters: header, view switch, status line, track list, Manage versions, export dialog, the five controls. | Their `fake-dom` tests replaced; flows pass. |
 | 5. Library detail | Transport, version bar, versions pane, game state, mixer, timeline. `view-state.ts` and the `render()` rebuild are deleted. | As above; focus and scroll tests pass with no restore code. |
 | 6. Music Logic | `useHeldList` first, with its tests; then top bar, log, options, history, "Where next", setup options. | As above, plus the manual smoke test on a real install. |
@@ -308,5 +325,5 @@ During phases 4 to 6 an island and an old view never share a container. An islan
 
 - Whether esbuild's incremental rebuild inside the Electron main process is fast enough on first request, or the desktop dev script should build before launch and watch.
 - The decodable Music Logic fixture of 8.2.
-- Where exactly `MusicSession` should bump its revision; `music-session-view.ts` builds the snapshot and is the place to look.
+- The Music Logic snapshot split is settled in section 6.4; it is done at the start of phase 6, with `useHeldList`.
 - Whether Electron under Playwright can run headless on the CI image, or the Electron flows stay a local and release-time check.
