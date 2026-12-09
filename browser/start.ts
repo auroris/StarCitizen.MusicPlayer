@@ -7,7 +7,7 @@ import { archiveTag, identityKey } from "../src/catalog/index-snapshot.ts";
 import { versionStore } from "../src/catalog/version-store.ts";
 import { indexProgress } from "../src/catalog/index-progress.ts";
 import { setLocalRecordingReader, setPieceReader } from "../src/audio/recording-source.ts";
-import { $ } from "../public/ui.ts";
+import { $ } from "../src/ui/primitives/ui.ts";
 import type { Catalog, ArchiveIdentity, Snapshot } from "../types/catalog.d.ts";
 import type { InstallRow, VersionStore } from "../src/catalog/version-store.ts";
 import type { ArchiveClient } from "./archive-client.ts";
@@ -96,7 +96,7 @@ async function launch(catalog: Catalog, identity: ArchiveIdentity, available: bo
   await versions?.activate(identityKey(identity), available);
   window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + archiveTag(identity),
     audioAvailable: available, setupComparison: versions?.setupComparison };
-  return import("../public/app.ts");
+  return import("../src/ui/app.ts");
 }
 
 async function checkLater({ file, data, id, source }: { file: File; data: Snapshot; id: string; source: string }) {

@@ -1,5 +1,5 @@
 import type { HistoryLine, Layers } from "./music-session.d.ts";
-import type { parameterSlider } from "../public/ui/parameter-slider.ts";
+import type { parameterSlider } from "../src/ui/primitives/parameter-slider.ts";
 
 export interface LiveNeed { group: number; name: string; value: number; valueName: string }
 /** A choice of what happens after a log entry, including Continue and Finish. */

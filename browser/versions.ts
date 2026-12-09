@@ -1,11 +1,11 @@
 import { publishedList, publishedSnapshot } from "./published.ts";
-import { versionManagerState } from "../public/version-manager-state.ts";
-import { versionDialog } from "../public/version-dialog.ts";
+import { versionManagerState } from "../src/ui/versions/version-manager-state.ts";
+import { versionDialog } from "../src/ui/versions/version-dialog.ts";
 import { prefs } from "../src/state/prefs.ts";
 
 import type { VersionInfo, VersionStore } from "../src/catalog/version-store.ts";
 import type { PublishedVersion } from "./published.ts";
-import { $ } from "../public/ui.ts";
+import { $ } from "../src/ui/primitives/ui.ts";
 
 export function browserVersions(db: VersionStore, { openVersion, addInstall }: { openVersion(id: string): unknown; addInstall(): void }) {
   let published: PublishedVersion[] = [];

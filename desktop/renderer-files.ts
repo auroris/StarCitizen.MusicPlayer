@@ -11,7 +11,7 @@ export const RENDERER_DIR = "renderer";
 
 // The scripts the build bundles, by served name, with their source.
 export const RENDERER_SCRIPTS: Readonly<Record<string, string>> = Object.freeze({
-  "app.js": "public/app.ts",
+  "app.js": "src/ui/app.ts",
   "wem-worker.js": "src/workers/wem-worker.ts",
   "encode-worker.js": "src/workers/encode-worker.ts",
 });
