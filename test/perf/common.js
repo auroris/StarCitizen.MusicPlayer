@@ -3,7 +3,6 @@
 // archive; none of them is a test (docs/developing.md, "Measuring without a
 // real archive").
 import { createRequire } from "node:module";
-import { quickLatin1 } from "../../browser/latin1.js";
 
 export const MB = 1048576;
 
@@ -30,13 +29,11 @@ export function fillerName(i, rand, share = 0.4) {
   return OTHER[i % OTHER.length] + i + (i % 3 ? ".dds." + (i % 8) : ".caf");
 }
 
-// The web worker's Buffer: the buffer package's, with its latin1 strings made
-// quick, as browser/buffer.js sets it up. Its bytes cost script more to read
-// than Node's own Buffer's do, so what is timed for the web is timed on it.
+// The web worker's Buffer: the buffer package's, as browser/buffer.js has it.
+// Its bytes cost script more to read than Node's own Buffer's do, so what is
+// timed for the web is timed on it.
 export function webBuffer() {
-  const { Buffer: Packaged } = createRequire(import.meta.url)("buffer/");
-  quickLatin1(Packaged);
-  return Packaged;
+  return createRequire(import.meta.url)("buffer/").Buffer;
 }
 
 // Runs each of `variants` ({ label: function }) `rounds` times, in turn, so
