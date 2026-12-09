@@ -9,7 +9,7 @@ import { clean } from "./display-name.ts";
 // own order.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const byName = new WeakMap<LibraryCue[], LibraryCue[]>();
-function sortedByName(cues: LibraryCue[]) {
+export function sortedByName(cues: LibraryCue[]) {
   let sorted = byName.get(cues);
   if (!sorted) {
     const shown = new Map(cues.map((q) => [q, clean(q.name)]));

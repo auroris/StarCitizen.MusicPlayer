@@ -1,0 +1,10 @@
+.sidebar-search-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.sidebar-search-row input {
+  flex: 1;
+  min-width: 0;
+}

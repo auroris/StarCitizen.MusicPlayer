@@ -13,7 +13,8 @@ export interface DesktopMusic {
   mount(key: string | null, entries?: Catalog["entries"]): Promise<boolean>;
   progress(listener: (progress: IndexProgress) => void): () => void;
 }
-export type Compare = (older: Snapshot | null) => void;
+// `label` names the index compared with.
+export type Compare = (older: Snapshot | null, label?: string) => void;
 export type PlayerCatalog = Catalog & {
   channel: string;
   audioAvailable: boolean;

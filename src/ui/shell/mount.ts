@@ -2,7 +2,6 @@
 // the app's state. Host code then writes the status line and the shell store
 // (docs/preact-refactor-plan.md 6.5), and the old views' status() calls
 // reach the same store.
-import "@preact/signals";
 import { h } from "preact";
 import type { AppState } from "../../state/app-state.ts";
 import { island } from "../app-context.ts";

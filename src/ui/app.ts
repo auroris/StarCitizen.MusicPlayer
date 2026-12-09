@@ -21,7 +21,9 @@ import {
   takesFor,
 } from "../catalog/library-resolve.ts";
 import { libraryDiff } from "../catalog/index-snapshot.ts";
-import { renderLibrary, selectLibraryCue, showSelectedTrack } from "./library/view.ts";
+import { TrackList } from "./library/TrackList/TrackList.tsx";
+import { island } from "./app-context.ts";
+import { h } from "preact";
 import { createDownloads, exportDialogElements } from "../export/downloads.ts";
 import { buildLibrary } from "../catalog/library.ts";
 import { Player } from "../audio/engine.ts";
@@ -89,12 +91,7 @@ export function start(state: AppState) {
     makeAudio: () => new Audio(),
     onStatus: status,
   });
-  // The track list checks the selected cue; a segment opened goes into the
-  // page's address.
-  effect(() => {
-    const cue = selection.selectedCue.value;
-    if (cue) untracked(() => selectLibraryCue(cue));
-  });
+  // A segment opened goes into the page's address.
   effect(() => {
     const opened = selection.segmentNews.value;
     if (opened) untracked(() => links?.record(opened.cue, opened.id));
@@ -137,22 +134,19 @@ export function start(state: AppState) {
     } catch (err) {
       status(err instanceof Error ? err.message : String(err));
     }
-    showSelectedTrack({ focus: focused });
+    browse.showSelected({ focus: focused });
   }
 
-  // The track list and its filters follow the browse store; the filters'
-  // controls write to it.
+  // The track list follows the browse store and the selection.
   function showTrackList() {
-    const search = $<HTMLInputElement>("#search"), region = $<HTMLSelectElement>("#region"), addedOnly = $<HTMLInputElement>("#added-only");
-    search.oninput = () => (browse.query.value = search.value);
-    region.onchange = () => (browse.region.value = region.value);
-    addedOnly.onchange = () => (browse.addedOnly.value = addedOnly.checked);
-    effect(() => {
-      if (search.value !== browse.query.value) search.value = browse.query.value;
-      if (region.value !== browse.region.value) region.value = browse.region.value;
-      if (addedOnly.checked !== browse.addedOnly.value) addedOnly.checked = browse.addedOnly.value;
-    });
-    effect(() => renderLibrary(browse.visibleCues.value, untracked(() => selection.selected ?? null), pickTrack, browse.changes.value));
+    island($("#track-list"), state, h(TrackList, {
+      selected: selection.selectedCue,
+      onPick: pickTrack,
+      onPlay: () => {
+        if (catalog.audioAvailable && selection.selected) playback.play(0).catch((err) => status(err.message));
+      },
+      onCollapse: () => toggleSidebarFn?.(true),
+    }));
   }
 
   let mediaSession: ReturnType<typeof createMediaSession> | null = null;
@@ -200,7 +194,6 @@ export function start(state: AppState) {
     const { setCollapsed } = createSidebar({
       workspace: $("#workspace"),
       sidebar: $("#sidebar"),
-      collapseBtn: $("#sidebar-collapse"),
       divider: $("#sidebar-divider"),
       versions: $("#versions-pane"),
       prefs: appPrefs,
@@ -267,9 +260,7 @@ export function start(state: AppState) {
     const cues = (catalog.cues = buildLibrary(catalog.events, segments, nodes, media, gameSync?.names));
     state.catalog.loaded({ version: gameVersion });
     if (setupComparison)
-      await setupComparison(older => {
-        browse.changes.value = older ? libraryDiff(cues, segments, media, older) : new Map();
-      });
+      await setupComparison((older, label) => browse.compare(older && libraryDiff(cues, segments, media, older), label));
     if (catalog.audioAvailable)
       logic = setupMusicLogic({
         catalog: { ...catalog, segments },
@@ -288,10 +279,6 @@ export function start(state: AppState) {
         openDownload,
         updateMediaSession,
       });
-    $("#results").ondblclick = (e) => {
-      if (catalog.audioAvailable && selection.selected && e.target instanceof Element && e.target.closest("label"))
-        playback.play(0).catch((err) => status(err.message));
-    };
     showTrackList();
     if (cues.length) {
       const defaultCue = cues.find(q => q.name.includes("Moonlight Sonata")) || cues[0];
@@ -308,7 +295,7 @@ export function start(state: AppState) {
           reveal() {
             browse.reveal(selection.selected);
             toggleSidebarFn?.(false);
-            showSelectedTrack();
+            browse.showSelected();
           },
         });
         links.start();
@@ -327,17 +314,7 @@ export function start(state: AppState) {
     });
   }
 
-  // What is shown of the catalog: the location list, and the desktop app's
-  // empty state when none could load.
-  effect(() => {
-    const region = $<HTMLSelectElement>("#region");
-    for (const { label, value, disabled } of state.catalog.regionOptions.value) {
-      if ([...region.options].some((option) => option.value === value)) continue;
-      const option = new Option(label, value);
-      option.disabled = disabled;
-      region.add(option);
-    }
-  });
+  // The desktop app's empty state, when no catalog could load.
   effect(() => {
     if (state.catalog.status.value === "error" && window.desktopMusic) untracked(() => showEmptyDesktop(state.catalog.error.value));
   });

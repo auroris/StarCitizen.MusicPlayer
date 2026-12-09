@@ -1,0 +1,19 @@
+.sidebar-filters {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sidebar-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sidebar-row select {
+  flex: 1;
+  min-width: 0;
+}

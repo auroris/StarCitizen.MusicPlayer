@@ -1,0 +1,12 @@
+/* The track list: the filters over the list of rows. TrackList.tsx renders
+   into a box in #sidebar that lays out as nothing. */
+#track-list {
+  display: contents;
+}
+
+#results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}

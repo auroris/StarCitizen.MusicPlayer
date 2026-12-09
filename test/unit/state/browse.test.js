@@ -42,3 +42,24 @@ test("revealing a cue shows its location group with no search or filter", () => 
   assert.deepEqual([browse.region.value, browse.query.value, browse.addedOnly.value], ["Other music", "", false]);
   assert.deepEqual(browse.visibleCues.value.map((q) => q.id), ["other"]);
 });
+
+test("a comparison marks the list and names the index; ending it ends added-only too", () => {
+  const browse = createBrowse();
+  browse.cues.value = cues;
+  const changes = new Map([["nyx", { newCue: true, recordings: [] }]]);
+  browse.compare(changes, "LIVE / 4.0");
+  browse.addedOnly.value = true;
+  assert.deepEqual([browse.changes.value, browse.comparison.value], [changes, "LIVE / 4.0"]);
+  assert.deepEqual(browse.visibleCues.value.map((q) => q.id), ["nyx"]);
+  browse.compare(null);
+  assert.deepEqual([browse.changes.value.size, browse.comparison.value, browse.addedOnly.value], [0, "", false]);
+});
+
+test("showing the selected row is asked of the list, focused or not", () => {
+  const browse = createBrowse();
+  assert.equal(browse.showRequest.value, null);
+  browse.showSelected({ focus: true });
+  assert.deepEqual(browse.showRequest.value, { focus: true });
+  browse.showSelected();
+  assert.deepEqual(browse.showRequest.value, { focus: false });
+});

@@ -120,12 +120,7 @@ export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshV
 
   async function applyComparison() {
     const { info, older } = await vm.loadComparison();
-    $("#index-comparison").hidden = !older;
-    $("#comparison-label").textContent = info
-      ? "Compared with " + info.label
-      : "";
-    if (!older) $<HTMLInputElement>("#added-only").checked = false;
-    onCompare?.(older ?? null);
+    onCompare?.(older ?? null, info?.label ?? "");
   }
 
   function commitSelection() {

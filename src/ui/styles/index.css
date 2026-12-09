@@ -10,6 +10,14 @@
 @import "./workspace.css";
 @import "./sidebar.css";
 @import "./versions-pane.css";
+@import "../library/TrackList/TrackList.css";
+@import "../library/TrackList/Filters/Filters.css";
+@import "../library/TrackList/Filters/ComparisonBar/ComparisonBar.css";
+@import "../library/TrackList/Filters/SearchRow/SearchRow.css";
+@import "../library/TrackList/Filters/Count/Count.css";
+@import "../library/TrackList/TrackRow/TrackRow.css";
+@import "../primitives/Badge/Badge.css";
+@import "../library/TrackList/NoMatches/NoMatches.css";
 @import "./controls.css";
 @import "./authoring-desk.css";
 @import "./transport.css";

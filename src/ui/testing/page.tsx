@@ -1,6 +1,7 @@
 // For component pages (test/browser/component-page.js): `show` renders a
 // fixture into #root with a frame clock, and `record` gives a callback that
 // notes its calls in window.calls for the spec to read.
+import "@preact/signals";
 import { render, type ComponentChildren } from "preact";
 import { createFrameClock } from "../frame.ts";
 import { FrameContext } from "../use-frame.ts";
