@@ -7,9 +7,9 @@ import { runRounds, runRoundsAsync } from "./rounds.js";
 
 // `report(progress)` hears of each step; `note(name, value)` of what a run
 // did that its result does not say (extractor/profile.js prints both).
-// `verifyXml`, a reader of whole XML trees to judge by (xml-oracle.js), has
-// every XML file the index parses read by it too, and fails the index where
-// the XML kernel differs (discovery.js, looker).
+// `verifyXml` (xml-oracle.js judge()) has every XML file the index looks into
+// read the old way too, and fails the index where the XML kernel differs
+// (discovery.js, looker).
 //
 // buildCatalog reads as it goes; buildCatalogAsync has each round of reads
 // made before the round's work, several reads at once where the archive can

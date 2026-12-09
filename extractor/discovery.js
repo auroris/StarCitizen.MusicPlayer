@@ -1,6 +1,5 @@
 import { declaredNames, triggerEvents, referencedFiles, READ_ELEMENTS } from "./game-audio-xml.js";
-import { xmlScanner, sameElements } from "./xml-kernel.js";
-import { isCryXml } from "./cryxml.js";
+import { xmlScanner } from "./xml-kernel.js";
 import path from "node:path";
 import { xml, serialize } from "./xml.js";
 import { musicPath } from "./archive-entry.js";
@@ -26,69 +25,29 @@ export const referencedBank = (file, names) =>
 const lookedInto = (file, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
   lower.endsWith(".xml") && (selected || lower.includes("/gameaudio/"));
 
-// What makes an XML file worth parsing: the music words, in any case, for
-// its triggers; or the elements that declare names (game-audio-xml.js), as
-// written, for its names. As expressions, and as the same words for
-// xml-kernel.c (group 0 the first, group 1 the second).
-const MUSICAL = /music|jukebox|soundtrack|piano/i,
-  NAMED = /Wwise(?:State|Switch|Rtpc)/;
-// Their union, with no case, which can only turn away a file both would.
-const MAYBE = /music|jukebox|soundtrack|piano|wwise(?:state|switch|rtpc)/i;
+// What makes an XML file worth parsing, for xml-kernel.c: the music words,
+// in any case, for its triggers (group 0); or the elements that declare
+// names (game-audio-xml.js), as written, for its names (group 1).
 export const XML_WORDS = [
   ...["music", "jukebox", "soundtrack", "piano"].map((word) => ({ word, group: 0, anyCase: true })),
   ...["WwiseState", "WwiseSwitch", "WwiseRtpc"].map((word) => ({ word, group: 1, anyCase: false })),
 ];
 
 // What find() asks of an XML file it reads: whether it holds the music words
-// and the naming ones, and for one worth parsing, its elements as far as
-// xml-kernel.c is sure of them (`root`), else null for extractor/xml.js to
-// read. Without WebAssembly, or when export artifacts are wanted (which need
-// whole trees), everything is xml.js's, with the words tested on the text.
+// and the naming ones, and for one worth parsing, the elements the index
+// reads (`root`), or null where xml.js is to read it: when export artifacts
+// are wanted, which need whole trees, and for a file the kernel will not
+// read, which xml.js then says what is wrong with.
 //
-// With `verify`, a reader of whole trees to judge by (xml-oracle.js, which
-// `npm run extract -- --snapshot` and SC_MUSIC_VERIFY_XML=1 pass), every file
-// is also looked at the old way, and a file where the two differ fails the
-// index, naming it. `scanner` is for tests.
-export function looker(artifacts, { verify = null, scanner = artifacts ? null : xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) } = {}) {
-  const byText = (bytes, selected) => {
-    const text = bytes.toString("latin1");
-    // Most files have neither: one pass over the text turns those away.
-    if (!selected && !MAYBE.test(text)) return { musical: false, named: false, root: null };
-    return { musical: selected || MUSICAL.test(text), named: NAMED.test(text), root: null };
-  };
-  if (!scanner) return byText;
-  const byKernel = (bytes, selected) => {
-    const found = scanner.scan(bytes, selected ? true : "found");
-    return { musical: selected || (found.groups & 1) !== 0, named: (found.groups & 2) !== 0, root: found.root() };
-  };
-  if (!verify) return byKernel;
+// `verify` (xml-oracle.js judge(), which `npm run extract -- --snapshot` and
+// SC_MUSIC_VERIFY_XML=1 pass) also looks at every file the old way, and
+// fails the index where the two differ. `scanner` is for tests.
+export function looker(artifacts, { verify = null, scanner = xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) } = {}) {
+  if (!scanner) throw Error("Reading XML needs WebAssembly, which this player does not have.");
   return (bytes, selected, file) => {
-    const mine = byKernel(bytes, selected), theirs = byText(bytes, selected);
-    const differ = (why) => {
-      throw Error(`The XML kernel and the parser differ on ${file}: ${why}. Index without it (an older build) and report this.`);
-    };
-    if (mine.musical !== theirs.musical || mine.named !== theirs.named) differ("the words found");
-    if (!mine.musical && !mine.named) return mine;
-    let full, refused;
-    try {
-      full = verify(bytes);
-    } catch (error) {
-      refused = error;
-    }
-    if (mine.root) {
-      if (refused) differ("the parser refuses it (" + refused.message + ")");
-      const why = sameElements(mine.root, full, READ_ELEMENTS);
-      if (why) differ(why);
-    } else if (!refused && !isCryXml(bytes)) {
-      // The kernel refused it: what it says is wrong must be.
-      let mineError;
-      try {
-        xml(bytes);
-      } catch (error) {
-        mineError = error;
-      }
-      if (mineError) differ("the kernel refuses it (" + mineError.message + ")");
-    }
+    const found = scanner.scan(bytes, artifacts ? false : selected ? true : "found");
+    const mine = { musical: selected || (found.groups & 1) !== 0, named: (found.groups & 2) !== 0, root: found.root() };
+    if (verify) verify(bytes, selected, file, mine);
     return mine;
   };
 }
@@ -109,7 +68,7 @@ function recordingFiles(found, numbered) {
 
 // What the index reads to find the music: a generator of rounds
 // (rounds.js), the first and only one being the XML files it looks into.
-export function* discoverSteps(archive, artifacts, { verifyXml = false } = {}) {
+export function* discoverSteps(archive, artifacts, { verifyXml = null } = {}) {
   // An archive may keep its recordings by number, their names not made
   // (central-directory.js `numbered`): `named` is then every other name, and
   // a recording's file is asked for by its id.

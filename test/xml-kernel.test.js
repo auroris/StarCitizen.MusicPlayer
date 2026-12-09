@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { xmlScanner, pruned } from "../extractor/xml-kernel.js";
+import { xmlScanner } from "../extractor/xml-kernel.js";
 import { XML_WORDS } from "../extractor/discovery.js";
 import { READ_ELEMENTS, declaredNames, triggerEvents, referencedFiles } from "../extractor/game-audio-xml.js";
 import { xml } from "../extractor/xml.js";
-import { oracleXml } from "../extractor/xml-oracle.js";
+import { judge, oracleXml, pruned } from "../extractor/xml-oracle.js";
 
 // The kernel against extractor/xml.js and the scan's expressions. The real
 // archives' every XML file and a fuzzer are in test/perf/xml-kernel/; these
@@ -205,7 +205,7 @@ test("verifying, a file where the kernel and the parser differ fails the index, 
   const { looker } = await import("../extractor/discovery.js");
   const bytes = Buffer.from(TRIGGERS);
   // Agreeing, as the real kernel does.
-  const real = looker(undefined, { verify: oracleXml })(bytes, false, "Data/Libs/GameAudio/a.xml");
+  const real = looker(undefined, { verify: judge })(bytes, false, "Data/Libs/GameAudio/a.xml");
   assert.ok(real.root);
   // A kernel that lost an attribute, and one that missed a word.
   const lying = (change) => ({
@@ -221,10 +221,10 @@ test("verifying, a file where the kernel and the parser differ fails the index, 
       return root;
     },
   }));
-  assert.throws(() => looker(undefined, { verify: oracleXml, scanner: lost })(bytes, false, "Data/Libs/GameAudio/a.xml"),
+  assert.throws(() => looker(undefined, { verify: judge, scanner: lost })(bytes, false, "Data/Libs/GameAudio/a.xml"),
     /The XML kernel and the parser differ on Data\/Libs\/GameAudio\/a\.xml: the elements read/);
   const deaf = lying(() => ({ groups: 0 }));
-  assert.throws(() => looker(undefined, { verify: oracleXml, scanner: deaf })(bytes, false, "b.xml"), /differ on b\.xml: the words found/);
+  assert.throws(() => looker(undefined, { verify: judge, scanner: deaf })(bytes, false, "b.xml"), /differ on b\.xml: the words found/);
   // Not verifying, the same kernel is taken at its word.
   assert.equal(looker(undefined, { scanner: deaf })(bytes, false, "b.xml").musical, false);
 });

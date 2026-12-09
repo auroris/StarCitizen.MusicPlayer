@@ -1,5 +1,4 @@
 import wasm from "./xml-kernel-wasm.js";
-import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.js";
 
 // An XML file read by xml-kernel.c: which of the content words it holds and,
 // for one to be parsed, its elements as nodes ({ tag, attrs, children,
@@ -133,39 +132,4 @@ export function tree(bytes, records, count, cry, tags, all = false) {
     else holder.children.push({ tag: "", attrs: {}, children: [node], text: "" });
   }
   return root;
-}
-
-// The same pruning of a whole tree from extractor/xml.js, for comparing
-// (test/xml-kernel.test.js, test/perf/xml-kernel/).
-export function pruned(full, tags) {
-  const wanted = new Set(tags);
-  const root = { tag: "", attrs: {}, children: [], text: "" };
-  (function walk(node, own, nearest) {
-    let mine = null;
-    if (wanted.has(node.tag)) {
-      mine = { tag: node.tag, attrs: node.attrs, children: [], text: "" };
-      const holder = own ?? nearest ?? root;
-      if (own || holder === root) holder.children.push(mine);
-      else holder.children.push({ tag: "", attrs: {}, children: [mine], text: "" });
-    }
-    for (const child of node.children) walk(child, mine, mine ?? nearest);
-  })(full, null, null);
-  return root;
-}
-
-// Why the kernel's elements (`root`) are not those of the parser's whole
-// tree (`full`), or null when they are: the elements, attribute by attribute
-// and whether their objects have a prototype, and what game-audio-xml.js
-// makes of them, as discovery.js uses it.
-export function sameElements(root, full, tags) {
-  const shape = (node) => JSON.stringify(node, (key, value) =>
-    key === "attrs" ? [Object.getPrototypeOf(value) === null, Object.entries(value)] : value);
-  const uses = (node) => JSON.stringify({
-    names: [...declaredNames(node)],
-    triggers: [...triggerEvents(node)].map((row) => JSON.stringify(row.trigger) + JSON.stringify(row.event)),
-    files: [...referencedFiles(node)],
-  });
-  if (shape(root) !== shape(pruned(full, tags))) return "the elements read";
-  if (uses(root) !== uses(full)) return "the names, triggers or files they declare";
-  return null;
 }

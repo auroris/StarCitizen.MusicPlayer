@@ -10,9 +10,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Archive, musicPath } from "../../../extractor/archive.js";
 import { isSelectedSource } from "../../../extractor/discovery.js";
-import { oracleXml as xml } from "../../../extractor/xml-oracle.js";
+import { oracleXml as xml, pruned } from "../../../extractor/xml-oracle.js";
 import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
-import { xmlScanner, pruned } from "../../../extractor/xml-kernel.js";
+import { xmlScanner } from "../../../extractor/xml-kernel.js";
 
 import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
 import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.js";
