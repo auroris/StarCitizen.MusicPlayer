@@ -1,6 +1,6 @@
-import type { VersionsTab } from "./versions-pane-state.ts";
+import type { VersionsTab } from "../src/state/versions-pane-state.ts";
 import type { ChoiceId, LibraryCue } from "../src/catalog/library.ts";
-import type { Variation, VariationFilter } from "./variation-state.ts";
+import type { Variation, VariationFilter } from "../src/state/variation-state.ts";
 import type { VariationBarOptions } from "./variation-model.ts";
 import type { SharedGroup } from "../src/catalog/other-cues.ts";
 import { tabList } from "./ui/choices.ts";
@@ -8,7 +8,7 @@ import {
   filterVariations,
   adjacentVariation,
   emptyVariationFilter,
-} from "./variation-state.ts";
+} from "../src/state/variation-state.ts";
 import { filterSharedCues } from "../src/catalog/other-cues.ts";
 import {
   SHARED_FILTER_THRESHOLD,

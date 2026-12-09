@@ -1,6 +1,6 @@
 import type { ChoiceId, LibraryCue } from "./library.ts";
 import type { PlayableSegment } from "../../types/player.d.ts";
-import type { ResolveVariation } from "../../public/variation-state.ts";
+import type { ResolveVariation } from "../state/variation-state.ts";
 import type { Nodes } from "../audio/wwise.ts";
 import { displayBpm } from "../audio/wwise.ts";
 

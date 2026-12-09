@@ -1,5 +1,5 @@
-import type { PlayableSegment, Draft } from "../types/player.d.ts";
-import type { Catalog, SegmentTrack } from "../types/catalog.d.ts";
+import type { PlayableSegment, Draft } from "../../types/player.d.ts";
+import type { Catalog, SegmentTrack } from "../../types/catalog.d.ts";
 export function availableTakes(track: SegmentTrack, media: Catalog['media']) {
   return [
     ...new Set(

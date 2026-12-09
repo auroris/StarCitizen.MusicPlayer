@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { libraryKeyAction, libraryKeyHandler } from "../public/library-shortcuts.ts";
-import { adjacentVariation } from "../public/variation-state.ts";
+import { adjacentVariation } from "../src/state/variation-state.ts";
 import { typingTarget } from "../public/ui.ts";
 import { withFakeDom } from "./helpers/fake-dom.js";
 

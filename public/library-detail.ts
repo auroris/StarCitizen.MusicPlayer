@@ -21,7 +21,7 @@ import type { MeterKey, LevelDisplay, MeterDisplay } from "./mixer-view.ts";
 import type { Player } from "../src/audio/engine.ts";
 import type { libraryLinks } from "./library-links.ts";
 import { renderVariationPanel, renderVersionsPane } from "./variation-view.ts";
-import { variationDescriber } from "./variation-state.ts";
+import { variationDescriber } from "../src/state/variation-state.ts";
 import { captureViewState } from "./view-state.ts";
 import { mixerStrip } from "./mixer-view.ts";
 import { transportView } from "./transport-view.ts";
@@ -34,7 +34,7 @@ import {
   toggleSolo,
   setTake,
   resetDraft,
-} from "./mix-state.ts";
+} from "../src/state/mix-state.ts";
 import { authoredDb, peak } from "../src/audio/engine.ts";
 import { parameterValue, syncAt, withParameterGlides } from "../src/audio/wwise.ts";
 import { gameSyncView } from "./game-sync-view.ts";

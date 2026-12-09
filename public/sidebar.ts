@@ -16,7 +16,7 @@ export const clampSidebar = (width: number, workspaceWidth: number, versionsWidt
 // a boolean, or anything else to toggle.
 export function createSidebar({ workspace, sidebar, collapseBtn, divider, versions, prefs, ResizeObserver }: {
   workspace: HTMLElement; sidebar: HTMLElement; collapseBtn: HTMLElement; divider: HTMLElement; versions: HTMLElement;
-  prefs: ReturnType<typeof import("./prefs.ts").prefs>; ResizeObserver: typeof globalThis.ResizeObserver;
+  prefs: ReturnType<typeof import("../src/state/prefs.ts").prefs>; ResizeObserver: typeof globalThis.ResizeObserver;
 }) {
   const maxWidth = () => sidebarMax(workspace.clientWidth, versions.offsetWidth);
   const resize = (width: number) => {

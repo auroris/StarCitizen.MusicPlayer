@@ -3,7 +3,7 @@ import { newestFirst } from "./version-manager-view.ts";
 
 import type { VersionStore, VersionInfo, ActiveVersion, InstallRow } from "../src/catalog/version-store.ts";
 import type { Snapshot } from "../types/catalog.d.ts";
-import type { prefs as preferences } from "./prefs.ts";
+import type { prefs as preferences } from "../src/state/prefs.ts";
 type Preferences = ReturnType<typeof preferences>;
 export const activeKey = "sc-music-active-version";
 export const comparisonKey = (id: string) => "sc-music-compare-" + id;

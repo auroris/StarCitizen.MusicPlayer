@@ -1,8 +1,8 @@
-import type { PlayableSegment } from "../types/player.d.ts";
-import type { Catalog } from "../types/catalog.d.ts";
-import type { ChoiceId } from "../src/catalog/library.ts";
+import type { PlayableSegment } from "../../types/player.d.ts";
+import type { Catalog } from "../../types/catalog.d.ts";
+import type { ChoiceId } from "../catalog/library.ts";
 
-import { displayBpm, list } from "../src/audio/wwise.ts";
+import { displayBpm, list } from "../audio/wwise.ts";
 import { availableTakes } from "./mix-state.ts";
 
 export type ResolveVariation = (id: ChoiceId) => PlayableSegment | undefined | null;

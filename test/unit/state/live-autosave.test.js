@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAutosave } from "../public/live-autosave.ts";
-import { MusicSession } from "../src/music-logic/session/session.ts";
-import { world } from "./helpers/music-fixtures.js";
-import { FakeHost } from "./helpers/music-session-host.js";
-import { EVENTS, finishWorld, ids, near, setup } from "./helpers/music-session-setup.js";
+import { createAutosave } from "../../../src/state/live-autosave.ts";
+import { MusicSession } from "../../../src/music-logic/session/session.ts";
+import { world } from "../../helpers/music-fixtures.js";
+import { FakeHost } from "../../helpers/music-session-host.js";
+import { EVENTS, finishWorld, ids, near, setup } from "../../helpers/music-session-setup.js";
 
 class Storage {
   items = new Map();

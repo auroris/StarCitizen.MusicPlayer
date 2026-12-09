@@ -10,7 +10,7 @@ interface WindowHandlers {
 
 import { el, button, setText, toggle } from "./ui.ts";
 import { segmented } from "./ui/choices.ts";
-import { prefs } from "./prefs.ts";
+import { prefs } from "../src/state/prefs.ts";
 
 // Music Logic's "Where next" window: every place the music can go from the
 // piece it belongs to, as the decisions ahead allow, ranked the way the

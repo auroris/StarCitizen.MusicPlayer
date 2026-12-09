@@ -4,7 +4,7 @@ import { versionDialog } from "../../public/version-dialog.ts";
 import { storedActive, versionManagerState } from "../../public/version-manager-state.ts";
 import { resolveStartup } from "./desktop-startup.ts";
 import { indexProgress } from "./index-progress.ts";
-import { prefs } from "../../public/prefs.ts";
+import { prefs } from "../state/prefs.ts";
 import { $, status } from "../../public/ui.ts";
 
 import type { DesktopMusic, InstallSource } from "../../types/hosts.d.ts";

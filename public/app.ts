@@ -7,12 +7,12 @@ import type { Draft, PlayableSegment, Takes } from "../types/player.d.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
 import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 import { libraryLinks } from "./library-links.ts";
-import { adjacentVariation } from "./variation-state.ts";
+import { adjacentVariation } from "../src/state/variation-state.ts";
 import { createLibraryPlayback } from "./library-playback.ts";
 import { createLibrarySelection } from "./library-selection.ts";
 import { libraryKeyHandler } from "./library-shortcuts.ts";
 import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "./media-session.ts";
-import { prefs } from "./prefs.ts";
+import { prefs } from "../src/state/prefs.ts";
 import { createSidebar } from "./sidebar.ts";
 import {
   impliedFor as impliedState,
@@ -28,7 +28,7 @@ import { fetchPiece, setPieceReader } from "../src/audio/recording-source.ts";
 import { syncAt } from "../src/audio/wwise.ts";
 import { initialSync, startEvents } from "../src/music-logic/advisor.ts";
 import { createLibraryDetail } from "./library-detail.ts";
-import { versionsPaneState } from "./versions-pane-state.ts";
+import { versionsPaneState } from "../src/state/versions-pane-state.ts";
 import { setupMusicLogic } from "./live-setup.ts";
 import { gameVersionLabel, loadCatalog } from "../src/catalog/app-catalog.ts";
 import { startAppLoop } from "./app-loop.ts";

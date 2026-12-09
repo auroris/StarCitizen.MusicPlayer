@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { prefs } from "../public/prefs.ts";
-import { memoryStorage } from "./helpers/memory-storage.js";
+import { prefs } from "../../../src/state/prefs.ts";
+import { memoryStorage } from "../../helpers/memory-storage.js";
 
 const throwing = {
   getItem() {

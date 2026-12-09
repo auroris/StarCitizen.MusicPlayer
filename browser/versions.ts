@@ -1,7 +1,7 @@
 import { publishedList, publishedSnapshot } from "./published.ts";
 import { versionManagerState } from "../public/version-manager-state.ts";
 import { versionDialog } from "../public/version-dialog.ts";
-import { prefs } from "../public/prefs.ts";
+import { prefs } from "../src/state/prefs.ts";
 
 import type { VersionInfo, VersionStore } from "../src/catalog/version-store.ts";
 import type { PublishedVersion } from "./published.ts";

@@ -6,7 +6,7 @@ import {
   emptyVariationFilter,
   filterVariations,
   variationDescriber,
-} from "../public/variation-state.ts";
+} from "../src/state/variation-state.ts";
 import {
   formatSummary,
   countLabel,

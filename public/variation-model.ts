@@ -1,8 +1,8 @@
-import type { VersionsTab } from "./versions-pane-state.ts";
+import type { VersionsTab } from "../src/state/versions-pane-state.ts";
 import type { ChoiceId, LibraryCue } from "../src/catalog/library.ts";
-import type { Variation, VariationFilter, CueHistoryEntry } from "./variation-state.ts";
+import type { Variation, VariationFilter, CueHistoryEntry } from "../src/state/variation-state.ts";
 import type { SharedVersion } from "../src/catalog/other-cues.ts";
-import { shortBankName } from "./variation-state.ts";
+import { shortBankName } from "../src/state/variation-state.ts";
 import { clock } from "./ui.ts";
 
 export interface HistoryControls {

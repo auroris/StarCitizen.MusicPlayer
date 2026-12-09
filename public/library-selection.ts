@@ -9,7 +9,7 @@ import { localRecordingReader, recordingBlob } from "../src/audio/recording-sour
 // shared-cue groups). `catalog` is a live view
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
-import { createNavHistory, emptyVariationFilter } from "./variation-state.ts";
+import { createNavHistory, emptyVariationFilter } from "../src/state/variation-state.ts";
 import { forgetCues, matchingCues } from "../src/catalog/other-cues.ts";
 import { directPart } from "../src/catalog/library-resolve.ts";
 

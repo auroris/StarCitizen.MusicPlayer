@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { withFakeDom } from "./helpers/fake-dom.js";
 import { memoryStorage } from "./helpers/memory-storage.js";
-import { prefs } from "../public/prefs.ts";
+import { prefs } from "../src/state/prefs.ts";
 import { SIDEBAR_MIN, clampSidebar, createSidebar, sidebarMax } from "../public/sidebar.ts";
 
 test("sidebar clamp: table", () => {

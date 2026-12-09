@@ -5,7 +5,7 @@ import {
   filterVariations,
   adjacentVariation,
   createNavHistory,
-} from "../public/variation-state.ts";
+} from "../src/state/variation-state.ts";
 import { matchingCues, filterSharedCues } from "../src/catalog/other-cues.ts";
 import { Player } from "../src/audio/engine.ts";
 

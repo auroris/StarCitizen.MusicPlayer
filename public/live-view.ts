@@ -18,7 +18,7 @@ import { seekBar } from "./ui/seek-bar.ts";
 import { parameterSlider } from "./ui/parameter-slider.ts";
 import { el, button, typingTarget, setText, toggle } from "./ui.ts";
 import { createOptionsWindow } from "./live-options.ts";
-import { prefs } from "./prefs.ts";
+import { prefs } from "../src/state/prefs.ts";
 import {
   FAMILIES,
   LANDINGS,

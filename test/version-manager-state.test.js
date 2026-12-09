@@ -7,7 +7,7 @@ import {
   versionManagerState,
 } from "../public/version-manager-state.ts";
 import { identityKey } from "../src/catalog/index-snapshot.ts";
-import { prefs } from "../public/prefs.ts";
+import { prefs } from "../src/state/prefs.ts";
 
 function memoryStorage(entries = {}) {
   const map = new Map(Object.entries(entries));

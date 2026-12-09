@@ -4,7 +4,7 @@ import type { GameSync } from "../src/audio/wwise.ts";
 import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 import type { createLibraryPlayback } from "../public/library-playback.ts";
 import type { createLibrarySelection } from "../public/library-selection.ts";
-import type { versionsPaneState } from "../public/versions-pane-state.ts";
+import type { versionsPaneState } from "../src/state/versions-pane-state.ts";
 
 export interface PlayerCatalog {
   cues: LibraryCue[];

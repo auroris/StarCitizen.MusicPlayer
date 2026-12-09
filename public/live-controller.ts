@@ -3,7 +3,7 @@ import type { ChoiceId, LibraryCue } from "../src/catalog/library.ts";
 // Music Logic's wiring that is not DOM: the act() wrapper every view action
 // goes through, the session autosave and its timers, the "Restored last
 // session" notice and the switch between the Library and Music Logic.
-import { createAutosave } from "./live-autosave.ts";
+import { createAutosave } from "../src/state/live-autosave.ts";
 
 // The Library entry a piece belongs to, if it has one (looked up once per id).
 export function createCueLookup(getCues: () => LibraryCue[]) {
