@@ -1,6 +1,6 @@
 import { checkEntryAt, entryView } from "./p4k-entry.js";
 import { numberedNames } from "./numbered-names.js";
-import { directoryScan } from "./directory-scan.js";
+import { directoryWalker } from "./directory-walk.js";
 
 // Archive names become output paths, so nothing may escape the destination.
 // A "." or ".." part either opens the name or follows a slash, so only a name
@@ -135,21 +135,22 @@ export function parseCentralDirectory(dir, filter = () => true, { numbered } = {
       placed.set(name, p);
     }
   }
-  // The byte test of a name-test.js filter runs in WebAssembly where it can
-  // (directory-scan.js), which walks and checks the records as below, and
-  // tells the numbered ones whose entries can be read from the rest.
-  const scan = directoryScan(possible, aside ? numbered : undefined);
-  if (scan) scan(dir, record, (p, number) => aside.add(p, number));
-  else
-    for (let p = 0; p < dir.length; ) {
-      if (p + 46 > dir.length) throw Error("Truncated archive directory");
-      if (dir.readUInt32LE(p) !== 0x02014b50)
-        throw Error("Invalid central directory entry");
-      const x = p + 46 + dir.readUInt16LE(p + 28),
-        next = x + dir.readUInt16LE(p + 30) + dir.readUInt16LE(p + 32);
-      if (next > dir.length) throw Error("Truncated archive directory");
-      if (!possible || possible(dir, p + 46, x)) record(p);
-      p = next;
-    }
+  // The records are walked and checked, and the byte test of a name-test.js
+  // filter run, in WebAssembly (directory-walk.js), which also tells the
+  // numbered ones whose entries can be read from the rest. With no byte test
+  // every record is handed back. Those it hands back are dealt with before
+  // a broken record it stopped at fails the whole.
+  // In the directory's order, as the numbered names are kept in it: each run
+  // of numbered records before the next kept one is noted at once.
+  const { kept, numbered: pairs, failure } = directoryWalker(possible, aside ? numbered : undefined)(dir);
+  for (let i = 0, j = 0; i < kept.length || j < pairs.length; ) {
+    if (j < pairs.length && (i === kept.length || pairs[j] < kept[i])) {
+      let end = j + 2;
+      while (end < pairs.length && (i === kept.length || pairs[end] < kept[i])) end += 2;
+      aside.addAll(pairs.subarray(j, end));
+      j = end;
+    } else record(kept[i++]);
+  }
+  if (failure) throw Error(failure);
   return aside ? aside.entries(files, places) : files;
 }

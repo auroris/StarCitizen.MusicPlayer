@@ -115,7 +115,7 @@ export function nameTest({ within = [], ending = [] }) {
       if (end - start >= last[w].codes.length && wordAt(bytes, end - last[w].codes.length, last[w])) return true;
     return false;
   };
-  // The same test's tables, for directory-scan.js to run it elsewhere:
+  // The same test's tables, for directory-walk.js to run it elsewhere:
   // `step` and `kind` as above, and the endings as their lowered bytes and
   // case bits. Shared, not copied, so look but do not touch.
   test.bytes.tables = { kind, kinds, step, found: FOUND, endings: last.map(({ codes, folds }) => ({ codes, folds })) };

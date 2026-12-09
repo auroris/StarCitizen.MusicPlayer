@@ -1,16 +1,17 @@
 // Times reading an archive's directory with its records walked and names
-// tested in WebAssembly (directory-scan.js, which central-directory.js uses
-// for name-test.js's filters) against the same walk in script, on a made-up
+// tested in WebAssembly (directory-walk.c, which central-directory.js uses)
+// against the same walk in script, on a made-up
 // directory the size of the game's, under Node's Buffer and the web worker's.
 //
 //   node --expose-gc test/perf/wasm-scan.js [--entries 1200000] [--share 0.4] [--rounds 9]
 //
 // "reading" is the whole of parseCentralDirectory with recordings kept by
 // number, which is the `parse` stage; "walk and test" is that part alone.
-// The script walk is had by giving the filter a byte test with no tables.
+// "Reading, every record kept" gives the filter a byte test with no tables,
+// so that every name is tested in script.
 import { parseArgs } from "node:util";
 import { parseCentralDirectory } from "../../extractor/central-directory.js";
-import { directoryScan } from "../../extractor/directory-scan.js";
+import { directoryWalker } from "../../extractor/directory-walk.js";
 import { RECORDINGS, musicPath } from "../../extractor/archive-entry.js";
 import { directoryRecord } from "../helpers/p4k-builder.js";
 import { MB, compare, fillerName, random, wantsCollections, webBuffer } from "./common.js";
@@ -34,7 +35,7 @@ console.log(`${Number(values.entries).toLocaleString("en")} entries, ${(native.l
 wantsCollections();
 
 const plain = Object.assign((name) => musicPath(name), { bytes: (d, s, e) => musicPath.bytes(d, s, e) }),
-  scan = directoryScan(musicPath.bytes);
+  scan = directoryWalker(musicPath.bytes);
 function walk(dir) {
   let kept = 0;
   for (let p = 0; p < dir.length; ) {
@@ -46,13 +47,11 @@ function walk(dir) {
 }
 for (const [label, dir] of [["Node's Buffer (the desktop app, the CLI)", native], ["the buffer package's (the web worker)", web]]) {
   console.log(label + ":");
-  let kept = 0;
-  scan(dir, () => kept++);
-  if (kept !== walk(dir)) throw Error("The two walks keep different records");
+  if (scan(dir).kept.length !== walk(dir)) throw Error("The two walks keep different records");
   compare({
-    "reading, in script": () => parseCentralDirectory(dir, plain, RECORDINGS),
+    "reading, every record kept": () => parseCentralDirectory(dir, plain, RECORDINGS),
     "reading, in WebAssembly": () => parseCentralDirectory(dir, musicPath, RECORDINGS),
     "walk and test, in script": () => walk(dir),
-    "walk and test, in WebAssembly (copying included)": () => scan(dir, () => {}),
+    "walk and test, in WebAssembly (copying included)": () => scan(dir),
   }, Number(values.rounds));
 }

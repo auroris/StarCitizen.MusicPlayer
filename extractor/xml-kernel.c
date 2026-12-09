@@ -9,7 +9,7 @@
 // XML. Anything else, broken or merely unusual, is "not sure", and the file
 // goes to the script parsers as before, which say what is wrong with it.
 //
-// Built by build-xml-kernel.js with clang --target=wasm32 -nostdlib: no libc, no
+// Built by build-wasm.js with clang --target=wasm32 -nostdlib: no libc, no
 // runtime, no imports.
 //
 // The text subset is pinned to fast-xml-parser 5.12.1, whose quirks it

@@ -1,13 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { directoryScan } from "../extractor/directory-scan.js";
+import { directoryWalker } from "../extractor/directory-walk.js";
 import { nameTest } from "../extractor/name-test.js";
 import { musicPath, RECORDINGS } from "../extractor/archive-entry.js";
 import { parseCentralDirectory } from "../extractor/central-directory.js";
 import { directoryRecord } from "./helpers/p4k-builder.js";
 
-// The walk in script, as central-directory.js makes it without WebAssembly:
-// the records it keeps, then the message it stops with, if any.
+// The walk in WebAssembly, as central-directory.js takes it: the records
+// kept and those kept by number, in the directory's order, handed to `keep`
+// and `numbered`, then the failure it stopped at thrown.
+const directoryScan = (bytes, ending) => (dir, keep, numbered = (p) => keep(p)) => {
+  const { kept, numbered: pairs, failure } = directoryWalker(bytes, ending)(dir);
+  for (let i = 0, j = 0; i < kept.length || j < pairs.length; ) {
+    if (j < pairs.length && (i === kept.length || pairs[j] < kept[i])) (numbered(pairs[j], pairs[j + 1]), (j += 2));
+    else keep(kept[i++]);
+  }
+  if (failure) throw Error(failure);
+};
+
+// The walk in script, the reference the module is held to: the records it
+// keeps, then the message it stops with, if any.
 function inScript(dir, bytes) {
   const kept = [];
   try {
@@ -48,10 +60,14 @@ function random(seed) {
 const recordOf = (name, rand) =>
   directoryRecord({ name, size: 10, header: 0 }, { spare: Math.floor(rand() * 300) });
 
-test("the scan in WebAssembly is there for name-test.js's tests, and for nothing else", () => {
-  assert.equal(typeof directoryScan(musicPath.bytes), "function");
-  assert.equal(directoryScan(undefined), null);
-  assert.equal(directoryScan(() => true), null);
+test("a test with no tables has every record walked and kept", () => {
+  const rand = random(3);
+  const dir = Buffer.concat(NAMES.map((name) => recordOf(name, rand)));
+  for (const test of [undefined, () => true]) {
+    const { kept, numbered, failure } = directoryWalker(test, ".wem")(dir);
+    assert.deepEqual([...kept], inScript(dir, () => true).kept);
+    assert.deepEqual([numbered.length, failure], [0, null]);
+  }
 });
 
 test("it keeps the records the byte test keeps, over many pieces", () => {
@@ -126,7 +142,8 @@ test("the directory read through it is the same Map, and fails the same way", ()
     names = [];
   for (let i = 0; i < 20000; i++) names.push(rand() < 0.5 ? NAMES[i % NAMES.length] : `Data/Sounds/wwise/Media/${i}.wem`);
   const dir = Buffer.concat(names.map((name) => recordOf(name, rand)));
-  // The same filter with a byte test the scan cannot run, so the walk is in script.
+  // The same filter with a byte test that has no tables: every record is
+  // walked and kept, and the filter's script says.
   const plain = Object.assign((name) => musicPath(name), { bytes: (d, s, e) => musicPath.bytes(d, s, e) });
   for (const options of [undefined, RECORDINGS]) {
     const fast = parseCentralDirectory(dir, musicPath, options),

@@ -12,6 +12,7 @@
 //                                    else need do anything about it
 //   numbered.add(p, number)          the same for a record already known to
 //                                    be one, with its number
+//   numbered.addAll(pairs)           the same for [place, number, ...]
 //   numbered.entries(named, places)  the whole directory to read, once every
 //                                    record has been seen
 //
@@ -94,8 +95,24 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     return true;
   }
 
-  // Notes the record at `p` as one take() would take, by its number: for a
-  // reader that has told so itself (directory-scan.js).
+  // Notes the records of `pairs` ([place, number, ...]) as take() would take
+  // them, by their numbers: for a reader that has told so itself
+  // (directory-walk.js).
+  function addAll(pairs) {
+    const more = pairs.length / 2;
+    if (count + more > numbers.length) {
+      const size = Math.max(numbers.length * 2, count + more);
+      const [n, p] = [new Uint32Array(size), new Uint32Array(size)];
+      n.set(numbers.subarray(0, count));
+      p.set(places.subarray(0, count));
+      [numbers, places] = [n, p];
+    }
+    for (let i = 0; i < pairs.length; i += 2) {
+      places[count] = pairs[i];
+      numbers[count++] = pairs[i + 1];
+    }
+  }
+
   function add(p, number) {
     if (count === numbers.length) {
       numbers = grown(numbers);
@@ -257,5 +274,5 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     };
   }
 
-  return { take, add, entries };
+  return { take, add, addAll, entries };
 }

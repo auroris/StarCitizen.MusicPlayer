@@ -1,7 +1,7 @@
 // Putting a small WebAssembly module together from its instructions, for the
 // few functions that are worth one: no compiler builds them and no file
 // carries them, so every player (the web worker, the desktop app, the CLI)
-// has them the same way. browser/aes.js and directory-scan.js are built so.
+// has them the same way. browser/aes.js is built so.
 //
 //   const bytes = wasmModule({ name: "scan", params: 3, locals: 5, pages: 2, code: [...] });
 //   const { memory, scan } = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;

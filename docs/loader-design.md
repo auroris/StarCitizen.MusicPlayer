@@ -30,7 +30,7 @@ Every host runs the same steps from `extractor/`, in rounds (`extractor/rounds.j
 | Stage | What it does |
 | --- | --- |
 | `locate`, `hash` | The archive's last 64 KB read once (`readTail` in `zip64-directory.cjs`): where the directory lies, and with the size, the SHA-256 of those bytes is the archive's identity (index layout 9). All a saved or published index costs |
-| `parse` | The directory read whole and walked in WebAssembly (`directory-scan.js`), names tested as bytes (`name-test.js`); recordings kept by number (`numbered-names.js`), other kept entries by place (`PlacedEntries`), each made into an entry view (`p4k-entry.js`) when first asked for |
+| `parse` | The directory read whole and walked in WebAssembly (`directory-walk.c`), names tested as bytes (`name-test.js`); recordings kept by number (`numbered-names.js`), other kept entries by place (`PlacedEntries`), each made into an entry view (`p4k-entry.js`) when first asked for |
 | `scan` | The game-audio XML read (one round), tested for words and parsed for triggers and names (`discovery.js`, `xml-kernel.c`) |
 | `dump`, `catalog` | The music soundbanks (one round), the cue graph; the other banks only if a recording is still missing |
 | `desktop_media` | Each recording's head (rounds of 512), for its format, length, loops and silence |
@@ -57,7 +57,9 @@ Chrome 158 first visit to PTU: 8,526–9,094 ms before the rounds and the early 
 
 ### The directory: tested as bytes, walked in WebAssembly, made into objects late
 
-Names the index has no use for are turned away while still bytes; the records are walked and their names tested in a WebAssembly module assembled in script (`directory-scan.js`, `wasm-module.js`); the 120,000 recordings are kept as places and numbers, and every kept entry is a view made when first asked for. CLI `parse` 245–257 ms for 1.4 million entries.
+Names the index has no use for are turned away while still bytes. The records are walked and checked, their names tested and the numbered recordings told apart in `extractor/directory-walk.c` (built with clang beside the XML kernel; `directory-walk.js` hands it the directory a megabyte at a time, so it holds about 1.5 MB whatever the directory's size). It answers with two lists: the places of the records to keep, and the places and numbers of the recordings, which `numbered-names.js` keeps as two typed arrays. Every kept entry is a view made when first asked for. With a filter that has no byte test (`--keep-research`), every record is handed back and the filter's script decides. A player without WebAssembly says it cannot read the archive; the script walk lives on only in `test/directory-walk.test.js`, as the reference the module is held to.
+
+The C walk replaced a module assembled by hand in script. It is about 2% slower (CLI `parse`, by turns: LIVE 241 ms by hand against 246–248, PTU 246–247 against 251–253; Chrome 158 first visit `parse` 587–630 against 589–638 and Firefox 162 741–761 against 745–758, the same within noise), kept for one readable module in place of about 300 lines of hand-assembled code. The hand assembler now builds only the web worker's AES.
 
 ### Identity: the tail, and the directory checked afterwards
 
@@ -80,13 +82,17 @@ This replaced two earlier answers to the cost of the hash. One read the director
 
 LIVE 4.10.201.48085 and PTU 5.0.204.12554 are published at layout 9, so a first visit to either downloads its index, found by the tail alone.
 
+### Reopening the archive in Chromium
+
+Checked by hand in Chrome 158: the first visit picks the file; the next shows **Reopen Data.p4k**, whose click brings Chrome's plain "Allow" prompt; the one after brings the three-way prompt, and "Allow on every visit" makes later visits open the archive with no click. The three-way prompt comes only once a site has a stored handle and an earlier grant made through that prompt, which the picker's own grant is not ([Chrome's account of it](https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api)), so the third visit is the first that can offer it. Nothing in `web-hosts.js` changes that.
+
 ### Saving the index after the player starts
 
 The save (230–383 ms) runs once the player is up; the version list is refreshed after it. An ordering change: Chrome published visit 1,683–2,039 ms against 1,748–1,878, Firefox 1,773–2,376 against 1,991–2,581.
 
 ### The XML: a kernel in C, the parsers as the judge
 
-Of the scan's work once a file is in hand, the text test (a Latin-1 string and four expressions over 70 MB of unpacked XML) and `xml()` (75–85% of it text XML through fast-xml-parser) were the most. A single test of the union of the two expressions saved 10–50 ms. What did the rest is `extractor/xml-kernel.c`, built with clang into WebAssembly (`npm run build:xml-kernel`, which writes `extractor/xml-kernel-wasm.js`; the build is committed, so nothing else needs a compiler):
+Of the scan's work once a file is in hand, the text test (a Latin-1 string and four expressions over 70 MB of unpacked XML) and `xml()` (75–85% of it text XML through fast-xml-parser) were the most. A single test of the union of the two expressions saved 10–50 ms. What did the rest is `extractor/xml-kernel.c`, built with clang into WebAssembly (`npm run build:wasm`, which writes `extractor/xml-kernel-wasm.js`; the build is committed, so nothing else needs a compiler):
 
 - One pass over a file's bytes finds the content words (`XML_WORDS` in `discovery.js`) and, for a file worth parsing, only the elements `game-audio-xml.js` reads (`READ_ELEMENTS`), as offsets that `extractor/xml-kernel.js` makes into nodes. Nothing game-specific is compiled in.
 - CryXML is walked with every check `readCryXml` makes. Text XML is read only within a strict subset pinned to fast-xml-parser 5.12.1 (the comment at the head of `xml-kernel.c` lists it). Anything else, broken or merely unusual, it is not sure of, and `extractor/xml.js` reads it as before.
@@ -123,15 +129,14 @@ PTU, by turns, three runs each:
 | --- | --- | --- |
 | Saved here | 664–678 ms | 662–669 ms |
 | Published | 911–932 | 940–948 |
-| First, building | 3,584–3,988 | 3,399–3,550 |
+| First, building | 3,325–3,675 | 3,238–3,324 |
 
-A saved visit is now mostly the saved index read from IndexedDB (about 0.2–0.3 s) and the player started (about 0.3 s); a published one adds the download (about 0.4 s). The first-visit figures are from before the tail identity, which saves them the wait on the hash too. On a first visit in Chrome, `scan` is mostly waiting on its reads ahead (about 0.5 s for about 1,860 reads) and `desktop_media` is about 0.85–1.2 s of 3,600 reads.
+A saved visit is now mostly the saved index read from IndexedDB (about 0.2–0.3 s) and the player started (about 0.3 s); a published one adds the download (about 0.4 s). A first visit is mostly `parse` (0.6 s in Chrome, 0.75 s in Firefox, the directory's read included), `scan` (0.5–0.7 s) and `desktop_media` (0.8–1.1 s). On a first visit in Chrome, `scan` is mostly waiting on its reads ahead (about 0.5 s for about 1,860 reads) and `desktop_media` is about 0.85–1.2 s of 3,600 reads.
 
 The CLI, which the desktop index worker runs: `directory` 139–148 ms, `parse` 245–257, `scan` 342–349, `dump` 176–206, `catalog` 78–89, `desktop_media` 212–256. The desktop app's `identify` now reads and hashes 64 KB.
 
 ## Open
 
-- **Chrome's permission prompts** for a kept file handle, checked by hand.
 - **A WebAssembly-only directory walk** in the players, the script walk kept as the tests' reference. Low priority.
 - **A streamed directory** parsed as it lands (up to about 0.35 s in Chrome). Small.
 - Chrome's wait on the XML reads ahead (about 0.5 s) is left alone until there is an idea with numbers.
