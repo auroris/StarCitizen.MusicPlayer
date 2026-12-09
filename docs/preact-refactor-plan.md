@@ -225,6 +225,13 @@ Host differences are spread through the page today (`window.desktopMusic` checks
 
 One part comes forward to phase 4 (decided 2026-12-09), because host code writes the status line and the Manage versions button before the app starts: each entry builds `createAppState()` first, mounts the `Header`, and passes that state to the app through an exported `start(state)` in place of a side-effect import. Host code then calls `state.status.say()` and a small `shell` store (Manage versions shown and enabled, `openVersions`) and never writes a node an island owns.
 
+Shape of the `Host`, decided 2026-12-09 for phase 7:
+
+- A plain object of capabilities, typed in `types/hosts.d.ts`, made by the entry and passed to `createAppState(host)`, which keeps it as `state.host`. Each member is named for what it permits, and its absence means the app cannot do that: `loadCatalog()`, `pieceReader` (reader and how many at once), `versions` (the manage-versions API), `pickArchive` (the web's way to open a `Data.p4k`), `songRoutes` (page links; null where there are none), `compressedEncoder`, and the flag the OS media controls need. `kind` exists for messages only. **No code outside the entries asks which host it is on**; it asks whether the capability is there.
+- Host objects live in `src/hosts/` (`web.ts`, `desktop.ts`, `server.ts`). There are two entries: the web's (`browser/start.ts`) and one local entry shared by the desktop app and the local server, which picks `desktop` when the preload bridge is present and `server` otherwise. That is the only place `window.desktopMusic` is tested, and `data-static-build` goes away.
+- One `ui/shell/CatalogGate/` shows, from `catalog.status` and the host's capabilities, the web's archive picker, the desktop's empty state, indexing progress or an error. Entries mount no components of their own.
+- One `App` component renders everything (header, workspace, Music Logic, dialogs) into a single root, and `index.html` is the head and that root. The separate islands of phases 4 to 6 were scaffolding and are folded into it.
+
 ### 6.6 Keyboard
 
 One `keydown` listener on `window` (`ui/shortcuts.ts`) replaces the two installed today. `libraryKeyAction`, `focusKind` and `liveKeyAction` are already pure and tested and are kept as they are; only the code that gathered their inputs from closures changes to read signals.
