@@ -1,6 +1,6 @@
 // The Library: the track list's search, the versions bar and pane, history,
 // page links and the transport.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.js";
 import {
   openPlayer, select, track, trackList, main, settle, shownRecordings, shownSeconds,
   expectPlaying, expectNotPlaying, playedAtLeast, focusPage,
@@ -150,7 +150,7 @@ test("an address naming a track opens on it", async ({ page }) => {
   // A new visit to the same address finds the index this one saved.
   const address = page.url();
   await page.goto("about:blank");
-  await page.goto(address);
+  await page.goto(address, { waitUntil: "commit" });
   await page.locator("input[type=file][accept='.p4k']").setInputFiles((await import("./paths.js")).ARCHIVE);
   await expect(heading(page)).toHaveText("Calm", { timeout: 30_000 });
   await expect.poll(() => shownRecordings(page)).toEqual([505, 506]);

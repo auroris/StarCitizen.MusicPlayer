@@ -8,14 +8,13 @@ import { ARCHIVE } from "./paths.js";
 // The web player, opened on the made-up archive, with its catalog loaded and
 // the Library shown.
 export async function openPlayer(page) {
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(error));
-  await page.goto("/");
+  // Not waiting for "load": Firefox reports the page's own early history
+  // changes as a second navigation, which a goto that waits fails on.
+  await page.goto("/", { waitUntil: "commit" });
   // The picker's own input: the one way to hand a page a file.
   await page.locator("input[type=file][accept='.p4k']").setInputFiles(ARCHIVE);
   await expect(page.getByRole("radio", { name: "Library" })).toBeChecked({ timeout: 30_000 });
   await expect(trackList(page).getByRole("radio").first()).toBeVisible();
-  return { errors };
 }
 
 export const trackList = (page) => page.getByRole("complementary", { name: "Track list" });

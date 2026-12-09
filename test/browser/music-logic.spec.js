@@ -2,7 +2,7 @@
 // its keys, the log and its options, game inputs, Where next, undo and redo,
 // removing a line, saving and loading a log, and the way to and from the
 // Library.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.js";
 import {
   openPlayer, select, main, settle, focusPage, track, live, liveLog, liveTitle, showMusicLogic,
   showLibrary, liveSeconds, expectPlaying,

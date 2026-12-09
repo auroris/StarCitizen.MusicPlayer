@@ -1,7 +1,7 @@
 // The local catalog server (npm start): the same player, its catalog
 // exported to files, its recordings decoded in the page. The flows here check
 // the host works; the behaviour itself is covered on the web player.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.js";
 import { LOCAL_PORT } from "../../playwright.config.js";
 import {
   select, track, trackList, main, expectPlaying, playedAtLeast, focusPage, shownRecordings,
@@ -11,7 +11,7 @@ import {
 test.use({ baseURL: `http://127.0.0.1:${LOCAL_PORT}` });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/", { waitUntil: "commit" });
   await expect(trackList(page).getByRole("radio").first()).toBeVisible({ timeout: 30_000 });
 });
 

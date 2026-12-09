@@ -3,7 +3,7 @@
 // Space is play/pause anywhere, Up/Down step tracks and Left/Right versions,
 // a focused control keeps its own keys, and switching tracks while playing
 // plays the new one from 0:00.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.js";
 import {
   openPlayer, select, track, selectedTrack, expectPlaying, expectNotPlaying, playedAtLeast,
   shownSeconds, shownRecordings, focusPage, main, trackList,

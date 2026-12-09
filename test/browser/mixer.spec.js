@@ -1,7 +1,7 @@
 // The Library's mixer and game state: levels, mute, solo, the master, the
 // game-state controls and what they do to the layers, Reset, and the
 // timeline's clips.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.js";
 import { openPlayer, select, main, settle, expectPlaying, expectNotPlaying, focusPage } from "./helpers.js";
 
 const gain = (page, layer) => main(page).getByRole("slider", { name: layer + " gain" });

@@ -1,5 +1,5 @@
 // The dialogs: Manage versions and Export.
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures.js";
 import { openPlayer, select, main, focusPage, expectNotPlaying, shownRecordings } from "./helpers.js";
 
 const manager = (page) => page.getByRole("dialog", { name: "Manage versions" });
