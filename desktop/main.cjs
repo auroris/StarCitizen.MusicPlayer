@@ -10,10 +10,10 @@ const {
 } = require("electron");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { identify, selectInstall } = require("./install.cjs");
+const { identify, selectInstall, directoryHash } = require("./install.cjs");
 const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
-const { createInstallService } = require("./install-service.cjs");
+const { createInstallService, directoryCheck } = require("./install-service.cjs");
 const { loadWindowState, saveWindowState } = require("./window-state.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
@@ -84,6 +84,18 @@ const installService = createInstallService({
   onProgress(progress) {
     if (window && !window.isDestroyed()) window.webContents.send("progress", progress);
   },
+  checkDirectory: directoryCheck({
+    localEntries,
+    directoryHash,
+    onMismatch() {
+      if (window && !window.isDestroyed())
+        dialog.showMessageBox(window, {
+          type: "warning",
+          message: "Data.p4k is not the archive its index was made from.",
+          detail: "Restart the player to index it anew.",
+        });
+    },
+  }),
 });
 handle("install", installService.install);
 handle("index", installService.index);

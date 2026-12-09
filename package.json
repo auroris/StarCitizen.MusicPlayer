@@ -17,23 +17,23 @@
     "smoke": "node test/smoke/desktop.js",
     "build": "node browser/build.js",
     "build:catalog": "node browser/build-catalog.js",
-    "build:decoder": "node browser/bundle-decoder.js"
+    "build:decoder": "node browser/bundle-decoder.js",
+    "build:wasm": "node extractor/build-wasm.js"
   },
   "engines": {
     "node": ">=24.0.0"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
-    "fast-xml-parser": "5.12.1",
     "fflate": "0.8.3"
   },
   "devDependencies": {
     "@bokuweb/zstd-wasm": "^0.0.28",
-    "@noble/ciphers": "^2.4.0",
     "buffer": "^6.0.3",
     "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
+    "fast-xml-parser": "5.12.1",
     "path-browserify": "^1.0.1"
   },
   "main": "desktop/main.cjs",

@@ -1,7 +1,10 @@
 import path from "node:path";
 import { scanBank, parseObject } from "./bank.js";
 const stem = (p) => path.posix.parse(p).name;
-export function parseSoundbank(file, bytes, diagnostics = false, onMedia) {
+// `onMedia(id, offset, length)` hears of each recording the bank holds, and
+// `onSource(id, banked)` of each one its objects play (bank-blocks.js
+// source()).
+export function parseSoundbank(file, bytes, diagnostics = false, onMedia, onSource) {
   const objects = [];
   let settings = null;
   const bank = stem(file),
@@ -29,7 +32,7 @@ export function parseSoundbank(file, bytes, diagnostics = false, onMedia) {
         hierarchy?.embeddedMedia.push({ id, offset, length });
       },
       onObject: (type, bytes, offset) => {
-        const parsed = catalogBank ? parseObject(type, bytes, bank) : null;
+        const parsed = catalogBank ? parseObject(type, bytes, bank, onSource) : null;
         if (diagnostics)
           hierarchy.objects.push({
             id: String(bytes.readUInt32LE()),

@@ -31,6 +31,7 @@ const runtime = await browserRuntime(decoder);
 await build({ entryPoints: ["browser/archive-worker.js"], outfile: assetDir + "/archive-worker.js",
   bundle: true, minify: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" },
   banner: { js: runtime } });
+await build({ entryPoints: ["browser/hash-worker.js"], outfile: assetDir + "/hash-worker.js", bundle: true, minify: true, format: "iife" });
 await cp("node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm", assetDir + "/zstd.wasm");
 await bundleEncoder(assetDir);
 

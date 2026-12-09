@@ -58,6 +58,12 @@ export const PLUGIN = {
   flanger: { id: 0x007d0003, size: 59 },
 };
 
+// AkBankSourceData's StreamType u8, before the source id, says where the
+// source's recording is: in a bank's DATA chunk (0), in a .wem file with its
+// opening also in a bank (1, prefetch), or in a .wem file alone (2), as
+// wwiser names them from version 90 on.
+export const STREAMED = 2;
+
 // AkBankSourceData: what follows the source id, the rest of its
 // AkMediaInformation: cacheID u32 (the one each of the track's clips names
 // again), uInMemoryMediaSize u32, uSourceBits u8 (language specific, prefetch,

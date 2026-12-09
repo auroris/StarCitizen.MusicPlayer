@@ -1,9 +1,67 @@
 import { skipLog } from "./skipped.js";
-function parseWem(b) {
-  if (
-    b.toString("ascii", 0, 4) !== "RIFF" ||
-    b.toString("ascii", 8, 12) !== "WAVE"
-  )
+import { runRounds } from "./rounds.js";
+import { archiveUnread } from "./archive-entry.js";
+
+// A recording is megabytes of audio behind a few dozen bytes that say what
+// it is, so it is read a window at a time through { size, read(start,
+// length) }: what recordingReader (archive-entry.js) makes of an archive
+// entry, and what `whole` makes of bytes already in memory. Nearly every
+// recording is known from its first window.
+const WINDOW = 4096;
+// The windows while looking through audio for a sound: each twice the last,
+// from the first to the most. A recording with sound in it shows that at
+// once; a silent one has to be read to its end, and takes a few reads rather
+// than one for every window.
+const SCAN = 64 * 1024,
+  SCAN_MOST = 1024 * 1024;
+const whole = (bytes) => ({
+  size: bytes.length,
+  read: (start, length) => bytes.subarray(start, start + length),
+});
+
+// Reads of `recording` by position. Each asks for bytes inside it.
+function cursor(recording) {
+  const size = recording.size;
+  let at = 0,
+    bytes = null,
+    scan = SCAN;
+  // Where byte `p` is in `bytes`, with the `count` bytes from it there too.
+  // `scanning` reads on in the growing windows.
+  function seek(p, count, scanning = false) {
+    if (!bytes || p < at || p + count > at + bytes.length) {
+      bytes = recording.read(p, Math.min(size - p, Math.max(count, scanning ? scan : WINDOW)));
+      at = p;
+      if (scanning) scan = Math.min(scan * 2, SCAN_MOST);
+    }
+    return p - at;
+  }
+  return {
+    size,
+    u16(p, scanning) {
+      const i = seek(p, 2, scanning);
+      return bytes[i] | (bytes[i + 1] << 8);
+    },
+    u32(p) {
+      const i = seek(p, 4);
+      return (bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16)) + bytes[i + 3] * 0x1000000;
+    },
+    // A chunk's four-letter name, read as ASCII.
+    tag(p) {
+      const i = seek(p, 4);
+      return String.fromCharCode(bytes[i] & 127, bytes[i + 1] & 127, bytes[i + 2] & 127, bytes[i + 3] & 127);
+    },
+    // The bytes from `p` up to `end`, or as many of them as one window holds.
+    stretch(p, end) {
+      const i = seek(p, 1, true);
+      return bytes.subarray(i, Math.min(bytes.length, i + end - p));
+    },
+  };
+}
+
+function parseWem(recording) {
+  const b = cursor(recording),
+    total = b.size;
+  if (total < 12 || b.tag(0) !== "RIFF" || b.tag(8) !== "WAVE")
     throw Error("Unsupported recording header");
   let formatTag,
     sampleRate,
@@ -15,33 +73,35 @@ function parseWem(b) {
     firstPacket,
     data,
     loopingInfo = null;
-  for (let p = 12; p + 8 <= b.length;) {
-    const tag = b.toString("ascii", p, p + 4),
+  for (let p = 12; p + 8 <= total;) {
+    const tag = b.tag(p),
       i = p + 8,
-      size = b.readUInt32LE(p + 4);
-    if (i + size > b.length) throw Error("Incomplete recording");
+      size = b.u32(p + 4);
+    if (i + size > total) throw Error("Incomplete recording");
     if (tag === "fmt ") {
-      formatTag = b.readUInt16LE(i);
+      if (size < 2) throw Error("Unsupported Wwise recording format");
+      formatTag = b.u16(i);
       if (formatTag === 65535 && size === 66) {
-        channels = b.readUInt16LE(i + 2);
-        sampleRate = b.readUInt32LE(i + 4);
-        samples = b.readUInt32LE(i + 24);
-        channelLayout = b.readUInt32LE(i + 20) >>> 12;
-        firstPacket = b.readUInt32LE(i + 44);
+        channels = b.u16(i + 2);
+        sampleRate = b.u32(i + 4);
+        samples = b.u32(i + 24);
+        channelLayout = b.u32(i + 20) >>> 12;
+        firstPacket = b.u32(i + 44);
       } else if ((formatTag === 1 || formatTag === 3) && size >= 16) {
-        channels = b.readUInt16LE(i + 2);
-        sampleRate = b.readUInt32LE(i + 4);
-        blockAlign = b.readUInt16LE(i + 12);
-        bitsPerSample = b.readUInt16LE(i + 14);
+        channels = b.u16(i + 2);
+        sampleRate = b.u32(i + 4);
+        blockAlign = b.u16(i + 12);
+        bitsPerSample = b.u16(i + 14);
       } else {
         throw Error("Unsupported Wwise recording format");
       }
     }
+    // The audio itself is stepped over, never read.
     if (tag === "data") data = { start: i, end: i + size };
-    if (tag === "smpl" && size >= 60 && b.readUInt32LE(i + 28))
+    if (tag === "smpl" && size >= 60 && b.u32(i + 28))
       loopingInfo = {
-        start: b.readUInt32LE(i + 44),
-        end: b.readUInt32LE(i + 48) + 1,
+        start: b.u32(i + 44),
+        end: b.u32(i + 48) + 1,
       };
     p = i + size + (size & 1);
   }
@@ -50,23 +110,28 @@ function parseWem(b) {
   if (!channels || !sampleRate || !samples) throw Error("Missing recording metadata");
   // Digital silence encodes as nothing but one-byte Vorbis packets, while any
   // sound needs far larger ones. Wwise projects use silent recordings as
-  // timing filler, so the catalog marks them.
+  // timing filler, so the catalog marks them. A recording with any sound in
+  // it shows that within its first packets; only a silent one is read through.
   let silent = false;
   if (formatTag === 65535 && data && data.start + firstPacket + 2 <= data.end) {
     silent = true;
-    for (let p = data.start + firstPacket; silent && p + 2 <= data.end;) {
-      const length = b.readUInt16LE(p);
+    for (let p = data.start + firstPacket, first = true; silent && p + 2 <= data.end; first = false) {
+      const length = b.u16(p, !first);
       silent = length <= 2;
       p += 2 + length;
     }
   } else if ((formatTag === 1 || formatTag === 3) && data) {
     const zero = formatTag === 1 && bitsPerSample === 8 ? 0x80 : 0;
     silent = true;
-    for (let p = data.start; p < data.end; p++) {
-      if (b[p] !== zero) {
-        silent = false;
-        break;
+    for (let p = data.start; silent && p < data.end;) {
+      const bytes = b.stretch(p, data.end);
+      for (let k = 0; k < bytes.length; k++) {
+        if (bytes[k] !== zero) {
+          silent = false;
+          break;
+        }
       }
+      p += bytes.length;
     }
   }
   return {
@@ -88,8 +153,14 @@ function parseWem(b) {
   };
 }
 // The header facts alone; tests read recordings through it.
-export const inspectWem = (b) => parseWem(b).info;
-export function indexRecordings(
+export const inspectWem = (b) => parseWem(whole(b)).info;
+// Whether an entry's bytes can be read where they lie in the archive.
+const inPlace = ({ method, encrypted, packed }) => method === 0 && !encrypted && packed > 0;
+// The music's recordings as the catalog holds them: a generator of rounds
+// (rounds.js), each the heads of a batch of recordings that are files of
+// their own and the whole of every other file in it read.
+const BATCH = 512;
+export function* recordingSteps(
   archive,
   ids,
   { wem, embedded, standalone },
@@ -111,47 +182,78 @@ export function indexRecordings(
     groups.get(e.file).push([id, e]);
     entries["audio/" + id + ".wav"] = null;
   }
-  for (const [file, group] of groups) {
-    const raw = archive.read(file),
-      descriptor = archive.descriptor(file);
-    for (const [id, e] of group) {
-      const entry =
-        e.start === undefined
-          ? descriptor
-          : { ...descriptor, start: e.start, length: e.length };
-      const bytes =
-        e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
-      const audio = "audio/" + id + ".wav";
-      let info, encoding;
-      try {
-        ({ info, encoding } = parseWem(bytes));
-      } catch (error) {
-        // One unreadable recording leaves its clips silent instead of
-        // costing the whole library; the run reports how many and why.
-        skipped.add("recording", id, error);
-        delete entries[audio];
+  // Peeked, below, when it can be: a recording in a file of its own.
+  const peeks = (group) => !artifacts && archive.peek && group.length === 1 && group[0][1].start === undefined;
+  const files = [...groups];
+  // A round for each BATCH of files, read before that batch is looked at,
+  // so that what a round holds stays the same however many recordings a
+  // build has. The last round also holds the standalone tracks, whose
+  // descriptors (below) read their heads.
+  for (let from = 0; from < files.length || from === 0; from += BATCH) {
+    const batch = files.slice(from, from + BATCH);
+    yield {
+      heads: [
+        ...batch.filter(([, group]) => peeks(group)).map(([file]) => file),
+        ...(from + BATCH >= files.length ? standalone.map((q) => q.source) : []),
+      ],
+      whole: batch.filter(([, group]) => !peeks(group)).map(([file]) => file),
+    };
+    for (const [file, group] of batch) {
+      // A recording in a file of its own is known from its head, so that is
+      // all an archive that can read part of an entry (`peek`) is asked for:
+      // the music is gigabytes, its heads a few megabytes. Only an entry stored
+      // as it is can be read in part, which every music recording so far is. A
+      // packed, encrypted or empty one, a bank's embedded recordings, and
+      // recordings that are to be copied out, come from the whole file. Either
+      // way, an archive that cannot be read fails the index here, and a
+      // recording that makes no sense is skipped below.
+      const peeked = peeks(group) ? archive.peek(file) : null;
+      const head = peeked && inPlace(peeked.descriptor) ? peeked.recording() : null;
+      const raw = head ? null : archive.read(file),
+        descriptor = peeked ? peeked.descriptor : archive.descriptor(file);
+      for (const [id, e] of group) {
+        const entry =
+          e.start === undefined
+            ? descriptor
+            : { ...descriptor, start: e.start, length: e.length };
+        const bytes = head
+          ? null
+          : e.start === undefined ? raw : raw.subarray(e.start, e.start + e.length);
+        const audio = "audio/" + id + ".wav";
+        let info, encoding;
+        try {
+          ({ info, encoding } = parseWem(head ?? whole(bytes)));
+        } catch (error) {
+          // An archive that cannot be read fails the index, as it does when
+          // files are read whole: nothing after it would be read either.
+          if (archiveUnread(error)) throw error;
+          // One unreadable recording leaves its clips silent instead of
+          // costing the whole library; the run reports how many and why.
+          skipped.add("recording", id, error);
+          delete entries[audio];
+          if (++done % 10 === 0)
+            report({ step: "desktop_media", done, total: ids.size });
+          continue;
+        }
+        entries[audio] = entry;
+        media[id] = {
+          audio,
+          channels: info.channels,
+          sampleRate: info.sampleRate,
+          durationSeconds: info.durationSeconds,
+          loopingInfo: info.loopingInfo,
+          // Its speakers, for folding to stereo (public/downmix.js): only a
+          // recording with more than two channels needs them.
+          ...(info.channels > 2 && info.channelLayout && { channelLayout: info.channelLayout }),
+          ...(info.silent && { silent: true }),
+        };
+        if (artifacts) {
+          artifacts.recording(id, bytes);
+          recordings.set(id, { file, encoding, bytes: bytes.length, ...info });
+        }
         if (++done % 10 === 0)
           report({ step: "desktop_media", done, total: ids.size });
-        continue;
       }
-      entries[audio] = entry;
-      media[id] = {
-        audio,
-        channels: info.channels,
-        sampleRate: info.sampleRate,
-        durationSeconds: info.durationSeconds,
-        loopingInfo: info.loopingInfo,
-        // Its speakers, for folding to stereo (public/downmix.js): only a
-        // recording with more than two channels needs them.
-        ...(info.channels > 2 && info.channelLayout && { channelLayout: info.channelLayout }),
-        ...(info.silent && { silent: true }),
-      };
-      if (artifacts) {
-        artifacts.recording(id, bytes);
-        recordings.set(id, { file, encoding, bytes: bytes.length, ...info });
-      }
-      if (++done % 10 === 0)
-        report({ step: "desktop_media", done, total: ids.size });
     }
   }
   report({ step: "desktop_media", done: ids.size, total: ids.size });
@@ -160,3 +262,6 @@ export function indexRecordings(
   for (const q of standalone) entries[q.audio] = archive.descriptor(q.source);
   return { entries, media, recordings, skipped: skipped.rows() };
 }
+
+export const indexRecordings = (archive, ids, sources, report, artifacts) =>
+  runRounds(recordingSteps(archive, ids, sources, report, artifacts), archive);

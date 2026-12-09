@@ -1,4 +1,4 @@
-import { identityKey } from "./index-snapshot.js";
+import { identityOf, sameArchive } from "./index-snapshot.js";
 import { newestFirst } from "./version-manager-view.js";
 
 export const activeKey = "sc-music-active-version";
@@ -119,10 +119,16 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
       if (state.selectedId === id) selectDefault();
       return state.appliedCompareId === id;
     },
-    // A snapshot built from an install here stays; startup would re-index over an imported one.
+    // A snapshot built from an install here stays; startup would re-index over
+    // an imported one. It is the install's when it is of the same archive and
+    // layout, whatever build id either was filed under: the web player, which
+    // cannot read an install's build, files the same archive without one.
     async importSnapshot(data) {
-      const id = identityKey(data.archive);
-      const local = state.installs.some((item) => item.id === id) && state.versions.find((item) => item.id === id);
+      const mine = state.installs.find((item) => {
+        const known = identityOf(item.id);
+        return known && known.layout === data.archive.layout && sameArchive(known, data.archive);
+      });
+      const local = mine && state.versions.find((item) => item.id === mine.id);
       const info = local || (await db.save(data));
       state.versions = await db.versions();
       choose(info.id);

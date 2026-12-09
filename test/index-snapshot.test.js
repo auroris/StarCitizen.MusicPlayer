@@ -26,12 +26,12 @@ test("music index round trip retains the catalog and portable archive identity",
 });
 
 test("indexes of every layout from 5 load, with effect lists from 8; others are refused", () => {
-  for (const layout of [5, 6, 7, 8]) {
+  for (const layout of [5, 6, 7, 8, 9]) {
     const data = fixture();
     data.archive.layout = layout;
     assert.equal(parseSnapshot(JSON.stringify(data)).archive.layout, layout);
   }
-  for (const layout of [4, 9]) {
+  for (const layout of [4, 10]) {
     const data = fixture();
     data.archive.layout = layout;
     assert.throws(() => parseSnapshot(JSON.stringify(data)), /unsupported/);

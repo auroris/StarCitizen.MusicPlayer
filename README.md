@@ -12,15 +12,17 @@ Play and mix the music from your Star Citizen installation at [scmusic.auroris.n
 
 Open [scmusic.auroris.net](https://scmusic.auroris.net), click **Open a Star Citizen Data.p4k**, and pick `Data.p4k` from your `LIVE` or `PTU` folder. Indexing, caching, and on-demand audio decoding run locally in the browser. Library playback, mixing, Music Logic, audio exports, and build comparisons work the same way as in the desktop app.
 
-Browser file access lasts for one visit, so pick `Data.p4k` on each visit for playback; matching archives reuse the cached index immediately. Open **Manage versions** and select a saved index to browse its catalog without audio. Because only the selected file is readable, the web player identifies builds by archive hash.
+Browser file access lasts for one visit, so pick `Data.p4k` on each visit for playback; matching archives reuse the cached index immediately. Open **Manage versions** and select a saved index to browse its catalog without audio.
 
-Open **Manage versions** to load a published snapshot or use it as a comparison baseline. Snapshots download on demand and stay cached in browser storage.
+The site publishes indexes of some game builds. When the `Data.p4k` you pick is one of them, the player downloads that index and opens with it instead of indexing the archive, and shows the build by its game version (`LIVE / 4.10.201.48085`). Any other archive is indexed in the browser and shown by a short archive hash, since only the selected file is readable. Open **Manage versions** to browse a published snapshot without the archive, or use it as a comparison baseline. Snapshots download on demand and stay cached in browser storage.
 
 ## Play in the desktop app
 
 1. Download the portable Windows x64 executable or Linux x86-64 AppImage from [GitHub Releases](https://github.com/auroris/StarCitizen.MusicPlayer/releases) (mark the AppImage executable on Linux).
 2. Open **Manage versions**, click **Add install**, and select a folder containing `Data.p4k` (`LIVE`, `PTU`, etc.). The app indexes the archive, remembers the folder across launches, and re-indexes on game updates.
 3. Select a track in **Library** to play. Recordings decode directly from `Data.p4k` on demand, so keep the archive accessible.
+
+To rebuild a cached index or start with an empty Library, see [Reset the desktop cache and storage](docs/versions-and-extraction.md#reset-the-desktop-cache-and-storage).
 
 ## Explore the music
 

@@ -60,9 +60,9 @@ test("unparseable unselected XML is counted; XML without music is not read at al
     "Data/Libs/GameAudio/Blank.xml": "",
   }));
   assert.deepEqual(skipped, [{
-    kind: "xml", reason: "XML document has no root element", count: 1, first: "Data/Libs/GameAudio/Empty.xml",
+    kind: "xml", reason: "Invalid XML: no root element", count: 1, first: "Data/Libs/GameAudio/Empty.xml",
   }]);
   assert.equal(skippedText(skipped[0]),
-    "Skipped 1 unreadable XML file (XML document has no root element), first: Data/Libs/GameAudio/Empty.xml");
+    "Skipped 1 unreadable XML file (Invalid XML: no root element), first: Data/Libs/GameAudio/Empty.xml");
   assert.deepEqual(discover(read({ "Data/Libs/GameAudio/Blank.xml": "" })).skipped, []);
 });

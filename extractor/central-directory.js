@@ -1,34 +1,156 @@
-import { entryMetadata } from "./p4k-entry.js";
+import { checkEntryAt, entryView } from "./p4k-entry.js";
+import { numberedNames } from "./numbered-names.js";
+import { directoryWalker } from "./directory-walk.js";
 
 // Archive names become output paths, so nothing may escape the destination.
+// A "." or ".." part either opens the name or follows a slash, so only a name
+// with one of those is taken apart.
 export const unsafeArchivePath = (name) =>
   name.startsWith("/") ||
   name.includes(":") ||
-  name.split("/").some((v) => v === ".." || v === ".");
+  ((name.startsWith(".") || name.includes("/.")) &&
+    name.split("/").some((v) => v === ".." || v === "."));
 
-// Parses central directory records into a name -> entry map. Backslashes are
+// A record's name: UTF-8, its backslashes made slashes. Nearly every name is
+// ASCII, and making the string from the bytes, eight at a time with the
+// slashes changed on the way, is twice as fast in a browser (where Buffer
+// decodes in script) as decoding and then replacing, and no slower under
+// Node. Any other name is decoded the usual way.
+function entryName(dir, start, end) {
+  let name = "",
+    i = start;
+  for (; i + 8 <= end; i += 8) {
+    const a = dir[i], b = dir[i + 1], c = dir[i + 2], d = dir[i + 3],
+      e = dir[i + 4], f = dir[i + 5], g = dir[i + 6], h = dir[i + 7];
+    if ((a | b | c | d | e | f | g | h) & 0x80) return dir.toString("utf8", start, end).replaceAll("\\", "/");
+    name += String.fromCharCode(
+      a === 92 ? 47 : a, b === 92 ? 47 : b, c === 92 ? 47 : c, d === 92 ? 47 : d,
+      e === 92 ? 47 : e, f === 92 ? 47 : f, g === 92 ? 47 : g, h === 92 ? 47 : h,
+    );
+  }
+  for (; i < end; i++) {
+    const a = dir[i];
+    if (a & 0x80) return dir.toString("utf8", start, end).replaceAll("\\", "/");
+    name += String.fromCharCode(a === 92 ? 47 : a);
+  }
+  return name;
+}
+
+// Where the name of the record at `p` ends, and its extra field begins.
+const nameEnd = (dir, p) => p + 46 + dir.readUInt16LE(p + 28);
+
+// The names kept, read as a Map of name -> entry, holding only where each
+// name's record is: an entry is made when one is asked for (`viewAt`), and
+// is the same object however often it is asked for.
+class PlacedEntries {
+  #places;
+  #viewAt;
+  constructor(places, viewAt) {
+    this.#places = places;
+    this.#viewAt = viewAt;
+  }
+  get size() {
+    return this.#places.size;
+  }
+  has(name) {
+    return this.#places.has(name);
+  }
+  get(name) {
+    const p = this.#places.get(name);
+    return p === undefined ? undefined : this.#viewAt(p);
+  }
+  keys() {
+    return this.#places.keys();
+  }
+  *values() {
+    for (const p of this.#places.values()) yield this.#viewAt(p);
+  }
+  *entries() {
+    for (const [name, p] of this.#places) yield [name, this.#viewAt(p)];
+  }
+  [Symbol.iterator]() {
+    return this.entries();
+  }
+  forEach(each, self) {
+    for (const [name, entry] of this.entries()) each.call(self, entry, name, this);
+  }
+}
+
+// Parses central directory records into a name -> entry map (a Map's
+// reader: get, has, size, keys, values, entries; entries made as asked for). Backslashes are
 // normalized to "/", folders are skipped and only names passing filter are kept.
-export function parseCentralDirectory(dir, filter = () => true) {
-  const files = new Map();
-  for (let p = 0; p < dir.length; ) {
-    if (p + 46 > dir.length) throw Error("Truncated archive directory");
-    if (dir.readUInt32LE(p) !== 0x02014b50)
-      throw Error("Invalid central directory entry");
-    const nameLength = dir.readUInt16LE(p + 28),
-      extraLength = dir.readUInt16LE(p + 30);
-    const x = p + 46 + nameLength,
-      next = x + extraLength + dir.readUInt16LE(p + 32);
-    if (next > dir.length) throw Error("Truncated archive directory");
-    const name = dir.toString("utf8", p + 46, x).replaceAll("\\", "/");
+//
+// A filter may carry `bytes(dir, start, end)`: whether the name in those
+// bytes of the directory could be one it keeps (name-test.js makes filters
+// that do). A name it turns away is passed over as bytes, never made into a
+// string, which is most of what a game's directory holds. The filter itself
+// still has the last word on every name that gets through.
+//
+// `numbered` (".wem", say) goes a step further for the names the byte test
+// keeps that are a number and that ending: those are not made at all. Their
+// records are only checked, and each is noted by its number
+// (numbered-names.js), a name and an entry being made of it when it is asked
+// for. What is answered then reads as the Map does, and says the same; it
+// holds on to `dir` to do so. The filter is not asked about such a name, so
+// its byte test must say exactly what the filter would, as name-test.js's
+// does; under a filter with no byte test nothing is kept by number. Nor is
+// it in a directory of more than four gigabytes, where a record's place
+// would not fit the 32 bits it is kept in.
+export function parseCentralDirectory(dir, filter = () => true, { numbered } = {}) {
+  // Each record's entry, made when it is first asked for (p4k-entry.js
+  // entryView), one for each record.
+  const views = new Map();
+  const viewAt = (p) => {
+    let view = views.get(p);
+    if (!view) views.set(p, (view = entryView(dir, p)));
+    return view;
+  };
+  // Where each name kept is, by name.
+  const placed = new Map(),
+    files = new PlacedEntries(placed, viewAt),
+    possible = filter.bytes,
+    aside = numbered && possible && dir.length <= 2 ** 32
+      ? numberedNames(dir, numbered, {
+          nameAt: (p) => entryName(dir, p + 46, nameEnd(dir, p)),
+          entryAt: viewAt,
+        })
+      : null,
+    // Where each name of `files` was first met, for the order of the whole.
+    places = [];
+  // A record whose name the byte test lets through, or every record where
+  // there is none. Its place and lengths are already checked.
+  function record(p) {
+    const x = nameEnd(dir, p);
+    if (aside && aside.take(p, p + 46, x)) {
+      checkEntryAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
+      return;
+    }
+    const name = entryName(dir, p + 46, x);
     if (filter(name) && !name.endsWith("/")) {
       if (unsafeArchivePath(name)) throw Error("Invalid archive path");
-      files.set(name, {
-        ...entryMetadata(dir, p, dir.subarray(x, x + extraLength)),
-        method: dir.readUInt16LE(p + 10),
-        crc: dir.readUInt32LE(p + 16),
-      });
+      // Checked now, so that a record that cannot be read fails here; its
+      // entry is made when asked for.
+      checkEntryAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
+      if (aside && !placed.has(name)) places.push(p);
+      placed.set(name, p);
     }
-    p = next;
   }
-  return files;
+  // The records are walked and checked, and the byte test of a name-test.js
+  // filter run, in WebAssembly (directory-walk.js), which also tells the
+  // numbered ones whose entries can be read from the rest. With no byte test
+  // every record is handed back. Those it hands back are dealt with before
+  // a broken record it stopped at fails the whole.
+  // In the directory's order, as the numbered names are kept in it: each run
+  // of numbered records before the next kept one is noted at once.
+  const { kept, numbered: pairs, failure } = directoryWalker(possible, aside ? numbered : undefined)(dir);
+  for (let i = 0, j = 0; i < kept.length || j < pairs.length; ) {
+    if (j < pairs.length && (i === kept.length || pairs[j] < kept[i])) {
+      let end = j + 2;
+      while (end < pairs.length && (i === kept.length || pairs[end] < kept[i])) end += 2;
+      aside.addAll(pairs.subarray(j, end));
+      j = end;
+    } else record(kept[i++]);
+  }
+  if (failure) throw Error(failure);
+  return aside ? aside.entries(files, places) : files;
 }

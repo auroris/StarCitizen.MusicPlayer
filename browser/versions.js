@@ -1,4 +1,4 @@
-import { identityKey, readSnapshot } from "../public/index-snapshot.js";
+import { publishedList, publishedSnapshot } from "./published.js";
 import { versionManagerState } from "../public/version-manager-state.js";
 import { versionDialog } from "../public/version-dialog.js";
 import { prefs } from "../public/prefs.js";
@@ -17,9 +17,7 @@ export function browserVersions(db, { openVersion, addInstall }) {
     db, vm, openVersion, addInstall,
     async refreshVersions() {
       vm.state.versions = await versions();
-      const response = await fetch("/snapshot-list.json");
-      if (!response.ok) throw Error("Could not load the published snapshot list.");
-      published = await response.json();
+      published = await publishedList();
       return versions();
     },
     async prepareSelection(id, baseline) {
@@ -28,11 +26,7 @@ export function browserVersions(db, { openVersion, addInstall }) {
         if (!row?.url) continue;
         if (!await db.get(key)) {
           document.querySelector("#version-status").textContent = "Loading " + row.label + "…";
-          const response = await fetch(row.url);
-          if (!response.ok) throw Error("Could not download " + row.label);
-          const data = await readSnapshot(await response.blob());
-          if (identityKey(data.archive) !== key) throw Error("Snapshot does not match " + row.label);
-          await db.save(data);
+          await db.save(await publishedSnapshot(row));
         }
         vm.state.versions = await versions();
       }

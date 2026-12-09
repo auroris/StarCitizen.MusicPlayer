@@ -1,9 +1,22 @@
 import { ZSTD_MAGIC, zstdFramesEnd } from "./zstd-frames.js";
+import { gatherReads, prefetchReads } from "./gathered-reads.js";
+import { nameTest } from "./name-test.js";
 
 export const MAX_BYTES = 512 * 1024 * 1024;
 
-export const musicPath = (name) =>
-  /wwise|music|gameaudio|\.ogg|soundbank|jukebox|soundtrack|\.(?:bnk|wem)$/i.test(name);
+// The names the index has any use for: the audio project's files, every
+// soundbank and recording, and whatever else says it is music. As a string,
+// and as `musicPath.bytes`, the same test of a name's bytes (name-test.js).
+export const musicPath = nameTest({
+  within: ["wwise", "music", "gameaudio", ".ogg", "soundbank", "jukebox", "soundtrack"],
+  ending: [".bnk", ".wem"],
+});
+
+// Recordings are files named by their number, hundreds of thousands of them,
+// of which an index asks for the music's couple of thousand. A reader of the
+// archive's directory keeps them by that number, and makes none of them until
+// it is asked for (central-directory.js `numbered`).
+export const RECORDINGS = { numbered: ".wem" };
 
 export function unpackEntry(bytes, entry, decrypt, decompress) {
   if (!Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_BYTES || bytes.length > MAX_BYTES)
@@ -29,21 +42,108 @@ export function unpackEntry(bytes, entry, decrypt, decompress) {
   return bytes.subarray(entry.start, entry.start + entry.length);
 }
 
-export function recordingDescriptor(entry, archiveSize, readAt) {
+// An entry's data follows its local header: 30 bytes, then a name and an
+// extra field whose lengths only that header gives. Every recording in the
+// published indexes starts on a 4096-byte boundary, which the archive can
+// only reach by padding that extra field, so the data may be a block and more
+// past the header. This much room is allowed for it; data further off costs
+// a second read (readEntry, peekEntry), never a wrong one.
+const LOCAL_HEADER = 30;
+export const HEADER_ROOM = 4096 + 1024;
+
+// How many bytes are read at an entry's local header when `ahead` are wanted
+// beyond it: no more than a read may be, nor than the archive has.
+const firstRead = (header, ahead, archiveSize) =>
+  Math.min(LOCAL_HEADER + Math.max(0, ahead), MAX_BYTES, archiveSize - header);
+
+// Where an entry's data is, { offset, packed, size, method, encrypted }, with
+// the read that found it kept: `ahead` more bytes are read along with the
+// local header, so whoever wants the bytes that follow it (all of a small
+// entry, the head of a recording) has them from the one read. The result's
+// `readAt(offset, length)` reads the archive, from those bytes where they
+// hold what is asked for. A read costs far more than the bytes it carries
+// (in a browser each one is a round trip to another process), so the fewer
+// the better.
+export function locateEntry(entry, archiveSize, readAt, ahead = 0) {
   const { header, packed, size, method, encrypted } = entry;
-  if (header > archiveSize - 30 || packed > MAX_BYTES || size > MAX_BYTES) throw Error("Invalid archive entry bounds");
-  const local = readAt(header, 30);
+  if (header > archiveSize - LOCAL_HEADER || packed > MAX_BYTES || size > MAX_BYTES)
+    throw Error("Invalid archive entry bounds");
+  const local = readAt(header, firstRead(header, ahead, archiveSize));
   const signature = local.readUInt32LE();
   if (signature !== 0x04034b50 && signature !== 0x14034b50) throw Error("Invalid local archive header");
-  const offset = header + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
+  const offset = header + LOCAL_HEADER + local.readUInt16LE(26) + local.readUInt16LE(28);
   if (offset > archiveSize - packed) throw Error("Invalid archive data bounds");
   return {
-    offset,
-    packed,
-    size,
-    method,
-    encrypted,
+    descriptor: { offset, packed, size, method, encrypted },
+    // Whole bytes inside what was read come from it; anything else is the
+    // archive's to answer, a range it would refuse included.
+    readAt: (start, length) =>
+      Number.isSafeInteger(start) && Number.isSafeInteger(length) &&
+      start >= header && length >= 0 && start + length <= header + local.length
+        ? local.subarray(start - header, start - header + length)
+        : readAt(start, length),
   };
+}
+
+export const recordingDescriptor = (entry, archiveSize, readAt) =>
+  locateEntry(entry, archiveSize, readAt).descriptor;
+
+// All of an entry, unpacked (`unpack(bytes, entry)`), in one read when its
+// data starts within HEADER_ROOM of its local header and two otherwise. An
+// entry too large to be worth reading twice, should the first read fall
+// short, always takes two.
+const READ_TOGETHER = 64 * 1024 * 1024;
+const together = (entry) => (entry.packed <= READ_TOGETHER ? HEADER_ROOM + entry.packed : 0);
+export function readEntry(entry, archiveSize, readAt, unpack) {
+  const { descriptor, readAt: near } = locateEntry(entry, archiveSize, readAt, together(entry));
+  return unpack(near(descriptor.offset, descriptor.packed), descriptor);
+}
+
+// A readAt for reading `whole` entries whole (readEntry) and the heads of
+// `heads` (peekEntry): the first read of each is planned from where the
+// directory puts it, and those that lie together in the archive are made as
+// one (gathered-reads.js). Entries read some other way, or not named here,
+// are read as ever.
+const spansOf = (whole, heads, archiveSize) => [
+  ...whole.map((entry) => [entry.header, entry.header + firstRead(entry.header, together(entry), archiveSize)]),
+  ...heads.map((entry) => [entry.header, entry.header + firstRead(entry.header, HEADER_ROOM + RECORDING_HEAD, archiveSize)]),
+];
+export const gatherEntries = (whole, archiveSize, readAt, heads = []) =>
+  gatherReads(spansOf(whole, heads, archiveSize), readAt);
+
+// The same with those reads made now, several at once, by `readAsync`
+// (offset, length → a promise of the bytes): a promise of the readAt. What
+// could not be read so is read when asked for, and fails then if it fails.
+export const prefetchEntries = (whole, archiveSize, readAt, readAsync, heads = []) =>
+  prefetchReads(spansOf(whole, heads, archiveSize), readAt, readAsync);
+
+// How much of a recording is read along with its local header: its headers
+// and, for most of the music, its first audio packet, which the seek table
+// and codebooks before it put a few tens of kilobytes in. One read then says
+// what the recording is (extractor/recordings.js).
+export const RECORDING_HEAD = 64 * 1024;
+
+// The errors that reading the archive itself threw, as peekEntry's readers
+// pass them on: the archive's failure (it was cut short, or changed while it
+// was read), not the fault of the entry being read from it.
+const unread = new WeakSet();
+export const archiveUnread = (error) => unread.has(error);
+
+// An entry to read in part: where it is (`descriptor`), and `recording()`, a
+// reader of its bytes ({ size, read }, see recordingReader) with its first
+// RECORDING_HEAD bytes already read. recording() fails as recordingReader
+// does, for an entry that cannot be read that way.
+export function peekEntry(entry, archiveSize, readAt, unpack) {
+  const { descriptor, readAt: near } = locateEntry(entry, archiveSize, readAt, HEADER_ROOM + RECORDING_HEAD);
+  const reading = (start, length) => {
+    try {
+      return near(start, length);
+    } catch (error) {
+      if (Object(error) === error) unread.add(error);
+      throw error;
+    }
+  };
+  return { descriptor, recording: () => recordingReader(descriptor, archiveSize, reading, unpack) };
 }
 
 // A recording in the game's archive, to read: { size, read(start, length) },

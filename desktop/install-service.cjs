@@ -7,9 +7,20 @@ function createInstallService({
   localEntries,
   audioService,
   onProgress,
+  checkDirectory = null,
+  checkDelay = CHECK_DELAY,
 }) {
   let install = null,
     indexing = null, picker = null, closed = false, resetting = 0;
+  // The directory's check, a few seconds after an install's index is mounted
+  // or made, once for each (checkDirectory, below).
+  const checking = new Set();
+  const check = (target) => {
+    if (!checkDirectory || checking.has(target.key)) return;
+    checking.add(target.key);
+    const timer = setTimeout(() => checkDirectory(target).catch(() => {}), checkDelay);
+    timer.unref?.();
+  };
   // A worker that fails to stop must not fail or stall whoever stopped it.
   const stop = async (worker) => {
     try {
@@ -66,6 +77,7 @@ function createInstallService({
           throw Error("The game updated while indexing. Reopen the player.");
         if (job.cancelled) throw Error("Indexing was cancelled.");
         await localEntries(key).record(catalog.entries);
+        check(target);
         return catalog;
       } finally {
         await stop(job.worker);
@@ -95,6 +107,7 @@ function createInstallService({
       if (!(await localEntries(key).matches(map))) return false;
       if (closed || resetting || install !== target) throw Error("Archive changed");
       audioService.mount(map);
+      check(target);
       return true;
     },
     close() {
@@ -105,4 +118,26 @@ function createInstallService({
     },
   };
 }
-module.exports = { createInstallService };
+// An install is known by its size and its tail's hash (install.cjs), so its
+// index is checked in the background against the hash of its directory: the
+// first time the hash is kept, and when the archive's modification time has
+// changed since, it is made again and compared. One that differs is no longer
+// the install's index: it is forgotten, so the next start indexes anew, and
+// `onMismatch` says so. A changed time alone never stops an index mounting.
+const CHECK_DELAY = 3000;
+function directoryCheck({ localEntries, directoryHash, onMismatch = () => {} }) {
+  return async ({ key, archive, size, mtime }) => {
+    const store = localEntries(key);
+    const known = await store.directory();
+    if (known && known.mtime === mtime) return "checked";
+    const found = await directoryHash(archive, size);
+    if (known && known.hash !== found) {
+      await store.forget();
+      onMismatch({ key, expected: known.hash, found });
+      return "miss";
+    }
+    await store.recordDirectory({ hash: found, mtime });
+    return known ? "checked" : "kept";
+  };
+}
+module.exports = { createInstallService, directoryCheck, CHECK_DELAY };

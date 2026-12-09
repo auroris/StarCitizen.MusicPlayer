@@ -1,5 +1,6 @@
-const { locateDirectory } = require("../extractor/zip64-directory.cjs");
+const { readTail } = require("../extractor/zip64-directory.cjs");
 const { parseBuildManifest } = require("../extractor/build-manifest.cjs");
+const { INDEX_LAYOUT } = require("../extractor/index-layout.cjs");
 const { atomicWrite } = require("./atomic-write.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -13,11 +14,24 @@ async function readFully(f, buf, offset) {
   }
   return buf;
 }
-// The running client can touch Data.p4k without changing its directory.
+// What names the archive with its size (index layout 9): the SHA-256 of its
+// tail, one read of 64 KB (zip64-directory.cjs readTail).
+async function tailHash(file, size) {
+  const f = await fs.open(file, "r");
+  try {
+    const { tail } = await readTail(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
+    return crypto.createHash("sha256").update(tail).digest("hex");
+  } finally {
+    await f.close();
+  }
+}
+// The SHA-256 of the central directory, which install-service.cjs checks an
+// install's index against in the background. The running client can touch
+// Data.p4k without changing its directory.
 async function directoryHash(file, size) {
   const f = await fs.open(file, "r");
   try {
-    const { start, length } = await locateDirectory(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
+    const { start, length } = await readTail(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
     if (!length) throw Error("Invalid archive directory bounds");
     const hash = crypto.createHash("sha256");
     for await (const chunk of f.createReadStream({
@@ -54,17 +68,15 @@ async function identify(folder) {
       folder,
       buildId: build.buildId,
       size: stat.size,
-      directoryHash: await directoryHash(archive, stat.size),
+      hash: await tailHash(archive, stat.size),
     }),
   };
 }
-// The leading number is the index layout; raise it when the catalog changes shape
-// (8: music objects' effect lists and effect plug-in parameters), and accept
-// the new number where saved and imported indexes are read
-// (public/index-snapshot.js, public/version-store.js) and where the web
-// player opens an archive (browser/archive-worker.js).
-function installKey({ folder, buildId = null, size, directoryHash }) {
-  return JSON.stringify([8, path.resolve(folder), buildId ?? null, size, directoryHash]);
+// The leading number is the index layout (extractor/index-layout.cjs says
+// when to raise it). The size and tail hash are what make an index this
+// archive's; the folder and build id say which install it is.
+function installKey({ folder, buildId = null, size, hash }) {
+  return JSON.stringify([INDEX_LAYOUT, path.resolve(folder), buildId ?? null, size, hash]);
 }
 // The old settings format stored the most recent successful native picker result.
 // A corrupt or malformed file authorizes nothing; the next Add installation replaces it.
@@ -104,4 +116,4 @@ async function selectInstall(settings, choice, pickFolder, { identify: identifyF
     throw Error("Select this folder using Add installation before opening it.");
   return identifyFolder(choice);
 }
-module.exports = { identify, selectInstall, installKey };
+module.exports = { identify, selectInstall, installKey, directoryHash };

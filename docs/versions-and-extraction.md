@@ -14,14 +14,14 @@ Open **Manage versions** (or click the build badge in the header, such as `PTU /
 2. Electron indexes the archive in a background worker thread, running fully offline once dependencies and the audio decoder are installed.
 3. Keep `Data.p4k` accessible for playback; the player reads and decodes each recording in five-second pieces as it is needed, starting with the part that plays first.
 
-The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the ZIP64 central directory. Matching builds load immediately from cache; updated builds re-index automatically while preserving the prior index as the comparison baseline. So does a build indexed by an older player whose index lacks what this one reads (the index layout: 8 adds the music's insert effects); older indexes and snapshots still open, and play without what they lack. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
+The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the SHA-256 digest of the archive's last 64 KB. Matching builds load immediately from cache, and the central directory's hash is checked in the background a few seconds later (again whenever `Data.p4k` is modified); an index it finds wanting is forgotten, and the next start indexes anew; updated builds re-index automatically while preserving the prior index as the comparison baseline. So does a build indexed by an older player whose index lacks what this one reads (the index layout: 8 adds the music's insert effects; 9 names an archive by its tail); older indexes and snapshots still open, and play without what they lack. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
 
 ### Audio vs. Index only versions
 
 - **Audio:** Backed by a remembered folder with a matching `Data.p4k`. Supports Library playback, [Music Logic](music-logic.md), and audio exports.
 - **Index only:** Imported from a snapshot or retained after its local folder is removed. Supports browsing cues, inspecting versions and shared stems, and build diffs.
 
-Double-click a row (or select it and click **Open …**) to switch the active build. To delete an inactive row from IndexedDB, click its `✕`, then **Remove?** to confirm; the status line says whether adding its installation again can rebuild it, or whether it is lost without an exported copy. Without a remembered version, the manager and startup pick the newest build number, whatever its channel.
+Double-click a row (or select it and click **Open …**) to switch the active build. Without a remembered version, the manager and startup pick the newest build number, whatever its channel.
 
 ### Export and import index snapshots
 
@@ -30,14 +30,52 @@ Double-click a row (or select it and click **Open …**) to switch the active bu
 
 The repo bundles the [4.10 LIVE index](../snapshots/LIVE-4.10.201.48085.json.gz) for comparing newer builds against LIVE 4.10. When an imported snapshot matches a local `Data.p4k`, Electron verifies saved recording offsets against a local indexing digest before enabling playback and re-indexes if the digest is missing or differs.
 
+### Reset the desktop cache and storage
+
+**Remove one saved version.** In **Manage versions**, click the build's `✕`, then **Remove?**. If the build is open, switch to another version first. To rebuild it, click **+ Add install…** and select the folder containing that build's `Data.p4k`. For an older build whose archive you no longer have, use **Export** before removal so you can import its index again.
+
+**Find the desktop profile.** On Windows, paste `%APPDATA%\star-citizen-music-player` into File Explorer's address bar. On Linux, open `~/.config/star-citizen-music-player`, or `$XDG_CONFIG_HOME/star-citizen-music-player` if you set `XDG_CONFIG_HOME`. If you launched Electron with `--user-data-dir`, use the folder you supplied. These locations follow [Electron's user data directory](https://www.electronjs.org/docs/latest/api/app#appgetpathname).
+
+**Force a fresh index while keeping your Library and settings.** Quit the player, rename the `recording-indexes` folder inside the profile to `recording-indexes.old`, then reopen the player. That folder holds the checks used to verify recording offsets. The player rebuilds each local installation's index the next time you open it. This also works when you have only one version.
+
+**Reset all desktop storage.**
+
+1. In **Manage versions**, **Export** any index you want to keep but can no longer rebuild. In **Music Logic**, use **Save Log** for any session you want to keep. Save these files outside the profile.
+2. Quit the player. In the profile's parent folder, rename the entire profile folder (for example, to `star-citizen-music-player.old`). This keeps a backup of the saved versions in `IndexedDB`, preferences and autosaved sessions in `Local Storage`, remembered install folders in `install.json`, recording checks in `recording-indexes`, and window layout in `window-state.json`.
+3. Relaunch the player. **Manage versions** opens with an empty list. Click **+ Add install…** and select your existing `LIVE` or `PTU` folder to index its `Data.p4k`, or choose **↑ Import index…** to browse an exported snapshot.
+
+To undo the full reset, quit the player, move the newly created profile aside, and give the backup its original name. Once you are satisfied with the reset, you can delete the backup to reclaim disk space.
+
 ## Web player (`scmusic.auroris.net`)
 
 The hosted player at [scmusic.auroris.net](https://scmusic.auroris.net) (built with `npm run build` and published from `main` by Cloudflare Pages) runs the full player and WebAssembly codecs locally in the browser:
 
-- **Per-visit archive access:** Browser file pickers grant single-session access only to the chosen `Data.p4k`, so pick the file on each visit for audio playback. Matching archives reuse the cached IndexedDB index immediately.
+- **Archive access:** Most browsers give a page the picked `Data.p4k` for one visit only, so pick it on each visit for audio playback. Chrome and Edge let the page keep it: the next visit offers **Reopen Data.p4k**, and once Chrome's prompt is answered **Allow on every visit** (it offers that from the third visit on), the archive opens by itself. Matching archives reuse the cached IndexedDB index immediately: only the archive's last 64 KB are read to recognise it, and its directory is checked in the background.
 - **Index-only browsing:** Open **Manage versions** and select a saved index to browse its catalog without picking `Data.p4k`.
-- **Archive identity:** Because `build_manifest.id` sits outside the selected file, builds are keyed by the `Data.p4k` central-directory hash.
-- **Published snapshots:** **Manage versions** lists snapshots bundled from `snapshots/` via `/snapshot-list.json`. Selecting one to open or compare downloads it on demand and caches it in IndexedDB.
+- **Published snapshots:** The site lists the snapshots bundled from `snapshots/` in `/snapshot-list.json`. When the `Data.p4k` you pick is the archive one of them was made from, the player downloads that snapshot and opens with it instead of indexing, checks a sample of its recording offsets against your file, and keeps it as that archive's index. **Manage versions** also lists them: selecting one to open or compare downloads it on demand and caches it in IndexedDB.
+- **Archive identity:** An index belongs to an archive of the same size and tail hash, in both players (see [Archive identity](#archive-identity)). `build_manifest.id` sits outside the selected file, so the web player learns the game build from a published snapshot of the same archive, and shows an archive nobody published by a short hash.
+
+### Archive identity
+
+An index holds byte offsets into `Data.p4k`, so it is only good for the archive it was made from. Both players recognise that archive the same way: by its **size** and the **SHA-256 of its last 64 KB**, which hold the end of its ZIP64 central directory. Two copies of `Data.p4k` with the same size and tail hash take the same index, on any computer. An index also keeps the hash of the whole central directory it was made from (`directory`), which the players check in the background once an index is open, and again whenever the file is modified: an index whose directory is not the archive's is dropped, and the archive indexed anew.
+
+Beside those two, an index's id carries the **index layout** (raised when the player starts reading something older indexes lack, which makes it build the index anew) and the **game build's id**:
+
+- The desktop app reads the build id and version from the install's `build_manifest.id`, so its builds are named `LIVE / 4.10.201.48085`. It also keys an install by its folder, and re-indexes when the archive changes.
+- The web player is handed `Data.p4k` alone. It finds a published snapshot by size and hash and takes the build's id and version from it, filing the archive under the same id the desktop app would. A snapshot from an older index layout still names the archive, though the index itself is then built in the browser. An archive with no published snapshot has no build id, and is shown as `Data.p4k · <hash>`.
+
+Importing a snapshot of an archive you have installed, whichever player exported it, is recognised as that install's index rather than added as a second version.
+
+### Publish a snapshot
+
+A snapshot only shortcuts indexing for people on exactly that build, and only when it was made by the current index layout, so publish one per build you want covered and refresh them when the layout changes:
+
+```powershell
+$install = Read-Host 'Folder containing Data.p4k'
+npm run extract -- --install "$install" --snapshot --output snapshots/LIVE-4.10.201.48085.json.gz
+```
+
+This indexes the archive and writes a snapshot in the format of the desktop app's **Export**, which works as well. Commit it under `snapshots/`; the next build of the site lists it.
 
 ## Compare game builds
 
@@ -87,6 +125,9 @@ npm run extract -- --install "$install" --output "$catalog"
 | `--compare <path>` | No | Second folder containing `Data.p4k` for asset and per-bank HIRC diffs (`live-diff.json`, `bank-object-diff.json`). |
 | `--keep-research` | No | Retains soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
 | `--index-only` | No | Writes only the JSON catalog index and skips copying recordings and gameplay reference dumps. |
+| `--snapshot` | No | Writes the index as a snapshot the players import and the web player publishes ([Publish a snapshot](#publish-a-snapshot)): `--output` is the file, gzipped when it ends in `.gz`. |
+
+Set `SC_MUSIC_PROFILE=1` to print where an indexing run's time went ([Profiling the index](developing.md#profiling-the-index)).
 
 ### Exported catalog contents
 
@@ -113,5 +154,5 @@ npm start
 | --- | --- | --- | --- |
 | **Audio source** | On-demand decode from remembered `Data.p4k` | On-demand decode in Web Worker from `Data.p4k` selected per visit | On-demand decode in Web Workers from byte ranges of the `.wem` files in `SC_MUSIC_CATALOG` |
 | **Versions & diffs** | **Manage versions**, IndexedDB cache, snapshot import/export, auto re-index | **Manage versions**, IndexedDB cache, published snapshots, snapshot import/export | One exported catalog directory per server run |
-| **Build identity** | Path, `build_manifest.id`, file size, central-directory hash | Central-directory hash | Exported catalog metadata |
+| **Build identity** | File size and tail hash, with the build id from `build_manifest.id`; installs also by path | File size and tail hash, with the build id from a published snapshot of the same archive | Exported catalog metadata |
 | **Original recording export** | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) | Decoded PCM WAV (or standalone Ogg) |
