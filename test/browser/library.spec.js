@@ -200,16 +200,20 @@ test("the seek bar moves the position, playing or not", async ({ page }) => {
   await select(page, "Calm");
   const seek = main(page).getByRole("slider", { name: "Seek" });
   const box = await seek.boundingBox();
+  // The middle of the 8 s track: where a click lands on the rail differs a
+  // little by browser (Firefox's thumb puts it just short of 4 s).
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await expect.poll(() => shownSeconds(page)).toBe(4);
+  await expect.poll(() => shownSeconds(page)).toBeGreaterThanOrEqual(3);
+  const middle = await shownSeconds(page);
+  expect(middle).toBeLessThanOrEqual(4);
   await expectNotPlaying(page);
   await focusPage(page);
   await page.keyboard.press("Space");
   await expectPlaying(page);
-  expect(await shownSeconds(page)).toBeGreaterThanOrEqual(4);
+  expect(await shownSeconds(page)).toBeGreaterThanOrEqual(middle);
   await page.mouse.click(box.x + box.width / 4, box.y + box.height / 2);
   await expectPlaying(page);
-  await expect.poll(() => shownSeconds(page)).toBeLessThan(4);
+  await expect.poll(() => shownSeconds(page)).toBeLessThan(middle);
   // A focused seek bar keeps its arrows: the track and version stay.
   await seek.focus();
   await page.keyboard.press("ArrowRight");

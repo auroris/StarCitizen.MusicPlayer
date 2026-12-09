@@ -21,7 +21,7 @@ Behaviour pinned down that might surprise:
 
 Not covered yet:
 
-- **Firefox was not run while writing the flows**: the cloud machine has only Chromium. CI runs both; a Firefox-only failure shows there first. The first CI run found that Firefox fails a `goto` that waits for the page's load event (it reports the page's early history change as a second navigation); the flows now open the page without waiting for load.
+- **Firefox was not run while writing the flows**: the cloud machine has only Chromium. CI runs both; a Firefox-only failure shows there first. Getting Firefox green in CI took three findings: the test server's first port, 4190, is one Firefox refuses (ManageSieve, a Fetch "bad port"), so it showed its network error page at the same address, which Playwright reported as a navigation "interrupted by another navigation" (the servers are on 4280 and 4281 now); without an audio device Firefox's audio clock does not move, so CI starts PulseAudio, whose null sink is enough; and a click at the middle of a range input lands just short of it in Firefox, so the seek flow allows a second either way. Firefox runs in its own CI step that stops after ten failures, and a failed flow prints the page's console and where it was.
 
 ## Phase 1: one renderer build
 
