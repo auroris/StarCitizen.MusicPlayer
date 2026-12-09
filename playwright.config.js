@@ -10,7 +10,9 @@
 // (server.ts) runs on the same archive's exported catalog (serve-local.js).
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = Number(process.env.SC_BROWSER_PORT ?? 4190);
+// Not 4190: Firefox refuses that port (ManageSieve, one of the Fetch
+// standard's "bad ports") and shows its network error page instead.
+const PORT = Number(process.env.SC_BROWSER_PORT ?? 4280);
 // The local catalog server (server.ts) on the same made-up archive.
 export const LOCAL_PORT = PORT + 1;
 export default defineConfig({

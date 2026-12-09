@@ -6,7 +6,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { port: { type: "string", default: "4190" }, site: { type: "string", default: "dist/web" } } });
+const { values } = parseArgs({ options: { port: { type: "string", default: "4280" }, site: { type: "string", default: "dist/web" } } });
 const site = path.resolve(values.site);
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",

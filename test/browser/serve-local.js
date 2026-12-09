@@ -10,7 +10,7 @@ import { archiveFilter } from "../../extractor/cli-options.ts";
 import { exportCatalog } from "../../extractor/export.ts";
 import { createServer } from "../../server.ts";
 
-const { values } = parseArgs({ options: { port: { type: "string", default: "4191" } } });
+const { values } = parseArgs({ options: { port: { type: "string", default: "4281" } } });
 const root = path.resolve(import.meta.dirname, "../../test-results/fixture-server");
 const install = path.join(root, "LIVE"),
   catalog = path.join(root, "catalog");

@@ -15,19 +15,8 @@ export async function openPlayer(page) {
   await expect(trackList(page).getByRole("radio").first()).toBeVisible();
 }
 
-// Goes to `address`. Firefox under Playwright can report a page's load as
-// interrupted by a second navigation to the same address (seen in CI, not
-// from anything the page does), and the page it leaves then never loads; so
-// the navigation is made again, up to three times in all.
-export async function open(page, address) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await page.goto(address, { waitUntil: "commit" });
-    } catch (error) {
-      if (attempt === 3 || !/interrupted by another navigation/.test(error.message)) throw error;
-    }
-  }
-}
+// Goes to `address`, without waiting for the page's load.
+export const open = (page, address) => page.goto(address, { waitUntil: "commit" });
 
 export const trackList = (page) => page.getByRole("complementary", { name: "Track list" });
 // A track's row, by the name it shows (its badges aside).
