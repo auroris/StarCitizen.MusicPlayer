@@ -2,23 +2,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { memoryStorage } from "../../helpers/memory-storage.js";
 import { prefs } from "../../../src/state/prefs.ts";
-import { PANE_OPEN_KEY, PANE_TAB_KEY, versionsPaneState } from "../../../src/state/versions-pane-state.ts";
+import { PANE_OPEN_KEY, PANE_TAB_KEY, createPanes } from "../../../src/state/panes.ts";
 
 test("the Versions pane starts closed on This cue, or as it was left", () => {
-  const fresh = versionsPaneState(prefs(memoryStorage()));
+  const fresh = createPanes(prefs(memoryStorage()));
   assert.deepEqual([fresh.open, fresh.tab], [false, "cue"]);
   const store = prefs(memoryStorage());
   store.set(PANE_OPEN_KEY, "1");
   store.set(PANE_TAB_KEY, "shared");
-  const saved = versionsPaneState(store);
+  const saved = createPanes(store);
   assert.deepEqual([saved.open, saved.tab], [true, "shared"]);
   store.set(PANE_TAB_KEY, "bogus");
-  assert.equal(versionsPaneState(store).tab, "cue", "an unknown tab is ignored");
+  assert.equal(createPanes(store).tab, "cue", "an unknown tab is ignored");
 });
 
 test("a tab's button opens the pane on it or closes it there; each change is remembered", () => {
   const store = prefs(memoryStorage());
-  const panes = versionsPaneState(store);
+  const panes = createPanes(store);
   panes.toggle("shared");
   assert.deepEqual([panes.open, panes.tab], [true, "shared"]);
   panes.toggle("cue");

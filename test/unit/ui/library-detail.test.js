@@ -5,7 +5,7 @@ import { memoryStorage } from "../../helpers/memory-storage.js";
 import { prefs } from "../../../src/state/prefs.ts";
 import { createLibraryDetail } from "../../../src/ui/library/detail.ts";
 import { createLibrarySelection } from "../../../src/ui/library/selection.ts";
-import { versionsPaneState } from "../../../src/state/versions-pane-state.ts";
+import { createPanes } from "../../../src/state/panes.ts";
 
 const clip = (sourceID) => ({ sourceID, trackID: "0", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: 2000 });
 const seg = (id) => ({ id, durationMs: 2000, tracks: [{ id: id + "-t", clips: [clip("m1")] }] });
@@ -47,7 +47,7 @@ function library({ paneOpen = false } = {}) {
     tick: () => (calls.ticks++, tickResult),
   };
   const resolve = (id) => (calls.resolves++, segments.get(id) ?? null);
-  const panes = versionsPaneState(prefs(memoryStorage()));
+  const panes = createPanes(prefs(memoryStorage()));
   if (paneOpen) panes.toggle("cue");
   let detail;
   const selection = createLibrarySelection({

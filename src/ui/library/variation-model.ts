@@ -1,4 +1,4 @@
-import type { VersionsTab } from "../../state/versions-pane-state.ts";
+import type { VersionsTab } from "../../state/panes.ts";
 import type { ChoiceId, LibraryCue } from "../../catalog/library.ts";
 import type { Variation, VariationFilter, CueHistoryEntry } from "../../catalog/variation-state.ts";
 import type { SharedVersion } from "../../catalog/other-cues.ts";

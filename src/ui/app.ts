@@ -12,7 +12,6 @@ import { createLibraryPlayback } from "./library/playback.ts";
 import { createLibrarySelection } from "./library/selection.ts";
 import { libraryKeyHandler } from "./library/shortcuts.ts";
 import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "./shell/media-session.ts";
-import { prefs } from "../state/prefs.ts";
 import { createSidebar } from "./shell/sidebar.ts";
 import {
   impliedFor as impliedState,
@@ -28,12 +27,13 @@ import { fetchPiece, setPieceReader } from "../audio/recording-source.ts";
 import { syncAt } from "../audio/wwise.ts";
 import { initialSync, startEvents } from "../music-logic/advisor.ts";
 import { createLibraryDetail } from "./library/detail.ts";
-import { versionsPaneState } from "../state/versions-pane-state.ts";
+import { createAppState } from "../state/app-state.ts";
+import { effect } from "@preact/signals-core";
 import { setupMusicLogic } from "./live/setup.ts";
 import { gameVersionLabel, loadCatalog } from "./shell/app-catalog.ts";
 import { startAppLoop } from "./app-loop.ts";
 import { segmented } from "./primitives/choices.ts";
-import { $, el, status, typingTarget } from "./primitives/ui.ts";
+import { $, el, status as writeStatus, typingTarget } from "./primitives/ui.ts";
 
 const { openDownload } = createDownloads(exportDialogElements());
 
@@ -55,8 +55,10 @@ let changes: LibraryChanges = new Map();
 let loadedCatalog = false;
 
 const isLive = () => logic?.isLive() ?? false;
-const appPrefs = prefs();
-const panes = versionsPaneState(appPrefs);
+const state = createAppState();
+const { prefs: appPrefs, panes } = state;
+const status = state.status.say;
+effect(() => writeStatus(state.status.said.value.text));
 
 const playback: Playback = createLibraryPlayback({
   getPlayer: () => player,

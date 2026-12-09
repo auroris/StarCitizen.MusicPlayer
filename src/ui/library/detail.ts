@@ -65,8 +65,7 @@ export function createLibraryDetail({
   onStatus: (text: string) => void; onRendered?: () => void;
 }) {
   const solos = new Set<number>();
-  let timelineOpen = true,
-    libraryTransport: ReturnType<typeof transportView> | null = null,
+  let libraryTransport: ReturnType<typeof transportView> | null = null,
     gameStateView: ReturnType<typeof gameSyncView> | null = null,
     wasActive = false;
   const parameterDisplays = new Map<number, (value: number, actual: number) => void>();
@@ -244,9 +243,9 @@ export function createLibraryDetail({
       variants: selection.variants,
       name: selection.selected.name,
       position: playback.elapsed(),
-      open: timelineOpen,
+      open: panes.timelineOpen,
       onToggleOpen: (open) => {
-        timelineOpen = open;
+        panes.setTimelineOpen(open);
         render();
       },
       onSeek: seekTo,
