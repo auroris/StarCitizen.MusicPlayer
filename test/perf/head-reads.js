@@ -1,4 +1,4 @@
-// Prototype 3 of docs/loader-design.md: how fast a picked file answers many
+// A trial for docs/loader-design.md ("Measured and not built"): how fast a picked file answers many
 // small reads spread over it, made in different ways. The reads are the
 // recording heads an index makes: one window of `--size` bytes (default
 // 66 KB, a local header's room and RECORDING_HEAD) at each recording of a

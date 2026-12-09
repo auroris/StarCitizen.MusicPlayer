@@ -1,4 +1,5 @@
 import wasm from "./xml-kernel-wasm.js";
+import { declaredNames, triggerEvents, referencedFiles } from "./game-audio-xml.js";
 
 // What the index reads of an XML file, from xml-kernel.c: which of the
 // content words it holds and, for one to be parsed, only the elements asked
@@ -116,4 +117,21 @@ export function pruned(full, tags) {
     for (const child of node.children) walk(child, mine, mine ?? nearest);
   })(full, null, null);
   return root;
+}
+
+// Why the kernel's elements (`root`) are not those of the parser's whole
+// tree (`full`), or null when they are: the elements, attribute by attribute
+// and whether their objects have a prototype, and what game-audio-xml.js
+// makes of them, as discovery.js uses it.
+export function sameElements(root, full, tags) {
+  const shape = (node) => JSON.stringify(node, (key, value) =>
+    key === "attrs" ? [Object.getPrototypeOf(value) === null, Object.entries(value)] : value);
+  const uses = (node) => JSON.stringify({
+    names: [...declaredNames(node)],
+    triggers: [...triggerEvents(node)].map((row) => JSON.stringify(row.trigger) + JSON.stringify(row.event)),
+    files: [...referencedFiles(node)],
+  });
+  if (shape(root) !== shape(pruned(full, tags))) return "the elements read";
+  if (uses(root) !== uses(full)) return "the names, triggers or files they declare";
+  return null;
 }

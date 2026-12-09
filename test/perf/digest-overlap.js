@@ -1,4 +1,4 @@
-// A trial for docs/loader-design.md's first prototype: whether the browser's
+// A trial for docs/loader-design.md ("Hashing"): whether the browser's
 // SHA-256 of the directory (crypto.subtle.digest) runs alongside the archive
 // worker's own work, or takes the worker's time from it. The loader design's
 // largest saving rests on the first.

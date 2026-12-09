@@ -1,7 +1,7 @@
 import { archiveClient } from "./archive-client.js";
 
 // The two ways the web player runs, beside the desktop app's and the CLI's
-// (docs/loader-design.md, "Hosts"). The page asks for one at start
+// (docs/loader-design.md, "The pipeline"). The page asks for one at start
 // (webHost) and nothing else asks which browser it is in. Both share the
 // archive worker, its reads and browser/archive-session.js; they differ in
 // how the archive is had and in who hashes its directory:

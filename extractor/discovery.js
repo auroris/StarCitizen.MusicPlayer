@@ -1,5 +1,5 @@
 import { declaredNames, triggerEvents, referencedFiles, READ_ELEMENTS } from "./game-audio-xml.js";
-import { xmlScanner } from "./xml-kernel.js";
+import { xmlScanner, sameElements } from "./xml-kernel.js";
 import { isCryXml } from "./cryxml.js";
 import path from "node:path";
 import { xml, serialize } from "./xml.js";
@@ -44,18 +44,40 @@ export const XML_WORDS = [
 // xml-kernel.c is sure of them (`root`), else null for extractor/xml.js to
 // read. Without WebAssembly, or when export artifacts are wanted (which need
 // whole trees), everything is xml.js's, with the words tested on the text.
-function looker(artifacts) {
-  const scanner = artifacts ? null : xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS });
-  if (!scanner)
-    return (bytes, selected) => {
-      const text = bytes.toString("latin1");
-      // Most files have neither: one pass over the text turns those away.
-      if (!selected && !MAYBE.test(text)) return { musical: false, named: false, root: null };
-      return { musical: selected || MUSICAL.test(text), named: NAMED.test(text), root: null };
-    };
-  return (bytes, selected) => {
+//
+// With `verify`, every file is also looked at the old way, and a file where
+// the two differ fails the index, naming it (`npm run extract -- --snapshot`
+// verifies, and so does SC_MUSIC_VERIFY_XML=1). `scanner` is for tests.
+export function looker(artifacts, { verify = false, scanner = artifacts ? null : xmlScanner({ words: XML_WORDS, tags: READ_ELEMENTS }) } = {}) {
+  const byText = (bytes, selected) => {
+    const text = bytes.toString("latin1");
+    // Most files have neither: one pass over the text turns those away.
+    if (!selected && !MAYBE.test(text)) return { musical: false, named: false, root: null };
+    return { musical: selected || MUSICAL.test(text), named: NAMED.test(text), root: null };
+  };
+  if (!scanner) return byText;
+  const byKernel = (bytes, selected) => {
     const found = scanner.scan(bytes, selected ? true : "found");
     return { musical: selected || (found.groups & 1) !== 0, named: (found.groups & 2) !== 0, root: found.root() };
+  };
+  if (!verify) return byKernel;
+  return (bytes, selected, file) => {
+    const mine = byKernel(bytes, selected), theirs = byText(bytes, selected);
+    const differ = (why) => {
+      throw Error(`The XML kernel and the parser differ on ${file}: ${why}. Index without it (an older build) and report this.`);
+    };
+    if (mine.musical !== theirs.musical || mine.named !== theirs.named) differ("the words found");
+    if (mine.root) {
+      let full;
+      try {
+        full = xml(bytes);
+      } catch (error) {
+        differ("the parser refuses it (" + error.message + ")");
+      }
+      const why = sameElements(mine.root, full, READ_ELEMENTS);
+      if (why) differ(why);
+    }
+    return mine;
   };
 }
 
@@ -75,7 +97,7 @@ function recordingFiles(found, numbered) {
 
 // What the index reads to find the music: a generator of rounds
 // (rounds.js), the first and only one being the XML files it looks into.
-export function* discoverSteps(archive, artifacts) {
+export function* discoverSteps(archive, artifacts, { verifyXml = false } = {}) {
   // An archive may keep its recordings by number, their names not made
   // (central-directory.js `numbered`): `named` is then every other name, and
   // a recording's file is asked for by its id.
@@ -86,12 +108,12 @@ export function* discoverSteps(archive, artifacts) {
   // marks the few worth asking about among hundreds of thousands of
   // recordings.
   yield { whole: paths.filter((file) => file.charCodeAt(file.length - 4) === 46 && lookedInto(file)) };
-  return find(archive, artifacts, paths, numbered);
+  return find(archive, artifacts, paths, numbered, verifyXml);
 }
 
 export const discover = (archive, artifacts) => runRounds(discoverSteps(archive, artifacts), archive);
 
-function find(archive, artifacts, paths, numbered) {
+function find(archive, artifacts, paths, numbered, verifyXml) {
   const sourcePaths = new Set(),
     banks = new Set(),
     bankFiles = [],
@@ -123,7 +145,7 @@ function find(archive, artifacts, paths, numbered) {
   // reading and unpacking it, testing its text, parsing it, and going
   // through what it declares.
   const xmlMs = { read: 0, test: 0, parse: 0, walk: 0 };
-  const look = looker(artifacts);
+  const look = looker(artifacts, { verify: verifyXml });
   let clock = performance.now();
   const lap = (part) => {
     const now = performance.now();
@@ -153,7 +175,7 @@ function find(archive, artifacts, paths, numbered) {
     xmlRead++;
     // Bank IDs for states, switches and game parameters are hashes of the
     // names these files declare, so they are the only source of readable names.
-    let { musical, named, root } = look(bytes, selected);
+    let { musical, named, root } = look(bytes, selected, file);
     lap("test");
     if (!musical && !named) continue;
     try {

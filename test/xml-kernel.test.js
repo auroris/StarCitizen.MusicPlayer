@@ -173,3 +173,31 @@ test("a file not asked to be parsed, or without the words, is not parsed", () =>
   assert.ok(scanner.scan(bytes, true).root());
   assert.ok(scanner.scan(Buffer.from("<r><WwiseState wwise_name=\"x\"/></r>"), "found").root());
 });
+
+test("verifying, a file where the kernel and the parser differ fails the index, naming it", async () => {
+  const { looker } = await import("../extractor/discovery.js");
+  const bytes = Buffer.from(TRIGGERS);
+  // Agreeing, as the real kernel does.
+  const real = looker(undefined, { verify: true })(bytes, false, "Data/Libs/GameAudio/a.xml");
+  assert.ok(real.root);
+  // A kernel that lost an attribute, and one that missed a word.
+  const lying = (change) => ({
+    scan(b, parse) {
+      const found = scanner.scan(b, parse);
+      return { ...found, ...change(found) };
+    },
+  });
+  const lost = lying((found) => ({
+    root() {
+      const root = found.root();
+      delete root.children[0].attrs.path;
+      return root;
+    },
+  }));
+  assert.throws(() => looker(undefined, { verify: true, scanner: lost })(bytes, false, "Data/Libs/GameAudio/a.xml"),
+    /The XML kernel and the parser differ on Data\/Libs\/GameAudio\/a\.xml: the elements read/);
+  const deaf = lying(() => ({ groups: 0 }));
+  assert.throws(() => looker(undefined, { verify: true, scanner: deaf })(bytes, false, "b.xml"), /differ on b\.xml: the words found/);
+  // Not verifying, the same kernel is taken at its word.
+  assert.equal(looker(undefined, { scanner: deaf })(bytes, false, "b.xml").musical, false);
+});

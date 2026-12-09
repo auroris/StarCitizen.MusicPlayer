@@ -7,6 +7,8 @@ import { runRounds, runRoundsAsync } from "./rounds.js";
 
 // `report(progress)` hears of each step; `note(name, value)` of what a run
 // did that its result does not say (extractor/profile.js prints both).
+// `verifyXml` has every XML file the index parses read the old way too, and
+// fails the index where the XML kernel differs (discovery.js, looker).
 //
 // buildCatalog reads as it goes; buildCatalogAsync has each round of reads
 // made before the round's work, several reads at once where the archive can
@@ -15,9 +17,9 @@ import { runRounds, runRoundsAsync } from "./rounds.js";
 export const buildCatalog = (archive, options) => runRounds(catalogSteps(archive, options), archive);
 export const buildCatalogAsync = (archive, options) => runRoundsAsync(catalogSteps(archive, options), archive);
 
-function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {} } = {}) {
+function* catalogSteps(archive, { artifacts, report = () => {}, note = () => {}, verifyXml = false } = {}) {
   report({ step: "scan" });
-  const sources = yield* discoverSteps(archive, artifacts);
+  const sources = yield* discoverSteps(archive, artifacts, { verifyXml });
   const { sourcePaths, standalone, banks, bindings, wem } = sources;
   let done = 0;
   report({ step: "dump", done, total: banks.size });

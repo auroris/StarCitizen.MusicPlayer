@@ -27,7 +27,10 @@ async function main() {
       const report = profile ? staged(profile, print) : print;
       let result;
       if (indexOnly || snapshot) {
-        result = await buildCatalogAsync(archive, { report, note: profile?.note });
+        // A snapshot is published: its XML is read both ways, and a difference
+        // fails it (discovery.js, looker).
+        const verifyXml = Boolean(snapshot) || process.env.SC_MUSIC_VERIFY_XML === "1";
+        result = await buildCatalogAsync(archive, { report, note: profile?.note, verifyXml });
         profile?.stage("write");
         const json = JSON.stringify(snapshot ? archiveSnapshot(archive, result.catalog) : result.catalog);
         fs.writeFileSync(stage, snapshot && /\.gz$/i.test(dest) ? zlib.gzipSync(json) : json);
