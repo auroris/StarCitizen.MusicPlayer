@@ -155,53 +155,16 @@ async function openArchive(file, { reopened = false } = {}) {
       progress.advance(step, done, total);
       stage.textContent = labels[step];
     });
-    // Asked for now, to be here by the time the archive says which one it is.
-    const listed = publishedList({ signal: AbortSignal.timeout(LIST_WAIT) });
-    listed.catch(() => {});
-    timing.stage("open archive");
-    const archive = await client.call("open", file);
-    timing.stage("find index");
-    const { data, source, save } = await archiveIndex({
-      archive, client, db, cachedId, distrusted: distrustedIds(),
-      published: () => listed,
-      download: (row) => publishedSnapshot(row, { signal: AbortSignal.timeout(SNAPSHOT_WAIT) }),
-      onStage(name, row) {
-        timing.stage(name === "published" ? "download index" : "build index");
-        if (row) stage.textContent = "Loading the published index for " + row.label + "…";
-      },
-    });
-    setLocalRecordingReader(path => client.call("read", path));
-    // One worker reads the archive: a second request would only queue behind
-    // the first, where it could no longer be called off.
-    setPieceReader(async (path, from, frames) => {
-      const { wav, piece } = await client.call("piece", { path, from, frames });
-      return { bytes: wav, piece };
-    }, 1);
+    const { data, source, save } = await findIndex(client, file, timing, stage);
     if (gone) return;
     // Past here it is the player's, and nothing calls it off.
     underway = undefined;
     timing.stage("start player");
-    await launch(data.catalog, data.archive, true, data.channel);
+    await startPlayer(client, data);
     // Saved for the next visit once the player has started: this visit does
-    // not need it. The version list, made at launch, then lists it.
+    // not need it.
     timing.stage("save index");
-    const id = identityKey(data.archive);
-    // The handle to reopen the file with next time, where this browser gives
-    // one; kept on the install row, beside which index is its own.
-    const handle = host.handle(file);
-    // What the row knew of this index's check stays with it.
-    const same = installRow?.id === id ? installRow : {};
-    const install = { ...same, folder: "browser", id, ...(handle ? { handle } : { handle: undefined }) };
-    if (!handle) delete install.handle;
-    if (db && (save || handle !== kept)) {
-      try {
-        if (save) await db.save(data, install);
-        else await db.install(install);
-        installRow = install;
-        [cachedId, kept] = [id, handle];
-        if (save) await versions?.activate(id, true);
-      } catch { status.textContent = "Index could not be saved for the next visit."; }
-    }
+    const id = await saveIndex(file, data, save);
     timing.stage();
     if (profiling) await printProfile(client, timing, source);
     // A few seconds on, the directory's hash checks the index (directory-check.js).
@@ -219,6 +182,60 @@ async function openArchive(file, { reopened = false } = {}) {
       manage.disabled = button.disabled = false;
     }
   }
+}
+
+// The index `file` opens with (archive-index.js): { data, source, save }.
+async function findIndex(client, file, timing, stage) {
+  // Asked for now, to be here by the time the archive says which one it is.
+  const listed = publishedList({ signal: AbortSignal.timeout(LIST_WAIT) });
+  listed.catch(() => {});
+  timing.stage("open archive");
+  const archive = await client.call("open", file);
+  timing.stage("find index");
+  return archiveIndex({
+    archive, client, db, cachedId, distrusted: distrustedIds(),
+    published: () => listed,
+    download: (row) => publishedSnapshot(row, { signal: AbortSignal.timeout(SNAPSHOT_WAIT) }),
+    onStage(name, row) {
+      timing.stage(name === "published" ? "download index" : "build index");
+      if (row) stage.textContent = "Loading the published index for " + row.label + "…";
+    },
+  });
+}
+
+// The player, on the catalog `data` holds, its recordings read by `client`.
+async function startPlayer(client, data) {
+  setLocalRecordingReader(path => client.call("read", path));
+  // One worker reads the archive: a second request would only queue behind
+  // the first, where it could no longer be called off.
+  setPieceReader(async (path, from, frames) => {
+    const { wav, piece } = await client.call("piece", { path, from, frames });
+    return { bytes: wav, piece };
+  }, 1);
+  await launch(data.catalog, data.archive, true, data.channel);
+}
+
+// The index kept for the next visit where it is not yet (`save`), and the
+// install row with the handle to reopen `file` with, where this browser gives
+// one, beside which index is its own. The version list, made at launch, then
+// lists it. Answers with the index's id.
+async function saveIndex(file, data, save) {
+  const id = identityKey(data.archive);
+  const handle = host.handle(file);
+  // What the row knew of this index's check stays with it.
+  const same = installRow?.id === id ? installRow : {};
+  const install = { ...same, folder: "browser", id, ...(handle ? { handle } : { handle: undefined }) };
+  if (!handle) delete install.handle;
+  if (db && (save || handle !== kept)) {
+    try {
+      if (save) await db.save(data, install);
+      else await db.install(install);
+      installRow = install;
+      [cachedId, kept] = [id, handle];
+      if (save) await versions?.activate(id, true);
+    } catch { status.textContent = "Index could not be saved for the next visit."; }
+  }
+  return id;
 }
 
 // Consume a deliberate version switch once. Refreshing returns to the file picker.

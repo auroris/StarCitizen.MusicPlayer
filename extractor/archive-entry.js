@@ -6,6 +6,7 @@ import { nameTest } from "./name-test.js";
 // in CBC mode, a zero IV, no padding), as hex: Node's crypto decrypts with
 // it in archive.js, browser/aes.js in the web worker.
 export const ENTRY_KEY = "5e7a2002302eeb1a3bb617c30fde1e47";
+
 export const MAX_BYTES = 512 * 1024 * 1024;
 
 // The names the index has any use for: the audio project's files, every
