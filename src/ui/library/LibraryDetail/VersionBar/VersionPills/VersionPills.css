@@ -1,0 +1,22 @@
+/* A button per version, for a cue with a few. */
+.var-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.var-pill {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 6px;
+  font: var(--mono);
+  position: relative;
+}
+
+.var-pill.active {
+  background: var(--cyan);
+  color: #051621;
+  border-color: var(--cyan);
+  font-weight: 700;
+}

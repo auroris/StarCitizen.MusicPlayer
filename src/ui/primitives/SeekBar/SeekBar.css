@@ -1,3 +1,11 @@
+/* A time readout, "0:03 / 0:08". */
+.time {
+  font: 600 11px Consolas, monospace;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* A seek bar: the range input, its played part painted as a background. */
 .seek-slider {
   appearance: none;

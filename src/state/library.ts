@@ -2,7 +2,10 @@ import type { PlayerCatalog, TakesFor, ResolveChoice, ImpliedFor, Playback } fro
 import type { LibraryCue, ChoiceId } from "../catalog/library.ts";
 import type { Player } from "../audio/engine.ts";
 import type { PlayableSegment, Takes, Draft } from "../../types/player.d.ts";
-import { signal } from "@preact/signals-core";
+import { batch, signal } from "@preact/signals-core";
+import type { GameSync } from "../audio/wwise.ts";
+import { withParameterGlides } from "../audio/wwise.ts";
+import { mixSettings, setLevel, toggleMute, toggleSolo, setTake, resetDraft } from "../catalog/mix-state.ts";
 import { localRecordingReader, recordingBlob } from "../audio/recording-source.ts";
 // The library store, the Library's selection: the cue, its choices and the segment open, the
 // per-[cue, segment] mix drafts, the takes playing, the cue/version history,
@@ -14,8 +17,14 @@ import { localRecordingReader, recordingBlob } from "../audio/recording-source.t
 // Signals for effects: `selectedCue` (the cue selected), `segmentNews` (a
 // segment was opened: { cue, id }), `news`, which changes whenever the
 // detail panel should be drawn again, and `paneNews`, which changes when the
-// Versions pane's own view state does (its filter, search, open groups). `solos` (the layers soloed) belongs to
-// the segment open and empties with each one.
+// Versions pane's own view state does (its filter, search, open groups),
+// `mixNews`, when what the mixer desk and timeline show changes (the takes,
+// mutes, solos, a level becoming manual or the manual mix itself; not each
+// move of a fader), and `syncNews`, when the game state changes. `solos`
+// (the layers soloed) belongs to the segment open and empties with each one.
+//
+// Mix edits (`mix`) and game state changes (`applyGameSync`) are actions here;
+// `currentMix()` is the mix the player applies.
 import type { VariationFilter } from "../catalog/variation-state.ts";
 import { createNavHistory, emptyVariationFilter } from "../catalog/variation-state.ts";
 import { forgetCues, matchingCues } from "../catalog/other-cues.ts";
@@ -50,7 +59,9 @@ export function createLibrary({
   const selectedCue = signal<LibraryCue | undefined>(undefined),
     segmentNews = signal<{ cue: LibraryCue; id?: ChoiceId } | null>(null),
     news = signal(0),
-    paneNews = signal(0);
+    paneNews = signal(0),
+    mixNews = signal(0),
+    syncNews = signal(0);
   const onChange = () => news.value++;
   const onPaneChange = () => paneNews.value++;
 
@@ -180,8 +191,93 @@ export function createLibrary({
     if (renderNow) onChange();
   }
 
+  const currentMix = () => mixSettings(draft, draft.custom, solos);
+
+  // The takes the mix and game state pick now; true (and news) when they
+  // changed.
+  function updateTakes() {
+    const next = takes(segment ?? null, draft),
+      changed = JSON.stringify(next) !== JSON.stringify(variants);
+    variants = next;
+    if (changed) mixChanged();
+    return changed;
+  }
+  const mixChanged = () => void mixNews.value++;
+
+  // An edit of the mix: the first one makes it the listener's (manual).
+  // Answers whether it did.
+  function editMix(edit: () => void, changesTake = false) {
+    const entering = !draft.custom;
+    if (entering) draft.custom = true;
+    edit();
+    playback.applyMix((entering || changesTake) && updateTakes());
+    if (entering) mixChanged();
+    return entering;
+  }
+
+  // Each edit's news is told once, when it is done.
+  const mix = {
+    // A fader moved: `id` is a layer's, null the master's.
+    level: (id: number | null, db: number) => batch(() => {
+      const manual = id !== null && Object.hasOwn(draft.levels, id);
+      editMix(() => setLevel(draft, id, db));
+      if (id !== null && !manual) mixChanged();
+    }),
+    // A layer's gain back under the game's control (null: the master at
+    // 0 dB). Without other edits, the mix is the game's again.
+    release: (id: number | null) => batch(() => {
+      setLevel(draft, id, undefined);
+      draft.custom = Boolean(Object.keys(draft.levels).length || Object.keys(draft.takes).length ||
+        draft.master || draft.mutes.length || solos.size);
+      playback.applyMix(false);
+      mixChanged();
+    }),
+    mute: (id: number) => batch(() => {
+      editMix(() => toggleMute(draft, id));
+      mixChanged();
+    }),
+    solo: (id: number) => batch(() => {
+      editMix(() => toggleSolo(solos, id));
+      mixChanged();
+    }),
+    take: (id: number, take: number) => batch(() => {
+      editMix(() => setTake(draft, id, take), true);
+      mixChanged();
+    }),
+  };
+
+  // The listener moved a state or game parameter. Playing layers follow it
+  // (parameters glide as the game's would); a switch track that lands on
+  // another take restarts what plays on it.
+  function applyGameSync(next: GameSync) {
+    const player = getPlayer();
+    if (player.current)
+      next = withParameterGlides({ ...player.sync, parameters: player.sync.parameters ?? {} },
+        { ...next, parameters: next.parameters ?? {} }, player.settings, player.ctx.currentTime);
+    player.gameSync(next);
+    playback.applyMix(updateTakes());
+    syncNews.value++;
+  }
+
+  // Back to `start` and the original mix.
+  function resetGameState(start: GameSync) {
+    batch(() => {
+      resetDraft(draft);
+      solos.clear();
+      mixChanged();
+      applyGameSync(start);
+    });
+  }
+
   return {
     selectedCue,
+    mixNews,
+    syncNews,
+    mix,
+    currentMix,
+    updateTakes,
+    applyGameSync,
+    resetGameState,
     segmentNews,
     news,
     paneNews,
@@ -206,9 +302,6 @@ export function createLibrary({
     },
     get variants() {
       return variants;
-    },
-    setVariants(next: Takes) {
-      variants = next;
     },
     get history() {
       return navHistory;

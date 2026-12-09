@@ -59,6 +59,9 @@ function setup({ playing = false, audioAvailable = true, implied = {} } = {}) {
     setPosition(at) {
       log.push(["position", at]);
     },
+    applyMix(changed) {
+      log.push(["mix", changed]);
+    },
   };
   const selection = createLibrary({
     catalog,
@@ -185,11 +188,78 @@ test("drafts belong to a [cue, segment] and survive switching away and back", ()
   );
 });
 
-test("setVariants replaces the takes playing", () => {
+// Counts each change of a signal after the first run.
+function news(signal) {
+  const seen = { count: -1 };
+  effect(() => void (signal.value, seen.count++));
+  return seen;
+}
+
+test("the first mix edit makes the mix the listener's; a layer's first level is news, its next moves are not", () => {
+  const { selection, cues, log } = setup();
+  selection.choose(cues[0]);
+  const mixNews = news(selection.mixNews);
+  log.length = 0;
+  selection.mix.level(1, -6);
+  assert.equal(selection.draft.custom, true);
+  assert.deepEqual(selection.draft.levels, { 1: -6 });
+  assert.deepEqual(selection.variants, { base: "a1", custom: true }, "the takes follow the manual mix");
+  assert.deepEqual(log, [["mix", true]]);
+  assert.equal(mixNews.count, 1, "a manual mix, and a level of the listener's, told once");
+  selection.mix.level(1, -7);
+  selection.mix.level(null, -2);
+  assert.equal(selection.draft.master, -2);
+  assert.equal(mixNews.count, 1, "a fader's moves draw on the frame clock");
+  assert.deepEqual(selection.currentMix(), { custom: true, levels: { 1: -7 }, mutes: [], master: -2, solos: [] });
+});
+
+test("mute, solo and a take are news; a take changes the takes playing", () => {
+  const { selection, cues, log } = setup();
+  selection.choose(cues[0]);
+  const mixNews = news(selection.mixNews);
+  selection.mix.mute(1);
+  selection.mix.solo(2);
+  log.length = 0;
+  selection.mix.take(1, 5);
+  assert.deepEqual(selection.draft.mutes, [1]);
+  assert.deepEqual([...selection.solos], [2]);
+  assert.deepEqual(selection.draft.takes, { 1: 5 });
+  assert.deepEqual(log, [["mix", false]], "the takes the fake picks did not change");
+  assert.equal(mixNews.count, 3);
+});
+
+test("releasing a layer's level gives it back to the game, and the mix with it when nothing else is the listener's", () => {
   const { selection, cues } = setup();
   selection.choose(cues[0]);
-  selection.setVariants({ x: "1" });
-  assert.deepEqual(selection.variants, { x: "1" });
+  selection.mix.level(1, -6);
+  selection.mix.mute(2);
+  selection.mix.release(1);
+  assert.deepEqual(selection.draft.levels, {});
+  assert.equal(selection.draft.custom, true, "a mute is still the listener's");
+  selection.mix.mute(2);
+  selection.mix.release(null);
+  assert.equal(selection.draft.custom, false);
+});
+
+test("a game state change goes to the player and is news; Reset clears the mix and solos too", () => {
+  const { selection, cues, player, log } = setup();
+  selection.choose(cues[0]);
+  const syncNews = news(selection.syncNews), mixNews = news(selection.mixNews);
+  selection.mix.solo(1);
+  selection.mix.level(1, -6);
+  log.length = 0;
+  const next = { groups: { g: 2 }, parameters: {} };
+  selection.applyGameSync(next);
+  assert.equal(player.sync, next);
+  assert.equal(syncNews.count, 1);
+  const start = { groups: {}, parameters: {} };
+  selection.resetGameState(start);
+  assert.equal(player.sync, start);
+  assert.equal(selection.draft.custom, false);
+  assert.deepEqual(selection.draft.levels, {});
+  assert.equal(selection.solos.size, 0);
+  assert.equal(syncNews.count, 2);
+  assert.equal(mixNews.count, 3);
 });
 
 test("history records cue and version and replays them", () => {

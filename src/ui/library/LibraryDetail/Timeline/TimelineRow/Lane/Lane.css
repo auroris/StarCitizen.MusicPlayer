@@ -1,0 +1,21 @@
+/* A layer's lane and the clips on it. */
+.lane {
+  position: relative;
+  height: 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.lane > .clip {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  background: rgba(77, 184, 255, 0.55);
+  border: 1px solid var(--cyan);
+  border-radius: 2px;
+  min-width: 3px;
+  pointer-events: none;
+}

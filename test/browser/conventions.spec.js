@@ -131,10 +131,9 @@ test("a focused button keeps Enter and Space", async ({ page }) => {
   await expectNotPlaying(page);
 });
 
-// Known bug, found writing these tests: the first change to a selection's mix
-// draws the panel anew and the focus falls to the page. Later changes keep it.
+// Found writing these tests, fixed in phase 5: the first change to a
+// selection's mix drew the panel anew and the focus fell to the page.
 test("the focus stays on a mixer button through the first change of the mix", async ({ page }) => {
-  test.fail(true, "the first mix change drops the focus (docs/preact-refactor-log.md)");
   await select(page, "Calm");
   const mute = () => main(page).getByRole("button", { name: "L1 Mute" });
   await mute().focus();

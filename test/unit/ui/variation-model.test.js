@@ -18,8 +18,6 @@ import {
   sharedItemModel,
   sharedVersionTitle,
 } from "../../../src/ui/library/variation-model.ts";
-import { renderVariationPanel } from "../../../src/ui/library/variation-view.ts";
-import { withFakeDom } from "../../helpers/fake-dom.js";
 
 const item = (n, extra = {}) => ({
   index: n - 1,
@@ -257,33 +255,6 @@ test("sharedItemModel and sharedVersionTitle describe a cue sharing audio", () =
   assert.deepEqual(single, { title: "Pyro · 4 of 4 stems shared", match: "Exact", sub: "" });
   assert.equal(sharedVersionTitle(cue, v, 4), "Nyx · Version #2 · 3 of 4 stems shared");
 });
-
-test("renderVariationPanel builds pills for short cues and a trigger for long ones", () =>
-  withFakeDom(() => {
-    const segs = (n) => Array.from({ length: n }, (_, i) => "s" + (i + 1));
-    const render = (choices) =>
-      renderVariationPanel({
-        choices,
-        segment: { id: "s1" },
-        items: describeVariations(choices, { resolve: id => ({ id, durationMs: 5000, tracks: [] }) }),
-        paneOpen: false,
-        paneTab: "cue",
-        onOpenPane() {},
-        onSelect() {},
-      });
-    const short = render(segs(3));
-    assert.deepEqual(short.querySelectorAll(".var-pill").map((p) => p.textContent), ["1", "2", "3"]);
-    assert.equal(short.querySelector(".var-pill.active").textContent, "1");
-    assert.equal(short.querySelector(".var-inline-meta").textContent, "0:05 · 0L");
-    assert.equal(short.querySelector(".var-pane-btn").title, "Inspect all 3 versions in this cue");
-    const long = render(segs(9));
-    assert.equal(long.querySelector(".var-pill"), null);
-    assert.equal(long.querySelector(".var-trigger-num").textContent, "#1 / 9");
-    assert.equal(long.querySelector(".var-inline-meta"), null);
-    const one = render(segs(1));
-    assert.equal(one.querySelector(".var-inline-meta").textContent, "1 version · 0:05 · 0L");
-    assert.equal(one.querySelector(".icon-btn"), null, "no previous/next for a single version");
-  }));
 
 test("variationDescriber reuses its answer while the choices and lookups are the same", () => {
   let resolves = 0;

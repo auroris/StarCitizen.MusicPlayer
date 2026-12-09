@@ -1,0 +1,39 @@
+/* The transport: the track's title and actions over the play controls and seek bar. */
+.transport {
+  background:
+    radial-gradient(ellipse at top right, rgba(30, 86, 126, 0.35), transparent 60%),
+    var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transport-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.transport-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.transport-deck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.seek-spacer {
+  flex: 1;
+  font: var(--mono);
+  color: var(--muted);
+}

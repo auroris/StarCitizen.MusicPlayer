@@ -1,0 +1,32 @@
+/* The version open, as a button opening the pane, for a cue with many. */
+.var-trigger {
+  height: 26px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--mono);
+  background: var(--surface-2);
+}
+
+.var-trigger-num {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.var-trigger.active-chip .var-trigger-num {
+  color: var(--cyan);
+}
+
+.var-trigger-meta {
+  color: var(--muted);
+}
+
+.var-trigger-caret {
+  color: var(--muted);
+  margin-left: 2px;
+}
+
+.var-trigger.active-chip .var-trigger-caret {
+  color: var(--cyan);
+}

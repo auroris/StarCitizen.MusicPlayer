@@ -1,0 +1,9 @@
+/* R: a layer's gain back under the game's control. */
+.release-gain {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 17px;
+  padding: 0 3px;
+  font: 11px Consolas, monospace;
+}

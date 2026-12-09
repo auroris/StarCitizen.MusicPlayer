@@ -1,0 +1,21 @@
+// The game state's head: its title, the note that says when the music is
+// silent here (hidden once the mix is the listener's), Play in Music Logic
+// where the game state can start it there, and Reset.
+interface Props {
+  note: string;
+  noteHidden: boolean;
+  /** Absent where there is no Music Logic; hidden while it cannot play this. */
+  playInMusicLogic?: { hidden: boolean; onPlay: () => void };
+  onReset: () => void;
+}
+
+export function Head({ note, noteHidden, playInMusicLogic, onReset }: Props) {
+  return (
+    <div class="game-sync-head">
+      <strong title="States and game parameters the game sets while this music plays">Game state</strong>
+      <span class="game-sync-note" hidden={noteHidden}>{note}</span>
+      {playInMusicLogic && <button type="button" hidden={playInMusicLogic.hidden} onClick={playInMusicLogic.onPlay}>Play in Music Logic</button>}
+      <button type="button" title="Restore the starting game state and original mix" onClick={onReset}>Reset</button>
+    </div>
+  );
+}

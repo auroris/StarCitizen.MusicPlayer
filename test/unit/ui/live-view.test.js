@@ -1,4 +1,3 @@
-import { gameSyncView } from "../../../src/ui/library/game-sync-view.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -215,38 +214,6 @@ test("a condition set to a value its container does not test still shows that va
     assert.deepEqual([input.children.length, input.value], [2, "A"]);
     view.update(snapshot("", ""));
     assert.equal(input.value, "A", "a listed value is left alone while focused");
-  }));
-
-test("Library parameter knob follows the game target while the rail shows playback", () =>
-  withFakeDom(() => {
-    let display;
-    const { root: panel } = gameSyncView({ id: "s", tracks: [{ id: "t", clips: [] }] }, {
-      nodes: { t: { SwitchParams: { uGroupID: "g" } } },
-      settings: { switchGroups: { g: { parameter: "p", points: [[0, "a"], [100, "b"]] } } },
-      sync: { groups: {}, parameters: {} },
-      registerParameter: (id, update) => { assert.equal(id, "p"); display = update; },
-    });
-    const knob = panel.find(n => n.type === "range");
-    display(80, 30);
-    assert.equal(Number(knob.value), 80);
-    assert.equal(knob.style.backgroundSize, "30% 3px, 100% 3px");
-    display(20, 25);
-    assert.equal(Number(knob.value), 20);
-    assert.equal(knob.style.backgroundSize, "25% 3px, 100% 3px");
-  }));
-
-test("Game state Reset is available for mixer edits on a cue without game controls", () =>
-  withFakeDom(async () => {
-    const baseline = { groups: {}, parameters: { p: 10 } };
-    let restored;
-    const { root: panel } = gameSyncView({ id: "s", tracks: [] }, {
-      nodes: {}, settings: {}, custom: true, baseline,
-      sync: { groups: {}, parameters: { p: 20 } },
-      onReset: state => { restored = state; },
-    });
-    await panel.find(node => node.textContent === "Reset" && node.tagName === "BUTTON").click();
-    assert.deepEqual(restored, baseline);
-    assert.notEqual(restored, baseline);
   }));
 
 // A log of two entries; the second sits 8 s into the whole log's 20 s bar.

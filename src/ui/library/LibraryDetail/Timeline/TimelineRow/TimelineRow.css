@@ -1,0 +1,19 @@
+/* A layer's row: its label, lane and clip actions. */
+.tl-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.tl-label {
+  font: 600 11px Consolas, monospace;
+  color: var(--muted);
+}
+
+.tl-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}

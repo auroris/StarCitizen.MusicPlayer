@@ -1,0 +1,7 @@
+/* A small line of context beside a title. */
+.kicker {
+  font: var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+  flex: none;
+}

@@ -31,7 +31,9 @@ import { Player } from "../audio/engine.ts";
 import { fetchPiece, setPieceReader } from "../audio/recording-source.ts";
 import { syncAt } from "../audio/wwise.ts";
 import { initialSync, startEvents } from "../music-logic/advisor.ts";
-import { createLibraryDetail } from "./library/detail.ts";
+import { createLibraryDetail } from "./library/LibraryDetail/actions.ts";
+import { LibraryDetail } from "./library/LibraryDetail/LibraryDetail.tsx";
+import { FrameContext } from "./use-frame.ts";
 import { LibraryVersionsPane } from "./library/VersionsPane/VersionsPane.tsx";
 import { variationDescriber } from "../catalog/variation-state.ts";
 import type { AppState } from "../state/app-state.ts";
@@ -40,7 +42,7 @@ import { setupMusicLogic } from "./live/setup.ts";
 import { gameVersionLabel, loadCatalog } from "./shell/app-catalog.ts";
 import { startPump } from "../audio/pump.ts";
 import { createFrameClock } from "./frame.ts";
-import { $, el, typingTarget } from "./primitives/ui.ts";
+import { $, typingTarget } from "./primitives/ui.ts";
 
 export function start(state: AppState) {
   // The export dialog, which the Library and Music Logic open.
@@ -65,7 +67,7 @@ export function start(state: AppState) {
   const playback: Playback = createPlayback({
     getPlayer: () => player,
     getSelection: () => selection,
-    mix: () => detail.currentMix(),
+    mix: () => selection.currentMix(),
     makeAudio: (url) => new Audio(url),
     onStatus: status,
   });
@@ -114,17 +116,37 @@ export function start(state: AppState) {
     getPlayer: () => player,
     selection,
     playback,
-    panes,
     impliedFor,
-    takes,
-    describe: describeVersions,
-    getLinks: () => links,
-    getLive: () => logic?.live,
-    onShowTracks: () => toggleSidebarFn?.(false),
     openDownload,
     onStatus: status,
   });
-  detail.mount();
+
+  // The engine moves on whether or not the page is shown; what is drawn
+  // follows on the display's frames while it is (the clock's drawers are
+  // added once the catalog is loaded, and by the components). An edit the
+  // stores report may move what the frames draw, so it asks for one.
+  const frames = createFrameClock({ onError: status });
+  effect(() => {
+    void [selection.news.value, selection.mixNews.value, selection.syncNews.value, playback.news.value];
+    frames.wake();
+  });
+
+  // The detail panel follows the selection, playback and panes stores.
+  island($("#detail"), state, h(FrameContext.Provider, { value: frames }, h(LibraryDetail, {
+    selection, playback, panes, actions: detail, catalog, getPlayer: () => player, describe: describeVersions,
+    history: () => links?.controls() ?? {
+      canBack: selection.history.canBack(),
+      canForward: selection.history.canForward(),
+      previous: selection.history.previous(),
+      next: selection.history.next(),
+      onBack: () => selection.navigateHistory(-1),
+      onForward: () => selection.navigateHistory(1),
+    },
+    getLive: () => logic?.live,
+    onShowTracks: () => toggleSidebarFn?.(false),
+    openDownload,
+    desktop: Boolean(window.desktopMusic),
+  })));
 
   // The Versions pane follows the selection and the panes store; the
   // workspace makes room for it while it shows.
@@ -227,19 +249,6 @@ export function start(state: AppState) {
     return () => setCollapsed();
   }
 
-  function showEmptyDesktop(message: string) {
-    const wrap = el("div", "", "empty-state");
-    wrap.append(
-      el("h2", "No music library loaded"),
-      el("p", message || "Add a Star Citizen installation or import a music index to begin."),
-    );
-    const open = el("button", "Manage versions", "primary");
-    open.type = "button";
-    open.onclick = () => state.shell.openVersions.value?.();
-    wrap.append(open);
-    $("#detail")?.replaceChildren(wrap);
-  }
-
   function setupShortcuts(toggleSidebar: () => void) {
     window.addEventListener("keydown", libraryKeyHandler({
       isLive,
@@ -297,7 +306,7 @@ export function start(state: AppState) {
         selection,
         openInLibrary: (cue: LibraryCue, segmentId: ChoiceId, sync: GameSync) => {
           choose(cue, segmentId, { autoPlay: false });
-          detail.applyGameSync(sync, true);
+          selection.applyGameSync(sync);
         },
         onStatus: status,
         openDownload,
@@ -326,10 +335,7 @@ export function start(state: AppState) {
       }
     }
 
-    // The engine moves on whether or not the page is shown; what is drawn
-    // follows on the display's frames while it is.
-    const frames = createFrameClock({ onError: status });
-    frames.add(() => (isLive() ? logic?.frame() : detail.frame()));
+    frames.add(() => (isLive() ? logic?.frame() : detail.moving()));
     startPump({
       step: () => {
         if (isLive() ? logic?.pump() : detail.pump()) frames.wake();
@@ -337,11 +343,6 @@ export function start(state: AppState) {
       onError: status,
     });
   }
-
-  // The desktop app's empty state, when no catalog could load.
-  effect(() => {
-    if (state.catalog.status.value === "error" && window.desktopMusic) untracked(() => showEmptyDesktop(state.catalog.error.value));
-  });
 
   init().catch((e) => {
     const message = e?.message ?? String(e);
