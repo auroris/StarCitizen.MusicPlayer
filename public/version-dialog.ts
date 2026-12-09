@@ -1,6 +1,6 @@
 import { encodeSnapshot, readSnapshot } from "../src/catalog/index-snapshot.ts";
 import { renderVersionManager } from "./version-manager-view.ts";
-import { downloadBlob } from "./downloads.ts";
+import { downloadBlob } from "../src/export/downloads.ts";
 import { $ } from "./ui.ts";
 
 import type { VersionStore, VersionInfo } from "../src/catalog/version-store.ts";

@@ -9,7 +9,7 @@ import {
   exportDialogElements,
   exportOptions,
   originalFile,
-} from "../public/downloads.ts";
+} from "../../../src/export/downloads.ts";
 
 test("export options offer the original file or a stereo WAV mix, then encoded presets", () => {
   assert.deepEqual(exportOptions({ name: "a", path: "audio/1.flac", channels: 2 }), [
@@ -310,7 +310,7 @@ test("an invalid channel count is reported without starting the encoder", async 
 });
 
 test("the encode worker runs exactly the posted command line", async () => {
-  const source = stripTypeScriptTypes(fs.readFileSync(new URL("../public/encode-worker.ts", import.meta.url), "utf8"));
+  const source = stripTypeScriptTypes(fs.readFileSync(new URL("../../../public/encode-worker.ts", import.meta.url), "utf8"));
   const run = async (message) => {
     const self = {},
       written = {};

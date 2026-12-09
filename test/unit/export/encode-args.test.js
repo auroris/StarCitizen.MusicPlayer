@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ffmpegArgs } from "../public/encode-args.ts";
+import { ffmpegArgs } from "../../../src/export/encode-args.ts";
 
 // Pinned from encode-worker.js before the arguments moved to the main thread.
 const pinned = [

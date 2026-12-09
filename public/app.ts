@@ -21,7 +21,7 @@ import {
 } from "../src/catalog/library-resolve.ts";
 import { libraryDiff, type LibraryChanges } from "../src/catalog/index-snapshot.ts";
 import { regionFor, regionOptions, renderLibrary, selectLibraryCue, stepTrack } from "./library-view.ts";
-import { createDownloads, exportDialogElements } from "./downloads.ts";
+import { createDownloads, exportDialogElements } from "../src/export/downloads.ts";
 import { buildLibrary } from "../src/catalog/library.ts";
 import { Player } from "../src/audio/engine.ts";
 import { fetchPiece, setPieceReader } from "../src/audio/recording-source.ts";

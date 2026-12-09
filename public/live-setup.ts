@@ -1,4 +1,4 @@
-import type { DownloadSelection } from "./downloads.ts";
+import type { DownloadSelection } from "../src/export/downloads.ts";
 import type { ControllerOptions } from "./live-controller.ts";
 import type { PlayerCatalog, Playback, Selection } from "../types/library-ui.d.ts";
 import type { LiveLine, PointedOption, RemovalTrial } from "../types/live.d.ts";
@@ -15,7 +15,7 @@ import { MusicSession } from "../src/music-logic/session/session.ts";
 import { createLiveView, removalStatus } from "./live-view.ts";
 import { createCueLookup, createLiveController } from "./live-controller.ts";
 import { switchPathNames } from "../src/catalog/library.ts";
-import { downloadBlob as saveBlob } from "./downloads.ts";
+import { downloadBlob as saveBlob } from "../src/export/downloads.ts";
 import { $, el } from "./ui.ts";
 
 interface Mounted {

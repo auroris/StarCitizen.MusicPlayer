@@ -4,9 +4,9 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { writeStaged } from "../extractor/staged-output.ts";
-import { exportCatalog } from "../extractor/export.ts";
-import { parseCliOptions } from "../extractor/cli-options.ts";
+import { writeStaged } from "../../../extractor/staged-output.ts";
+import { exportCatalog } from "../../../extractor/export.ts";
+import { parseCliOptions } from "../../../extractor/cli-options.ts";
 
 test("catalog exports retain playback files and only the requested reports", async (t) => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), "sc-catalog-test-"));
@@ -73,8 +73,8 @@ test("recordings are exported as the game's own files, with what the player need
   const file = "Data/Sounds/wwise/Media/7.wem",
     bytes = wem(96000);
   const out = path.join(parent, "catalog");
-  const { exportArtifacts, recordingFile } = await import("../extractor/artifacts.ts");
-  const { indexRecordings } = await import("./helpers/steps.js");
+  const { exportArtifacts, recordingFile } = await import("../../../extractor/artifacts.ts");
+  const { indexRecordings } = await import("../../helpers/steps.js");
   const archive = { read: () => bytes, descriptor: () => ({ offset: 0, size: bytes.length }) };
   const { media, recordings } = await indexRecordings(archive, new Set(["7"]),
     { wem: new Map([["7", file]]), embedded: new Map(), standalone: [] }, () => {}, exportArtifacts(out, false));

@@ -1,7 +1,7 @@
-import type { Selection, PlayerCatalog } from "../types/library-ui.d.ts";
-import type { Player } from "../src/audio/engine.ts";
-import type { Mix } from "../types/player.d.ts";
-import { hostSync } from "../src/music-logic/session/sync.ts";
+import type { Selection, PlayerCatalog } from "../../types/library-ui.d.ts";
+import type { Player } from "../audio/engine.ts";
+import type { Mix } from "../../types/player.d.ts";
+import { hostSync } from "../music-logic/session/sync.ts";
 
 // What the Library's download button hands the export dialog for the
 // selection: the recording itself where the version plays one unmixed, else

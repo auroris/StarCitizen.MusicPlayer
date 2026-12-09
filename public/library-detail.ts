@@ -38,7 +38,7 @@ import {
 import { authoredDb, peak } from "../src/audio/engine.ts";
 import { parameterValue, syncAt, withParameterGlides } from "../src/audio/wwise.ts";
 import { gameSyncView } from "./game-sync-view.ts";
-import { selectionDownload } from "./library-download.ts";
+import { selectionDownload } from "../src/export/library-download.ts";
 import { $, el } from "./ui.ts";
 
 export function createLibraryDetail({

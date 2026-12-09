@@ -1,7 +1,7 @@
-import { localRecordingReader, recordingBlob } from "../src/audio/recording-source.ts";
-import { Player } from "../src/audio/engine.ts";
-import { RANK } from "../src/audio/engine-ranks.ts";
-import { encodeFloat32Wav, wavFits, wavTooLong } from "../src/audio/wav.ts";
+import { localRecordingReader, recordingBlob } from "../audio/recording-source.ts";
+import { Player } from "../audio/engine.ts";
+import { RANK } from "../audio/engine-ranks.ts";
+import { encodeFloat32Wav, wavFits, wavTooLong } from "../audio/wav.ts";
 import { ffmpegArgs } from "./encode-args.ts";
 
 // What a recording is saved as: its own format, or WAV for the game's .wem
@@ -11,9 +11,9 @@ export interface DownloadSelection {
   path?: string | null;
   channels?: number;
   render?: () => Promise<ArrayBuffer[]>;
-  segment?: import("../types/player.d.ts").PlayableSegment | null;
-  variants?: import("../types/player.d.ts").Takes;
-  mix?: import("../types/player.d.ts").Mix;
+  segment?: import("../../types/player.d.ts").PlayableSegment | null;
+  variants?: import("../../types/player.d.ts").Takes;
+  mix?: import("../../types/player.d.ts").Mix;
   media?: Player["media"];
   nodes?: Player["nodes"];
   audio?: Player["audio"];
