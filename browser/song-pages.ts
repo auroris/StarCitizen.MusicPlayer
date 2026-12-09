@@ -2,7 +2,7 @@ import { mkdir, writeFile, readdir, unlink, rmdir } from "node:fs/promises";
 import path from "node:path";
 import { snapshotCues } from "../src/catalog/index-snapshot.ts";
 import { resolveChoice } from "../src/catalog/library-resolve.ts";
-import { describeVariations } from "../src/state/variation-state.ts";
+import { describeVariations } from "../src/catalog/variation-state.ts";
 import { clean, clock } from "../src/ui/primitives/ui.ts";
 
 import type { Catalog } from "../types/catalog.d.ts";

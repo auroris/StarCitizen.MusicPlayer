@@ -60,8 +60,8 @@ src/
     host/                music-host.ts, music-host-policy.ts
     session/             music-session.ts and the 19 music-session-*.ts
   catalog/               library.ts, library-resolve.ts, other-cues.ts, variation-model.ts,
-                         value-names.ts, index-snapshot.ts, catalog-format.ts, version-store.ts,
-                         app-catalog.ts, desktop-catalog.ts, desktop-startup.ts, index-progress.ts
+                         variation-state.ts, mix-state.ts, value-names.ts, index-snapshot.ts,
+                         catalog-format.ts, version-store.ts, index-progress.ts
   export/                downloads.ts, encode-args.ts, library-download.ts
   workers/               wem-worker.ts, encode-worker.ts
   state/                 the stores of section 6 (new)
@@ -80,7 +80,8 @@ Rules for the move:
 Where the not-yet-converted front end goes in phase 2 (decided 2026-12-09, on the implementer's question):
 
 - Under `src/ui/`, **a flat file is unconverted code and a folder is a component.** Today's imperative views and their controllers move as flat files into their feature (`src/ui/shell/`, `library/`, `live/`, `versions/`), the five controls and `ui.ts` into `src/ui/primitives/`, and `app.ts` and `app-loop.ts` to `src/ui/` itself. No component folder (`App/` included) is created before the component exists. The flat files disappear one by one in phases 3 to 7, so what is left to convert can be read off the tree.
-- Controllers that phase 3 turns into stores stay beside their views until then. A module goes to `src/state/` in phase 2 only if it already imports nothing from `ui` and touches no DOM: `mix-state`, `prefs`, `versions-pane-state`, `version-manager-state`, `variation-state`, `live-autosave`, if they pass that test.
+- Controllers that phase 3 turns into stores stay beside their views until then. A module goes to `src/state/` in phase 2 only if it already imports nothing from `ui` and touches no DOM, and nothing in a domain area imports it: `prefs`, `versions-pane-state`, `live-autosave`. `mix-state` and `variation-state` are pure functions that `catalog/` itself uses, so they go to `src/catalog/`; phase 3 builds the `library` store on top of them.
+- `app-catalog`, `desktop-catalog` and `desktop-startup` are host startup glue that reaches into the version dialog, not catalog logic. They go flat into `src/ui/shell/` and are absorbed by the `Host` object in phase 7.
 - Pure models already tested in Node (`live-view-model`, `variation-model`) go to their feature folder as flat files and become a component's `model.ts` when that component is made.
 - The import-direction test covers the domain areas and `state/` from phase 2; the flat files in `ui/` are exempt until they are converted.
 - The renderer build is written to `renderer/` (ignored by git), not `dist/renderer/`: electron-builder writes to `dist/` and leaves it out of what it packs.

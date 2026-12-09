@@ -53,7 +53,7 @@ test("the desktop app's index of an install is the snapshot the CLI writes of it
 
   // The desktop app's: the install told apart (install.cjs), indexed by its
   // worker (index-worker.js), and filed as the page files it
-  // (src/catalog/desktop-catalog.ts).
+  // (src/ui/shell/desktop-catalog.ts).
   const found = await identify(folder);
   assert.deepEqual([found.channel, found.build], ["LIVE", "9.9.901.1"]);
   assert.equal(identityKey(archiveIdentity(found.key)), identityKey(cli.archive), "both know the archive by the same things");

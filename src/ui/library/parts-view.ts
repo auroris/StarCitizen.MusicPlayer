@@ -1,6 +1,6 @@
 import type { PlayableSegment } from "../../../types/player.d.ts";
 import type { Catalog } from "../../../types/catalog.d.ts";
-import { availableTakes } from "../../state/mix-state.ts";
+import { availableTakes } from "../../catalog/mix-state.ts";
 import { el, button } from "../primitives/ui.ts";
 import { timing } from "../../audio/engine.ts";
 

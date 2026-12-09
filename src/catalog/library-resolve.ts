@@ -5,7 +5,7 @@ import type { Draft, PlayableSegment } from "../../types/player.d.ts";
 // Pure lookups over the Library catalog: what a choice id plays, the game
 // situation that plays a segment, and the takes its tracks play. `catalog` is
 // { cues, media, nodes, segments, settings } (settings: the game sync settings).
-import { selectedTakes } from "../state/mix-state.ts";
+import { selectedTakes } from "./mix-state.ts";
 import { followSwitches } from "../audio/wwise.ts";
 import { resolve as resolveMusic } from "../music-logic/model.ts";
 import { impliedSync, switchPath } from "../music-logic/advisor.ts";

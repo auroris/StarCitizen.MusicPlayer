@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "../../../src/ui/shell/media-session.ts";
-import { adjacentVariation } from "../../../src/state/variation-state.ts";
+import { adjacentVariation } from "../../../src/catalog/variation-state.ts";
 
 const cue = { name: "Moonlight", locations: new Set(["Area18", "Lorville"]) };
 const library = (fields = {}) => ({

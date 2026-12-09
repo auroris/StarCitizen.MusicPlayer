@@ -1,8 +1,8 @@
-import type { DesktopMusic, InstallSource } from "../../types/hosts.d.ts";
-import type { Snapshot } from "../../types/catalog.d.ts";
-import type { ActiveVersion, InstallRow, VersionInfo, VersionStore, SavedIndex } from "./version-store.ts";
-import { archiveIdentity, identityKey } from "./index-snapshot.ts";
-import { newestFirst } from "../ui/versions/version-manager-view.ts";
+import type { DesktopMusic, InstallSource } from "../../../types/hosts.d.ts";
+import type { Snapshot } from "../../../types/catalog.d.ts";
+import type { ActiveVersion, InstallRow, VersionInfo, VersionStore, SavedIndex } from "../../catalog/version-store.ts";
+import { archiveIdentity, identityKey } from "../../catalog/index-snapshot.ts";
+import { newestFirst } from "../versions/version-manager-view.ts";
 
 // What start-up opens: the remembered install (or the default one), else the
 // first readable snapshot, the remembered one first, plus an install on disk

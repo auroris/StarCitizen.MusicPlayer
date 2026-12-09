@@ -1,14 +1,14 @@
-import { snapshot } from "./index-snapshot.ts";
-import { versionStore } from "./version-store.ts";
-import { versionDialog } from "../ui/versions/version-dialog.ts";
-import { storedActive, versionManagerState } from "../ui/versions/version-manager-state.ts";
+import { snapshot } from "../../catalog/index-snapshot.ts";
+import { versionStore } from "../../catalog/version-store.ts";
+import { versionDialog } from "../versions/version-dialog.ts";
+import { storedActive, versionManagerState } from "../versions/version-manager-state.ts";
 import { resolveStartup } from "./desktop-startup.ts";
-import { indexProgress } from "./index-progress.ts";
-import { prefs } from "../state/prefs.ts";
-import { $, status } from "../ui/primitives/ui.ts";
+import { indexProgress } from "../../catalog/index-progress.ts";
+import { prefs } from "../../state/prefs.ts";
+import { $, status } from "../primitives/ui.ts";
 
-import type { DesktopMusic, InstallSource } from "../../types/hosts.d.ts";
-import type { ActiveVersion } from "./version-store.ts";
+import type { DesktopMusic, InstallSource } from "../../../types/hosts.d.ts";
+import type { ActiveVersion } from "../../catalog/version-store.ts";
 async function indexInstall(api: DesktopMusic, source: InstallSource) {
   const steps: Record<string, string> = {
     dump: "Reading soundbanks",

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createLibrarySelection } from "../../../src/ui/library/selection.ts";
-import { emptyVariationFilter } from "../../../src/state/variation-state.ts";
+import { emptyVariationFilter } from "../../../src/catalog/variation-state.ts";
 
 const seg = (id, sources) => ({
   id,
