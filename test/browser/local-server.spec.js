@@ -4,14 +4,14 @@
 import { test, expect } from "./fixtures.js";
 import { LOCAL_PORT } from "../../playwright.config.js";
 import {
-  select, track, trackList, main, expectPlaying, playedAtLeast, focusPage, shownRecordings,
+  open, select, track, trackList, main, expectPlaying, playedAtLeast, focusPage, shownRecordings,
   showMusicLogic, live, liveTitle,
 } from "./helpers.js";
 
 test.use({ baseURL: `http://127.0.0.1:${LOCAL_PORT}` });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/", { waitUntil: "commit" });
+  await open(page, "/");
   await expect(trackList(page).getByRole("radio").first()).toBeVisible({ timeout: 30_000 });
 });
 

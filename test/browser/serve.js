@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 const { values } = parseArgs({ options: { port: { type: "string", default: "4190" }, site: { type: "string", default: "dist/web" } } });
 const site = path.resolve(values.site);
 const TYPES = {
-  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
   ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png",
   ".gz": "application/gzip", ".webmanifest": "application/manifest+json",
 };
@@ -38,6 +38,6 @@ http.createServer((request, response) => {
     // Pages answers an unknown path with the player itself.
     file = path.join(site, "index.html");
   }
-  response.writeHead(200, { ...common, "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-store" });
+  response.writeHead(200, { ...common, "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
   createReadStream(file).pipe(response);
 }).listen(Number(values.port), "127.0.0.1");

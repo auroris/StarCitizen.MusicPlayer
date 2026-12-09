@@ -8,13 +8,23 @@ import { ARCHIVE } from "./paths.js";
 // The web player, opened on the made-up archive, with its catalog loaded and
 // the Library shown.
 export async function openPlayer(page) {
-  // Not waiting for "load": Firefox reports the page's own early history
-  // changes as a second navigation, which a goto that waits fails on.
-  await page.goto("/", { waitUntil: "commit" });
+  await open(page, "/");
   // The picker's own input: the one way to hand a page a file.
   await page.locator("input[type=file][accept='.p4k']").setInputFiles(ARCHIVE);
   await expect(page.getByRole("radio", { name: "Library" })).toBeChecked({ timeout: 30_000 });
   await expect(trackList(page).getByRole("radio").first()).toBeVisible();
+}
+
+// Goes to `address`. Firefox under Playwright can report a page's load as
+// interrupted by a second navigation to the same address (seen in CI, not
+// from anything the page does); that one is the page, and it is waited for.
+export async function open(page, address) {
+  try {
+    await page.goto(address, { waitUntil: "commit" });
+  } catch (error) {
+    if (!/interrupted by another navigation/.test(error.message)) throw error;
+    await page.waitForURL((url) => url.href === new URL(address, url).href, { waitUntil: "commit" });
+  }
 }
 
 export const trackList = (page) => page.getByRole("complementary", { name: "Track list" });
