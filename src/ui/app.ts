@@ -32,6 +32,8 @@ import { fetchPiece, setPieceReader } from "../audio/recording-source.ts";
 import { syncAt } from "../audio/wwise.ts";
 import { initialSync, startEvents } from "../music-logic/advisor.ts";
 import { createLibraryDetail } from "./library/detail.ts";
+import { LibraryVersionsPane } from "./library/VersionsPane/VersionsPane.tsx";
+import { variationDescriber } from "../catalog/variation-state.ts";
 import type { AppState } from "../state/app-state.ts";
 import { effect, untracked } from "@preact/signals-core";
 import { setupMusicLogic } from "./live/setup.ts";
@@ -101,6 +103,11 @@ export function start(state: AppState) {
     if (opened) untracked(() => links?.record(opened.cue, opened.id));
   });
   const { choose } = selection;
+  // The open cue's versions, described once per cue for the detail panel
+  // and the Versions pane.
+  const describer = variationDescriber();
+  const describeVersions = () =>
+    describer(selection.choices, { resolve, nodes: catalog.nodes, media: catalog.media });
 
   const detail = createLibraryDetail({
     catalog,
@@ -108,9 +115,9 @@ export function start(state: AppState) {
     selection,
     playback,
     panes,
-    resolve,
     impliedFor,
     takes,
+    describe: describeVersions,
     getLinks: () => links,
     getLive: () => logic?.live,
     onShowTracks: () => toggleSidebarFn?.(false),
@@ -118,6 +125,19 @@ export function start(state: AppState) {
     onStatus: status,
   });
   detail.mount();
+
+  // The Versions pane follows the selection and the panes store; the
+  // workspace makes room for it while it shows.
+  island($("#versions-pane"), state, h(LibraryVersionsPane, {
+    selection, panes, describe: describeVersions, onSelect: (id) => void detail.selectVariation(id),
+  }));
+  effect(() => {
+    void selection.news.value;
+    const open = panes.open && Boolean(untracked(() => selection.segment));
+    $("#workspace")?.classList.toggle("versions-open", open);
+    const pane = $("#versions-pane");
+    if (pane) pane.inert = !open;
+  });
 
   // A click or Up/Down selects a track: while something plays, the new track
   // plays from its start; otherwise nothing starts. Enter or a double-click
@@ -229,7 +249,7 @@ export function start(state: AppState) {
       panes,
       audioAvailable: () => catalog.audioAvailable,
       toggleSidebar,
-      closeVersionsPane: detail.closeVersionsPane,
+      closeVersionsPane: panes.close,
       selectVariation: detail.selectVariation,
       adjacentVariation,
       stepTrack,

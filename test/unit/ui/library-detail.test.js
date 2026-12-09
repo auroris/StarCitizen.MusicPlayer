@@ -7,6 +7,7 @@ import { prefs } from "../../../src/state/prefs.ts";
 import { createLibraryDetail } from "../../../src/ui/library/detail.ts";
 import { createLibrary } from "../../../src/state/library.ts";
 import { createPanes } from "../../../src/state/panes.ts";
+import { variationDescriber } from "../../../src/catalog/variation-state.ts";
 
 const clip = (sourceID) => ({ sourceID, trackID: "0", fPlayAt: 0, fBeginTrimOffset: 0, fEndTrimOffset: 0, fSrcDuration: 2000 });
 const seg = (id) => ({ id, durationMs: 2000, tracks: [{ id: id + "-t", clips: [clip("m1")] }] });
@@ -14,8 +15,8 @@ const seg = (id) => ({ id, durationMs: 2000, tracks: [{ id: id + "-t", clips: [c
 // A Library on fakes: the real selection and detail panel, a player and a
 // playback that only count what is asked of them.
 function library({ paneOpen = false } = {}) {
-  for (const id of ["workspace", "detail", "versions-pane"]) {
-    const node = document.createElement(id === "versions-pane" ? "aside" : "div");
+  for (const id of ["workspace", "detail"]) {
+    const node = document.createElement("div");
     node.id = id;
     document.body.append(node);
   }
@@ -51,6 +52,7 @@ function library({ paneOpen = false } = {}) {
   const panes = createPanes(prefs(memoryStorage()));
   if (paneOpen) panes.toggle("cue");
   let detail;
+  const describer = variationDescriber();
   const selection = createLibrary({
     catalog,
     getPlayer: () => player,
@@ -66,9 +68,9 @@ function library({ paneOpen = false } = {}) {
     selection,
     playback,
     panes,
-    resolve,
     impliedFor: () => null,
     takes: () => ({}),
+    describe: () => describer(selection.choices, { resolve, nodes: catalog.nodes, media: catalog.media }),
     openDownload: (options) => calls.download = options,
     onStatus: (text) => calls.status = text,
   });
@@ -76,13 +78,12 @@ function library({ paneOpen = false } = {}) {
   return { detail, selection, cues, player, playback, panes, calls, setTick: (r) => (tickResult = r) };
 }
 
-test("with nothing selected the detail panel and Versions pane are empty", () =>
+test("with nothing selected the detail panel is empty", () =>
   withFakeDom(() => {
     const { detail, calls } = library();
     document.querySelector("#detail").append(document.createElement("p"));
     detail.render();
     assert.equal(document.querySelector("#detail").children.length, 0);
-    assert.equal(document.querySelector("#versions-pane").inert, true);
   }));
 
 test("a selection renders transport, version bar, game state, desk and timeline", () =>
@@ -100,30 +101,23 @@ test("renders of the same cue describe its versions once", () =>
   withFakeDom(() => {
     const { detail, selection, cues, calls } = library({ paneOpen: true });
     selection.choose(cues[0]);
-    const pane = document.querySelector("#versions-pane");
-    assert.equal(pane.querySelectorAll(".var-row").length, 2);
-    const body = pane.querySelector(".vp-body");
     const resolves = calls.resolves;
     detail.render();
     detail.render();
     assert.equal(calls.resolves, resolves, "no version is resolved again");
-    assert.equal(pane.querySelector(".vp-body"), body, "the list is kept");
   }));
 
-test("the Versions pane opens and closes from the version bar", () =>
+test("the version bar opens and closes the Versions pane", () =>
   withFakeDom(async () => {
-    const { detail, selection, cues, panes } = library();
+    const { selection, cues, panes } = library();
     selection.choose(cues[0]);
-    const workspace = document.querySelector("#workspace");
-    assert.equal(workspace.classList.contains("versions-open"), false);
-    await document.querySelector("#detail .var-pane-btn").click();
+    const button = () => document.querySelector("#detail .var-pane-btn");
+    assert.equal(button().getAttribute("aria-expanded"), "false");
+    await button().click();
     assert.deepEqual([panes.open, panes.tab], [true, "cue"]);
-    assert.equal(workspace.classList.contains("versions-open"), true);
-    assert.equal(document.querySelector("#versions-pane").inert, false);
-    detail.closeVersionsPane();
+    assert.equal(button().getAttribute("aria-expanded"), "true");
+    await button().click();
     assert.equal(panes.open, false);
-    assert.equal(workspace.classList.contains("versions-open"), false);
-    assert.equal(document.querySelector("#versions-pane").children.length, 0);
   }));
 
 test("selecting a version while stopped opens it; the same one is left alone", async () =>

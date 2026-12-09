@@ -1,5 +1,5 @@
 /* A segmented choice: radios or checkboxes drawn as one row of buttons
-   (the .seg-group and .seg-btn it shares with tab lists stay in variations.css). */
+   (the .seg-group and .seg-btn it shares with tab lists are in ../segments.css). */
 .segmented {
   display: inline-grid;
   grid-auto-flow: column;

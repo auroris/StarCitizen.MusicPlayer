@@ -18,7 +18,7 @@ import {
   sharedItemModel,
   sharedVersionTitle,
 } from "../../../src/ui/library/variation-model.ts";
-import { renderVariationPanel, renderVersionsPane } from "../../../src/ui/library/variation-view.ts";
+import { renderVariationPanel } from "../../../src/ui/library/variation-view.ts";
 import { withFakeDom } from "../../helpers/fake-dom.js";
 
 const item = (n, extra = {}) => ({
@@ -285,68 +285,6 @@ test("renderVariationPanel builds pills for short cues and a trigger for long on
     assert.equal(one.querySelector(".icon-btn"), null, "no previous/next for a single version");
   }));
 
-test("the Versions pane filters rows, resets the filter and jumps on Enter", () =>
-  withFakeDom(() => {
-    const choices = Array.from({ length: 10 }, (_, i) => "s" + (i + 1));
-    const items = describeVariations(choices, {
-      resolve: (id) => ({
-        id,
-        durationMs: (id === "s4" ? 150 : 10) * 1000,
-        bank: id === "s2" ? "MUS_Nyx" : "MUS_Pyro",
-        tracks: [],
-      }),
-    });
-    const selected = [];
-    const filter = emptyVariationFilter();
-    const pane = document.createElement("aside");
-    document.body.append(pane);
-    const render = () =>
-      renderVersionsPane(pane, {
-        items,
-        segment: { id: "s1" },
-        cueId: "c",
-        tab: "cue",
-        shared: [],
-        filter,
-        onSelectTab() {},
-        onClose() {},
-        onSelect: (id) => selected.push(id),
-        onOpenCue() {},
-        onSharedQuery() {},
-      });
-    render();
-    const rows = () => pane.querySelectorAll(".var-row").map((r) => r.querySelector(".vr-num").textContent);
-    assert.equal(rows().length, 10);
-    assert.equal(pane.querySelector(".vp-count").textContent, "10 versions");
-    assert.equal(pane.querySelector(".var-row").querySelector(".vr-meta").textContent, "Pyro", "several banks: the bank is the note");
-    const bank = pane.querySelector('select[aria-label="Filter by soundbank"]');
-    assert.deepEqual(bank.children.map((o) => o.textContent), ["All banks (2)", "Nyx", "Pyro"]);
-
-    const length = pane.querySelector('select[aria-label="Filter by duration"]');
-    length.value = "long";
-    length.onchange();
-    assert.deepEqual(rows(), ["#4"]);
-    assert.equal(pane.querySelector(".vp-count").textContent, "1 of 10");
-
-    const search = pane.querySelector("input.var-search");
-    search.value = "7";
-    search.onkeydown({ key: "Enter", preventDefault() {} });
-    assert.deepEqual(selected, ["s7"], "a version number jumps even when filtered out");
-
-    const reset = pane.findAll((n) => n.tagName === "BUTTON").find((b) => b.textContent === "Reset");
-    return Promise.resolve(reset.click()).then(() => {
-      assert.deepEqual(filter, emptyVariationFilter());
-      assert.equal(length.value, "");
-      assert.equal(rows().length, 10);
-      assert.equal(document.activeElement, search, "focus returns to the search box");
-      search.value = "zzz";
-      search.oninput();
-      assert.equal(pane.querySelector(".var-empty").textContent, "No matching versions.");
-      search.onkeydown({ key: "Enter", preventDefault() {} });
-      assert.deepEqual(selected, ["s7"], "nothing to jump to");
-    });
-  }));
-
 test("variationDescriber reuses its answer while the choices and lookups are the same", () => {
   let resolves = 0;
   const resolve = (id) => (resolves++, { id, durationMs: 1000, tracks: [] });
@@ -364,30 +302,3 @@ test("variationDescriber reuses its answer while the choices and lookups are the
   }
 });
 
-test("the Versions pane keeps its cue list for the same or equal items, and rebuilds for others", () =>
-  withFakeDom(() => {
-    const describe = (n) => describeVariations(Array.from({ length: n }, (_, i) => "s" + (i + 1)),
-      { resolve: (id) => ({ id, durationMs: 1000, tracks: [] }) });
-    const pane = document.createElement("aside");
-    document.body.append(pane);
-    const filter = emptyVariationFilter();
-    const render = (items, id = "s1", cueId = "c") =>
-      renderVersionsPane(pane, {
-        items, segment: { id }, cueId, tab: "cue", shared: [], filter,
-        onSelectTab() {}, onClose() {}, onSelect() {}, onOpenCue() {}, onSharedQuery() {},
-      });
-    const items = describe(3);
-    render(items);
-    const body = pane.querySelector(".vp-body");
-    render(items, "s2");
-    assert.equal(pane.querySelector(".vp-body"), body, "the same items");
-    assert.equal(pane.querySelector(".var-row :checked").value, "s2");
-    render(describe(3), "s3");
-    assert.equal(pane.querySelector(".vp-body"), body, "equal items");
-    assert.equal(pane.querySelector(".var-row :checked").value, "s3");
-    render(describe(4));
-    assert.notEqual(pane.querySelector(".vp-body"), body, "other items");
-    const four = pane.querySelector(".vp-body");
-    render(describe(4), "s1", "other");
-    assert.notEqual(pane.querySelector(".vp-body"), four, "another cue");
-  }));

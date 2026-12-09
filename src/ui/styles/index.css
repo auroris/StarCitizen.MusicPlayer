@@ -23,6 +23,14 @@
 @import "./transport.css";
 @import "../primitives/SeekBar/SeekBar.css";
 @import "./variations.css";
+@import "../library/VersionsPane/PaneHead/PaneHead.css";
+@import "../library/VersionsPane/VersionsPane.css";
+@import "../library/VersionsPane/PaneSearch/PaneSearch.css";
+@import "../library/VersionsPane/CueTab/CueFilters/CueFilters.css";
+@import "../library/VersionsPane/MetaStrip/MetaStrip.css";
+@import "../library/VersionsPane/CueTab/VersionRow/VersionRow.css";
+@import "../library/VersionsPane/SharedTab/SharedTab.css";
+@import "../primitives/segments.css";
 @import "../primitives/Segmented/Segmented.css";
 @import "../shell/Header/ViewSwitch/ViewSwitch.css";
 @import "./mixer.css";

@@ -1,18 +1,19 @@
 // The Library's detail panel and its orchestration: what render() builds for
-// the selection (transport, version bar, game state, mixer desk, timeline,
-// Versions pane), the partial refreshes that keep it current without a full
+// the selection (transport, version bar, game state, mixer desk, timeline),
+// the partial refreshes that keep it current without a full
 // rebuild, the game-sync and mix edits made from it, and the Library's parts
 // of the audio pump and the frame clock.
 //
 // `catalog` is the app's catalog object ({ media, nodes, baseline,
 // audioAvailable }, read at call time); `getPlayer()` the Library's player;
 // `selection` and `playback` the Library's selection and playback; `panes`
-// the Versions pane state; `resolve`, `impliedFor` and `takes` the Library's
-// lookups bound to the catalog; `getLinks()` and `getLive()` the page links
+// the panes store; `impliedFor` and `takes` the Library's
+// lookups bound to the catalog; `describe()` the open cue's versions,
+// described (shared with the Versions pane); `getLinks()` and `getLive()` the page links
 // and Music Logic, once there; `onShowTracks()` shows the track list;
 // `openDownload(options)` opens the export dialog; `onStatus(text)` is the
 // status line. mount() keeps the panel drawn from the stores' signals.
-import type { Panes, ResolveChoice, ImpliedFor, PlayerCatalog, Playback, Selection } from "../../../types/library-ui.d.ts";
+import type { Panes, ImpliedFor, PlayerCatalog, Playback, Selection } from "../../../types/library-ui.d.ts";
 import type { Takes } from "../../../types/player.d.ts";
 import type { SegmentTrack } from "../../../types/catalog.d.ts";
 import type { ChoiceId } from "../../catalog/library.ts";
@@ -20,8 +21,8 @@ import type { GameSync } from "../../audio/wwise.ts";
 import type { MeterKey, LevelDisplay, MeterDisplay } from "./mixer-view.ts";
 import type { Player } from "../../audio/engine.ts";
 import type { libraryLinks } from "./links.ts";
-import { renderVariationPanel, renderVersionsPane } from "./variation-view.ts";
-import { variationDescriber } from "../../catalog/variation-state.ts";
+import { renderVariationPanel } from "./variation-view.ts";
+import type { Variation } from "../../catalog/variation-state.ts";
 import { captureViewState } from "./view-state.ts";
 import { mixerStrip } from "./mixer-view.ts";
 import { transportView } from "./transport-view.ts";
@@ -48,9 +49,9 @@ export function createLibraryDetail({
   selection,
   playback,
   panes,
-  resolve,
   impliedFor,
   takes,
+  describe,
   getLinks = () => null,
   getLive = () => null,
   onShowTracks = () => {},
@@ -58,7 +59,7 @@ export function createLibraryDetail({
   onStatus,
 }: {
   catalog: PlayerCatalog; getPlayer: () => Player; selection: Selection; playback: Playback; panes: Panes;
-  resolve: ResolveChoice; impliedFor: ImpliedFor; takes: () => Takes;
+  impliedFor: ImpliedFor; takes: () => Takes; describe: () => Variation[];
   getLinks?: () => ReturnType<typeof libraryLinks> | null;
   getLive?: () => { playFromLibrary?: () => void; session?: { libraryStart: (id: number, sync: GameSync) => unknown } } | null | undefined;
   onShowTracks?: () => void; openDownload: (options: NonNullable<ReturnType<typeof selectionDownload>> | { name: string; path: string; channels?: number }) => void;
@@ -71,28 +72,8 @@ export function createLibraryDetail({
   const parameterDisplays = new Map<number, (value: number, actual: number) => void>();
   const meterDisplays: MeterDisplay[] = [];
   const layerDisplays = new Map<SegmentTrack, LevelDisplay>();
-  // Every render describes the cue's versions; the same cue is described once.
-  const describe = variationDescriber();
 
   const currentMix = () => mixSettings(selection.draft, selection.draft.custom, solos);
-
-  function applyVersionsPaneState() {
-    const open = panes.open && Boolean(selection.segment);
-    $("#workspace")?.classList.toggle("versions-open", open);
-    const pane = $("#versions-pane");
-    if (pane) pane.inert = !open;
-  }
-
-  function openVersionsPane(tab: "cue" | "shared") {
-    panes.toggle(tab);
-    if (panes.open && panes.tab === "cue") {
-      $("#versions-pane .var-row:has(:checked)")?.scrollIntoView({ block: "nearest" });
-    }
-  }
-
-  function closeVersionsPane() {
-    panes.close();
-  }
 
   // The listener moved a state or game parameter. Playing layers follow it on
   // their own; a switch track that lands on another take needs a restart (or a
@@ -269,19 +250,15 @@ export function createLibraryDetail({
     layerDisplays.clear();
     const panel = $("#detail");
     const deskEl = $("#desk");
-    const versionsPane = $("#versions-pane");
     const view = captureViewState({
       panel,
       desk: deskEl,
-      versionsPane,
       activeElement: document.activeElement,
     });
 
     if (!selection.selected) {
       libraryTransport = null;
       panel.replaceChildren();
-      versionsPane?.replaceChildren();
-      applyVersionsPaneState();
       return;
     }
 
@@ -311,9 +288,7 @@ export function createLibraryDetail({
     });
     frag.append(libraryTransport.root);
 
-    const items = selection.segment
-      ? describe(selection.choices, { resolve, nodes: catalog.nodes, media: catalog.media })
-      : [];
+    const items = selection.segment ? describe() : [];
     const varPanel = renderVariationPanel({
       choices: selection.choices,
       segment: selection.segment ?? null,
@@ -322,7 +297,7 @@ export function createLibraryDetail({
       paneTab: panes.tab,
       sharedCount: shared.length,
       history: historyProps,
-      onOpenPane: openVersionsPane,
+      onOpenPane: panes.toggle,
       onSelect: selectVariation,
     });
     if (selection.segment) {
@@ -353,32 +328,6 @@ export function createLibraryDetail({
     }
 
     panel.replaceChildren(frag);
-    applyVersionsPaneState();
-    if (versionsPane) {
-      if (panes.open && selection.segment) {
-        renderVersionsPane(versionsPane, {
-          items,
-          segment: selection.segment,
-          cueId: selection.selected.id,
-          tab: panes.tab,
-          shared,
-          sharedQuery: selection.sharedQuery,
-          expandedShared: selection.expandedShared,
-          filter: selection.varFilter,
-          onSelectTab: (tab) => {
-            panes.selectTab(tab);
-          },
-          onClose: closeVersionsPane,
-          onSelect: selectVariation,
-          onOpenCue: (cue, versionId) => selection.choose(cue, versionId),
-          onSharedQuery: (q) => {
-            selection.setSharedQuery(q);
-          },
-        });
-      } else {
-        versionsPane.replaceChildren();
-      }
-    }
     refreshLayerLevels();
     view.restore();
   }
@@ -471,6 +420,5 @@ export function createLibraryDetail({
     currentMix,
     applyGameSync,
     selectVariation,
-    closeVersionsPane,
   };
 }

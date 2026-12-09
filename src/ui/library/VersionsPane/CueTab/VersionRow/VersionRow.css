@@ -1,0 +1,73 @@
+/* The cue tab's list and a version in it: a radio drawn as a row. */
+.var-list {
+  background: var(--bg);
+}
+
+.var-row {
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-bottom: 1px solid rgba(31, 60, 82, 0.5);
+  border-radius: 0;
+  background: transparent;
+  font: var(--mono);
+  color: var(--text);
+}
+
+.var-row:hover {
+  background: var(--surface-2);
+}
+
+.var-row:has(:checked) {
+  background: var(--surface-3);
+  color: #fff;
+  box-shadow: inset 2px 0 0 var(--cyan);
+}
+
+.vr-main {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px 44px 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.vr-num {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.vr-dur,
+.vr-layers,
+.vr-bpm {
+  color: var(--muted);
+}
+
+.vr-meta {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.var-row input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.var-row:has(:focus-visible) {
+  outline: 1px solid var(--cyan);
+  outline-offset: -2px;
+}

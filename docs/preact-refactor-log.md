@@ -95,3 +95,14 @@ Departures from the plan, with reasons:
 - **One keydown listener (plan 6.6) moves to phase 6.** Music Logic's keys live inside its old view's closure (the snapshot, the Where next window, the armed history row) and their fake-DOM tests dispatch on the document; both go when that view is converted, and the listener is merged then rather than rewriting tests about to be deleted. The Library's listener already reads the stores.
 - **The flows' `openPlayer` waits up to 30 s for the track list's first row**, as it already did for the view switch: the header now exists from the start, so the Library radio is checked before the archive is indexed, and the wait for the list became the one that waits for indexing (Firefox in CI took longer than the old 10 s once).
 - **The gain fader keeps the known bug** found in phase 0 (a base below −96 dB off the 0.5 dB grid puts 0 dB off the steps), in both the factory and the component, with its `todo` tests: fixing it is a behaviour change for its own commit.
+
+## Phase 5: Library detail
+
+- **The Versions pane** (`library/VersionsPane`) is an island in `#versions-pane`: `PaneHead` (on the new `Tabs` primitive, which replaces `tabList`), `CueTab` (`CueFilters`, `VersionRow`), `SharedTab`, and `PaneSearch` and `MetaStrip`, which both tabs use. `VersionsPane` draws what it is given; `LibraryVersionsPane` connects it to the selection and the panes store. Its filter, search and open groups are the library store's, changed by actions (`setVarFilter`, `resetVarFilter`, `setSharedQuery`, `setSharedExpanded`) that move `paneNews`, so an edit in the pane does not redraw the detail panel. One `variationDescriber` in `app.ts` describes the cue for the panel and the pane. The workspace's `versions-open` class and the pane's `inert` follow the stores from an effect in `app.ts`.
+- The pane's rules left `variations.css` for the component folders; `.seg-group`, `.seg-btn` and `.bar-sep`, shared by `Segmented`, `Tabs` and the version bar, are in `primitives/segments.css`, still after the pane's rules (`.vp-tabs` relies on that order).
+- Fake-DOM tests retired: the pane's in `variation-model.test.js`, `tabList`'s in `ui-controls.test.js`; their assertions are in the `VersionsPane` and `Tabs` specs.
+
+Departures from the plan, with reasons:
+
+- **The list keeps its scroll and focus by keeping its nodes**, not by restore code: a tab's body is keyed by cue and tab, so another cue or tab starts at the top, as before. A cue tab shown (pane opened, tab or cue changed) scrolls the version open into view; before, only the version bar's buttons did.
+- **`.var-row`'s radio rules moved from `versions-pane.css` to `VersionRow.css`**, later in the cascade; no rule between them matches the same elements.

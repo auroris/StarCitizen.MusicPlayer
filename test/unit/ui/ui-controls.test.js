@@ -5,7 +5,7 @@ import { seekBar } from "../../../src/ui/primitives/seek-bar.ts";
 import { gainFader } from "../../../src/ui/primitives/gain-fader.ts";
 import { mixerStrip } from "../../../src/ui/library/mixer-view.ts";
 import { levelMeter } from "../../../src/ui/primitives/level-meter.ts";
-import { segmented, tabList } from "../../../src/ui/primitives/choices.ts";
+import { segmented } from "../../../src/ui/primitives/choices.ts";
 
 test("seek bars preview independently and commit only on native change", () =>
   withFakeDom(() => {
@@ -157,25 +157,6 @@ test("segmented checkboxes report all selected IDs, including an empty selection
     third.checked = false;
     third.onchange();
     assert.deepEqual(picked, []);
-  }));
-
-test("tab navigation wraps and focuses the selected tab after the pane redraws", () =>
-  withFakeDom(() => {
-    const options = [["a", "First", 0], ["b", "Second", 1], ["c", "Third", 2]];
-    const pane = document.createElement("div");
-    let focused;
-    pane.querySelector = () => pane.find(node => node.getAttribute("aria-selected") === "true");
-    function select(id) {
-      const tabs = tabList("Versions", options, id, select, pane);
-      pane.replaceChildren(tabs);
-      for (const button of tabs.children) button.focus = () => { focused = button; };
-    }
-    select("a");
-    for (const [key, expected] of [["ArrowLeft", 2], ["ArrowRight", 0], ["End", 2], ["Home", 0]]) {
-      pane.querySelector().onkeydown({ key, preventDefault() {} });
-      assert.equal(focused, pane.children[0].children[expected]);
-      assert.equal(focused.tabIndex, 0);
-    }
   }));
 
 test("the master strip displays both channels and lights CLIP when either peaks", () =>

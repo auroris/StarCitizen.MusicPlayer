@@ -35,34 +35,3 @@ export function segmented(label: string, options: readonly (readonly string[])[]
     }
   } });
 }
-
-// The owning pane can replace the tab list synchronously during selection.
-export function tabList<T extends string>(label: string, options: readonly (readonly [T, string, number?])[], selected: T, pick: (id: T) => void, pane: HTMLElement) {
-  const tabs = el("div", "", "seg-group");
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", label);
-  options.forEach(([id, text, count], index) => {
-    const active = selected === id;
-    const b = button("", () => pick(id), "seg-btn" + (active ? " on" : ""));
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-selected", String(active));
-    b.tabIndex = active ? 0 : -1;
-    b.onkeydown = event => {
-      let next;
-      switch (event.key) {
-        case "Home": next = 0; break;
-        case "End": next = options.length - 1; break;
-        case "ArrowLeft": next = (index + options.length - 1) % options.length; break;
-        case "ArrowRight": next = (index + 1) % options.length; break;
-        default: return;
-      }
-      event.preventDefault();
-      pick(options[next][0]);
-      pane.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-    };
-    b.append(el("span", text));
-    if (count !== undefined) b.append(el("span", String(count), "vp-tab-count"));
-    tabs.append(b);
-  });
-  return tabs;
-}

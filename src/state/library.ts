@@ -12,9 +12,11 @@ import { localRecordingReader, recordingBlob } from "../audio/recording-source.t
 // takes are the Library's lookups bound to the catalog.
 //
 // Signals for effects: `selectedCue` (the cue selected), `segmentNews` (a
-// segment was opened: { cue, id }), and `news`, which changes whenever the
-// detail panel should be drawn again. `solos` (the layers soloed) belongs to
+// segment was opened: { cue, id }), `news`, which changes whenever the
+// detail panel should be drawn again, and `paneNews`, which changes when the
+// Versions pane's own view state does (its filter, search, open groups). `solos` (the layers soloed) belongs to
 // the segment open and empties with each one.
+import type { VariationFilter } from "../catalog/variation-state.ts";
 import { createNavHistory, emptyVariationFilter } from "../catalog/variation-state.ts";
 import { forgetCues, matchingCues } from "../catalog/other-cues.ts";
 import { directPart } from "../catalog/library-resolve.ts";
@@ -47,8 +49,10 @@ export function createLibrary({
   const solos = new Set<number>();
   const selectedCue = signal<LibraryCue | undefined>(undefined),
     segmentNews = signal<{ cue: LibraryCue; id?: ChoiceId } | null>(null),
-    news = signal(0);
+    news = signal(0),
+    paneNews = signal(0);
   const onChange = () => news.value++;
+  const onPaneChange = () => paneNews.value++;
 
   function getSharedCues() {
     if (!selected || !segment) return [];
@@ -180,6 +184,7 @@ export function createLibrary({
     selectedCue,
     segmentNews,
     news,
+    paneNews,
     solos,
     get selected() {
       return selected;
@@ -212,13 +217,31 @@ export function createLibrary({
       return sharedQuery;
     },
     setSharedQuery(query: string) {
+      if (sharedQuery === query) return;
       sharedQuery = query;
+      onPaneChange();
     },
     get expandedShared() {
       return expandedShared;
     },
-    get varFilter() {
+    // A group of other cues opened or closed in the Versions pane.
+    setSharedExpanded(id: ChoiceId, open: boolean) {
+      if (open === expandedShared.has(id)) return;
+      if (open) expandedShared.add(id);
+      else expandedShared.delete(id);
+      onPaneChange();
+    },
+    get varFilter(): Readonly<VariationFilter> {
       return varFilter;
+    },
+    // The Versions pane's filter: some fields changed, or all cleared.
+    setVarFilter(changes: Partial<VariationFilter>) {
+      Object.assign(varFilter, changes);
+      onPaneChange();
+    },
+    resetVarFilter() {
+      resetVarFilter();
+      onPaneChange();
     },
     getSharedCues,
     navigateHistory,

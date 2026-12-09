@@ -51,16 +51,3 @@ main.sidebar-collapsed .sidebar-restore-btn {
   display: inline-flex;
   align-items: center;
 }
-
-.var-row input[type="radio"] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  opacity: 0;
-}
-
-.var-row:has(:focus-visible) {
-  outline: 1px solid var(--cyan);
-  outline-offset: -2px;
-}

@@ -1,0 +1,149 @@
+/* The other cues sharing audio with this version. */
+.shared-list {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg);
+}
+
+.shared-item {
+  flex: none;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+  padding: 7px 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  white-space: normal;
+}
+
+.shared-item:hover {
+  background: var(--surface-2);
+  border-color: var(--cyan);
+}
+
+.shared-item-head {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.shared-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.shared-sub {
+  font: var(--mono);
+  color: var(--muted);
+}
+
+.shared-match {
+  flex: none;
+  margin-top: 1px;
+  font: 10px Consolas, monospace;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.shared-match.exact {
+  background: var(--cyan-dim);
+  color: var(--cyan);
+  border: 1px solid rgba(77, 184, 255, 0.35);
+}
+
+.shared-group {
+  flex: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.shared-group[open] {
+  border-color: var(--line-bright);
+}
+
+.shared-group-head {
+  list-style: none;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.shared-group-head::-webkit-details-marker {
+  display: none;
+}
+
+.shared-group-head:hover {
+  background: var(--surface-2);
+}
+
+.shared-group-head .badge {
+  margin-top: 1px;
+}
+
+.shared-caret {
+  flex: none;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+
+.shared-group[open] .shared-caret {
+  transform: rotate(90deg);
+  color: var(--cyan);
+}
+
+.shared-versions {
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.shared-ver-row {
+  flex: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px 44px 36px 1fr;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+  padding: 5px 8px 5px 22px;
+  border: 0;
+  border-bottom: 1px solid rgba(31, 60, 82, 0.45);
+  border-radius: 0;
+  background: transparent;
+  font: var(--mono);
+  color: var(--text);
+}
+
+.shared-ver-row:last-child {
+  border-bottom: 0;
+}
+
+.shared-ver-row:hover {
+  background: var(--surface-2);
+}
+
+.shared-ver-row .shared-match {
+  justify-self: end;
+}
