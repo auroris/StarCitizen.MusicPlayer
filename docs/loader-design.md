@@ -365,3 +365,21 @@ The common visits, PTU, the page's totals:
 A saved visit is the directory read and hashed (811–903 ms), the saved index read from IndexedDB (198–289) and the player started (289–360). A published one is the read and hash (826–931), the download (412–449), its save (142–320) and the start (268–300).
 
 The scan split, from the new `xmlMs` note and `prefetch` count. CLI: `scan` 524–590 ms, of which the reads ahead about 70, unpacking 129–144, the text test (a Latin-1 string and four expressions per file) 60–68, `xml()` 195–248 for 58–68 files, and going through what they declare 54–63. Chrome: `scan` 1,184–1,424 ms, of which waiting on the reads ahead 491–568, unpacking 119–158, the text test 228–273, `xml()` 261–324, the rest 54–64. Firefox: 842–859, of which 137–140 waiting, 223–276 testing, 250–260 parsing. Of `xml()`'s time on the CLI, binary CryXML is 28–44 ms (32–35 files) and text XML through fast-xml-parser 114–203 ms (26–33 files).
+
+### Hosts
+
+The players run the same steps on different hosts, each supplying how bytes are read, hashed and had:
+
+| Host | The archive | Reads | Hash of the directory |
+| --- | --- | --- | --- |
+| Desktop app | An install folder (`desktop/install.cjs`) | Node | `identify`, streamed through Node's SHA-256 |
+| CLI, local server | An install folder | Node | Only for `--snapshot` |
+| Published music site | No archive: an exported catalog's recordings over HTTP | | |
+| Web, Chromium | Picked with `showOpenFilePicker`, its handle kept on the install row and reopened on the next visit (at once if still allowed, else with one click); the file input otherwise | The archive worker, 8 at once | A helper worker reads and hashes it while the archive worker parses |
+| Web, other browsers | The file input, each visit | The same | The archive worker reads it once and hashes it, parsing meanwhile |
+
+The two web hosts are `browser/web-hosts.js`, which the page asks for once. Everything else (`extractor/`, `browser/archive-session.js`, the worker) is the same for both: the session takes a `hashRange` that answers `null` when there is no helper. The file picker is chosen by capability; the helper by engine (`navigator.userAgentData`), since nothing says whether a browser's digest holds its thread.
+
+On a published or first visit the index is saved after the player starts, not before: Chrome published visit 1,683–2,039 ms against 1,748–1,878 before, Firefox 1,773–2,376 against 1,991–2,581 (three each, by turns; the save itself is 230–383 ms after).
+
+XML step 1, one test for the union of the two content tests before either (`MAYBE` in `discovery.js`): the text test in Chrome 198–242 ms against 216–296, Firefox 208–247 against 230–277, CLI 45–53 against 55–66; catalogs unchanged.

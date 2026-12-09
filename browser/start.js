@@ -1,5 +1,5 @@
 import { browserVersions } from "./versions.js";
-import { archiveClient } from "./archive-client.js";
+import { webHost } from "./web-hosts.js";
 import { archiveIndex, indexNeeded } from "./archive-index.js";
 import { publishedList, publishedSnapshot } from "./published.js";
 import { identityKey } from "../public/index-snapshot.js";
@@ -43,11 +43,22 @@ repo.rel = "noopener noreferrer";
 repo.textContent = "View on GitHub";
 detail.append(input, button, repo);
 button.textContent = "Open a Star Citizen Data.p4k";
-button.onclick = () => input.click();
-let db, cachedId;
+// How this browser has the archive and hashes it (web-hosts.js).
+const host = webHost();
+button.onclick = host.pick
+  ? async () => {
+      try {
+        const file = await host.pick();
+        if (file) await openArchive(file);
+      } catch {
+        input.click();
+      }
+    }
+  : () => input.click();
+let db, cachedId, kept;
 try {
   db = await versionStore();
-  cachedId = (await db.installs()).find(row => row.folder === "browser")?.id;
+  ({ id: cachedId, handle: kept } = (await db.installs()).find(row => row.folder === "browser") ?? {});
 } catch {
   status.textContent = "Browser storage unavailable. You can still open an archive.";
 }
@@ -81,28 +92,6 @@ async function launch(catalog, identity, available, channel = "Data.p4k") {
   return import("../public/app.js");
 }
 
-// The archive worker, and beside it the helper that hashes the directory
-// (browser/hash-worker.js), the two joined by a channel of their own.
-//
-// Only in Chromium, whose digest holds the thread that asks for it: there
-// the helper hashes while the archive worker parses. Elsewhere the archive
-// worker reads the directory once and hashes it itself, parsing meanwhile.
-// In Firefox that is the faster way, because its digest leaves the worker
-// free, and two workers reading the directory at once take as long as
-// reading it twice (docs/loader-design.md, "Measured on the real archive").
-// navigator.userAgentData is Chromium's alone.
-const HELPER = Boolean(globalThis.navigator?.userAgentData);
-function connect(report) {
-  const worker = new Worker(new URL("./archive-worker.js", import.meta.url));
-  const client = archiveClient(worker, report);
-  if (!HELPER) return client;
-  const helper = new Worker(new URL("./hash-worker.js", import.meta.url)),
-    { port1, port2 } = new MessageChannel();
-  helper.postMessage({ port: port2 }, [port2]);
-  worker.postMessage({ helper: port1 }, [port1]);
-  return { ...client, close: () => (helper.terminate(), client.close()) };
-}
-
 // The page's stages beside the worker's, as a table and as one line to copy.
 async function printProfile(client, timing, source) {
   try {
@@ -115,10 +104,13 @@ async function printProfile(client, timing, source) {
   }
 }
 
-input.onchange = async () => {
+input.onchange = () => {
   const file = input.files[0];
-  if (!file) return;
   input.value = "";
+  if (file) openArchive(file);
+};
+
+async function openArchive(file) {
   manage.disabled = button.disabled = true;
   status.textContent = "";
   const card = document.querySelector("#index-card");
@@ -133,7 +125,7 @@ input.onchange = async () => {
   const timing = profiler();
   let client;
   try {
-    client = connect(({ step, done, total }) => {
+    client = host.connect(({ step, done, total }) => {
       progress.advance(step, done, total);
       stage.textContent = labels[step];
     });
@@ -158,14 +150,6 @@ input.onchange = async () => {
         if (row) stage.textContent = "Loading the published index for " + row.label + "…";
       },
     });
-    timing.stage("save index");
-    const id = identityKey(data.archive);
-    if (db && save) {
-      try {
-        await db.save(data, { folder: "browser", id });
-        cachedId = id;
-      } catch { status.textContent = "Index could not be saved for the next visit."; }
-    }
     setLocalRecordingReader(path => client.call("read", path));
     // One worker reads the archive: a second request would only queue behind
     // the first, where it could no longer be called off.
@@ -175,6 +159,22 @@ input.onchange = async () => {
     }, 1);
     timing.stage("start player");
     await launch(data.catalog, data.archive, true, data.channel);
+    // Saved for the next visit once the player has started: this visit does
+    // not need it. The version list, made at launch, then lists it.
+    timing.stage("save index");
+    const id = identityKey(data.archive);
+    // The handle to reopen the file with next time, where this browser gives
+    // one; kept on the install row, beside which index is its own.
+    const handle = host.handle(file);
+    const install = { folder: "browser", id, ...(handle && { handle }) };
+    if (db && (save || handle !== kept)) {
+      try {
+        if (save) await db.save(data, install);
+        else await db.install(install);
+        [cachedId, kept] = [id, handle];
+        if (save) await versions?.activate(id, true);
+      } catch { status.textContent = "Index could not be saved for the next visit."; }
+    }
     timing.stage();
     if (profiling) await printProfile(client, timing, source);
   } catch (error) {
@@ -185,7 +185,7 @@ input.onchange = async () => {
     card.hidden = true;
     manage.disabled = button.disabled = false;
   }
-};
+}
 
 // Consume a deliberate version switch once. Refreshing returns to the file picker.
 const url = new URL(location.href);
@@ -195,4 +195,32 @@ if (requested && db) {
   history.replaceState(null, "", url);
   try { await openSaved(requested); }
   catch (error) { status.textContent = error.message; }
+} else if (kept) await reopenKept();
+
+// The archive opened last time, from the handle kept for it: at once if this
+// browser still allows reading it, else with one click, which may ask. A
+// handle that no longer opens anything is let go, and the picker is the way.
+async function reopenKept() {
+  const file = await host.reopen(kept);
+  if (file) return openArchive(file);
+  const again = document.createElement("button");
+  again.className = "archive-picker";
+  again.textContent = "Reopen " + (kept.name || "Data.p4k");
+  again.onclick = async () => {
+    again.remove();
+    const file = await host.reopen(kept, true);
+    if (file) return openArchive(file);
+    // Gone, or not allowed: the button beside it picks it anew.
+    await forgetKept();
+  };
+  detail.prepend(again);
+}
+async function forgetKept() {
+  kept = undefined;
+  try {
+    const row = (await db.installs()).find(row => row.folder === "browser");
+    if (row?.handle) await db.install({ folder: row.folder, id: row.id, ...(row.previous && { previous: row.previous }) });
+  } catch {
+    // Kept, then: the next visit offers it again and lets it go then.
+  }
 }

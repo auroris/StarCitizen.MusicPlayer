@@ -25,6 +25,11 @@ export const referencedBank = (file, names) =>
 const lookedInto = (file, lower = file.toLowerCase(), selected = isSelectedSource(file)) =>
   lower.endsWith(".xml") && (selected || lower.includes("/gameaudio/"));
 
+// Words of which an XML file must hold at least one to be worth parsing: the
+// union of the two tests find() makes, with no case, so that it can only turn
+// away a file both would.
+const MAYBE = /music|jukebox|soundtrack|piano|wwise(?:state|switch|rtpc)/i;
+
 // Which file is the recording an id names, where the archive keeps its
 // recordings by number and their names were never gone through: of the files
 // with that stem the last in a "media" folder, or else the first, which is
@@ -117,6 +122,12 @@ function find(archive, artifacts, paths, numbered) {
     lap("read");
     const text = bytes.toString("latin1");
     xmlRead++;
+    // Most files have neither: one pass over the text turns those away, and
+    // a file that may have either is tested for each as before.
+    if (!selected && !MAYBE.test(text)) {
+      lap("test");
+      continue;
+    }
     const musical = selected || /music|jukebox|soundtrack|piano/i.test(text);
     // Bank IDs for states, switches and game parameters are hashes of the
     // names these files declare, so they are the only source of readable names.

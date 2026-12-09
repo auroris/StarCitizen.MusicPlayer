@@ -100,6 +100,16 @@ export async function versionStore(idb = globalThis.indexedDB) {
       });
       return info;
     },
+    // An install's row alone, as save() writes it: which index is its own,
+    // and in the web player the file handle to reopen it with.
+    async install(row) {
+      const tx = (await database()).transaction("installs", "readwrite");
+      tx.objectStore("installs").put(row);
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+    },
     async remove(id) {
       const tx = (await database()).transaction(["snapshots", "versions", "installs"], "readwrite");
       tx.objectStore("snapshots").delete(id);
