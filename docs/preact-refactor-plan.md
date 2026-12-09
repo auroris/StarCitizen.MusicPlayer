@@ -27,9 +27,9 @@ Two facts shape everything below:
 - Every step leaves all three hosts working and is small enough to merge on its own.
 - The engine, the Music Logic runtime and the extractor are out of scope except for being moved and, in two named places, given events instead of being polled.
 
-## 3. **Decision 1:** JSX and one renderer build, or no build
+## 3. Decided: JSX and one renderer build
 
-**Recommended: JSX (`.tsx`), with one esbuild renderer build that every host loads.**
+**Aleena chose this on 2026-12-09: JSX (`.tsx`), with one esbuild renderer build that every host loads.**
 
 - A shared `browser/build-renderer.ts` bundles the page entry, the workers and the stylesheet. The web build already does exactly this; the function is lifted out of `browser/build.js` and reused.
 - `server.ts` and unpackaged Electron call it on start and rebuild on request through an esbuild context (incremental, tens of milliseconds), with source maps. Edit, reload, see the change, as today.
@@ -40,9 +40,9 @@ Two facts shape everything below:
 
 Cost: the "serve the source file as it is" property of the desktop app and local server is gone, and `stripTypeScriptTypes` leaves the serving path (Node still uses type stripping for the server, the extractor and the tests).
 
-**Alternative: no build.** Components are written with `h()` calls or `htm` templates in erasable `.ts`, Preact is vendored into the served tree, and an import map (which needs a CSP hash) resolves it. The toolchain does not change at all. The price is paid in every component afterwards: `h()` trees for views the size of Music Logic's are hard to read and review, and `htm` templates are not type-checked. The directory move would still force a rewrite of the Electron allow-list.
+**Rejected alternative: no build.** Components would be written with `h()` calls or `htm` templates in erasable `.ts`, Preact is vendored into the served tree, and an import map (which needs a CSP hash) resolves it. The toolchain does not change at all. The price is paid in every component afterwards: `h()` trees for views the size of Music Logic's are hard to read and review, and `htm` templates are not type-checked. The directory move would still force a rewrite of the Electron allow-list.
 
-I recommend the build because the hosts already disagree about how the front end is loaded, and one build removes that disagreement instead of adding a third variant.
+The build was chosen because the hosts already disagree about how the front end is loaded, and one build removes that disagreement instead of adding a third variant.
 
 ## 4. Directory structure
 
