@@ -3,44 +3,36 @@ import { versionStore } from "../../catalog/version-store.ts";
 import { versionDialog } from "../versions/version-dialog.ts";
 import { storedActive, versionManagerState } from "../../state/version-manager.ts";
 import { resolveStartup } from "./desktop-startup.ts";
-import { indexProgress } from "../../catalog/index-progress.ts";
 import { prefs } from "../../state/prefs.ts";
-import { $, status } from "../primitives/ui.ts";
 
 import type { DesktopMusic, InstallSource } from "../../../types/hosts.d.ts";
 import type { Shell } from "../../state/shell.ts";
+import type { CatalogStore } from "../../state/catalog.ts";
 import type { ActiveVersion } from "../../catalog/version-store.ts";
-async function indexInstall(api: DesktopMusic, source: InstallSource) {
+// Indexes the install, telling the catalog store how it goes (the index card).
+async function indexInstall(api: DesktopMusic, source: InstallSource, catalog: Pick<CatalogStore, "index">) {
   const steps: Record<string, string> = {
     dump: "Reading soundbanks",
     scan: "Finding music references",
     catalog: "Linking cues and layers",
     desktop_media: "Indexing recordings",
   };
-  const card = $("#index-card");
-  const stageLabel = $("#index-stage");
-  const progress = indexProgress($<HTMLProgressElement>("#index-progress"));
-  const offProgress = api.progress(({ step, done, total }) => {
-    if (!Object.hasOwn(steps, step)) return;
-    progress.advance(step, done, total);
-    stageLabel.textContent = steps[step];
+  const offProgress = api.progress((progress) => {
+    if (Object.hasOwn(steps, progress.step)) catalog.index.step(progress, steps[progress.step]);
   });
   try {
-    $("#index-heading").textContent = "Indexing " + source.channel + " music library";
-    stageLabel.textContent = "Preparing index…";
-    card.hidden = false;
-    progress.start();
+    catalog.index.begin("Indexing " + source.channel + " music library", "Preparing index…");
     return snapshot(source, await api.index(source.key));
   } finally {
     offProgress();
-    progress.stop();
-    card.hidden = true;
+    catalog.index.end();
   }
 }
 
 // `shell`: the header's store, told while startup runs and given Manage
-// versions.
-export async function desktopCatalog(shell: Pick<Shell, "busy" | "openVersions">) {
+// versions; `catalog`: the catalog store, told how indexing goes; `say`:
+// the status line.
+export async function desktopCatalog(shell: Pick<Shell, "busy" | "openVersions" | "versionManager">, catalog: Pick<CatalogStore, "index">, say: (text: string) => void) {
   const api = window.desktopMusic!;
   const db = await versionStore();
   const store = prefs();
@@ -73,7 +65,7 @@ export async function desktopCatalog(shell: Pick<Shell, "busy" | "openVersions">
       active: state.active,
       versions: state.versions,
       installs: state.installs,
-      index: (chosen) => indexInstall(api, chosen),
+      index: (chosen) => indexInstall(api, chosen, catalog),
       onChoose(choice) {
         state.active = choice.active;
         source = choice.source;
@@ -89,7 +81,7 @@ export async function desktopCatalog(shell: Pick<Shell, "busy" | "openVersions">
     state.installs = result.installs;
     vm.refresh();
     vm.rememberActive();
-    if (result.unsaved) status("Index could not be saved for the next launch.");
+    if (result.unsaved) say("Index could not be saved for the next launch.");
     dialog.setAudioAvailable(Boolean(source));
     return {
       ...current.catalog, channel: current.channel, audioAvailable: Boolean(source),

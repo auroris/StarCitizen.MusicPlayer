@@ -23,7 +23,6 @@ import { createCueLookup, createLive } from "../../state/live.ts";
 import { effect, untracked } from "@preact/signals-core";
 import { switchPathNames } from "../../catalog/library.ts";
 import { downloadBlob as saveBlob } from "../../export/downloads.ts";
-import { $, el } from "../primitives/ui.ts";
 import type { Shell } from "../../state/shell.ts";
 
 interface Mounted {
@@ -37,14 +36,14 @@ interface SetupOptions {
   openInLibrary(cue: LibraryCue, segmentId: number, sync: GameSync): void;
   onStatus(text: string): void; openDownload(selection: DownloadSelection): void; updateMediaSession(): void;
   downloadBlob?: typeof saveBlob; win?: Window & { scMusic?: Partial<Mounted> & { livePlayer?: Player } }; doc?: Document;
-  container?: () => HTMLElement;
   /** The frame clock the view's moving parts are drawn on. */
   frames?: FrameClock;
   make?: {
     Player: typeof Player; MusicHost: typeof MusicHost; MusicSession: typeof MusicSession;
   };
-  /** Draws the view into the container: the app renders the Music Logic island. */
-  view(container: HTMLElement, ui: LiveUI): void;
+  /** Shows the view: the app draws Music Logic with `ui`, or, given null,
+   *  says it needs game state (NO_GAME_STATE). */
+  view(ui: LiveUI | null): void;
   controllerOptions?: Partial<LiveOptions>;
 }
 
@@ -127,7 +126,6 @@ export function setupMusicLogic({
   downloadBlob = saveBlob,
   win = window,
   doc = document,
-  container = () => $("#live"),
   make = { Player, MusicHost, MusicSession },
   view,
   frames,
@@ -184,7 +182,7 @@ export function setupMusicLogic({
     const player = getPlayer();
     if (!hasGameState || !player.settings?.names) {
       live = {};
-      container().replaceChildren(el("p", NO_GAME_STATE, "live-empty"));
+      view(null);
       return;
     }
     const { media, nodes, segments } = catalog;
@@ -271,7 +269,7 @@ export function setupMusicLogic({
     restore(session);
     store.sync();
     const ui = { live: store, handlers, moving, removals };
-    view(container(), ui);
+    view(ui);
   }
   // Inspection handle for the desktop checks; read-only use.
   win.scMusic = {

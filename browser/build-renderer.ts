@@ -54,16 +54,19 @@ export function styleOptions({ entry, outfile, minify = true, sourcemap = false,
 
 // The renderer's bundles' options, for `root` (the checkout), written under
 // `out` unless `write` is false.
-function scriptOptions(root: string, out: string, { minify = true, sourcemap = false as BuildOptions["sourcemap"] } = {}) {
+// `songSite`: the page is the exported-catalog site (build-catalog.ts), with
+// song pages and the compressed encoder (src/hosts/server.ts).
+function scriptOptions(root: string, out: string, { minify = true, sourcemap = false as BuildOptions["sourcemap"], songSite = false } = {}) {
   return Object.entries(RENDERER_BUNDLES).map(([name, entry]) => {
     const options = { entry, outfile: path.join(out, name), minify, sourcemap, absWorkingDir: root };
-    return name === "app.js" ? pageOptions(options) : name.endsWith(".css") ? styleOptions(options) : workerOptions(options);
+    return name === "app.js" ? { ...pageOptions(options), define: { SONG_SITE: String(songSite) } }
+      : name.endsWith(".css") ? styleOptions(options) : workerOptions(options);
   });
 }
 
 // Writes the renderer's bundles into `out`, minified.
-export async function buildRendererScripts(out: string, { root = process.cwd() } = {}) {
-  await Promise.all(scriptOptions(root, path.resolve(root, out)).map((options) => build({ ...options, logLevel: "error" })));
+export async function buildRendererScripts(out: string, { root = process.cwd(), songSite = false } = {}) {
+  await Promise.all(scriptOptions(root, path.resolve(root, out), { songSite }).map((options) => build({ ...options, logLevel: "error" })));
 }
 
 // Writes the renderer into `out` (RENDERER_DIR for the packaged app),

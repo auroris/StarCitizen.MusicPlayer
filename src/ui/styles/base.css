@@ -15,3 +15,8 @@ body {
   flex-direction: column;
 }
 
+
+/* The app's one root lays out as nothing: its parts are the page's. */
+#root {
+  display: contents;
+}

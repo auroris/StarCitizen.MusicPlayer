@@ -3,8 +3,7 @@
 // game state, mixer desk and timeline. Each part reads the store signals it
 // shows: the selection's and playback's news redraw the panel, mix news
 // the desk and timeline, game state news the game state. What moves with
-// the music is drawn on the frame clock by the parts themselves. Where the
-// desktop app has no library, it says so and offers Manage versions.
+// the music is drawn on the frame clock by the parts themselves.
 //
 // A component drawn with the props it had before is not drawn again
 // (@preact/signals), so each part reads the news it follows itself.
@@ -15,9 +14,7 @@ import type { Variation } from "../../../catalog/variation-state.ts";
 import type { HistoryControls } from "../variation-model.ts";
 import type { LibraryDetailActions } from "./actions.ts";
 import type { Part } from "./Timeline/model.ts";
-import { useAppState } from "../../app-context.ts";
 import { useWake } from "../../use-frame.ts";
-import { EmptyState } from "../../primitives/EmptyState/EmptyState.tsx";
 import { Transport } from "./Transport/Transport.tsx";
 import { VersionBar } from "./VersionBar/VersionBar.tsx";
 import { GameState } from "./GameState/GameState.tsx";
@@ -40,22 +37,12 @@ export interface LibraryDetailProps {
   getLive: () => MusicLogicLink;
   onShowTracks: () => void;
   openDownload: (options: { name: string; path: string; channels?: number }) => void;
-  /** The desktop app, which offers Manage versions when no library loads. */
-  desktop: boolean;
 }
 
 export function LibraryDetail(props: LibraryDetailProps) {
   const { selection, playback, panes, actions, catalog } = props;
-  const { catalog: catalogState, shell } = useAppState();
   const wake = useWake();
   void [selection.news.value, playback.news.value];
-  if (props.desktop && catalogState.status.value === "error")
-    return (
-      <EmptyState heading="No music library loaded"
-        text={catalogState.error.value || "Add a Star Citizen installation or import a music index to begin."}>
-        <button type="button" class="primary" onClick={() => shell.openVersions.value?.()}>Manage versions</button>
-      </EmptyState>
-    );
   const cue = selection.selected, segment = selection.segment;
   if (!cue) return null;
   const seek = (seconds: number) => {

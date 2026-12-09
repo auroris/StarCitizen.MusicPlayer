@@ -3,9 +3,8 @@
 // through the store's `isOpen`; inert while `busy`. An index file dropped on
 // it is imported.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { versionManagerState } from "../../../state/version-manager.ts";
 import { managerModel } from "./model.ts";
-import type { ManagerActions, ManagerWording } from "./types.ts";
+import type { VersionManagerProps } from "./types.ts";
 import { Head } from "./Head/Head.tsx";
 import { VersionList } from "./VersionList/VersionList.tsx";
 import { CompareBar } from "./CompareBar/CompareBar.tsx";
@@ -14,7 +13,7 @@ import { Footer } from "./Footer/Footer.tsx";
 
 const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types?.includes("Files"));
 
-export function VersionManager({ vm, actions, wording }: { vm: ReturnType<typeof versionManagerState>; actions: ManagerActions; wording: ManagerWording }) {
+export function VersionManager({ vm, actions, wording }: VersionManagerProps) {
   void vm.news.value;
   const { state } = vm, open = vm.isOpen.value;
   const dialog = useRef<HTMLDialogElement | null>(null), file = useRef<HTMLInputElement | null>(null);

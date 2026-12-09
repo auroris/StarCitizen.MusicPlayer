@@ -16,5 +16,6 @@ export async function copySiteAssets(out: string) {
   } });
   // The renderer's scripts (build-renderer.ts): the page, which imports song
   // routes from the separately generated song pages, and its workers.
-  await buildRendererScripts(out);
+  // The exported-catalog site: song pages, and the compressed encoder.
+  await buildRendererScripts(out, { songSite: true });
 }

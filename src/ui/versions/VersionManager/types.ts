@@ -1,22 +1,8 @@
 // What the dialog's parts ask of their owner (version-dialog.ts), and the
-// words a host may change.
-export interface ManagerActions {
-  select(id: string): void;
-  activate(id: string): void;
-  toggleCompare(id: string): void;
-  exportVersion(id: string, label: string): void;
-  remove(id: string, label: string): void;
-  clearCompare(): void;
-  commit(): void;
-  addInstall(): void;
-  importFile(file: File): void;
-}
-export interface ManagerWording {
-  addInstall: string;
-  addInstallTitle: string;
-  emptyAddInstall: string;
-  emptyCopy: string;
-}
+// words a host may change: the types live with the store
+// (state/version-manager.ts), where the shell store reads them too.
+import type { ManagerWording } from "../../../state/version-manager.ts";
+export type { ManagerActions, ManagerWording, VersionManagerProps } from "../../../state/version-manager.ts";
 export const DESKTOP_WORDING: ManagerWording = {
   addInstall: "+ Add install…",
   addInstallTitle: "Choose a Star Citizen folder containing Data.p4k",

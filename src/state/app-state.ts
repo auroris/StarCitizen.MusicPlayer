@@ -7,14 +7,19 @@ import { createStatus } from "./status.ts";
 import { createBrowse } from "./browse.ts";
 import { createCatalog } from "./catalog.ts";
 import { createShell } from "./shell.ts";
+import { createLayout } from "./layout.ts";
+import type { Host } from "../../types/hosts.d.ts";
 
-export function createAppState({ prefs = createPrefs() }: { prefs?: ReturnType<typeof createPrefs> } = {}) {
+// `host`: what the page the app runs in lets it do (src/hosts/), made by the entry.
+export function createAppState({ host, prefs = createPrefs() }: { host: Host; prefs?: ReturnType<typeof createPrefs> }) {
   const catalog = createCatalog();
   return {
+    host,
     prefs,
     status: createStatus(),
     shell: createShell(),
     panes: createPanes(prefs),
+    layout: createLayout(prefs),
     catalog,
     browse: createBrowse({ cues: catalog.cues }),
   };

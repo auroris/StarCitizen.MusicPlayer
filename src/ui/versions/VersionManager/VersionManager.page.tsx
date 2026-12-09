@@ -5,6 +5,7 @@ import { createShell } from "../../../state/shell.ts";
 import { prefs } from "../../../state/prefs.ts";
 import { versionManagerState } from "../../../state/version-manager.ts";
 import { versionDialog } from "../version-dialog.ts";
+import { VersionManager } from "./VersionManager.tsx";
 import "../../styles/index.css";
 
 const saved: { id: string; label: string; channel: string; build: string; cues: number; recordings: number }[] = [
@@ -26,13 +27,14 @@ const vm = versionManagerState({
 });
 declare global { interface Window { opened: string[]; compared: (string | null)[]; added: number; vmDialog: ReturnType<typeof versionDialog> } }
 Object.assign(window, { opened: [], compared: [], added: 0 });
-show(<div id="version-manager-root" />);
+const shell = createShell();
 const dialog = versionDialog({
-  db, vm, shell: createShell(), container: document.getElementById("version-manager-root")!,
+  db, vm, shell,
   addInstall: () => void window.added++,
   openVersion: (id) => void window.opened.push(id),
 });
 window.vmDialog = dialog;
+show(<VersionManager {...shell.versionManager.value!} />);
 dialog.setAudioAvailable(true);
 await dialog.setupComparison((older, label) => void window.compared.push(older ? label! : null));
 dialog.openManager();

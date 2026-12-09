@@ -25,8 +25,7 @@ for (const name of ["icons", "manifest.webmanifest", "social-preview.png"])
 await build({ ...styleOptions({ entry: "src/ui/styles/index.css", outfile: out + "/style.css" }), logLevel: "error" });
 
 const html = await readFile("public/index.html", "utf8");
-const playerHtml = html.replace("<html ", "<html data-static-build ")
-  .replace('src="/app.js"', `src="${assetPath}/player.js"`)
+const playerHtml = html.replace('src="/app.js"', `src="${assetPath}/player.js"`)
   .replace('href="/style.css"', `href="/style.css?v=${buildId}"`);
 await writeFile(out + "/index.html", playerHtml);
 await copySiteScript("src/workers/encode-worker.ts", assetDir + "/encode-worker.js");

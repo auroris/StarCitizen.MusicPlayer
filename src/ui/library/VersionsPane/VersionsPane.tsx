@@ -49,7 +49,7 @@ export function VersionsPane(props: VersionsPaneProps) {
   );
 }
 
-interface LibraryProps {
+export interface LibraryVersionsPaneProps {
   selection: Selection;
   panes: Panes;
   /** The open cue's versions, described (the same object while the cue stands). */
@@ -57,7 +57,7 @@ interface LibraryProps {
   onSelect: (id: ChoiceId) => void;
 }
 
-export function LibraryVersionsPane({ selection, panes, describe, onSelect }: LibraryProps) {
+export function LibraryVersionsPane({ selection, panes, describe, onSelect }: LibraryVersionsPaneProps) {
   void [selection.news.value, selection.paneNews.value];
   const { selected, segment } = selection;
   if (!panes.open || !selected || !segment) return null;

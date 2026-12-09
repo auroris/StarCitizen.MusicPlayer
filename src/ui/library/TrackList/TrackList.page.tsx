@@ -13,7 +13,7 @@ const cues = Array.from({ length: 3000 }, (_, i) => ({
   id: "cue" + i, name: "MUS_" + places[i % 4] + "_Track_" + i, locations: new Set([places[i % 4]]),
   choices: i % 7 ? ["a"] : ["a", "b"],
 })) as unknown as LibraryCue[];
-const state = createAppState();
+const state = createAppState({ host: { kind: "server", loadCatalog: () => new Promise(() => {}) } });
 state.catalog.data.cues = cues;
 state.catalog.loaded({ version: "TEST" });
 state.browse.compare(new Map([["cue5", { newCue: true, recordings: [] }], ["cue9", { newCue: false, recordings: [1, 2] }]]), "LIVE / 1");

@@ -174,3 +174,29 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
     },
   };
 }
+
+// What the dialog's parts ask of their owner (ui/versions/version-dialog.ts),
+// the words a host may change, and what the app draws the dialog with once
+// the host has it (shell.versionManager).
+export interface ManagerActions {
+  select(id: string): void;
+  activate(id: string): void;
+  toggleCompare(id: string): void;
+  exportVersion(id: string, label: string): void;
+  remove(id: string, label: string): void;
+  clearCompare(): void;
+  commit(): void;
+  addInstall(): void;
+  importFile(file: File): void;
+}
+export interface ManagerWording {
+  addInstall: string;
+  addInstallTitle: string;
+  emptyAddInstall: string;
+  emptyCopy: string;
+}
+export interface VersionManagerProps {
+  vm: ReturnType<typeof versionManagerState>;
+  actions: ManagerActions;
+  wording: ManagerWording;
+}

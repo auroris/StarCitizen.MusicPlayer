@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { withFakeDom } from "../../helpers/fake-dom.js";
 import { memoryStorage } from "../../helpers/memory-storage.js";
 import { NO_GAME_STATE, liveViewHandlers, setupMusicLogic } from "../../../src/ui/live/setup.ts";
 import { createShell } from "../../../src/state/shell.ts";
@@ -55,8 +54,6 @@ test("each control of the view calls its session action through act()", async ()
 });
 
 function setup({ names = { 1: "One" } } = {}) {
-  const live = document.createElement("div");
-  document.body.append(live);
   const log = [], views = [], modes = [], opened = [];
   let media = 0;
   const player = { settings: names ? { names } : {}, sync: { groups: {}, parameters: {} }, audio: "store" };
@@ -88,8 +85,8 @@ function setup({ names = { 1: "One" } } = {}) {
     openDownload() {},
     updateMediaSession: () => media++,
     win,
-    container: () => live,
-    view: (container, ui) => views.push({ container, ...ui }),
+    doc: { addEventListener() {}, hidden: false },
+    view: (ui) => views.push(ui),
     make: {
       Player: class { constructor(...args) { this.args = args; } },
       MusicHost: class { constructor(options) { this.options = options; } },
@@ -104,27 +101,26 @@ function setup({ names = { 1: "One" } } = {}) {
     // Each publish of the session's structure.
     controllerOptions: { setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, describe: (s) => (log.push(["publish"]), { phase: s.phase, entries: [] }) },
   });
-  return { logic, live, log, views, modes, opened, win, player, session: () => session, media: () => media };
+  return { logic, log, views, modes, opened, win, player, session: () => session, media: () => media };
 }
 
 test("without game state data Music Logic says so instead of mounting", () =>
-  withFakeDom(() => {
-    const { logic, live, views } = setup({ names: null });
-    assert.equal(views.length, 0);
-    assert.equal(live.querySelector(".live-empty").textContent, NO_GAME_STATE);
+  (() => {
+    const { logic, views } = setup({ names: null });
+    assert.deepEqual(views, [null], "the view says it needs game state");
+    assert.ok(NO_GAME_STATE.includes("game state"));
     assert.deepEqual(logic.live, {});
     logic.setMode(true);
     logic.refresh();
     assert.equal(logic.pump(), false);
     assert.equal(logic.frame(), false);
-  }));
+  })());
 
 test("Music Logic mounts at once on a player of its own and publishes only while shown", () =>
-  withFakeDom(() => {
-    const { logic, live, views, modes, log, win, player, media } = setup();
+  (() => {
+    const { logic, views, modes, log, win, player, media } = setup();
     const publishes = () => log.filter((e) => e[0] === "publish").length;
     assert.equal(views.length, 1);
-    assert.equal(views[0].container, live);
     assert.equal(views[0].live.structure.field("phase").value, "setup", "drawn from the session as it stands");
     assert.deepEqual(logic.live.player.args, [{}, {}, "store", "live"], "on the Library player's store, claiming as its own owner");
     assert.equal(logic.live.player.settings, player.settings);
@@ -146,10 +142,10 @@ test("Music Logic mounts at once on a player of its own and publishes only while
     assert.equal(publishes(), shown + 1, "and its structure is published");
     assert.equal(logic.frame(), true, "the frame clock keeps going while it sounds");
     assert.equal(logic.isLive(), true);
-  }));
+  })());
 
 test("a log entry opens in the Library with its game state; Play in Music Logic starts there", async () =>
-  withFakeDom(async () => {
+  (async () => {
     const { logic, views, modes, opened, log } = setup();
     const session = logic.live.session;
     session.libraryPiece = (index) => ({ segmentId: 101, sync: { index } });
@@ -164,4 +160,4 @@ test("a log entry opens in the Library with its game state; Play in Music Logic 
     const begin = log.find((e) => e[0] === "begin");
     assert.equal(begin[1].id, 101);
     assert.deepEqual(begin[1].sync, { groups: {}, parameters: {} }, "with the Library's game state");
-  }));
+  })());

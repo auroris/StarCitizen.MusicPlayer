@@ -164,6 +164,9 @@ test("typing in the search box keeps Space and the arrows", async ({ page }) => 
   await expectNotPlaying(page);
   await search.press("ArrowLeft");
   expect(await shownRecordings(page)).toEqual([501, 502]);
+  // Ctrl+B is not typing: it folds the list away.
+  await search.press("Control+b");
+  await expect.poll(async () => (await trackList(page).boundingBox())?.width ?? 0).toBe(0);
 });
 
 test("switching tracks while playing plays the new one from 0:00", async ({ page }) => {
@@ -210,4 +213,16 @@ test("the Tracks button brings a collapsed track list back", async ({ page }) =>
   await expect.poll(async () => (await trackList(page).boundingBox())?.width ?? 0).toBe(0);
   await main(page).getByRole("button", { name: "▸ Tracks" }).click();
   await expect.poll(async () => (await trackList(page).boundingBox())?.width ?? 0).toBeGreaterThan(100);
+});
+
+test("the track list's edge resizes it with the arrow keys, and the width is kept", async ({ page }) => {
+  const edge = page.getByRole("separator", { name: "Track list width" });
+  const width = async () => Math.round((await trackList(page).boundingBox())?.width ?? 0);
+  const before = await width();
+  await edge.focus();
+  await edge.press("ArrowRight");
+  await expect.poll(width).toBe(before + 16);
+  await expect(edge).toHaveAttribute("aria-valuenow", String(before + 16));
+  await page.reload();
+  await expect.poll(width).toBe(before + 16);
 });

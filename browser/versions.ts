@@ -7,7 +7,7 @@ import type { VersionInfo, VersionStore } from "../src/catalog/version-store.ts"
 import type { PublishedVersion } from "./published.ts";
 import type { Shell } from "../src/state/shell.ts";
 
-export function browserVersions(db: VersionStore, { shell, openVersion, addInstall }: { shell: Pick<Shell, "openVersions">; openVersion(id: string): unknown; addInstall(): void }) {
+export function browserVersions(db: VersionStore, { shell, openVersion, addInstall }: { shell: Pick<Shell, "openVersions" | "versionManager">; openVersion(id: string): unknown; addInstall(): void }) {
   let published: PublishedVersion[] = [];
   async function versions() {
     const rows = new Map<string, VersionInfo>(published.map(row => [row.id, row]));

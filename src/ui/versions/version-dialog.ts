@@ -1,12 +1,9 @@
-// Manage versions' actions, over its store (state/version-manager.ts), with
-// the dialog (VersionManager/) rendered into `container`. Built by host code
-// before the app: the desktop app's startup, or the web player's versions.
-import { h, render } from "preact";
-import "@preact/signals";
+// Manage versions' actions, over its store (state/version-manager.ts). The
+// dialog's props go to shell.versionManager, for the app to draw. Built by
+// host code before the app: the desktop app's startup, or the web player's.
 import { encodeSnapshot, readSnapshot } from "../../catalog/index-snapshot.ts";
 import { downloadBlob } from "../../export/downloads.ts";
-import { VersionManager } from "./VersionManager/VersionManager.tsx";
-import { DESKTOP_WORDING, type ManagerActions, type ManagerWording } from "./VersionManager/types.ts";
+import { DESKTOP_WORDING, type ManagerActions, type ManagerWording, type VersionManagerProps } from "./VersionManager/types.ts";
 
 import type { VersionStore, VersionInfo } from "../../catalog/version-store.ts";
 import type { versionManagerState } from "../../state/version-manager.ts";
@@ -16,10 +13,10 @@ type Action = () => unknown;
 
 // `shell` is given the way to open the dialog, for the header. `wording`:
 // what the add buttons and the empty library say on this host.
-export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshVersions, prepareSelection, wording = DESKTOP_WORDING, container = document.querySelector("#version-manager-root")! }: {
-  db: VersionStore; vm: ReturnType<typeof versionManagerState>; shell: Pick<Shell, "openVersions">; addInstall: Action; openVersion(id: string): unknown;
+export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshVersions, prepareSelection, wording = DESKTOP_WORDING }: {
+  db: VersionStore; vm: ReturnType<typeof versionManagerState>; shell: Pick<Shell, "openVersions" | "versionManager">; addInstall: Action; openVersion(id: string): unknown;
   refreshVersions?(): Promise<VersionInfo[]>; prepareSelection?(id: string, baseline: string): Promise<void>;
-  wording?: ManagerWording; container?: Element;
+  wording?: ManagerWording;
 }) {
   const state = vm.state;
   let onCompare: Compare | undefined;
@@ -94,7 +91,7 @@ export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshV
     importFile: (file) => void run(async () => vm.importSnapshot(await readSnapshot(file))),
   };
 
-  render(h(VersionManager, { vm, actions, wording }), container);
+  shell.versionManager.value = { vm, actions, wording } satisfies VersionManagerProps;
   shell.openVersions.value = openManager;
 
   return {

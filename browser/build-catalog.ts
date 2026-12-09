@@ -40,7 +40,6 @@ await copySiteAssets(out);
 await bundleEncoder(out);
 await bundleDecoder(out);
 const html = (await readFile("public/index.html", "utf8"))
-  .replace("<html ", "<html data-static-build ")
   .replaceAll(SITE_ORIGIN + "/", () => site.origin + "/");
 await writeSongPages(out, html, catalog, site.origin);
 await writeFile(path.join(out, "index.html"), html);

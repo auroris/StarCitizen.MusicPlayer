@@ -11,14 +11,14 @@ import { Filters } from "./Filters/Filters.tsx";
 import { TrackRow } from "./TrackRow/TrackRow.tsx";
 import { NoMatches } from "./NoMatches/NoMatches.tsx";
 
-interface Props {
+export interface TrackListProps {
   selected: ReadonlySignal<LibraryCue | null | undefined>;
   onPick: (cue: LibraryCue) => unknown;
   onPlay: () => void;
   onCollapse: () => void;
 }
 
-export function TrackList({ selected, onPick, onPlay, onCollapse }: Props) {
+export function TrackList({ selected, onPick, onPlay, onCollapse }: TrackListProps) {
   const { browse, catalog, status } = useAppState();
   const shown = browse.visibleCues.value, changes = browse.changes.value, current = selected.value;
   const visible = useMemo(() => new Set(shown), [shown]);

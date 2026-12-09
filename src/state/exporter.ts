@@ -16,7 +16,8 @@ export function createExport({
   makeWorker = () => new Worker(new URL("./encode-worker.js", import.meta.url)),
   renderMix = mix,
   download: saveUrl = download,
-}: { makeWorker?: () => Worker; renderMix?: typeof mix; download?: typeof download } = {}) {
+  compressedEncoder = false,
+}: { makeWorker?: () => Worker; renderMix?: typeof mix; download?: typeof download; /** The encoder's WebAssembly is served gzip-compressed (the host's). */ compressedEncoder?: boolean } = {}) {
   const target = signal<DownloadSelection | null>(null),
     format = signal(""),
     status = signal(""),
@@ -88,7 +89,7 @@ export function createExport({
       }
       status.value = "Encoding…";
       const message: ReturnType<typeof encodeJob> & { compressedEncoder?: boolean; input?: ArrayBuffer } = encodeJob(t, preset, channels);
-      if (globalThis.document?.documentElement?.hasAttribute("data-static-build")) message.compressedEncoder = true;
+      if (compressedEncoder) message.compressedEncoder = true;
       if (localRecordingReader) {
         if (t.path) message.input = await localRecordingReader(t.path);
         if (job !== generation) return;

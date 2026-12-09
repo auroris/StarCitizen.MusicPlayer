@@ -3,13 +3,17 @@
 // views read at call time (cues, events, media, nodes, segments, settings,
 // baseline, audioAvailable); `cues`, `gameVersion` and `audioAvailable` are
 // signals for what is shown of it, and `status` says whether it is loading,
-// ready (with music or `empty`) or failed (`error`, with its message).
-import { computed, signal } from "@preact/signals-core";
+// waiting for an archive to be picked (`needs-archive`), ready (with music
+// or `empty`) or failed (`error`, with its message). `indexing` is the index
+// being made (its heading and stage) and `indexStep` the last progress the
+// indexer reported, for the index card (ui/shell/CatalogGate).
+import { batch, computed, signal } from "@preact/signals-core";
+import type { IndexProgress } from "../../types/hosts.d.ts";
 import type { PlayerCatalog } from "../../types/library-ui.d.ts";
 import type { LibraryCue } from "../catalog/library.ts";
 import { regionOptions } from "../catalog/library-filter.ts";
 
-export type CatalogStatus = "loading" | "ready" | "empty" | "error";
+export type CatalogStatus = "loading" | "needs-archive" | "ready" | "empty" | "error";
 
 export function createCatalog() {
   const data: PlayerCatalog = {
@@ -22,9 +26,41 @@ export function createCatalog() {
     error = signal(""),
     cues = signal<LibraryCue[]>([]),
     gameVersion = signal(""),
-    audioAvailable = signal(true);
+    audioAvailable = signal(true),
+    indexing = signal<{ heading: string; stage: string } | null>(null),
+    indexStep = signal<IndexProgress | null>(null);
   return {
-    data, status, error, cues, gameVersion, audioAvailable,
+    data, status, error, cues, gameVersion, audioAvailable, indexing, indexStep,
+    // An archive must be picked before there is music.
+    needArchive() {
+      status.value = "needs-archive";
+    },
+    // An archive is picked: the music is on its way.
+    picked() {
+      if (status.value === "needs-archive") status.value = "loading";
+    },
+    // An index being made: begin(heading, stage), each reported step (with
+    // the stage it is, when said), and its end.
+    index: {
+      begin(heading: string, stage: string) {
+        batch(() => {
+          indexStep.value = null;
+          indexing.value = { heading, stage };
+        });
+      },
+      stage(stage: string) {
+        if (indexing.peek()) indexing.value = { ...indexing.peek()!, stage };
+      },
+      step(progress: IndexProgress, stage?: string) {
+        batch(() => {
+          indexStep.value = progress;
+          if (stage) indexing.value = indexing.peek() && { ...indexing.peek()!, stage };
+        });
+      },
+      end() {
+        indexing.value = null;
+      },
+    },
     // The location list's options for the cues there are.
     regionOptions: computed(() => regionOptions(cues.value)),
     // The music is in: `data` holds it.

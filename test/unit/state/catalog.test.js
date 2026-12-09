@@ -25,3 +25,27 @@ test("a catalog with no music is empty; a failure before loading is an error, af
   empty.failed("later");
   assert.deepEqual([empty.status.value, empty.error.value], ["empty", "later"]);
 });
+
+test("a host that needs an archive waits for one; once picked the music is on its way", () => {
+  const catalog = createCatalog();
+  catalog.needArchive();
+  assert.equal(catalog.status.value, "needs-archive");
+  catalog.picked();
+  assert.equal(catalog.status.value, "loading");
+  catalog.picked();
+  assert.equal(catalog.status.value, "loading");
+});
+
+test("the index card's state: begun, staged, stepped and ended", () => {
+  const { index, indexing, indexStep } = createCatalog();
+  index.stage("ignored before a beginning");
+  assert.equal(indexing.value, null);
+  index.begin("Opening Data.p4k", "Reading…");
+  index.step({ step: "scan", done: 1, total: 2 }, "Finding music references");
+  assert.deepEqual(indexing.value, { heading: "Opening Data.p4k", stage: "Finding music references" });
+  assert.deepEqual(indexStep.value, { step: "scan", done: 1, total: 2 });
+  index.stage("Loading the published index…");
+  assert.equal(indexing.value.stage, "Loading the published index…");
+  index.end();
+  assert.equal(indexing.value, null);
+});

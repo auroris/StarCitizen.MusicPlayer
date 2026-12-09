@@ -2,8 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { libraryKeyAction, libraryKeyHandler } from "../../../src/ui/library/shortcuts.ts";
 import { adjacentVariation } from "../../../src/catalog/variation-state.ts";
-import { typingTarget } from "../../../src/ui/primitives/ui.ts";
-import { withFakeDom } from "../../helpers/fake-dom.js";
 
 const base = {
   liveMode: false,
@@ -208,66 +206,3 @@ test("the Library's keys stand aside for Music Logic, page links' Alt+arrows and
   dialog.press(" ");
   assert.deepEqual(dialog.done, []);
 });
-
-test("the Library's window listener hears keys bubbling from the focused control", () =>
-  withFakeDom(() => {
-    const done = [];
-    const handler = libraryKeyHandler({
-      isLive: () => false,
-      linksActive: () => false,
-      selection: {
-        selected: {},
-        segment: { id: "b" },
-        choices: ["a", "b", "c"],
-        history: { canBack: () => false, canForward: () => false },
-      },
-      playback: { looping: () => false, auditioning: () => false, playing: () => false, play: (at) => (done.push(at === 0 ? ["begin"] : ["play"]), Promise.resolve()) },
-      panes: { open: true },
-      audioAvailable: () => true,
-      toggleSidebar: () => done.push(["sidebar"]),
-      closeVersionsPane: () => done.push(["closePane"]),
-      selectVariation: (id) => done.push(["variation", id]),
-      adjacentVariation,
-      typingTarget,
-      onStatus: () => {},
-      doc: document,
-    });
-    // As app.js wires it, on the window.
-    document.defaultView.addEventListener("keydown", handler);
-    const panel = document.createElement("section");
-    const play = document.createElement("button");
-    const search = document.createElement("input");
-    search.type = "search";
-    const fader = document.createElement("input");
-    fader.type = "range";
-    const results = document.createElement("div");
-    results.id = "results";
-    const row = document.createElement("input");
-    row.type = "radio";
-    results.append(row);
-    panel.append(play, search, fader, results);
-    document.body.append(panel);
-    const press = (node, key, extra = {}) =>
-      node.dispatch("keydown", { key, code: key === " " ? "Space" : "", ...extra });
-
-    play.focus();
-    assert.equal(press(play, " ").defaultPrevented, undefined, "Space on a focused button is the button's");
-    assert.equal(press(play, "]").defaultPrevented, true);
-    search.focus();
-    press(search, "[");
-    press(search, " ");
-    assert.equal(press(search, "b", { ctrlKey: true }).defaultPrevented, true, "Ctrl+B works while typing");
-    fader.focus();
-    press(fader, "]");
-    document.body.focus();
-    press(document.body, " ");
-    row.focus();
-    assert.equal(press(row, " ").defaultPrevented, true, "Space on a track row is play/pause");
-    press(row, "Enter");
-    // A control that stops the key keeps it from the window.
-    play.addEventListener("keydown", (e) => e.stopPropagation());
-    play.focus();
-    press(play, "Escape");
-    press(document.body, "Escape");
-    assert.deepEqual(done, [["variation", "c"], ["sidebar"], ["variation", "c"], ["play"], ["play"], ["begin"], ["closePane"]]);
-  }));

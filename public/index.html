@@ -23,31 +23,7 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <header></header>
-    <main id="workspace">
-      <aside id="sidebar" aria-label="Track list">
-        <div id="track-list"></div>
-        <div id="sidebar-divider" role="separator" tabindex="0"
-          aria-label="Track list width" aria-orientation="vertical"
-          aria-controls="sidebar" aria-valuenow="256"></div>
-      </aside>
-      <section id="desk">
-        <div id="index-card" hidden>
-          <strong id="index-heading"></strong>
-          <span id="index-stage" role="status"></span>
-          <progress id="index-progress" aria-labelledby="index-heading" aria-describedby="index-stage"></progress>
-        </div>
-        <div id="detail"></div>
-      </section>
-      <aside
-        id="versions-pane"
-        aria-label="Versions and shared cues"
-        inert
-      ></aside>
-    </main>
-    <section id="live" aria-label="Music Logic"></section>
-    <div id="version-manager-root"></div>
-    <div id="export-root"></div>
+    <div id="root"></div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

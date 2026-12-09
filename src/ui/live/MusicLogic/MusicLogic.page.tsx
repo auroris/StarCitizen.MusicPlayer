@@ -64,4 +64,5 @@ const keys = liveKeys({ live, handlers, removals });
 addEventListener("keydown", (event: KeyboardEvent) => keys(event, { dialogOpen: false, typing: false }));
 live.sync();
 const moving = () => ({ entries: { a: 10, b: 2 }, current: 2, timeline: 10, parameters: { 9: 0.25 } });
-show(<section id="live" aria-label="Music Logic"><MusicLogic live={live} handlers={handlers} moving={moving} removals={removals} /></section>);
+// In a box of its own: the page hides a #live directly in #root while the Library shows.
+show(<div><section id="live" aria-label="Music Logic"><MusicLogic live={live} handlers={handlers} moving={moving} removals={removals} /></section></div>);
