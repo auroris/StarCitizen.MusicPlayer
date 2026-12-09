@@ -1,4 +1,5 @@
 import wasm from "./directory-walk-wasm.js";
+import { endingOf } from "./numbered-names.js";
 
 // Going through an archive's central directory in WebAssembly
 // (directory-walk.c): every record checked as a record and its name tested
@@ -49,15 +50,6 @@ function encode(tables, ending) {
   const word = ({ codes, folds }) => [codes.length, ...codes, ...folds];
   const endings = Uint8Array.from([tables?.endings.length ?? 0, ...(tables?.endings ?? []).flatMap(word)]);
   return { rows, narrow, endings, ending: Uint8Array.from(ending ? word(endingOf(ending)) : [0]) };
-}
-
-// A numbered name's ending as numbered-names.js takes it: its lowered bytes
-// and case bits.
-function endingOf(ending) {
-  if (!/^[!-~]+$/.test(ending) || /[\\/:]/.test(ending))
-    throw Error("A numbered name's ending is ASCII, with no slash or colon in it");
-  const codes = Uint8Array.from(ending.toLowerCase(), (c) => c.charCodeAt(0));
-  return { codes, folds: codes.map((code) => (code >= 97 && code <= 122 ? 32 : 0)) };
 }
 
 // `test` is a name-test.js byte test, or nothing to keep every record.

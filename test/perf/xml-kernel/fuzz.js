@@ -14,9 +14,9 @@
 // spaces, a BOM, PIs, a second root, unclosed and mismatched tags), as text
 // and as CryXML. Each is then spoiled: cut short, bytes flipped, a token put
 // in. With an install, real files from it are spoiled the same way.
-import { oracleXml as xml } from "../../../extractor/xml-oracle.js";
+import { oracleXml as xml, pruned } from "../../../extractor/xml-oracle.js";
 import { declaredNames, triggerEvents, referencedFiles } from "../../../extractor/game-audio-xml.js";
-import { xmlScanner, pruned } from "../../../extractor/xml-kernel.js";
+import { xmlScanner } from "../../../extractor/xml-kernel.js";
 import { XML_WORDS as WORDS } from "../../../extractor/discovery.js";
 import { READ_ELEMENTS as TAGS } from "../../../extractor/game-audio-xml.js";
 

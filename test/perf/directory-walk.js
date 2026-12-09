@@ -1,9 +1,9 @@
 // Times reading an archive's directory with its records walked and names
 // tested in WebAssembly (directory-walk.c, which central-directory.js uses)
-// against the same walk in script, on a made-up
-// directory the size of the game's, under Node's Buffer and the web worker's.
+// against the same walk in script, on a made-up directory the size of the
+// game's, under Node's Buffer and the web worker's.
 //
-//   node --expose-gc test/perf/wasm-scan.js [--entries 1200000] [--share 0.4] [--rounds 9]
+//   node --expose-gc test/perf/directory-walk.js [--entries 1200000] [--share 0.4] [--rounds 9]
 //
 // "reading" is the whole of parseCentralDirectory with recordings kept by
 // number, which is the `parse` stage; "walk and test" is that part alone.

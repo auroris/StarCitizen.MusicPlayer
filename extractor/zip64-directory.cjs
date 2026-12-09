@@ -12,14 +12,17 @@ function zip64HeaderOffset(tail, archiveSize) {
   return offset;
 }
 
+// Where the directory lies ({ start, length }) and how many files it lists.
 function directoryBounds(header, archiveSize) {
   if (header.length < ZIP64_HEADER_SIZE || header.readUInt32LE() !== 0x06064b50)
     throw Error("Invalid ZIP64 directory");
+  const files = Number(header.readBigUInt64LE(32));
   const length = Number(header.readBigUInt64LE(40));
   const start = Number(header.readBigUInt64LE(48));
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start > archiveSize - length)
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start > archiveSize - length ||
+      !Number.isSafeInteger(files))
     throw Error("Invalid archive directory bounds");
-  return { start, length };
+  return { start, length, files };
 }
 
 const then = (value, next) => (typeof value?.then === "function" ? value.then(next) : next(value));
@@ -34,20 +37,20 @@ function locateDirectory(archiveSize, read) {
       directoryBounds(header, archiveSize)));
 }
 
-// The archive's tail, read once, and what it says: its bytes (`tail`, the
-// last ZIP_TAIL_SIZE of the archive or all of a smaller one), whose SHA-256
-// with the archive's size is the archive's identity (index layout 9), and
-// where its directory lies ({ start, length }). The ZIP64 end record is read
-// from the tail when it lies there, as in the game's archives, else on its
-// own. read(offset, length) may return bytes or a promise of bytes; the
-// result follows suit.
+// What the archive's end records say, from one read of its tail (the last
+// ZIP_TAIL_SIZE of the archive or all of a smaller one): where its directory
+// lies ({ start, length }) and how many files it lists (`files`). With the
+// archive's size, `files` and `length` name the archive (index layout 10,
+// public/index-snapshot.js). The ZIP64 end record is read from the tail when
+// it lies there, as in the game's archives, else on its own. read(offset,
+// length) may return bytes or a promise of bytes; the result follows suit.
 function readTail(archiveSize, read) {
   const tailSize = Math.min(archiveSize, ZIP_TAIL_SIZE);
   const from = archiveSize - tailSize;
   return then(read(from, tailSize), (tail) => {
     const at = zip64HeaderOffset(tail, archiveSize);
     const header = at >= from && at + ZIP64_HEADER_SIZE <= archiveSize ? tail.subarray(at - from, at - from + ZIP64_HEADER_SIZE) : null;
-    return then(header ?? read(at, ZIP64_HEADER_SIZE), (bytes) => ({ tail, ...directoryBounds(bytes, archiveSize) }));
+    return then(header ?? read(at, ZIP64_HEADER_SIZE), (bytes) => directoryBounds(bytes, archiveSize));
   });
 }
 

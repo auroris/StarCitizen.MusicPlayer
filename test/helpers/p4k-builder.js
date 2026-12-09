@@ -4,8 +4,9 @@
 // read them.
 import zlib from "node:zlib";
 import { createCipheriv } from "node:crypto";
+import { ENTRY_KEY } from "../../extractor/archive-entry.js";
 
-const KEY = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
+const KEY = Buffer.from(ENTRY_KEY, "hex");
 
 // AES-128-CBC without padding of its own: zeros fill the last block, as the
 // archive's encrypted entries have alignment padding after their data.
@@ -96,6 +97,7 @@ export function* p4kPieces(files, { spare = 20 } = {}) {
     locator = Buffer.alloc(20),
     end = Buffer.alloc(22);
   zip64.writeUInt32LE(0x06064b50);
+  zip64.writeBigUInt64LE(BigInt(records.length), 32);
   zip64.writeBigUInt64LE(BigInt(length), 40);
   zip64.writeBigUInt64LE(BigInt(at), 48);
   locator.writeUInt32LE(0x07064b50);

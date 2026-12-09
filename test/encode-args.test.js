@@ -4,14 +4,6 @@ import { ffmpegArgs } from "../public/encode-args.js";
 
 // Pinned from encode-worker.js before the arguments moved to the main thread.
 const pinned = [
-  ["wav", true, 1, "wav", "audio/wav", ["-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "export.wav"]],
-  ["wav", true, 2, "wav", "audio/wav", ["-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "export.wav"]],
-  ["wav", true, 6, "wav", "audio/wav", ["-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "-ac", "2", "export.wav"]],
-  ["wav", true, 10, "wav", "audio/wav", ["-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "-af", "pan=stereo|c0<c0+c2+c4+c6+c8|c1<c1+c3+c5+c7+c9", "-ac", "2", "export.wav"]],
-  ["wav", false, 1, "wav", "audio/wav", ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "export.wav"]],
-  ["wav", false, 2, "wav", "audio/wav", ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "export.wav"]],
-  ["wav", false, 6, "wav", "audio/wav", ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "export.wav"]],
-  ["wav", false, 10, "wav", "audio/wav", ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "input", "-map", "0:a:0", "-c:a", "pcm_f32le", "export.wav"]],
   ["mp3-128", true, 1, "mp3", "audio/mpeg", ["-i", "input", "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "128k", "-id3v2_version", "3", "export.mp3"]],
   ["mp3-128", true, 2, "mp3", "audio/mpeg", ["-i", "input", "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", "128k", "-id3v2_version", "3", "export.mp3"]],
   ["mp3-128", true, 6, "mp3", "audio/mpeg", ["-i", "input", "-map", "0:a:0", "-c:a", "libmp3lame", "-ac", "2", "-b:a", "128k", "-id3v2_version", "3", "export.mp3"]],

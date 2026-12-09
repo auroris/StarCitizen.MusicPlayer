@@ -1,6 +1,11 @@
 import { ZSTD_MAGIC, zstdFramesEnd } from "./zstd-frames.js";
-import { gatherReads, prefetchReads } from "./gathered-reads.js";
+import { prefetchReads } from "./gathered-reads.js";
 import { nameTest } from "./name-test.js";
+
+// The key the game's archive encrypts its encrypted entries with (AES-128
+// in CBC mode, a zero IV, no padding), as hex: Node's crypto decrypts with
+// it in archive.js, browser/aes.js in the web worker.
+export const ENTRY_KEY = "5e7a2002302eeb1a3bb617c30fde1e47";
 
 export const MAX_BYTES = 512 * 1024 * 1024;
 
@@ -99,23 +104,46 @@ export function readEntry(entry, archiveSize, readAt, unpack) {
   return unpack(near(descriptor.offset, descriptor.packed), descriptor);
 }
 
-// A readAt for reading `whole` entries whole (readEntry) and the heads of
-// `heads` (peekEntry): the first read of each is planned from where the
-// directory puts it, and those that lie together in the archive are made as
-// one (gathered-reads.js). Entries read some other way, or not named here,
-// are read as ever.
+// The first reads of `whole` entries read whole (readEntry) and of the heads
+// of `heads` (peekEntry), planned from where the directory puts them, made
+// now, several at once, by `readAsync` (offset, length → a promise of the
+// bytes), those that lie together in the archive as one (gathered-reads.js):
+// a promise of a readAt that answers from them. What could not be read so is
+// read when asked for, and fails then if it fails.
 const spansOf = (whole, heads, archiveSize) => [
   ...whole.map((entry) => [entry.header, entry.header + firstRead(entry.header, together(entry), archiveSize)]),
   ...heads.map((entry) => [entry.header, entry.header + firstRead(entry.header, HEADER_ROOM + RECORDING_HEAD, archiveSize)]),
 ];
-export const gatherEntries = (whole, archiveSize, readAt, heads = []) =>
-  gatherReads(spansOf(whole, heads, archiveSize), readAt);
-
-// The same with those reads made now, several at once, by `readAsync`
-// (offset, length → a promise of the bytes): a promise of the readAt. What
-// could not be read so is read when asked for, and fails then if it fails.
 export const prefetchEntries = (whole, archiveSize, readAt, readAsync, heads = []) =>
   prefetchReads(spansOf(whole, heads, archiveSize), readAt, readAsync);
+
+// An archive's entries as the index's steps read them (catalog.js): `files`
+// (its entries by name, as central-directory.js answers), read through
+// `readAt` (offset, length → bytes) and unpacked by `unpack`. With
+// `readAsync`, each round's reads (rounds.js) are made ahead by `prefetch`,
+// and then answered from what was read until the function it answers with
+// is called; `counted` wraps `prefetch`, for a profile.
+export function indexableArchive({ files, size, readAt, readAsync, unpack, build = null, counted = (prefetch) => prefetch }) {
+  let ahead;
+  const reader = () => ahead ?? readAt,
+    entriesOf = (names) => names.map((name) => files.get(name)).filter(Boolean);
+  return {
+    build,
+    files,
+    descriptor: (name) => recordingDescriptor(files.get(name), size, reader()),
+    read: (name) => readEntry(files.get(name), size, reader(), unpack),
+    // An entry to read in part: { descriptor, recording() } (peekEntry).
+    peek: (name) => peekEntry(files.get(name), size, reader(), unpack),
+    ...(readAsync && {
+      prefetch: counted(async ({ whole = [], heads = [] }) => {
+        const mine = (ahead = await prefetchEntries(entriesOf(whole), size, readAt, readAsync, entriesOf(heads)));
+        return () => {
+          if (ahead === mine) ahead = undefined;
+        };
+      }),
+    }),
+  };
+}
 
 // How much of a recording is read along with its local header: its headers
 // and, for most of the music, its first audio packet, which the seek table

@@ -10,10 +10,10 @@ const {
 } = require("electron");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { identify, selectInstall, directoryHash } = require("./install.cjs");
+const { identify, selectInstall, fingerprint } = require("./install.cjs");
 const { entryDigest } = require("./entry-digest.cjs");
 const { createAudioService } = require("./audio-service.cjs");
-const { createInstallService, directoryCheck } = require("./install-service.cjs");
+const { createInstallService, musicCheck } = require("./install-service.cjs");
 const { loadWindowState, saveWindowState } = require("./window-state.cjs");
 const audioService = createAudioService();
 const { Worker } = require("node:worker_threads");
@@ -84,9 +84,9 @@ const installService = createInstallService({
   onProgress(progress) {
     if (window && !window.isDestroyed()) window.webContents.send("progress", progress);
   },
-  checkDirectory: directoryCheck({
+  checkMusic: musicCheck({
     localEntries,
-    directoryHash,
+    fingerprint,
     onMismatch() {
       if (window && !window.isDestroyed())
         dialog.showMessageBox(window, {

@@ -49,7 +49,8 @@ function value(directory, at, bytes) {
 const read = { size: 0, packed: 0, header: 0, encrypted: false };
 
 // Reads the record that starts at `p` of `directory`, its extra field being
-// bytes [start, end) of `bytes`, into `read`; fails where the record does.
+// bytes [start, end) of `bytes`, into `read`, and answers with it; fails
+// where the record does.
 function readRecord(directory, p, bytes, start, end) {
   if (!(walk(bytes, start, end, true) && seen.flags >= 0) && !walk(bytes, start, end, false))
     throw Error("Invalid ZIP extra fields");
@@ -59,23 +60,16 @@ function readRecord(directory, p, bytes, start, end) {
   read.packed = value(directory, p + 20, bytes);
   read.header = value(directory, p + 42, bytes);
   read.encrypted = flags >= 0 && bytes[flags] !== 0;
+  return read;
 }
 
-// The entry whose record starts at `p` of `directory`, its extra field being
-// bytes [start, end) of `bytes`.
-export function entryMetadataAt(directory, p, bytes, start, end) {
-  readRecord(directory, p, bytes, start, end);
-  return { size: read.size, packed: read.packed, header: read.header, encrypted: read.encrypted };
-}
-
-// Fails as entryMetadataAt would of the same record, and makes nothing: for a
-// record whose entry is only made if it is ever asked for
-// (numbered-names.js), so that a directory with a record that cannot be read
-// still fails when it is opened.
+// Fails where the record at `p` of `directory` cannot be read (its extra
+// field being bytes [start, end) of `bytes`), and makes nothing: for a record
+// whose entry is only made if it is ever asked for (entryView, below), so
+// that a directory with a record that cannot be read still fails when it is
+// opened. What it answers with is this module's own, overwritten by the next
+// record read: look, do not keep.
 export const checkEntryAt = readRecord;
-
-export const entryMetadata = (directory, p, extra) =>
-  entryMetadataAt(directory, p, extra, 0, extra.length);
 
 // The entry of the record at `p` of `directory` as a view: a plain object
 // whose fields (size, packed, header, encrypted, method, crc, in that order)
@@ -83,8 +77,8 @@ export const entryMetadata = (directory, p, extra) =>
 // extra field is walked once, when one of the first four is asked for.
 // Whoever makes a view checks the record first (checkEntryAt), so that a
 // record that cannot be read fails when the directory is read, as it always
-// has, and a view never fails. It spreads, compares and serialises as the
-// object entryMetadataAt and the directory's reader made before.
+// has, and a view never fails. It spreads, compares and serialises as a
+// plain object of those six fields.
 const ACROSS = ["size", "packed", "header", "encrypted"];
 export function entryView(directory, p) {
   const view = {};

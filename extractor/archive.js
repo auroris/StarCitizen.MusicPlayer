@@ -1,12 +1,10 @@
 import { readTail } from "./zip64-directory.cjs";
 import { parseBuildManifest } from "./build-manifest.cjs";
-import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
 import {
-  MAX_BYTES, RECORDINGS, gatherEntries, peekEntry, prefetchEntries, readEntry, recordingDescriptor, recordingReader, unpackEntry,
+  ENTRY_KEY, MAX_BYTES, RECORDINGS, indexableArchive, recordingReader, unpackEntry,
 } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
-export { entryMetadata };
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -57,7 +55,7 @@ export function openRecording(archive, entry) {
 
 function decrypt(bytes) {
   const aes = crypto.createDecipheriv("aes-128-cbc",
-    Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"), Buffer.alloc(16));
+    Buffer.from(ENTRY_KEY, "hex"), Buffer.alloc(16));
   aes.setAutoPadding(false);
   return Buffer.concat([aes.update(bytes), aes.final()]);
 }
@@ -85,16 +83,26 @@ export class Archive {
     try {
       const size = this.size = fs.fstatSync(this.fd).size;
       profile?.stage("locate");
-      const { tail, start, length } = readTail(size, this.readAt);
+      const { start, length, files } = readTail(size, this.readAt);
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
-      this.tail = tail;
-      this.directory = { start, length };
+      // Where the directory lies, and how many files it lists: with the size,
+      // what names the archive (public/index-snapshot.js).
+      this.directory = { start, length, files };
       profile?.stage("directory");
       const bytes = this.readAt(start, length);
       profile?.stage("parse");
       // By name, to read as a Map; recordings are made as they are asked for.
       this.files = parseCentralDirectory(bytes, filter, RECORDINGS);
       profile?.stage();
+      // descriptor(), read(), peek() and prefetch() as every host has them.
+      const fd = this.fd,
+        later = (offset, n) => readAsync(fd, offset, n);
+      const { descriptor, read, peek, prefetch } = indexableArchive({
+        // this.readAt asked for each time, so that a test may count reads.
+        files: this.files, size, readAt: (offset, n) => this.readAt(offset, n), unpack: this.unpack,
+        readAsync: this.countAsync ? this.countAsync(later) : later,
+      });
+      Object.assign(this, { descriptor, read, peek, prefetch });
     } catch (e) {
       this.close();
       throw e;
@@ -108,52 +116,6 @@ export class Archive {
       if (error.code === "ENOENT" || error instanceof SyntaxError) return null;
       throw error;
     }
-  }
-  // The SHA-256 of the archive's tail, which with its size says which archive
-  // this is wherever it is opened (desktop/install.cjs hashes the same bytes).
-  tailHash() {
-    return crypto.createHash("sha256").update(this.tail).digest("hex");
-  }
-  // The SHA-256 of the central directory, which the players check an index
-  // known by its tail against, in the background (`directory` in a snapshot).
-  directoryHash() {
-    const { start, length } = this.directory;
-    return crypto.createHash("sha256").update(readAt(this.fd, start, length)).digest("hex");
-  }
-  descriptor(name) {
-    return recordingDescriptor(this.files.get(name), this.size, this.gathered ?? this.readAt);
-  }
-  // All of an entry, unpacked.
-  read(name) {
-    return readEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
-  }
-  // A round of reads (rounds.js): the entries `whole` names, when they are
-  // read whole, and the heads of those `heads` names, when they are peeked
-  // at, read in as few reads as their places in the archive allow
-  // (gatherEntries), until the function this answers with is called.
-  gather({ whole = [], heads = [] }) {
-    const gathered = (this.gathered = gatherEntries(this.entries(whole), this.size, this.readAt, this.entries(heads)));
-    return () => {
-      if (this.gathered === gathered) this.gathered = null;
-    };
-  }
-  // The same, the reads made now, several at once: a promise of that
-  // function.
-  async prefetch({ whole = [], heads = [] }) {
-    const fd = this.fd,
-      read = (offset, n) => readAsync(fd, offset, n);
-    const gathered = (this.gathered = await prefetchEntries(this.entries(whole), this.size, this.readAt,
-      this.countAsync ? this.countAsync(read) : read, this.entries(heads)));
-    return () => {
-      if (this.gathered === gathered) this.gathered = null;
-    };
-  }
-  entries(names) {
-    return names.map((name) => this.files.get(name)).filter(Boolean);
-  }
-  // An entry to read in part: { descriptor, recording() } (peekEntry).
-  peek(name) {
-    return peekEntry(this.files.get(name), this.size, this.gathered ?? this.readAt, this.unpack);
   }
   close() {
     if (this.fd == null) return;

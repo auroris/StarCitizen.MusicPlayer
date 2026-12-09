@@ -6,13 +6,9 @@
 // Map for every one was most of the time its directory took to read.
 //
 //   const numbered = numberedNames(directory, ".wem", { nameAt, entryAt });
-//   numbered.take(p, start, end)     whether the record at `p`, its name in
-//                                    bytes [start, end), has such a name: it
-//                                    is then remembered here, and nobody
-//                                    else need do anything about it
-//   numbered.add(p, number)          the same for a record already known to
-//                                    be one, with its number
-//   numbered.addAll(pairs)           the same for [place, number, ...]
+//   numbered.addAll(pairs)           the records of [place, number, ...],
+//                                    which directory-walk.c found to have
+//                                    such names, in the directory's order
 //   numbered.entries(named, places)  the whole directory to read, once every
 //                                    record has been seen
 //
@@ -24,8 +20,8 @@
 // A name is numbered when its last part is a number from 0 to 4294967295,
 // spelled as that number is (no zeros before it), and the ending, whatever
 // the case of the ending's letters; and when it is a name the directory's
-// reader lets in (unsafeArchivePath). Any other name is that reader's to
-// make: take() says no to it.
+// reader lets in (unsafeArchivePath). directory-walk.c tells them; any other
+// name is the directory reader's to make.
 //
 // What entries() answers with reads as the Map of every name would: get, has,
 // size, keys, values, entries and a loop over it say what that Map says, down
@@ -39,65 +35,26 @@
 //                           ending ("123" for ".../123.wem"), as the
 //                           directory orders them
 
-// Whether the folders of a numbered name, bytes [start, stop] of `dir` (the
-// last of them a slash), make it a name unsafeArchivePath refuses: a slash
-// to begin with, a colon, or a part that is "." or "..". Either slash is one:
-// the name's backslashes become slashes when it is made.
-function unsafeFolders(dir, start, stop) {
-  if (stop < start) return false;
-  if (dir[start] === 47 || dir[start] === 92) return true;
-  for (let i = start, part = start; i <= stop; i++) {
-    const c = dir[i];
-    if (c === 58) return true;
-    if (c !== 47 && c !== 92) continue;
-    const length = i - part;
-    if (dir[part] === 46 && (length === 1 || (length === 2 && dir[part + 1] === 46))) return true;
-    part = i + 1;
-  }
-  return false;
-}
-
 const MOST = 0xffffffff;
-const grown = (numbers) => {
-  const more = new Uint32Array(numbers.length * 2);
-  more.set(numbers);
-  return more;
-};
 
-export function numberedNames(dir, ending, { nameAt, entryAt }) {
+// A numbered name's ending as the directory's walk takes it: its lowered
+// bytes, and the bit each letter's two cases differ by (32), 0 for others.
+export function endingOf(ending) {
   if (!/^[!-~]+$/.test(ending) || /[\\/:]/.test(ending))
     throw Error("A numbered name's ending is ASCII, with no slash or colon in it");
+  const codes = Uint8Array.from(ending.toLowerCase(), (c) => c.charCodeAt(0));
+  return { codes, folds: codes.map((code) => (code >= 97 && code <= 122 ? 32 : 0)) };
+}
+
+export function numberedNames(dir, ending, { nameAt, entryAt }) {
+  const { codes } = endingOf(ending);
   if (dir.length > 2 ** 32) throw Error("A directory this long cannot have its names kept by number");
-  const codes = Uint8Array.from(ending.toLowerCase(), (c) => c.charCodeAt(0)),
-    // 32 where either case of a letter will do: the bit the cases differ by.
-    folds = codes.map((code) => (code >= 97 && code <= 122 ? 32 : 0));
   let numbers = new Uint32Array(1024),
     places = new Uint32Array(1024),
     count = 0;
 
-  function take(p, start, end) {
-    const tail = end - codes.length;
-    if (tail <= start) return false;
-    for (let k = 0; k < codes.length; k++) if ((dir[tail + k] | folds[k]) !== codes[k]) return false;
-    // The digits before the ending, last first; an eleventh is one too many.
-    let i = tail - 1,
-      number = 0;
-    for (let scale = 1; i >= start && tail - i <= 11; i--, scale *= 10) {
-      const c = dir[i];
-      if (c < 48 || c > 57) break;
-      number += (c - 48) * scale;
-    }
-    const digits = tail - 1 - i;
-    if (digits < 1 || digits > 10 || number > MOST || (digits > 1 && dir[i + 1] === 48)) return false;
-    if (i >= start && dir[i] !== 47 && dir[i] !== 92) return false;
-    if (unsafeFolders(dir, start, i)) return false;
-    add(p, number);
-    return true;
-  }
-
-  // Notes the records of `pairs` ([place, number, ...]) as take() would take
-  // them, by their numbers: for a reader that has told so itself
-  // (directory-walk.js).
+  // Notes the records of `pairs` ([place, number, ...]), which the
+  // directory's walk found numbered (directory-walk.c), by their numbers.
   function addAll(pairs) {
     const more = pairs.length / 2;
     if (count + more > numbers.length) {
@@ -111,15 +68,6 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
       places[count] = pairs[i];
       numbers[count++] = pairs[i + 1];
     }
-  }
-
-  function add(p, number) {
-    if (count === numbers.length) {
-      numbers = grown(numbers);
-      places = grown(places);
-    }
-    numbers[count] = number;
-    places[count++] = p;
   }
 
   // The records in the order of their numbers, those of one number as the
@@ -274,5 +222,5 @@ export function numberedNames(dir, ending, { nameAt, entryAt }) {
     };
   }
 
-  return { take, add, addAll, entries };
+  return { addAll, entries };
 }

@@ -7,11 +7,14 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 //                now: seconds, where building one takes far longer;
 //   "built"      one built now from the archive.
 //
-// An index is an archive's own when it was made from an archive of the same
-// size and tail hash (sameArchive), by a player of the same index
+// An index may be an archive's own when it was made from an archive of the
+// same size, file count and directory length (sameArchive), by a player of
+// the same index
 // layout: an older layout lacks what this player reads, so it is built anew,
-// as the desktop app does. `archive` is what the worker's `open` answered,
-// { layout, build, size, hash }.
+// as the desktop app does. Copies of one build share those numbers whatever
+// the launcher rewrote in them; the music where the index says it is checks
+// it in the background (music-check.js). `archive` is what the worker's
+// `open` answered, { layout, build, size, files, directorySize }.
 //
 // Answers { data, source, save }: `data` is the index as it is stored
 // ({ format, version, channel, archive, catalog }), mounted in the worker
@@ -30,7 +33,7 @@ import { identityOf, sameArchive } from "../public/index-snapshot.js";
 //   onStage(stage, row)  hears "published" before a download and "index"
 //                before a build
 //   distrusted   ids of published indexes this browser found were not their
-//                archive's after all (directory-check.js): never used
+//                archive's after all (music-check.js): never used
 export async function archiveIndex({ archive, client, db, cachedId, published, download, distrusted = new Set(), onStage = () => {} }) {
   const own = (id) => {
     const known = identityOf(id);

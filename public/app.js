@@ -15,7 +15,7 @@ import {
   takesFor,
 } from "./library-resolve.js";
 import { libraryDiff } from "./index-snapshot.js";
-import { renderLibrary, selectLibraryCue } from "./library-view.js";
+import { regionFor, renderLibrary, selectLibraryCue } from "./library-view.js";
 import { createDownloads, exportDialogElements } from "./downloads.js";
 import { buildLibrary } from "./library.js";
 import { Player } from "./engine.js";
@@ -276,7 +276,7 @@ async function init() {
           choose(cue, variation, { recordHistory: false, autoPlay: false });
         },
         reveal() {
-          $("#region").value = "";
+          $("#region").value = regionFor(selection.selected);
           $("#search").value = "";
           $("#added-only").checked = false;
           toggleSidebarFn(false);

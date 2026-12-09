@@ -1,5 +1,4 @@
 import { skipLog } from "./skipped.js";
-import { runRounds } from "./rounds.js";
 import { archiveUnread } from "./archive-entry.js";
 
 // A recording is megabytes of audio behind a few dozen bytes that say what
@@ -263,5 +262,3 @@ export function* recordingSteps(
   return { entries, media, recordings, skipped: skipped.rows() };
 }
 
-export const indexRecordings = (archive, ids, sources, report, artifacts) =>
-  runRounds(recordingSteps(archive, ids, sources, report, artifacts), archive);

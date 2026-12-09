@@ -44,7 +44,7 @@ function handle(allowed, asked = allowed, file = { name: "Data.p4k" }) {
   };
 }
 
-test("every browser has one archive worker; the directory is hashed by a worker of its own, let go after", async () => {
+test("every browser has one archive worker; the music is fingerprinted by a worker of its own, let go after", async () => {
   for (const picker of [undefined, async () => []]) {
     const b = browser({ picker });
     const host = webHost(b.scope);
@@ -53,14 +53,15 @@ test("every browser has one archive worker; the directory is hashed by a worker 
     client.close();
     assert.ok(b.workers[0].terminated);
     const file = { name: "Data.p4k" };
-    const hashing = host.hashDirectory(file, { start: 10, length: 20 });
+    const entries = { "audio/1.wav": { offset: 10, size: 20, packed: 20, method: 0, encrypted: false } };
+    const hashing = host.fingerprint(file, entries);
     const hasher = b.workers[1];
-    assert.equal(hasher.url.split("/").pop(), "hash-worker.js");
-    assert.deepEqual(hasher.sent, [{ file, start: 10, length: 20 }]);
-    hasher.onmessage({ data: { hash: "ab".repeat(32) } });
+    assert.equal(hasher.url.split("/").pop(), "music-worker.js");
+    assert.deepEqual(hasher.sent, [{ file, entries }]);
+    hasher.onmessage({ data: { fingerprint: "ab".repeat(32) } });
     assert.equal(await hashing, "ab".repeat(32));
     assert.ok(hasher.terminated);
-    const failing = host.hashDirectory(file, { start: 0, length: 1 });
+    const failing = host.fingerprint(file, entries);
     b.workers[2].onmessage({ data: { error: "Incomplete archive read" } });
     await assert.rejects(failing, /Incomplete archive read/);
     assert.ok(b.workers[2].terminated);

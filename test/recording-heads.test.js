@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { indexRecordings } from "../extractor/recordings.js";
+import { indexRecordings } from "./helpers/steps.js";
 import { chunk, recording } from "./helpers/fake-wem.js";
 
 // An archive that can read part of a file: what it is asked for is listed in
@@ -38,9 +38,9 @@ const wholeArchive = (files) => ({
   }),
 });
 
-function index(archive, files) {
+async function index(archive, files) {
   const ids = Object.keys(files).map((name) => name.replace(".wem", ""));
-  const { media, entries, skipped } = indexRecordings(
+  const { media, entries, skipped } = await indexRecordings(
     archive,
     new Set(ids),
     { wem: new Map(ids.map((id) => [id, id + ".wem"])), embedded: new Map(), standalone: [] },
@@ -120,10 +120,10 @@ const recordings = {
   })(),
 };
 
-test("a recording's head says what the whole recording does", () => {
+test("a recording's head says what the whole recording does", async () => {
   const ranged = rangedArchive(recordings);
-  const fromHeads = index(ranged, recordings),
-    fromWholes = index(wholeArchive(recordings), recordings);
+  const fromHeads = await index(ranged, recordings),
+    fromWholes = await index(wholeArchive(recordings), recordings);
   assert.deepEqual(fromHeads, fromWholes);
   assert.deepEqual(Object.keys(fromHeads.media).sort((a, b) => a - b),
     ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "17"]);
@@ -139,9 +139,9 @@ test("a recording's head says what the whole recording does", () => {
   ]);
 });
 
-test("a recording with sound in it costs its first window, and one more where its audio starts far in", () => {
+test("a recording with sound in it costs its first window, and one more where its audio starts far in", async () => {
   const ranged = rangedArchive(recordings);
-  index(ranged, recordings);
+  await index(ranged, recordings);
   const asked = (file) => ranged.asked.filter(([name]) => name === file).map(([, start, length]) => [start, length]);
   assert.deepEqual(asked("1.wem"), [[0, recordings["1.wem"].length]], "a small one fits its window");
   const far = recordings["2.wem"];
@@ -162,7 +162,7 @@ test("a recording with sound in it costs its first window, and one more where it
   assert.equal(asked("4.wem").length, 2);
 });
 
-test("a recording packed, encrypted or empty in the archive is read whole, as before", () => {
+test("a recording packed, encrypted or empty in the archive is read whole, as before", async () => {
   const wem = recording();
   const reads = [];
   for (const [descriptor, bytes] of [
@@ -180,7 +180,7 @@ test("a recording packed, encrypted or empty in the archive is read whole, as be
         ? { descriptor: entry, recording: () => assert.fail("read in part") }
         : { descriptor: stored, recording: () => ({ size: wem.length, read: (start, length) => wem.subarray(start, start + length) }) },
     };
-    const { media, entries, skipped } = indexRecordings(
+    const { media, entries, skipped } = await indexRecordings(
       archive, new Set(["1", "2"]),
       { wem: new Map([["1", "1.wem"], ["2", "2.wem"]]), embedded: new Map(), standalone: [] }, () => {});
     assert.deepEqual(entries["audio/2.wav"], stored);
@@ -191,7 +191,7 @@ test("a recording packed, encrypted or empty in the archive is read whole, as be
   assert.deepEqual(reads, ["1.wem", "1.wem", "1.wem"]);
 });
 
-test("an entry that cannot be read in part at all fails the index, as reading it whole did", () => {
+test("an entry that cannot be read in part at all fails the index, as reading it whole did", async () => {
   // Stored, but said to unpack to more than is stored.
   const archive = {
     read: () => assert.fail("read whole"),
@@ -200,12 +200,12 @@ test("an entry that cannot be read in part at all fails the index, as reading it
       recording: () => { throw Error("Incomplete archive entry"); },
     }),
   };
-  assert.throws(() => indexRecordings(
+  await assert.rejects(async () => indexRecordings(
     archive, new Set(["1"]), { wem: new Map([["1", "1.wem"]]), embedded: new Map(), standalone: [] }, () => {}),
   /Incomplete archive entry/);
 });
 
-test("a bank's embedded recordings and recordings to be copied out are still read whole", () => {
+test("a bank's embedded recordings and recordings to be copied out are still read whole", async () => {
   const wem = recording();
   const bank = Buffer.concat([Buffer.alloc(10), wem]);
   const reads = [];
@@ -220,10 +220,10 @@ test("a bank's embedded recordings and recordings to be copied out are still rea
     standalone: [],
   };
   // Embedded: the bank is read once for all it holds.
-  const { media } = indexRecordings(archive, new Set(["1"]), sources, () => {});
+  const { media } = await indexRecordings(archive, new Set(["1"]), sources, () => {});
   assert.deepEqual([Object.keys(media), reads], [["1"], ["bank"]]);
   // Copied out: the bytes themselves are wanted.
   const written = [];
-  indexRecordings(archive, new Set(["2"]), sources, () => {}, { recording: (id, bytes) => written.push([id, bytes.length]) });
+  await indexRecordings(archive, new Set(["2"]), sources, () => {}, { recording: (id, bytes) => written.push([id, bytes.length]) });
   assert.deepEqual(written, [["2", wem.length]]);
 });

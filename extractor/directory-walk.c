@@ -72,10 +72,13 @@ static int value(const u8 *dir, u32 p, u32 at, Fields *w) {
   return 1;
 }
 
-// numbered-names.js's take(), and p4k-entry.js's checkEntryAt, which must not
-// fail, for the record at `p` with its name [p + 46, x) and its extra field
-// to `extra_end`: whether it is one, with its number at `out` (any number
-// from 0 to 2^32 - 1, so not a sign of failure).
+// Whether the record at `p`, its name [p + 46, x) and its extra field to
+// `extra_end`, is one numbered-names.js keeps by number: its name's last part
+// a number from 0 to 2^32 - 1 spelled as that number is, then the ending in
+// either case, after a slash or nothing, in folders unsafeArchivePath lets
+// in; and its entry one p4k-entry.js's checkEntryAt reads without failing.
+// The number goes to `out` (any number from 0 to 2^32 - 1, so not a sign of
+// failure).
 static int numbered(const u8 *dir, u32 p, u32 x, u32 extra_end, const u8 *codes, const u8 *folds, u32 n, u32 *out) {
   u32 start = p + 46;
   if (x < n || x - n <= start || !ends(dir + x, codes, folds, n)) return 0;

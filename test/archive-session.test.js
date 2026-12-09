@@ -4,15 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { createHash } from "node:crypto";
 import { archiveSession } from "../browser/archive-session.js";
 import { aesCbcDecryptor } from "../browser/aes.js";
 import { Archive, musicPath } from "../extractor/archive.js";
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalog } from "./helpers/steps.js";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
 import { PATHS, themeBank, triggers } from "./helpers/music-archive.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
 const wem = recording({ packets: 2000 }),
   jukebox = Buffer.from("OggS" + "a standalone track".repeat(20));
@@ -29,12 +29,11 @@ const contents = [
 // own decryption (browser/aes.js), over an archive in memory. `decoded` lists
 // what the decoder was asked for, and `loads` what was loaded: the
 // decompressor and the decoder.
-const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));
-function session(bytes = p4k(contents), { digest, reads = [] } = {}) {
+const aes = aesCbcDecryptor(Buffer.from(ENTRY_KEY, "hex"));
+function session(bytes = p4k(contents), { reads = [] } = {}) {
   const decoded = [], progress = [], loads = [];
   const { handle } = archiveSession({
     read: (file, offset, length) => (reads.push([offset, length]), file.bytes.subarray(offset, offset + length)),
-    digest: digest ?? (async (data) => createHash("sha256").update(data).digest()),
     decrypt: (data) => Buffer.from(aes(data).buffer),
     async inflater() {
       loads.push("inflater");
@@ -69,18 +68,18 @@ function onDisk(t, bytes) {
   return archive;
 }
 
-test("opening an archive reads and hashes its tail, and nothing more", async (t) => {
+test("opening an archive reads its end records, and nothing more", async (t) => {
   const reads = [],
     s = session(undefined, { reads });
   const identity = await s.call("open", s.file);
-  assert.deepEqual(identity, { layout: 9, build: null, size: s.bytes.length, hash: onDisk(t, s.bytes).tailHash() });
+  const { files, length } = onDisk(t, s.bytes).directory;
+  assert.deepEqual(identity, { layout: 10, build: null, size: s.bytes.length, files, directorySize: length });
+  assert.ok(files > 0);
   const { stages } = await s.call("profile");
-  assert.deepEqual(stages.map((row) => [row.stage, row.read?.calls]), [["locate", 1], ["hash", undefined]]);
+  assert.deepEqual(stages.map((row) => [row.stage, row.read?.calls]), [["locate", 1]]);
   // The tail is the whole of an archive this small; the directory is not read
-  // apart from it, and `bounds` says where it is, for a hash made elsewhere.
+  // apart from it.
   assert.deepEqual(reads, [[0, s.bytes.length]]);
-  const { start, length } = onDisk(t, s.bytes).directory;
-  assert.deepEqual(await s.call("bounds"), { start, length });
   // The decompressor and the decoder are asked for at once, for whoever needs them.
   assert.deepEqual(s.loads.sort(), ["decoder", "inflater"]);
 });
@@ -89,10 +88,10 @@ test("an index built in the session is the desktop app's, and its recordings pla
   const s = session();
   await s.call("open", s.file);
   const catalog = await s.call("index");
-  assert.deepEqual(catalog, buildCatalog(onDisk(t, s.bytes)).catalog);
+  assert.deepEqual(catalog, (await buildCatalog(onDisk(t, s.bytes))).catalog);
   assert.deepEqual([...new Set(s.progress)], ["scan", "dump", "catalog", "desktop_media"]);
   assert.deepEqual(await s.stages(),
-    ["locate", "hash", "parse", "scan", "dump", "catalog", "desktop_media"]);
+    ["locate", "parse", "scan", "dump", "catalog", "desktop_media"]);
   assert.deepEqual((await s.call("profile")).notes.otherBanks, { banks: 1, read: 0, soughtFor: [] });
 
   const entry = catalog.entries["audio/123.wav"];
@@ -116,7 +115,7 @@ test("a mounted index plays without the directory being parsed", async () => {
   await s.call("open", s.file);
   assert.equal(await s.call("mount", entries), undefined);
   assert.deepEqual(Buffer.from(await s.call("read", "audio/123.wav")), wem.subarray(0, 16));
-  assert.deepEqual(await s.stages(), ["locate", "hash"]);
+  assert.deepEqual(await s.stages(), ["locate"]);
   await assert.rejects(s.call("read", "audio/9.wav"), { message: "Unknown recording" });
   await assert.rejects(s.call("piece", { path: "__proto__" }), { message: "Unknown recording" });
   await assert.rejects(s.call("nonsense", "audio/123.wav"), { message: "Unknown recording" });
@@ -142,8 +141,8 @@ test("an index made from another copy of the archive is adopted only if its reco
   // Three looks, each one read of twelve bytes (the standalone track is not
   // looked at): no parse, no index.
   const { stages } = await s.call("profile");
-  assert.deepEqual(stages.map((row) => row.stage), ["locate", "hash", "adopt", "adopt", "adopt"]);
-  assert.deepEqual(stages.slice(2).map((row) => row.read.calls), [1, 1, 1]);
+  assert.deepEqual(stages.map((row) => row.stage), ["locate", "adopt", "adopt", "adopt"]);
+  assert.deepEqual(stages.slice(1).map((row) => row.read.calls), [1, 1, 1]);
   assert.deepEqual((await s.call("index")).entries, entries, "and the index can still be built");
 });
 

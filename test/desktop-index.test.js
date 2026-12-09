@@ -4,9 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Worker } from "node:worker_threads";
-import { identify } from "../desktop/install.cjs";
+import { fingerprint, identify } from "../desktop/install.cjs";
 import { Archive, musicPath } from "../extractor/archive.js";
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalog } from "./helpers/steps.js";
 import { archiveSnapshot } from "../extractor/snapshot.js";
 import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "../public/index-snapshot.js";
 import { bank } from "./helpers/bank-builder.js";
@@ -43,7 +43,7 @@ test("the desktop app's index of an install is the snapshot the CLI writes of it
   const archive = new Archive(folder, musicPath);
   let cli;
   try {
-    cli = archiveSnapshot(archive, buildCatalog(archive).catalog);
+    cli = await archiveSnapshot(archive, (await buildCatalog(archive)).catalog);
   } finally {
     archive.close();
   }
@@ -66,10 +66,10 @@ test("the desktop app's index of an install is the snapshot the CLI writes of it
   });
   assert.deepEqual([...new Set(steps)], ["scan", "dump", "catalog", "desktop_media"]);
   const desktop = snapshot(found, catalog);
-  // The CLI's also holds the directory's hash, which the desktop app makes in
-  // the background (install-service.cjs); the rest is the same.
-  const { directory, ...named } = cli.archive;
-  assert.match(directory, /^[a-f0-9]{64}$/);
+  // The CLI's also holds the music's fingerprint, which the desktop app makes
+  // in the background (install-service.cjs); the rest is the same.
+  const { music, ...named } = cli.archive;
+  assert.equal(await fingerprint(found.archive, catalog.entries), music);
   assert.equal(JSON.stringify(desktop), JSON.stringify({ ...cli, archive: named }), "byte for byte, as it would be written");
   // And it is an index either player takes back.
   assert.deepEqual(parseSnapshot(JSON.stringify(desktop)).archive, named);

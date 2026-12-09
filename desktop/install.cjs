@@ -14,34 +14,27 @@ async function readFully(f, buf, offset) {
   }
   return buf;
 }
-// What names the archive with its size (index layout 9): the SHA-256 of its
-// tail, one read of 64 KB (zip64-directory.cjs readTail).
-async function tailHash(file, size) {
+// What names the archive with its size (index layout 10): the count of its
+// files and the length of its directory, from one read of 64 KB
+// (zip64-directory.cjs readTail).
+async function endRecords(file, size) {
   const f = await fs.open(file, "r");
   try {
-    const { tail } = await readTail(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
-    return crypto.createHash("sha256").update(tail).digest("hex");
+    const { files, length } = await readTail(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
+    return { files, directorySize: length };
   } finally {
     await f.close();
   }
 }
-// The SHA-256 of the central directory, which install-service.cjs checks an
-// install's index against in the background. The running client can touch
-// Data.p4k without changing its directory.
-async function directoryHash(file, size) {
+// The fingerprint of the music where an index's `entries` say it is in the
+// archive (extractor/music-fingerprint.js), which install-service.cjs checks
+// an install's index against in the background.
+async function fingerprint(file, entries) {
+  const { musicFingerprint } = await import("../extractor/music-fingerprint.js");
   const f = await fs.open(file, "r");
   try {
-    const { start, length } = await readTail(size, (offset, n) => readFully(f, Buffer.alloc(n), offset));
-    if (!length) throw Error("Invalid archive directory bounds");
-    const hash = crypto.createHash("sha256");
-    for await (const chunk of f.createReadStream({
-      start,
-      end: start + length - 1,
-      highWaterMark: 4 * 1024 * 1024,
-      autoClose: false,
-    }))
-      hash.update(chunk);
-    return hash.digest("hex");
+    return await musicFingerprint(entries, (offset, n) => readFully(f, Buffer.alloc(n), offset),
+      (bytes) => crypto.createHash("sha256").update(bytes).digest());
   } finally {
     await f.close();
   }
@@ -68,15 +61,15 @@ async function identify(folder) {
       folder,
       buildId: build.buildId,
       size: stat.size,
-      hash: await tailHash(archive, stat.size),
+      ...(await endRecords(archive, stat.size)),
     }),
   };
 }
 // The leading number is the index layout (extractor/index-layout.cjs says
-// when to raise it). The size and tail hash are what make an index this
-// archive's; the folder and build id say which install it is.
-function installKey({ folder, buildId = null, size, hash }) {
-  return JSON.stringify([INDEX_LAYOUT, path.resolve(folder), buildId ?? null, size, hash]);
+// when to raise it). The size, file count and directory length are what make
+// an index this archive's; the folder and build id say which install it is.
+function installKey({ folder, buildId = null, size, files, directorySize }) {
+  return JSON.stringify([INDEX_LAYOUT, path.resolve(folder), buildId ?? null, size, files, directorySize]);
 }
 // The old settings format stored the most recent successful native picker result.
 // A corrupt or malformed file authorizes nothing; the next Add installation replaces it.
@@ -116,4 +109,4 @@ async function selectInstall(settings, choice, pickFolder, { identify: identifyF
     throw Error("Select this folder using Add installation before opening it.");
   return identifyFolder(choice);
 }
-module.exports = { identify, selectInstall, installKey, directoryHash };
+module.exports = { identify, selectInstall, installKey, fingerprint };

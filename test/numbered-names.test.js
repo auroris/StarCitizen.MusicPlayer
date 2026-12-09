@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseCentralDirectory } from "../extractor/central-directory.js";
 import { numberedNames } from "../extractor/numbered-names.js";
 import { RECORDINGS, musicPath } from "../extractor/archive-entry.js";
-import { discover } from "../extractor/discovery.js";
+import { discover } from "./helpers/steps.js";
 
 // A central directory record: `name` as the archive writes it (a string, or
 // bytes that are no text at all), and whatever tells its entry from another's.
@@ -43,7 +43,7 @@ function same(lean, plain, probes = []) {
 
 const MEDIA = "Data\\Sounds\\wwise\\Media\\";
 
-test("a directory whose recordings are kept by number reads as the Map of every name", () => {
+test("a directory whose recordings are kept by number reads as the Map of every name", async () => {
   const names = [
     MEDIA + "123.wem",
     "Data\\Sounds\\wwise\\a.bnk",
@@ -103,7 +103,7 @@ test("a directory whose recordings are kept by number reads as the Map of every 
   assert.equal([...lean.keys()][0], "Data/Sounds/wwise/Media/123.wem");
 });
 
-test("no name is made of a numbered record, and the filter is not asked about it", () => {
+test("no name is made of a numbered record, and the filter is not asked about it", async () => {
   const asked = [];
   const filter = (name) => (asked.push(name), musicPath(name));
   filter.bytes = musicPath.bytes;
@@ -121,7 +121,7 @@ test("no name is made of a numbered record, and the filter is not asked about it
   assert.equal(parseCentralDirectory(dir, musicPath, {}).numbered, undefined);
 });
 
-test("a numbered name that could escape the destination fails the directory as any other does", () => {
+test("a numbered name that could escape the destination fails the directory as any other does", async () => {
   for (const name of ["/1.wem", "\\1.wem", "C:\\1.wem", "a:b\\1.wem", "a\\..\\1.wem", "..\\1.wem", "a\\.\\1.wem", ".\\1.wem", "a/../1.wem"])
     for (const options of [RECORDINGS, undefined])
       assert.throws(() => parseCentralDirectory(record(name), musicPath, options), /Invalid archive path/, name);
@@ -131,7 +131,7 @@ test("a numbered name that could escape the destination fails the directory as a
   assert.equal(lean.numbered.size, 5);
 });
 
-test("a numbered record that cannot be read fails the directory, though nothing is made of it", () => {
+test("a numbered record that cannot be read fails the directory, though nothing is made of it", async () => {
   const max = 0xffffffff;
   const zip64 = Buffer.alloc(28);
   zip64.writeUInt16LE(1);
@@ -148,7 +148,7 @@ test("a numbered record that cannot be read fails the directory, though nothing 
   }
 });
 
-test("thousands of numbered names, and thousands of one number, are all found", () => {
+test("thousands of numbered names, and thousands of one number, are all found", async () => {
   const names = [];
   for (let i = 0; i < 3000; i++) names.push(MEDIA + (i * 2654435761 % 4294967296) + ".wem");
   for (let i = 0; i < 2000; i++) names.push("Data\\Sounds\\wwise\\Lang" + i + "\\5.wem");
@@ -163,7 +163,7 @@ test("thousands of numbered names, and thousands of one number, are all found", 
   assert.equal(lean.get("Data/Sounds/wwise/Lang7/5.wem").crc, names.length, "the later record of the two");
 });
 
-test("numbers chosen to crowd a hash table are found as soon as any others", () => {
+test("numbers chosen to crowd a hash table are found as soon as any others", async () => {
   // Multiples of the inverse of a multiplier a table might spread numbers
   // with (0x9e3779b1, mod 2^32): spread by it they are 0, 1, 2, ... and fill
   // one corner of the table. An archive's maker may number its files so.
@@ -188,7 +188,7 @@ test("numbers chosen to crowd a hash table are found as soon as any others", () 
   assert.ok(worst < usual * 10 + 100, `crowded numbers took ${worst.toFixed(0)} ms where others took ${usual.toFixed(0)} ms`);
 });
 
-test("asking about numbers nothing has finds nothing, however many are asked about", () => {
+test("asking about numbers nothing has finds nothing, however many are asked about", async () => {
   const files = parseCentralDirectory(directory([MEDIA + "1.wem", "Data\\Sounds\\wwise\\a.bnk"]), musicPath, RECORDINGS);
   for (let n = 2; n < 20000; n++) {
     assert.equal(files.has("x/" + n + ".wem"), false);
@@ -199,7 +199,7 @@ test("asking about numbers nothing has finds nothing, however many are asked abo
   assert.equal(files.size, 2);
 });
 
-test("an ending that could not end a name is refused", () => {
+test("an ending that could not end a name is refused", async () => {
   const dir = directory([MEDIA + "1.wem"]);
   for (const ending of ["", "é", "a/b", "a\\b", "a:b", " wem", "wem\n"])
     assert.throws(() => parseCentralDirectory(dir, musicPath, { numbered: ending || " " }), /ASCII/, JSON.stringify(ending));
@@ -213,7 +213,7 @@ test("an ending that could not end a name is refused", () => {
 // is a file it reads.
 const unread = (files) => ({ files, read: (name) => assert.fail("read " + name) });
 
-test("discovery finds the same recordings where their names were never gone through", () => {
+test("discovery finds the same recordings where their names were never gone through", async () => {
   const names = [
     "Data\\Sounds\\wwise\\English(US)\\10.wem", MEDIA + "10.wem", "Data\\Sounds\\wwise\\Other\\10.wem",
     "Data\\Sounds\\wwise\\A\\11.wem", "Data\\Sounds\\wwise\\B\\11.wem",
@@ -223,7 +223,7 @@ test("discovery finds the same recordings where their names were never gone thro
     "Data\\Sounds\\wwise\\MUS_Test.bnk", "Data\\Sounds\\wwise\\SFX.bnk", "mods\\JukeboxMusic\\Anthem.ogg",
   ];
   const [lean, plain] = both(directory(names));
-  const [a, b] = [discover(unread(lean)), discover(unread(plain))];
+  const [a, b] = [await discover(unread(lean)), await discover(unread(plain))];
   const { wem: found, ...rest } = a,
     { wem: expected, ...plainRest } = b;
   assert.deepEqual(rest, plainRest);
@@ -238,7 +238,7 @@ test("discovery finds the same recordings where their names were never gone thro
   ]);
 });
 
-test("random directories read both ways say the same, to a reader and to discovery", () => {
+test("random directories read both ways say the same, to a reader and to discovery", async () => {
   // The high bits of each step: the low ones of such a generator repeat.
   let seed = 20260612;
   const rand = (n) => Math.floor(((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32) * n);
@@ -275,7 +275,7 @@ test("random directories read both ways say the same, to a reader and to discove
     const ids = [...new Set([...stems, ...plain.keys()].map((name) => name.slice(name.lastIndexOf("/") + 1).split(".")[0]))];
     same(lean, plain, [...ids.map((id) => "Data/" + id + ".wem"), ...names]);
     numbered += lean.numbered.size;
-    const [a, b] = [discover(unread(lean)), discover(unread(plain))];
+    const [a, b] = [await discover(unread(lean)), await discover(unread(plain))];
     const { wem: found, ...rest } = a,
       { wem: expected, ...plainRest } = b;
     assert.deepEqual(rest, plainRest);

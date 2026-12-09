@@ -4,14 +4,15 @@ import createZstd from "../node_modules/@bokuweb/zstd-wasm/dist/web/zstd.js";
 import { vgmstream } from "../public/vgmstream.js";
 import { fetched, lazy } from "../extractor/lazy.js";
 import { archiveSession } from "./archive-session.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
 // The worker around browser/archive-session.js: the file is read with
-// FileReaderSync, its tail hashed by the browser, and entries decrypted
+// FileReaderSync and entries decrypted
 // (browser/aes.js), decompressed and decoded in WebAssembly. Decoding is vgmstream.js's, on the
 // runtime the build put in front of this script. The decompressor and the
 // decoder are asked for when an archive is opened and load once; a failed
 // load is tried again by the next request, as in public/wem-worker.js.
-const key = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
+const key = Buffer.from(ENTRY_KEY, "hex");
 // Made on the first encrypted entry: most of what is read is not encrypted.
 let decrypt;
 const reader = new FileReaderSync();
@@ -45,7 +46,6 @@ const session = archiveSession({
   read: (file, offset, length) => Buffer.from(reader.readAsArrayBuffer(file.slice(offset, offset + length))),
   // For the reads of a round, made ahead of it several at once (rounds.js).
   readAsync: async (file, offset, length) => Buffer.from(await file.slice(offset, offset + length).arrayBuffer()),
-  digest: (bytes) => crypto.subtle.digest("SHA-256", bytes),
   decrypt(data) {
     decrypt ??= aesCbcDecryptor(key);
     return Buffer.from(decrypt(data).buffer);

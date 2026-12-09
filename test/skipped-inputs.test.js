@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { discover } from "../extractor/discovery.js";
-import { indexRecordings } from "../extractor/recordings.js";
+import { discover } from "./helpers/steps.js";
+import { indexRecordings } from "./helpers/steps.js";
 import { skipLog } from "../extractor/skipped.js";
 import { skippedText } from "../extractor/cli-options.js";
 
@@ -23,7 +23,7 @@ function pcm(frames = 4) {
   return b;
 }
 
-test("the skip log counts by kind and reason and names the first", () => {
+test("the skip log counts by kind and reason and names the first", async () => {
   const log = skipLog();
   log.add("recording", "1", Error("Bad header"));
   log.add("recording", "2", Error("Bad header"));
@@ -36,9 +36,9 @@ test("the skip log counts by kind and reason and names the first", () => {
   ]);
 });
 
-test("unreadable recordings are left out, counted and reported", () => {
+test("unreadable recordings are left out, counted and reported", async () => {
   const files = { "good.wem": pcm(), "bad.wem": Buffer.from("not a recording at all"), "worse.wem": Buffer.alloc(12) };
-  const { media, skipped } = indexRecordings(
+  const { media, skipped } = await indexRecordings(
     { read: (file) => files[file], descriptor: () => ({ offset: 0, packed: 1, size: 1, method: 0 }) },
     new Set(["1", "2", "3"]),
     { wem: new Map([["1", "good.wem"], ["2", "bad.wem"], ["3", "worse.wem"]]), embedded: new Map(), standalone: [] },
@@ -50,12 +50,12 @@ test("unreadable recordings are left out, counted and reported", () => {
     "Skipped 2 unreadable recordings (Unsupported recording header), first: 2");
 });
 
-test("unparseable unselected XML is counted; XML without music is not read at all", () => {
+test("unparseable unselected XML is counted; XML without music is not read at all", async () => {
   const read = (entries) => {
     const files = new Map(Object.entries(entries).map(([k, v]) => [k, Buffer.from(v, "latin1")]));
     return { files, read: (file) => files.get(file) };
   };
-  const { skipped } = discover(read({
+  const { skipped } = await discover(read({
     "Data/Libs/GameAudio/Empty.xml": '<?xml version="1.0"?><!-- music -->',
     "Data/Libs/GameAudio/Blank.xml": "",
   }));
@@ -64,5 +64,5 @@ test("unparseable unselected XML is counted; XML without music is not read at al
   }]);
   assert.equal(skippedText(skipped[0]),
     "Skipped 1 unreadable XML file (Invalid XML: no root element), first: Data/Libs/GameAudio/Empty.xml");
-  assert.deepEqual(discover(read({ "Data/Libs/GameAudio/Blank.xml": "" })).skipped, []);
+  assert.deepEqual((await discover(read({ "Data/Libs/GameAudio/Blank.xml": "" }))).skipped, []);
 });

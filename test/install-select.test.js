@@ -64,13 +64,13 @@ test("explicit folders must have been added before", async (t) => {
     );
 });
 
-test("install keys combine layout, resolved folder, build id, size and tail hash", () => {
+test("install keys combine layout, resolved folder, build id, size, file count and directory length", () => {
   const folder = path.join(os.tmpdir(), "LIVE");
   assert.equal(
-    installKey({ folder: folder + path.sep + ".", buildId: "123", size: 99, hash: "ab" }),
-    JSON.stringify([9, folder, "123", 99, "ab"]),
+    installKey({ folder: folder + path.sep + ".", buildId: "123", size: 99, files: 3, directorySize: 40 }),
+    JSON.stringify([10, folder, "123", 99, 3, 40]),
   );
-  assert.equal(installKey({ folder, size: 1, hash: "x" }), JSON.stringify([9, folder, null, 1, "x"]));
+  assert.equal(installKey({ folder, size: 1, files: 0, directorySize: 0 }), JSON.stringify([10, folder, null, 1, 0, 0]));
 });
 
 test("atomic writes replace the file and leave no temporary file behind on failure", async (t) => {

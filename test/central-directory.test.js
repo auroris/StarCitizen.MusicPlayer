@@ -80,7 +80,8 @@ test("the production filters never keep an empty archive name", async () => {
 });
 
 test("an entry is a view of its record: made when asked for, its fields read when asked for, one for each record", async () => {
-  const { entryView, entryMetadataAt } = await import("../extractor/p4k-entry.js");
+  const { entryView } = await import("../extractor/p4k-entry.js");
+  const { entryMetadataAt } = await import("./helpers/entry-metadata.js");
   const { RECORDINGS, musicPath } = await import("../extractor/archive-entry.js");
   const dir = Buffer.concat([
     record("Data\\Sounds\\wwise\\a.bnk", { method: 100, crc: 0xabcdef01, size: 9, packed: 4, header: 77 }),

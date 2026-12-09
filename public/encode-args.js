@@ -5,7 +5,6 @@ export function ffmpegArgs({ preset, path, channelCount, title }) {
   const input = path ? [] : ["-f", "f32le", "-ar", "48000", "-ac", "2"];
   const [kind, quality] = preset.split("-");
   const options = {
-    wav: ["pcm_f32le", "wav", "audio/wav"],
     mp3: ["libmp3lame", "mp3", "audio/mpeg"],
     vorbis: ["libvorbis", "ogg", "audio/ogg"],
     opus: ["opus", "ogg", "audio/ogg"],

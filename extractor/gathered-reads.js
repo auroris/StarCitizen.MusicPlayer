@@ -8,15 +8,15 @@
 // directory says where everything is before anything is read, so the reads
 // can be planned: stretches that touch or nearly touch become one read.
 //
-// `gatherReads(spans, readAt)` takes the stretches about to be read
-// ([start, end) pairs, in any order, overlapping or not) and answers a
-// readAt(offset, length) that serves a range lying inside a run of them from
-// one read of that whole run, made when something in the run is first asked
-// for and kept from then on. Any other range is read as it would have been,
-// and so is everything in a run that could not be read, so what comes back,
-// or is thrown, is always what readAt itself would give. Stretches too far
-// apart to share a read each get one of their own: gathering costs a stretch
-// at most the read it would have cost alone.
+// `prefetchReads(spans, readAt, readAsync)` takes the stretches about to be
+// read ([start, end) pairs, in any order, overlapping or not), reads each run
+// of them now, several at once, and answers a readAt(offset, length) that
+// serves a range lying inside a run from that one read. Any other range is
+// read by readAt as it would have been, and so is everything in a run that
+// could not be read ahead, so what comes back, or is thrown, is always what
+// readAt itself would give. Stretches too far apart to share a read each get
+// one of their own: gathering costs a stretch at most the read it would have
+// cost alone.
 //
 // Drop the function to let the runs go.
 
@@ -64,16 +64,10 @@ function runsFor(spans, { gap = GAP, limit = LIMIT, budget = BUDGET } = {}) {
   return total > budget ? null : runs;
 }
 
-export function gatherReads(spans, readAt, options) {
-  const runs = runsFor(spans, options);
-  return runs ? servedFrom(runs, readAt) : readAt;
-}
-
-// The same, with every run read now, `readAsync(offset, length)` (a promise
-// of the bytes) making up to `inFlight` reads at once: a promise of the
-// readAt. A run that cannot be read this way is left to be read when asked
-// for, as gatherReads would, so whatever fails fails there and then, with
-// what readAt says, never here.
+// Every run read now, `readAsync(offset, length)` (a promise of the bytes)
+// making up to `inFlight` reads at once: a promise of the readAt. A run that
+// cannot be read this way is left to be read when asked for, so whatever
+// fails fails there and then, with what readAt says, never here.
 export async function prefetchReads(spans, readAt, readAsync, { inFlight = 8, ...options } = {}) {
   const runs = runsFor(spans, options);
   if (!runs) return readAt;
@@ -85,7 +79,9 @@ export async function prefetchReads(spans, readAt, readAsync, { inFlight = 8, ..
         const bytes = await readAsync(run.start, run.end - run.start);
         if (bytes.length === run.end - run.start) run.bytes ??= bytes;
       } catch {
-        // Left to the read that asks for it.
+        // Given up: what lies in it is read as it would have been, when asked
+        // for, which says what is wrong.
+        run.end = run.start;
       }
     }
   };

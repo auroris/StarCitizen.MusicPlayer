@@ -1,9 +1,9 @@
-import { buildCatalog } from "../extractor/catalog.js";
+import { buildCatalog } from "./helpers/steps.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assembleCues } from "../extractor/cue-graph.js";
 
-test("bank completion order preserves suite overrides, switch branches, and layer order", () => {
+test("bank completion order preserves suite overrides, switch branches, and layer order", async () => {
   const bindings = new Map([["event", [{ name: "Test cue" }]]]);
   const clip = { sourceID: "wem", trackID: "0", fPlayAt: "25" };
   const rules = { AkMusicTransitionRule: { srcID: "segment", dstID: "outro" } };
@@ -71,7 +71,7 @@ test("bank completion order preserves suite overrides, switch branches, and laye
   assert.deepEqual(a.objects.container.pRules, rules);
 });
 
-test("a container split across banks keeps the children from every copy", () => {
+test("a container split across banks keeps the children from every copy", async () => {
   const copy = (file, ...children) => ({
     file,
     objects: [
@@ -94,7 +94,7 @@ test("a container split across banks keeps the children from every copy", () => 
   assert.deepEqual(assembleCues(new Map(), banks.reverse()).objects, objects);
 });
 
-test("duplicate switch containers across banks do not duplicate conditionalBranches", () => {
+test("duplicate switch containers across banks do not duplicate conditionalBranches", async () => {
   const bindings = new Map([["ev", [{ name: "Switch event" }]]]);
   const container = () => [
     "sw",
@@ -138,13 +138,13 @@ test("duplicate switch containers across banks do not duplicate conditionalBranc
   ]);
 });
 
-test("the indexing entry point accepts an in-memory archive without creating export files", () => {
+test("the indexing entry point accepts an in-memory archive without creating export files", async () => {
   const archive = {
     build: "fixture",
     files: new Map([["mods/JukeboxMusic/sample.ogg", {}]]),
     descriptor: () => ({ offset: 123, packed: 4, size: 4, method: 0 }),
   };
-  const { catalog } = buildCatalog(archive);
+  const { catalog } = await buildCatalog(archive);
   assert.equal(catalog.build, "fixture");
   assert.deepEqual(
     catalog.entries["sources/mods/JukeboxMusic/sample.ogg"],
@@ -153,7 +153,7 @@ test("the indexing entry point accepts an in-memory archive without creating exp
   assert.equal(catalog.events[0].name, "sample");
 });
 
-test("the catalog retains a stinger outside the suite and its audio tracks", () => {
+test("the catalog retains a stinger outside the suite and its audio tracks", async () => {
   const { objects, ids } = assembleCues(new Map(), [
     { file: "MUS_Theme.bnk", objects: [["root", { pStingers: { CAkStinger: { TriggerID: "t", SegmentID: "s" } } }]] },
     { file: "FX.bnk", objects: [["s", { type: "CAkMusicSegment", children: ["track"] }], ["track", { media: ["wem"] }]] },
@@ -162,7 +162,7 @@ test("the catalog retains a stinger outside the suite and its audio tracks", () 
   assert.ok(ids.has("wem"));
 });
 
-test("the catalog retains a suite container's children from other banks", () => {
+test("the catalog retains a suite container's children from other banks", async () => {
   const { objects, segments, ids } = assembleCues(new Map(), [
     { file: "a/MUS_Suite.bnk", objects: [["10", { type: "CAkMusicRanSeqCntr", children: ["20"] }]] },
     {

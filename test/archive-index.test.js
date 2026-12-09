@@ -6,7 +6,7 @@ import { identityKey, identityOf, sameArchive } from "../public/index-snapshot.j
 
 const HASH = "a".repeat(64);
 // What the worker says of the picked Data.p4k: the web player knows no build.
-const archive = { layout: 9, build: null, size: 5000, hash: HASH };
+const archive = { layout: 10, build: null, size: 5000, files: 3, directorySize: 40 };
 // The same archive as the desktop app files it, and as a published index names it.
 const named = { ...archive, build: "guid-1" };
 const entries = { "audio/1.wav": { offset: 10, packed: 4, size: 4, method: 0, encrypted: false } };
@@ -160,10 +160,19 @@ test("a published index of an older layout is not used, but still names the arch
 
 test("identities are told apart by archive, not by the build they were filed under", () => {
   assert.deepEqual(identityOf(identityKey(named)), named);
+  assert.equal(identityKey(named), JSON.stringify([10, "guid-1", 5000, 3, 40]));
   assert.equal(sameArchive(archive, named), true);
   assert.equal(sameArchive(archive, { ...named, size: 5001 }), false);
-  assert.equal(sameArchive(archive, { ...named, hash: "b".repeat(64) }), false);
-  for (const id of ["", "live41", "{}", "[8,null,\"x\",\"y\"]", "[8,null,5]", "null", undefined])
+  assert.equal(sameArchive(archive, { ...named, files: 4 }), false);
+  assert.equal(sameArchive(archive, { ...named, directorySize: 41 }), false);
+  // An index of an older layout names its archive by its tail, never by this.
+  const tail = { layout: 9, build: null, size: 5000, hash: HASH };
+  assert.deepEqual(identityOf(identityKey(tail)), tail);
+  assert.equal(identityKey(tail), JSON.stringify([9, null, 5000, HASH]));
+  assert.equal(sameArchive(archive, tail), false);
+  assert.equal(sameArchive(tail, { ...tail, build: "guid-1" }), true);
+  assert.equal(sameArchive(tail, { ...tail, hash: "b".repeat(64) }), false);
+  for (const id of ["", "live41", "{}", "[8,null,\"x\",\"y\"]", "[8,null,5]", "[10,null,5,3]", "[10,null,5,3,\"x\"]", "null", undefined])
     assert.equal(identityOf(id), null, String(id));
 });
 
