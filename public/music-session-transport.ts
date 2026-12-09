@@ -3,7 +3,7 @@
 // supersedes one still waiting (music-session-state.ts). Functions of the
 // session `s`.
 import type { MusicSession } from "./music-session.ts";
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 import { MARGIN, REVISION } from "./music-engine.ts";
 import { impliedSync } from "./music-advisor.ts";
 import { arrival, handoffStart, startCommands, startPlan } from "./music-session-start.ts";

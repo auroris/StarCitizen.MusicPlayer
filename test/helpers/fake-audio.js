@@ -1,6 +1,6 @@
 // Stand-ins for decoded audio: an AudioBuffer's shape, and a source of pieces
 // whose reads the test settles by hand.
-import { PIECE, Recordings } from "../../public/recordings.ts";
+import { PIECE, Recordings } from "../../src/audio/recordings.ts";
 
 export class FakeBuffer {
   constructor(channels, frames, rate) {

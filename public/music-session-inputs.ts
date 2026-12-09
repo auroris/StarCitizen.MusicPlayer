@@ -9,7 +9,7 @@
 // setup. An edit made while the music plays sets it too, as part of the
 // edit's undo step (music-session-undo.ts step()), so undoing the edit takes
 // it back with the log.
-import type { GameSync, Nodes } from "./wwise.ts";
+import type { GameSync, Nodes } from "../src/audio/wwise.ts";
 import type { MusicSession } from "./music-session.ts";
 import type { SyncChange } from "./music-session-sync.ts";
 import type { EngineCommand } from "./music-engine.ts";

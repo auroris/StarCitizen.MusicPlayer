@@ -4,14 +4,14 @@
 // next, where a change lands). Read-only functions of the session `s`;
 // predictions are cached in s.memo.
 import type { HistoryLine, RecordedVoice, SessionEntry } from "../types/music-session.d.ts";
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 import type { MusicSession } from "./music-session.ts";
 import type { LiveSnapshot } from "../types/live.d.ts";
 import type { EngineNote } from "./music-engine.ts";
 import { RATE, toSeconds as sec } from "./music-engine.ts";
 import { SEGMENT, createPlaylist, resolve } from "./music-logic.ts";
 import { conditions, groupName, silenceAt, silenceNote, valueName } from "./music-advisor.ts";
-import { groupValue, parameterValue, syncAt, syncControls } from "./wwise.ts";
+import { groupValue, parameterValue, syncAt, syncControls } from "../src/audio/wwise.ts";
 import { spaced } from "./value-names.ts";
 import { FINISH } from "./music-session-record.ts";
 import { fadeStart } from "./music-session-voices.ts";

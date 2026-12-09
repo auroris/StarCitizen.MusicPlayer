@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NONE } from "../public/wwise.ts";
+import { NONE } from "../src/audio/wwise.ts";
 import { resolve } from "../public/music-logic.ts";
 import {
   choices,

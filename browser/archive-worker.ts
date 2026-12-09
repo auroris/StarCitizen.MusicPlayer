@@ -2,7 +2,7 @@ import { Buffer } from "./buffer.ts";
 import { aesCbcDecryptor } from "./aes.ts";
 import type { ZstdModule } from "../node_modules/@bokuweb/zstd-wasm/dist/web/wasm-module.js";
 import zstdFactory from "../node_modules/@bokuweb/zstd-wasm/dist/web/zstd.js";
-import { vgmstream, type DecoderRuntime } from "../public/vgmstream.ts";
+import { vgmstream, type DecoderRuntime } from "../src/audio/vgmstream.ts";
 import { fetched, lazy } from "../extractor/lazy.ts";
 import { archiveSession } from "./archive-session.ts";
 import { ENTRY_KEY } from "../extractor/archive-entry.ts";

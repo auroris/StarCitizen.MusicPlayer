@@ -16,7 +16,7 @@ export interface AudioDependencies {
 // failure, including a failed post, is posted as an error reply.
 //
 // open(archive, entry) gives the recording to read ({ size, read, close });
-// decoder() the decoder (public/vgmstream.ts).
+// decoder() the decoder (src/audio/vgmstream.ts).
 export async function handleJob({ id, archive, entry, passthrough, piece }: AudioJob, { open, decoder, post }: AudioDependencies) {
   let recording;
   try {

@@ -1,8 +1,8 @@
 import type { PlayerCatalog, TakesFor, ResolveChoice, ImpliedFor, Playback } from "../types/library-ui.d.ts";
 import type { LibraryCue, ChoiceId } from "./library.ts";
-import type { Player } from "./engine.ts";
+import type { Player } from "../src/audio/engine.ts";
 import type { PlayableSegment, Takes, Draft } from "../types/player.d.ts";
-import { localRecordingReader, recordingBlob } from "./recording-source.ts";
+import { localRecordingReader, recordingBlob } from "../src/audio/recording-source.ts";
 // The Library's selection: the cue, its choices and the segment open, the
 // per-[cue, segment] mix drafts, the takes playing, the cue/version history,
 // and the view state that resets with them (Versions filter and search,

@@ -1,7 +1,7 @@
 // Names the session gives what it plays: game events, a segment's place in
 // its container, a voice's track.
 import type { Segment } from "../types/catalog.d.ts";
-import type { Nodes } from "./wwise.ts";
+import type { Nodes } from "../src/audio/wwise.ts";
 import { spaced } from "./value-names.ts";
 
 // `names`: event id → event name.

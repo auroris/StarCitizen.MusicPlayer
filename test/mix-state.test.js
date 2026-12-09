@@ -9,7 +9,7 @@ import {
   mixSettings,
   selectedTakes,
 } from "../public/mix-state.ts";
-import { TransportPosition } from "../public/transport.ts";
+import { TransportPosition } from "../src/audio/transport.ts";
 test("layer edits and audition solos feed the active mix", () => {
   const draft = {
       levels: {},

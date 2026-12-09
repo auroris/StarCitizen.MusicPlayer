@@ -1,8 +1,8 @@
 import type { ChoiceId, LibraryCue } from "./library.ts";
 import type { PlayableSegment } from "../types/player.d.ts";
 import type { ResolveVariation } from "./variation-state.ts";
-import type { Nodes } from "./wwise.ts";
-import { displayBpm } from "./wwise.ts";
+import type { Nodes } from "../src/audio/wwise.ts";
+import { displayBpm } from "../src/audio/wwise.ts";
 
 type SourceKey = number | string;
 interface Owner {

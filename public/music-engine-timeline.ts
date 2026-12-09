@@ -28,7 +28,7 @@
 //   mark()            keeps a snapshot of the current state
 //   toJSON()          { seed, commands }
 import type { GameSyncSettings, Media, Segment } from "../types/catalog.d.ts";
-import type { Nodes } from "./wwise.ts";
+import type { Nodes } from "../src/audio/wwise.ts";
 import { MusicEngine, RATE, type EngineState, type LoggedCommand, type EngineCommand, type PreviewOptions } from "./music-engine.ts";
 import { Catalog } from "./music-engine-catalog.ts";
 

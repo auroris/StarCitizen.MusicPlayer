@@ -1,5 +1,5 @@
 import type { Selection, PlayerCatalog } from "../types/library-ui.d.ts";
-import type { Player } from "./engine.ts";
+import type { Player } from "../src/audio/engine.ts";
 import type { Mix } from "../types/player.d.ts";
 import { hostSync } from "./music-session-sync.ts";
 

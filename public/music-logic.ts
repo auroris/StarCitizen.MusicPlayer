@@ -16,8 +16,8 @@ import type {
   SegmentTrack,
   WwiseObject,
 } from "../types/catalog.d.ts";
-import type { GameSync, Nodes } from "./wwise.ts";
-import { NONE, ancestors, groupValue, list, parameterValue } from "./wwise.ts";
+import type { GameSync, Nodes } from "../src/audio/wwise.ts";
+import { NONE, ancestors, groupValue, list, parameterValue } from "../src/audio/wwise.ts";
 
 
 type Media = Catalog["media"];
@@ -334,7 +334,7 @@ export function silentTracks(tracks: SegmentTrack[], media: Media) {
 }
 
 // Facts of a segment's tracks that the engine's host and the player share
-// (public/music-host.ts, public/engine.ts), one implementation for both.
+// (public/music-host.ts, src/audio/engine.ts), one implementation for both.
 // The ids of a segment's switch tracks: those whose sub-track follows a
 // switch group (SwitchParams), and may change while the piece plays.
 export function switchTracks(segment: PlayableSegment | undefined, nodes: Nodes) {

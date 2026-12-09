@@ -1,7 +1,7 @@
-import { localRecordingReader, recordingBlob } from "./recording-source.ts";
-import { Player } from "./engine.ts";
-import { RANK } from "./engine-ranks.ts";
-import { encodeFloat32Wav, wavFits, wavTooLong } from "./wav.ts";
+import { localRecordingReader, recordingBlob } from "../src/audio/recording-source.ts";
+import { Player } from "../src/audio/engine.ts";
+import { RANK } from "../src/audio/engine-ranks.ts";
+import { encodeFloat32Wav, wavFits, wavTooLong } from "../src/audio/wav.ts";
 import { ffmpegArgs } from "./encode-args.ts";
 
 // What a recording is saved as: its own format, or WAV for the game's .wem

@@ -1,4 +1,4 @@
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 import type { ChoiceId } from "./library.ts";
 import type { Catalog } from "../types/catalog.d.ts";
 import type { Draft, PlayableSegment } from "../types/player.d.ts";
@@ -6,7 +6,7 @@ import type { Draft, PlayableSegment } from "../types/player.d.ts";
 // situation that plays a segment, and the takes its tracks play. `catalog` is
 // { cues, media, nodes, segments, settings } (settings: the game sync settings).
 import { selectedTakes } from "./mix-state.ts";
-import { followSwitches } from "./wwise.ts";
+import { followSwitches } from "../src/audio/wwise.ts";
 import { resolve as resolveMusic } from "./music-logic.ts";
 import { impliedSync, switchPath } from "./music-advisor.ts";
 

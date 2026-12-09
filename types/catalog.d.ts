@@ -9,7 +9,7 @@ export type Id = number;
 export type Decimal = number;
 
 /** One value, or several. The extractor stores a list of one as the item
- * alone (bank-reader.ts singleton); read it with list() (public/wwise.ts). */
+ * alone (bank-reader.ts singleton); read it with list() (src/audio/wwise.ts). */
 export type OneOrMany<T> = T | T[];
 
 /** An enum field: the stored value and Wwise's name for it ("?" when unknown). */

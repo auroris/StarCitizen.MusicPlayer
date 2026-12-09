@@ -1,5 +1,5 @@
 import type { Catalog, DecisionTree, Segment } from "../types/catalog.d.ts";
-import { list } from "./wwise.ts";
+import { list } from "../src/audio/wwise.ts";
 import { spaced, valueLabel } from "./value-names.ts";
 // Re-exported for the modules that still import them from here.
 export { spaced, valueLabel };

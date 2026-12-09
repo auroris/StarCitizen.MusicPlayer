@@ -5,8 +5,8 @@
 // its end). Pure over plain state; where noted, `glides` is updated in place
 // so the engine's state keeps its key order.
 import type { GameSyncSettings } from "../types/catalog.d.ts";
-import type { GameSync, Glide } from "./wwise.ts";
-import { authoredGlide, glideValue, parameterValue } from "./wwise.ts";
+import type { GameSync, Glide } from "../src/audio/wwise.ts";
+import { authoredGlide, glideValue, parameterValue } from "../src/audio/wwise.ts";
 import { RATE, fromMs, glideCrossing } from "./music-engine-catalog.ts";
 
 type Sync = Required<Pick<GameSync, "groups" | "parameters">>;

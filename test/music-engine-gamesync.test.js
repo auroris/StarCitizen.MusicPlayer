@@ -13,7 +13,7 @@ import {
   stepGlides,
   syncChanged,
 } from "../public/music-engine-gamesync.ts";
-import { glideValue } from "../public/wwise.ts";
+import { glideValue } from "../src/audio/wwise.ts";
 
 const settings = (ramps) => ({ parameters: { P: 0 }, ...(ramps && { ramps: { P: ramps } }) });
 const thresholds = (id) => (id === "P" ? [30, 50, 80] : []);

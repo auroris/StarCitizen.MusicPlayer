@@ -3,10 +3,10 @@
 // keyed random sources (gain envelopes: music-engine-envelope.ts, re-exported
 // here). Nothing here holds runtime state.
 import type { Catalog as CatalogData, Fade, GameSyncSettings, Media, PlaylistItem, Segment, TransitionRule } from "../types/catalog.d.ts";
-import type { Glide, Nodes } from "./wwise.ts";
+import type { Glide, Nodes } from "../src/audio/wwise.ts";
 import type { Draw, PlaylistStates } from "./music-logic.ts";
 import { SEGMENT, createPlaylist, cues, eventCues, silentTracks, transition } from "./music-logic.ts";
-import { ancestors, glideValue, list, meterOf, meterUnit } from "./wwise.ts";
+import { ancestors, glideValue, list, meterOf, meterUnit } from "../src/audio/wwise.ts";
 
 export const RATE = 48000; // samples per second of engine time
 export const fromMs = (ms: number | undefined) => Math.round((Number(ms) || 0) * (RATE / 1000));

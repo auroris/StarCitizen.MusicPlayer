@@ -2,7 +2,7 @@ import type { ArchiveRequest } from "./archive-client.ts";
 import type { Catalog, ArchiveEntry } from "../types/catalog.d.ts";
 import type { IndexProgress } from "../types/hosts.d.ts";
 import type { ReadAt, ReadAsync } from "../extractor/gathered-reads.ts";
-import type { vgmstream } from "../public/vgmstream.ts";
+import type { vgmstream } from "../src/audio/vgmstream.ts";
 
 type Inflate = (bytes: Buffer, size: number) => Buffer;
 interface SessionOptions {

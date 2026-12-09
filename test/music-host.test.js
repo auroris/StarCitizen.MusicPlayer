@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MusicHost } from "../public/music-host.ts";
 import { MusicEngine, fromSeconds as S, toSeconds } from "../public/music-engine.ts";
-import { Player } from "../public/engine.ts";
-import { amplitude, cutoffHz } from "../public/wwise.ts";
+import { Player } from "../src/audio/engine.ts";
+import { amplitude, cutoffHz } from "../src/audio/wwise.ts";
 import { world } from "./helpers/music-fixtures.js";
 import {
   FakeOfflineContext,

@@ -37,7 +37,7 @@
 //   music-session-points.ts     decision points
 //   music-session-sync.ts       game-sync value helpers
 import type { Catalog as CatalogData, GameSyncSettings, Media, Segment } from "../types/catalog.d.ts";
-import type { GameSync, Nodes } from "./wwise.ts";
+import type { GameSync, Nodes } from "../src/audio/wwise.ts";
 import type { MusicHost } from "./music-host.ts";
 import type { MusicTimeline } from "./music-engine-timeline.ts";
 import type { Handoff, HistoryLine, Layers, SessionEntry, SessionMark } from "../types/music-session.d.ts";
@@ -49,7 +49,7 @@ import type { ScheduleChange } from "./music-session-schedule.ts";
 import { fromSeconds, toSeconds as sec, type EngineCommand } from "./music-engine.ts";
 import { Catalog } from "./music-engine-catalog.ts";
 import { setupBundles, startEvents } from "./music-advisor.ts";
-import { list } from "./wwise.ts";
+import { list } from "../src/audio/wwise.ts";
 import { CONTINUE, FINISH, Record as SessionRecord } from "./music-session-record.ts";
 import * as run from "./music-session-run.ts";
 import * as names from "./music-session-names.ts";

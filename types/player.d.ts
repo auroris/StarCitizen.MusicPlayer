@@ -1,8 +1,8 @@
 import type { Catalog, ClipAutomation, GameSyncSettings, Segment, WwiseObject } from "./catalog.d.ts";
-import type { Fader, GameSync, ParamPoint } from "../public/wwise.ts";
-import type { Stream } from "../public/recordings.ts";
-import type { timing, analyser } from "../public/engine-levels.ts";
-import type { Swap, clipWindow } from "../public/engine-policy.ts";
+import type { Fader, GameSync, ParamPoint } from "../src/audio/wwise.ts";
+import type { Stream } from "../src/audio/recordings.ts";
+import type { timing, analyser } from "../src/audio/engine-levels.ts";
+import type { Swap, clipWindow } from "../src/audio/engine-policy.ts";
 
 export type PlayableSegment = Omit<Segment, "id"> & { id: number | string };
 

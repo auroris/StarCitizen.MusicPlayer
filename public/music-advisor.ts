@@ -5,10 +5,10 @@
 // None of this is something Wwise itself does; that lives in music-logic.ts.
 import type { PlayableSegment } from "../types/player.d.ts";
 import type { DecisionNode, GameSyncSettings, Media, Segment, WwiseObject } from "../types/catalog.d.ts";
-import type { GameSync, Nodes } from "./wwise.ts";
+import type { GameSync, Nodes } from "../src/audio/wwise.ts";
 import type { LiveCondition } from "../types/live.d.ts";
 import { applySync, copySync } from "./music-session-sync.ts";
-import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "./wwise.ts";
+import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "../src/audio/wwise.ts";
 import { valueLabel } from "./value-names.ts";
 import {
   MUSIC,

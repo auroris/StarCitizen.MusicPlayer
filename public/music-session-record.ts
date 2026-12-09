@@ -1,6 +1,6 @@
 import type { Destination, HistoryLine, Layers, LoggedCommand, RankedChoice, RecordedVoice, SessionEntry, SessionMark } from "../types/music-session.d.ts";
 import type { SyncState } from "./music-session-sync.ts";
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 import type { resolve } from "./music-logic.ts";
 import type { MusicEngine, EngineNote } from "./music-engine.ts";
 import type { MusicSession } from "./music-session.ts";
@@ -11,7 +11,7 @@ import type { MusicSession } from "./music-session.ts";
 // every voice that sounded, and the listener's picks (session marks). The
 // same commands and marks always derive the same record.
 import { RATE, toSeconds as sec } from "./music-engine.ts";
-import { groupValue, list, parameterValue } from "./wwise.ts";
+import { groupValue, list, parameterValue } from "../src/audio/wwise.ts";
 import { choices, groupName, valueName } from "./music-advisor.ts";
 import { playlistPieces } from "./music-logic.ts";
 import { spaced } from "./value-names.ts";

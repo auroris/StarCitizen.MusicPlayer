@@ -1,6 +1,6 @@
 import type { PlaybackVoice } from "./music-session-voices.ts";
 import type { Prepared, Voice, Takes } from "../types/player.d.ts";
-import type { ParamPoint, GameSync, Nodes } from "./wwise.ts";
+import type { ParamPoint, GameSync, Nodes } from "../src/audio/wwise.ts";
 import type { Media, Segment } from "../types/catalog.d.ts";
 // Audio host for Music Logic: turns the emulator's schedule (voice records
 // from MusicEngine.voices(), times in samples) into Web Audio through a
@@ -16,7 +16,7 @@ import type { Media, Segment } from "../types/catalog.d.ts";
 //                          nothing playing waits for audio
 //   render({ voices, syncChanges, initialSync, ... })  offline stereo mix
 //
-// Audio is decoded in pieces by the player's store (public/recordings.ts)
+// Audio is decoded in pieces by the player's store (src/audio/recordings.ts)
 // and kept only while claimed. The host claims in the order things are
 // needed, whatever the audio is read from and however slowly: what its
 // voices sound in the next seconds ("playing"), the other sub-tracks of
@@ -52,8 +52,8 @@ import type { Media, Segment } from "../types/catalog.d.ts";
 // voice's identity (random()), not from the engine's state: the same voice of
 // the same session gets the same offsets live, after a seek or an undo, from
 // a reloaded log and in a render, and the engine's schedule is untouched.
-import { Player, automate, refreshFaders } from "./engine.ts";
-import { LIVE, RANK } from "./engine-ranks.ts";
+import { Player, automate, refreshFaders } from "../src/audio/engine.ts";
+import { LIVE, RANK } from "../src/audio/engine-ranks.ts";
 import { MARGIN, toSeconds } from "./music-engine.ts";
 import { keyed } from "./music-engine-catalog.ts";
 import { silenceFrom } from "./music-engine-envelope.ts";
@@ -61,7 +61,7 @@ import { claimFrom, placement, renderSpan, renderSteps, swapStretches, timedSwap
 import { hasAudio, switchTracks, takeOf } from "./music-logic.ts";
 import { segmentName } from "./music-session-names.ts";
 import { copySync as clone, timedGlides } from "./music-session-sync.ts";
-import { ancestors, syncAt, syncDb } from "./wwise.ts";
+import { ancestors, syncAt, syncDb } from "../src/audio/wwise.ts";
 
 // The host's own horizon, not the engine's commit look-ahead nor how far
 // ahead a voice's pieces are fed (engine-feed.ts: FEED_AHEAD): a voice is
@@ -96,7 +96,7 @@ type Prewarm = { segment: Segment | number; takes?: Takes | null; offset?: numbe
 
 export class MusicHost {
   player!: HostPlayer;
-  declare nodes: import("./wwise.ts").Nodes;
+  declare nodes: import("../src/audio/wwise.ts").Nodes;
   declare segments: Map<number, import("../types/catalog.d.ts").Segment>;
   declare media: import("../types/catalog.d.ts").Catalog["media"];
   seed!: number | (() => number);

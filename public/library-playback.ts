@@ -1,7 +1,7 @@
-import type { Player } from "./engine.ts";
+import type { Player } from "../src/audio/engine.ts";
 import type { Mix } from "../types/player.d.ts";
 import type { PlaybackState } from "../types/library-ui.d.ts";
-import { localRecordingReader, recordingBlob } from "./recording-source.ts";
+import { localRecordingReader, recordingBlob } from "../src/audio/recording-source.ts";
 // Library playback: the transport over the Library's Player (segments and
 // loops) and an Audio element for auditioning a raw recording. Owns the
 // position, the loading flag, the audition and the run counter that drops
@@ -11,7 +11,7 @@ import { localRecordingReader, recordingBlob } from "./recording-source.ts";
 // off whatever was being decoded; once the listener has rested on it for a
 // moment (CUE_DELAY) its opening is decoded, so that Play starts at once, and
 // Play decodes the rest while it sounds.
-import { TransportPosition } from "./transport.ts";
+import { TransportPosition } from "../src/audio/transport.ts";
 
 export const CUE_DELAY = 250; // ms on a track before its opening is decoded
 

@@ -40,7 +40,7 @@ function gameplay(archive: Archive, out: string) {
 // Writes a catalog a web server can serve as it is: the index as JSON and
 // each recording as the game's own .wem file under audio/. The player decodes
 // those in the browser, a piece at a time, from byte ranges of the files
-// (public/wem-source.ts), so nothing is decoded here. Answers with what the
+// (src/audio/wem-source.ts), so nothing is decoded here. Answers with what the
 // index skipped without failing (catalog.ts).
 export async function exportCatalog(archive: Archive, other: Archive | undefined, out: string, report: (progress: Progress) => void, keepResearch = false) {
   const { catalog, recordings, sourcePaths, standalone, skipped } = await buildCatalogAsync(

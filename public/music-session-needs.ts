@@ -31,7 +31,7 @@ import type { MusicSession } from "./music-session.ts";
 //
 // Keys: "i:<command>:<input>", an input command's write of one input (one
 // command can set several inputs, each its own line); "p:<command>", a pick's.
-import { groupValue, list, NONE } from "./wwise.ts";
+import { groupValue, list, NONE } from "../src/audio/wwise.ts";
 import { groupsOf } from "./music-logic.ts";
 import { CONTINUE, FINISH } from "./music-session-record.ts";
 

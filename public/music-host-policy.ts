@@ -1,5 +1,5 @@
 import type { PlaybackVoice } from "./music-session-voices.ts";
-import type { GameSync, ParamPoint } from "./wwise.ts";
+import type { GameSync, ParamPoint } from "../src/audio/wwise.ts";
 
 type VoiceSwap = NonNullable<PlaybackVoice["swaps"]>[number];
 // Decisions the music host (public/music-host.ts) makes, as plain functions

@@ -1,7 +1,7 @@
 import type { MusicEngine, LoggedCommand } from "../public/music-engine.ts";
 import type { Catalog } from "../public/music-engine-catalog.ts";
 import type { choices } from "../public/music-advisor.ts";
-import type { GameSync } from "../public/wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 import type { SyncState } from "../public/music-session-sync.ts";
 import type { leaveBy } from "../public/music-session-points.ts";
 

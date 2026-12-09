@@ -7,7 +7,7 @@ import {
   createNavHistory,
 } from "../public/variation-state.ts";
 import { matchingCues, filterSharedCues } from "../public/other-cues.ts";
-import { Player } from "../public/engine.ts";
+import { Player } from "../src/audio/engine.ts";
 
 test("describeVariations and filterVariations handle large variation sets cleanly", () => {
   const choices = Array.from({ length: 840 }, (_, i) => i + 1);

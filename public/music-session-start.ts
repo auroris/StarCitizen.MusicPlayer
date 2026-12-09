@@ -4,7 +4,7 @@
 //   start: { catalog, nodes, event, root }: the start event and the music
 //   root it plays (not a silent logic controller).
 import type { GameSyncSettings } from "../types/catalog.d.ts";
-import type { GameSync, Nodes } from "./wwise.ts";
+import type { GameSync, Nodes } from "../src/audio/wwise.ts";
 import type { Catalog } from "./music-engine-catalog.ts";
 import { fromMs, RATE, type EngineNote, type EngineCommand } from "./music-engine.ts";
 import { MusicTimeline } from "./music-engine-timeline.ts";

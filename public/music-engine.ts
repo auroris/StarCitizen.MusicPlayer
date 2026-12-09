@@ -184,11 +184,11 @@
 //   count {what, total}   the session's `stats` counters, also in stats()
 import type { PlaylistSpec } from "./music-engine-catalog.ts";
 import type { EventEffect, PlaylistStates } from "./music-logic.ts";
-import type { GameSync, Glide, Nodes, ParamPoint } from "./wwise.ts";
+import type { GameSync, Glide, Nodes, ParamPoint } from "../src/audio/wwise.ts";
 import type { SyncState } from "./music-session-sync.ts";
 import type { GameSyncSettings, Media, Segment, WwiseObject } from "../types/catalog.d.ts";
 import { SWITCH, applyEffects, eventEffects, groupsOf, resolve } from "./music-logic.ts";
-import { NONE, followSwitches, groupValue, shape, switchTake, syncAt } from "./wwise.ts";
+import { NONE, followSwitches, groupValue, shape, switchTake, syncAt } from "../src/audio/wwise.ts";
 import { Catalog, MUSIC, PLAIN, PLAYLIST, RATE, destinationRule, fade, fromMs, keyed, sourceRule } from "./music-engine-catalog.ts";
 import { entryPoint, syncPoint } from "./music-engine-sync.ts";
 import { cut, fadeIn, fadePoints, tailFade } from "./music-engine-envelope.ts";

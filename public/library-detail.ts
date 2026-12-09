@@ -16,9 +16,9 @@ import type { Panes, ResolveChoice, ImpliedFor, PlayerCatalog, Playback, Selecti
 import type { Takes } from "../types/player.d.ts";
 import type { SegmentTrack } from "../types/catalog.d.ts";
 import type { ChoiceId } from "./library.ts";
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 import type { MeterKey, LevelDisplay, MeterDisplay } from "./mixer-view.ts";
-import type { Player } from "./engine.ts";
+import type { Player } from "../src/audio/engine.ts";
 import type { libraryLinks } from "./library-links.ts";
 import { renderVariationPanel, renderVersionsPane } from "./variation-view.ts";
 import { variationDescriber } from "./variation-state.ts";
@@ -35,8 +35,8 @@ import {
   setTake,
   resetDraft,
 } from "./mix-state.ts";
-import { authoredDb, peak } from "./engine.ts";
-import { parameterValue, syncAt, withParameterGlides } from "./wwise.ts";
+import { authoredDb, peak } from "../src/audio/engine.ts";
+import { parameterValue, syncAt, withParameterGlides } from "../src/audio/wwise.ts";
 import { gameSyncView } from "./game-sync-view.ts";
 import { selectionDownload } from "./library-download.ts";
 import { $, el } from "./ui.ts";

@@ -14,7 +14,7 @@ export const gameVersionLabel = (channel: string | null | undefined, build: stri
 // browser build bundles them.
 const modules = {
   desktopCatalog: () => import("./desktop-catalog.ts"),
-  wemSource: () => import("./wem-source.ts"),
+  wemSource: () => import("../src/audio/wem-source.ts"),
 };
 
 // { events, media, nodes, segmentList, gameSync, channel, build,

@@ -4,11 +4,11 @@
 // helpers for whoever trims a voice's envelope afterwards. Pure: functions
 // over points return new arrays; fadeIn/cut update the voice they are given.
 
-import type { ParamPoint } from "./wwise.ts";
+import type { ParamPoint } from "../src/audio/wwise.ts";
 type Fade = { time: number; offset: number; curve: string; postExit?: boolean };
 type Voice = { points: ParamPoint[]; start: number; stopAt: number; endAt: number; fadeOutAt?: number | null };
 
-import { interpolate, shape } from "./wwise.ts";
+import { interpolate, shape } from "../src/audio/wwise.ts";
 
 // The gain at `t` (1 before the first point).
 export function valueAt(points: ParamPoint[], t: number) {

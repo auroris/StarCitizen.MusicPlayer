@@ -1,5 +1,5 @@
 import type { RecordedVoice } from "../types/music-session.d.ts";
-import type { ParamPoint } from "./wwise.ts";
+import type { ParamPoint } from "../src/audio/wwise.ts";
 
 export type PlaybackVoice = RecordedVoice & { held?: boolean };
 export type Epoch = { n: number; from: number; offset: number; skip?: Set<string> };

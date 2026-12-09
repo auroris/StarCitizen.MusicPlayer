@@ -3,7 +3,7 @@
 // engine's own gameSync() may also carry `glides` (parameters still moving,
 // in simulation time): those are for the host's mix only.
 
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 export type SyncState = Required<Pick<GameSync, "groups" | "parameters">>;
 export type SyncChange = { groups: Record<string, number | null>; parameters: Record<string, number | null> };
 export const copySync = (s?: GameSync): SyncState => ({ groups: { ...s?.groups }, parameters: { ...s?.parameters } });

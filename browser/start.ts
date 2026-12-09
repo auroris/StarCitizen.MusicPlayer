@@ -6,7 +6,7 @@ import { publishedList, publishedSnapshot } from "./published.ts";
 import { archiveTag, identityKey } from "../public/index-snapshot.ts";
 import { versionStore } from "../public/version-store.ts";
 import { indexProgress } from "../public/index-progress.ts";
-import { setLocalRecordingReader, setPieceReader } from "../public/recording-source.ts";
+import { setLocalRecordingReader, setPieceReader } from "../src/audio/recording-source.ts";
 import { $ } from "../public/ui.ts";
 import type { Catalog, ArchiveIdentity, Snapshot } from "../types/catalog.d.ts";
 import type { InstallRow, VersionStore } from "../public/version-store.ts";

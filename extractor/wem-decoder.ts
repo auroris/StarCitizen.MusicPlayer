@@ -1,8 +1,8 @@
 import vm from "node:vm";
 import { decoderFile } from "./decoder.ts";
-import { vgmstream, type DecoderRuntime } from "../public/vgmstream.ts";
+import { vgmstream, type DecoderRuntime } from "../src/audio/vgmstream.ts";
 
-// The decoder (public/vgmstream.ts) on the installed vgmstream, for Node.
+// The decoder (src/audio/vgmstream.ts) on the installed vgmstream, for Node.
 export async function loadWemDecoder(folder: string) {
   const decoderScript = new vm.Script(
     (await decoderFile(folder, "vgmstream-cli.js")).toString("utf8"),

@@ -192,8 +192,8 @@ export function peekEntry(entry: DirectoryEntry, archiveSize: number, readAt: Re
 }
 
 // A recording in the game's archive, to read: { size, read(start, length) },
-// the same as one on a web server (public/http-recording.ts) to whatever
-// reads it (public/vgmstream.ts). An entry the archive stores as it is is
+// the same as one on a web server (src/audio/http-recording.ts) to whatever
+// reads it (src/audio/vgmstream.ts). An entry the archive stores as it is is
 // read in place, only the bytes asked for; any other is unpacked whole
 // (`unpack(bytes, entry)`) on first use. `readAt(offset, length)` reads the
 // archive.

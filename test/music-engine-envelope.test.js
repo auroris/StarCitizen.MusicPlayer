@@ -1,7 +1,7 @@
 // Gain envelopes of music voices: breakpoints, fades and cuts.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { shape } from "../public/wwise.ts";
+import { shape } from "../src/audio/wwise.ts";
 import * as catalog from "../public/music-engine-catalog.ts";
 import {
   before,

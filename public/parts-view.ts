@@ -2,7 +2,7 @@ import type { PlayableSegment } from "../types/player.d.ts";
 import type { Catalog } from "../types/catalog.d.ts";
 import { availableTakes } from "./mix-state.ts";
 import { el, button } from "./ui.ts";
-import { timing } from "./engine.ts";
+import { timing } from "../src/audio/engine.ts";
 
 // Where a click lands along a lane, 0..1; null for a lane with no width.
 export function laneFraction(clientX: number, rect: Pick<DOMRect, 'left' | 'width'>) {

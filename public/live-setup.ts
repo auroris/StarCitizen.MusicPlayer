@@ -4,12 +4,12 @@ import type { PlayerCatalog, Playback, Selection } from "../types/library-ui.d.t
 import type { LiveLine, PointedOption, RemovalTrial } from "../types/live.d.ts";
 import type { CatalogEvent, Segment } from "../types/catalog.d.ts";
 import type { LibraryCue } from "./library.ts";
-import type { GameSync } from "./wwise.ts";
+import type { GameSync } from "../src/audio/wwise.ts";
 // Music Logic in the page: the session plays through a host on a player of
 // its own, so neither mode can disturb the other's voices; switching modes
 // stops the one left. Built on first use (setup mounts it at once), with the
 // view's actions going to the session through the controller's act().
-import { Player } from "./engine.ts";
+import { Player } from "../src/audio/engine.ts";
 import { MusicHost } from "./music-host.ts";
 import { MusicSession } from "./music-session.ts";
 import { createLiveView, removalStatus } from "./live-view.ts";

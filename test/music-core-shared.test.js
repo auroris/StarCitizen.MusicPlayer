@@ -9,7 +9,7 @@ import { logicOnly } from "../public/music-advisor.ts";
 import * as logic from "../public/music-logic.ts";
 import { silentTracks } from "../public/music-logic.ts";
 import { epochAt, newEpoch } from "../public/music-session-playback.ts";
-import { list } from "../public/wwise.ts";
+import { list } from "../src/audio/wwise.ts";
 
 const session = (o = {}) => ({ base: 2, clock: () => 3, epochs: 4, timeline: { time: 1000 }, ...o });
 
