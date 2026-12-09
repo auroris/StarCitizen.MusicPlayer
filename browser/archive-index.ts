@@ -1,9 +1,9 @@
 import type { ArchiveIdentity, Snapshot, Catalog } from "../types/catalog.d.ts";
 import type { ArchiveClient } from "./archive-client.ts";
 import type { PublishedVersion } from "./published.ts";
-import type { VersionStore } from "../public/version-store.ts";
-import { CATALOG_VERSION } from "../public/catalog-format.ts";
-import { identityOf, sameArchive } from "../public/index-snapshot.ts";
+import type { VersionStore } from "../src/catalog/version-store.ts";
+import { CATALOG_VERSION } from "../src/catalog/catalog-format.ts";
+import { identityOf, sameArchive } from "../src/catalog/index-snapshot.ts";
 
 // The index a picked archive opens with, the cheapest that is its own:
 //

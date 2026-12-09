@@ -1,6 +1,6 @@
-import type { LibraryChanges } from "./index-snapshot.ts";
+import type { LibraryChanges } from "../src/catalog/index-snapshot.ts";
 import { $, clean, clock, el, status } from "./ui.ts";
-import { SET_APART, type LibraryCue } from "./library.ts";
+import { SET_APART, type LibraryCue } from "../src/catalog/library.ts";
 
 // The cues by the name each row shows: case and accents aside, numbers in
 // order (2 before 10). Sorted once for each list of cues; the catalog keeps its

@@ -1,7 +1,7 @@
 import { mkdir, writeFile, readdir, unlink, rmdir } from "node:fs/promises";
 import path from "node:path";
-import { snapshotCues } from "../public/index-snapshot.ts";
-import { resolveChoice } from "../public/library-resolve.ts";
+import { snapshotCues } from "../src/catalog/index-snapshot.ts";
+import { resolveChoice } from "../src/catalog/library-resolve.ts";
 import { describeVariations } from "../public/variation-state.ts";
 import { clean, clock } from "../public/ui.ts";
 
@@ -58,7 +58,7 @@ export async function writeSongPages(out: string, html: string, data: Catalog | 
       while (used.has(slug) || (slug !== base && counts.has(slug))) slug += "-2";
       used.add(slug);
       routes.push([slug, cue.id, cue.choices]);
-      const variants = describeVariations(cue.choices, { nodes, media, resolve: (id: import("../public/library.ts").ChoiceId) => resolveChoice(catalog, id) });
+      const variants = describeVariations(cue.choices, { nodes, media, resolve: (id: import("../src/catalog/library.ts").ChoiceId) => resolveChoice(catalog, id) });
       for (const item of variants.length ? variants : [null]) {
         const route = "/song/" + slug + "/" + (item && item.number > 1 ? "v" + item.number + "/" : "");
         const title = name + (item && variants.length > 1 ? " · Variation " + item.number + " of " + variants.length : "");

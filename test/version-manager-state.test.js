@@ -6,7 +6,7 @@ import {
   storedActive,
   versionManagerState,
 } from "../public/version-manager-state.ts";
-import { identityKey } from "../public/index-snapshot.ts";
+import { identityKey } from "../src/catalog/index-snapshot.ts";
 import { prefs } from "../public/prefs.ts";
 
 function memoryStorage(entries = {}) {

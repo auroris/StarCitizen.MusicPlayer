@@ -1,10 +1,10 @@
-import { identityKey, readSnapshot } from "../public/index-snapshot.ts";
+import { identityKey, readSnapshot } from "../src/catalog/index-snapshot.ts";
 
 // The indexes this site publishes, which browser/build.js lists from
 // snapshots/: [{ id, channel, build, label, cues, recordings, url }]. `signal`
 // gives up on a slow network; `fetch` is injectable for tests.
 type FetchOptions = { fetch?: typeof globalThis.fetch; signal?: AbortSignal };
-export type PublishedVersion = import("../public/version-store.ts").VersionInfo & { url: string };
+export type PublishedVersion = import("../src/catalog/version-store.ts").VersionInfo & { url: string };
 export async function publishedList({ fetch = globalThis.fetch, signal }: FetchOptions = {}): Promise<PublishedVersion[]> {
   const response = await fetch("/snapshot-list.json", { signal });
   if (!response.ok) throw Error("Could not load the published snapshot list.");

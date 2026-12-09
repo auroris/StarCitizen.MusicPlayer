@@ -9,7 +9,7 @@ import type { GameSync, Nodes } from "../audio/wwise.ts";
 import type { LiveCondition } from "../../types/live.d.ts";
 import { applySync, copySync } from "./session/sync.ts";
 import { NONE, ancestors, groupValue, list, parameterValue, syncDb } from "../audio/wwise.ts";
-import { valueLabel } from "../../public/value-names.ts";
+import { valueLabel } from "../catalog/value-names.ts";
 import {
   MUSIC,
   PLAYLIST,

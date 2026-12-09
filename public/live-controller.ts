@@ -1,5 +1,5 @@
 import type { MusicSession } from "../src/music-logic/session/session.ts";
-import type { ChoiceId, LibraryCue } from "./library.ts";
+import type { ChoiceId, LibraryCue } from "../src/catalog/library.ts";
 // Music Logic's wiring that is not DOM: the act() wrapper every view action
 // goes through, the session autosave and its timers, the "Restored last
 // session" notice and the switch between the Library and Music Logic.

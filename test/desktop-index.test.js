@@ -8,7 +8,7 @@ import { fingerprint, identify } from "../desktop/install.ts";
 import { Archive, musicPath } from "../extractor/archive.ts";
 import { buildCatalog } from "./helpers/steps.js";
 import { archiveSnapshot } from "../extractor/snapshot.ts";
-import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "../public/index-snapshot.ts";
+import { archiveIdentity, identityKey, parseSnapshot, snapshot } from "../src/catalog/index-snapshot.ts";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";

@@ -1,4 +1,4 @@
-import { CATALOG_VERSION } from "../public/catalog-format.ts";
+import { CATALOG_VERSION } from "../src/catalog/catalog-format.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { copySiteAssets } from "./site-assets.ts";
 import { SITE_ORIGIN } from "./site-origin.ts";

@@ -7,8 +7,8 @@ import { pageOptions } from "./build-renderer.ts";
 import { cp, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { bundleEncoder } from "./bundle-encoder.ts";
 import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
-import { readSnapshot, PreviousSnapshotVersion } from "../public/index-snapshot.ts";
-import { versionSummary } from "../public/version-store.ts";
+import { readSnapshot, PreviousSnapshotVersion } from "../src/catalog/index-snapshot.ts";
+import { versionSummary } from "../src/catalog/version-store.ts";
 import path from "node:path";
 
 const out = "dist/web";

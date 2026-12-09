@@ -1,6 +1,6 @@
 import { readTail } from "../extractor/zip64-directory.ts";
 import { parseBuildManifest } from "../extractor/build-manifest.ts";
-import { INDEX_LAYOUT } from "../public/catalog-format.ts";
+import { INDEX_LAYOUT } from "../src/catalog/catalog-format.ts";
 import { atomicWrite } from "./atomic-write.ts";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -68,7 +68,7 @@ async function identify(folder: string) {
     }),
   };
 }
-// The leading number is the index layout (public/catalog-format.ts says
+// The leading number is the index layout (src/catalog/catalog-format.ts says
 // when to raise it). The size, file count and directory length are what make
 // an index this archive's; the folder and build id say which install it is.
 function installKey({ folder, buildId = null, size, files, directorySize }: { folder: string; buildId?: string | number | null; size: number; files: number; directorySize: number }) {

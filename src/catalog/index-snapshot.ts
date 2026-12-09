@@ -1,7 +1,7 @@
 import { buildLibrary, type ChoiceId } from "./library.ts";
 
 import { INDEX_LAYOUT, CATALOG_VERSION } from "./catalog-format.ts";
-import type { Catalog, ArchiveIdentity, Snapshot, Id, Media, Segment } from "../types/catalog.d.ts";
+import type { Catalog, ArchiveIdentity, Snapshot, Id, Media, Segment } from "../../types/catalog.d.ts";
 
 export class PreviousSnapshotVersion extends Error {}
 

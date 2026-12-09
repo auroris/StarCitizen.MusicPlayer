@@ -1,5 +1,5 @@
 import type { Archive } from "./archive.ts";
-import { CATALOG_VERSION } from "../public/catalog-format.ts";
+import { CATALOG_VERSION } from "../src/catalog/catalog-format.ts";
 import type { Progress } from "./catalog.ts";
 
 import path from "node:path";

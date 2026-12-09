@@ -1,7 +1,7 @@
-import { identityOf, sameArchive } from "./index-snapshot.ts";
+import { identityOf, sameArchive } from "../src/catalog/index-snapshot.ts";
 import { newestFirst } from "./version-manager-view.ts";
 
-import type { VersionStore, VersionInfo, ActiveVersion, InstallRow } from "./version-store.ts";
+import type { VersionStore, VersionInfo, ActiveVersion, InstallRow } from "../src/catalog/version-store.ts";
 import type { Snapshot } from "../types/catalog.d.ts";
 import type { prefs as preferences } from "./prefs.ts";
 type Preferences = ReturnType<typeof preferences>;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildLibrary, bankLabel, switchPathNames } from "../public/library.ts";
+import { buildLibrary, bankLabel, switchPathNames } from "../../../src/catalog/library.ts";
 
 test("a switch can identify a cue by playing silence for its other value", () => {
   const nodes = {

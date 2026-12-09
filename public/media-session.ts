@@ -5,7 +5,7 @@
 // the MediaMetadata fields or null (leave the current metadata as it is).
 // snapshot is the Music Logic session's snapshot, or null when there is no
 // session; running/storedPosition describe the Library's playback.
-import type { LibraryCue, ChoiceId } from "./library.ts";
+import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 type Model = { metadata: MediaMetadataInit | null; playbackState: MediaSessionPlaybackState };
 interface Selection { selected: LibraryCue | null; segment: { id: ChoiceId } | null | undefined; choices: ChoiceId[] }
 interface LiveTransport { session?: { phase: string } | null; transport?: { playPause(): unknown; pause(): unknown; stop(): unknown } }

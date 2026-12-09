@@ -1,4 +1,4 @@
-import type { LibraryCue, ChoiceId } from "./library.ts";
+import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 export function libraryHash(cue: { id: ChoiceId; audio?: string | null }, variation?: ChoiceId | null) {
   const params = new URLSearchParams({ song: String(cue.id) });
   // A direct recording's synthetic segment only exists after metadata loads.

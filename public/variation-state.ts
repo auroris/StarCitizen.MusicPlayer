@@ -1,6 +1,6 @@
 import type { PlayableSegment } from "../types/player.d.ts";
 import type { Catalog } from "../types/catalog.d.ts";
-import type { ChoiceId } from "./library.ts";
+import type { ChoiceId } from "../src/catalog/library.ts";
 
 import { displayBpm, list } from "../src/audio/wwise.ts";
 import { availableTakes } from "./mix-state.ts";

@@ -1,7 +1,7 @@
 import type { Catalog, GameSyncSettings } from "./catalog.d.ts";
 import type { Draft, PlayableSegment, Takes } from "./player.d.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
-import type { LibraryCue, ChoiceId } from "../public/library.ts";
+import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 import type { createLibraryPlayback } from "../public/library-playback.ts";
 import type { createLibrarySelection } from "../public/library-selection.ts";
 import type { versionsPaneState } from "../public/versions-pane-state.ts";

@@ -1,4 +1,4 @@
-import type { LibraryCue } from "./library.ts";
+import type { LibraryCue } from "../src/catalog/library.ts";
 import type { PlayableSegment } from "../types/player.d.ts";
 import { seekBar, timeLabel } from "./ui/seek-bar.ts";
 import { el, button } from "./ui.ts";

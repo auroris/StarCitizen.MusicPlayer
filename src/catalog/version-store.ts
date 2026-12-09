@@ -1,6 +1,6 @@
 import { archiveTag, identityKey, storedSnapshotCues } from "./index-snapshot.ts";
 
-import type { Snapshot } from "../types/catalog.d.ts";
+import type { Snapshot } from "../../types/catalog.d.ts";
 
 export type VersionInfo = ReturnType<typeof versionSummary> & { url?: string };
 export type SavedIndex = Snapshot & { origin?: "local" | "import" };
@@ -8,7 +8,7 @@ export interface InstallRow {
   folder: string;
   id?: string;
   previous?: string;
-  handle?: import("../browser/web-hosts.ts").ArchiveFileHandle;
+  handle?: import("../../browser/web-hosts.ts").ArchiveFileHandle;
   checked?: number;
   check?: { misses: number; lastMiss: { id: string; expected: string; found: string; at: string } };
 }

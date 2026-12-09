@@ -9,7 +9,7 @@ import {
   shortVersionLabel,
   sortVersions,
 } from "../public/version-manager-view.ts";
-import { versionStore } from "../public/version-store.ts";
+import { versionStore } from "../src/catalog/version-store.ts";
 
 test("v2 opens a separate database without reading previous indexes", async () => {
   const names = [];

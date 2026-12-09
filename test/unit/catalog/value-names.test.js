@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spaced, valueLabel } from "../public/value-names.ts";
-import * as library from "../public/library.ts";
+import { spaced, valueLabel } from "../../../src/catalog/value-names.ts";
+import * as library from "../../../src/catalog/library.ts";
 
 test("value names drop the group's own words and filler, and space the rest", () => {
   assert.equal(valueLabel("MUS_Combat_High", "MUS_Combat"), "High");

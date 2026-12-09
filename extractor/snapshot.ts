@@ -1,4 +1,4 @@
-import { CATALOG_VERSION, INDEX_LAYOUT } from "../public/catalog-format.ts";
+import { CATALOG_VERSION, INDEX_LAYOUT } from "../src/catalog/catalog-format.ts";
 import { parseBuildManifest } from "./build-manifest.ts";
 import { musicFingerprint } from "./music-fingerprint.ts";
 import crypto from "node:crypto";
@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // An archive's index as the players pass it around, and as the web player
-// publishes it from snapshots/ (public/index-snapshot.ts reads and checks
+// publishes it from snapshots/ (src/catalog/index-snapshot.ts reads and checks
 // one): the catalog, with what identifies the archive it was made from. That
 // is the archive's size, file count and directory length, beside the index
 // layout and the game build's id, as the desktop app files an install

@@ -5,7 +5,7 @@ import type { CatalogEvent } from "../types/catalog.d.ts";
 import type { ImpliedFor, PlayerCatalog, Playback, ResolveChoice, Selection } from "../types/library-ui.d.ts";
 import type { Draft, PlayableSegment, Takes } from "../types/player.d.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
-import type { LibraryCue, ChoiceId } from "./library.ts";
+import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 import { libraryLinks } from "./library-links.ts";
 import { adjacentVariation } from "./variation-state.ts";
 import { createLibraryPlayback } from "./library-playback.ts";
@@ -18,11 +18,11 @@ import {
   impliedFor as impliedState,
   resolveChoice,
   takesFor,
-} from "./library-resolve.ts";
-import { libraryDiff, type LibraryChanges } from "./index-snapshot.ts";
+} from "../src/catalog/library-resolve.ts";
+import { libraryDiff, type LibraryChanges } from "../src/catalog/index-snapshot.ts";
 import { regionFor, regionOptions, renderLibrary, selectLibraryCue, stepTrack } from "./library-view.ts";
 import { createDownloads, exportDialogElements } from "./downloads.ts";
-import { buildLibrary } from "./library.ts";
+import { buildLibrary } from "../src/catalog/library.ts";
 import { Player } from "../src/audio/engine.ts";
 import { fetchPiece, setPieceReader } from "../src/audio/recording-source.ts";
 import { syncAt } from "../src/audio/wwise.ts";
@@ -30,7 +30,7 @@ import { initialSync, startEvents } from "../src/music-logic/advisor.ts";
 import { createLibraryDetail } from "./library-detail.ts";
 import { versionsPaneState } from "./versions-pane-state.ts";
 import { setupMusicLogic } from "./live-setup.ts";
-import { gameVersionLabel, loadCatalog } from "./app-catalog.ts";
+import { gameVersionLabel, loadCatalog } from "../src/catalog/app-catalog.ts";
 import { startAppLoop } from "./app-loop.ts";
 import { segmented } from "./ui/choices.ts";
 import { $, el, status, typingTarget } from "./ui.ts";

@@ -6,7 +6,7 @@ import {
   adjacentVariation,
   createNavHistory,
 } from "../public/variation-state.ts";
-import { matchingCues, filterSharedCues } from "../public/other-cues.ts";
+import { matchingCues, filterSharedCues } from "../src/catalog/other-cues.ts";
 import { Player } from "../src/audio/engine.ts";
 
 test("describeVariations and filterVariations handle large variation sets cleanly", () => {

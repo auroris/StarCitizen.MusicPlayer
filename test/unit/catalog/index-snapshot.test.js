@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { snapshot, encodeSnapshot, readSnapshot, parseSnapshot, snapshotCues, storedSnapshotCues, libraryDiff, identityKey } from "../public/index-snapshot.ts";
-import { versionSummary } from "../public/version-store.ts";
+import { snapshot, encodeSnapshot, readSnapshot, parseSnapshot, snapshotCues, storedSnapshotCues, libraryDiff, identityKey } from "../../../src/catalog/index-snapshot.ts";
+import { versionSummary } from "../../../src/catalog/version-store.ts";
 
 function fixture(folder = "LIVE") {
   const source = { channel: "LIVE", key: JSON.stringify([11, folder, "build-id", 4096, 3, 40]) };

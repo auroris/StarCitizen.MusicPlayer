@@ -1,13 +1,13 @@
 import { snapshot } from "./index-snapshot.ts";
 import { versionStore } from "./version-store.ts";
-import { versionDialog } from "./version-dialog.ts";
-import { storedActive, versionManagerState } from "./version-manager-state.ts";
+import { versionDialog } from "../../public/version-dialog.ts";
+import { storedActive, versionManagerState } from "../../public/version-manager-state.ts";
 import { resolveStartup } from "./desktop-startup.ts";
 import { indexProgress } from "./index-progress.ts";
-import { prefs } from "./prefs.ts";
-import { $, status } from "./ui.ts";
+import { prefs } from "../../public/prefs.ts";
+import { $, status } from "../../public/ui.ts";
 
-import type { DesktopMusic, InstallSource } from "../types/hosts.d.ts";
+import type { DesktopMusic, InstallSource } from "../../types/hosts.d.ts";
 import type { ActiveVersion } from "./version-store.ts";
 async function indexInstall(api: DesktopMusic, source: InstallSource) {
   const steps: Record<string, string> = {

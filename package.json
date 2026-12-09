@@ -62,7 +62,7 @@
     "files": [
       "desktop/**/*",
       "renderer/**/*",
-      "public/catalog-format.ts",
+      "src/catalog/catalog-format.ts",
       "src/audio/vgmstream.ts",
       "src/audio/wem-pieces.ts",
       "extractor/**/*",

@@ -8,7 +8,7 @@ import {
   progressInitial,
   progressStep,
   progressTarget,
-} from "../public/index-progress.ts";
+} from "../../../src/catalog/index-progress.ts";
 
 test("stage weights fill the bar in order", () => {
   assert.equal(indexTotal, 8);

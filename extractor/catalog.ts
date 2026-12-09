@@ -1,4 +1,4 @@
-import { CATALOG_VERSION } from "../public/catalog-format.ts";
+import { CATALOG_VERSION } from "../src/catalog/catalog-format.ts";
 import type { Catalog, GameSyncSettings } from "../types/catalog.d.ts";
 import type { IndexableArchive } from "./archive-entry.ts";
 import type { Artifacts } from "./artifacts.ts";

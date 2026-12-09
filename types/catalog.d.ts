@@ -21,7 +21,7 @@ export interface Enum<Label extends string = string> {
 // ── Snapshot ─────────────────────────────────────────────────────────────
 
 /** What a saved or published index says of the archive it was made from
- * (public/index-snapshot.ts). Layout 10 and later name it by size, file
+ * (src/catalog/index-snapshot.ts). Layout 10 and later name it by size, file
  * count and directory length; earlier layouts by size and the hash of its
  * tail. */
 export interface ArchiveIdentity {

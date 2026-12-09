@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { archiveIndex } from "../browser/archive-index.ts";
 import { publishedList, publishedSnapshot } from "../browser/published.ts";
-import { identityKey, identityOf, sameArchive } from "../public/index-snapshot.ts";
+import { identityKey, identityOf, sameArchive } from "../src/catalog/index-snapshot.ts";
 
 const HASH = "a".repeat(64);
 // What the worker says of the picked Data.p4k: the web player knows no build.

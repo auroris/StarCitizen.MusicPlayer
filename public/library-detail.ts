@@ -15,7 +15,7 @@
 import type { Panes, ResolveChoice, ImpliedFor, PlayerCatalog, Playback, Selection } from "../types/library-ui.d.ts";
 import type { Takes } from "../types/player.d.ts";
 import type { SegmentTrack } from "../types/catalog.d.ts";
-import type { ChoiceId } from "./library.ts";
+import type { ChoiceId } from "../src/catalog/library.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
 import type { MeterKey, LevelDisplay, MeterDisplay } from "./mixer-view.ts";
 import type { Player } from "../src/audio/engine.ts";

@@ -13,7 +13,7 @@
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
 // playing }.
 import type { Playback, Selection, Panes } from "../types/library-ui.d.ts";
-import type { ChoiceId } from "./library.ts";
+import type { ChoiceId } from "../src/catalog/library.ts";
 
 type ShortcutState = Record<"liveMode" | "dialogOpen" | "typing" | "paneOpen" | "canBack" | "canForward" | "selected" | "audioAvailable" | "hasVariations" | "looping" | "auditioning" | "playing", boolean> & { focus?: ReturnType<typeof focusKind> };
 type Action = { type: "sidebar" | "closePane" | "stop" | "pause" | "play" | "begin" | "none" } | { type: "history" | "variation" | "track"; step: number };

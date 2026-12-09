@@ -1,6 +1,6 @@
 import { button, el } from "./ui.ts";
 
-import type { VersionInfo, InstallRow } from "./version-store.ts";
+import type { VersionInfo, InstallRow } from "../src/catalog/version-store.ts";
 
 export function parseVersionMeta(item: VersionInfo) {
   const label = String(item?.label ?? "");

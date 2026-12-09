@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { versionStore } from "../public/version-store.ts";
-import { identityKey, snapshotCues } from "../public/index-snapshot.ts";
+import { versionStore } from "../../../src/catalog/version-store.ts";
+import { identityKey, snapshotCues } from "../../../src/catalog/index-snapshot.ts";
 
 // An in-memory IndexedDB with just what versionStore uses. Requests succeed in
 // microtasks; a transaction completes on the next macrotask, after them all.

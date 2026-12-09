@@ -3,7 +3,7 @@ import type { ControllerOptions } from "./live-controller.ts";
 import type { PlayerCatalog, Playback, Selection } from "../types/library-ui.d.ts";
 import type { LiveLine, PointedOption, RemovalTrial } from "../types/live.d.ts";
 import type { CatalogEvent, Segment } from "../types/catalog.d.ts";
-import type { LibraryCue } from "./library.ts";
+import type { LibraryCue } from "../src/catalog/library.ts";
 import type { GameSync } from "../src/audio/wwise.ts";
 // Music Logic in the page: the session plays through a host on a player of
 // its own, so neither mode can disturb the other's voices; switching modes
@@ -14,7 +14,7 @@ import { MusicHost } from "../src/music-logic/host/host.ts";
 import { MusicSession } from "../src/music-logic/session/session.ts";
 import { createLiveView, removalStatus } from "./live-view.ts";
 import { createCueLookup, createLiveController } from "./live-controller.ts";
-import { switchPathNames } from "./library.ts";
+import { switchPathNames } from "../src/catalog/library.ts";
 import { downloadBlob as saveBlob } from "./downloads.ts";
 import { $, el } from "./ui.ts";
 

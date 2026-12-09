@@ -12,7 +12,7 @@ import { indexRecordings } from "./helpers/steps.js";
 import { archiveSnapshot } from "../extractor/snapshot.ts";
 import { musicFingerprint } from "../extractor/music-fingerprint.ts";
 import { profiler, profileRows, staged } from "../extractor/profile.ts";
-import { parseSnapshot } from "../public/index-snapshot.ts";
+import { parseSnapshot } from "../src/catalog/index-snapshot.ts";
 import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";

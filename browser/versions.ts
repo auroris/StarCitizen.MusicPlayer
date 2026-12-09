@@ -3,7 +3,7 @@ import { versionManagerState } from "../public/version-manager-state.ts";
 import { versionDialog } from "../public/version-dialog.ts";
 import { prefs } from "../public/prefs.ts";
 
-import type { VersionInfo, VersionStore } from "../public/version-store.ts";
+import type { VersionInfo, VersionStore } from "../src/catalog/version-store.ts";
 import type { PublishedVersion } from "./published.ts";
 import { $ } from "../public/ui.ts";
 

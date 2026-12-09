@@ -12,7 +12,7 @@ import { RATE, toSeconds as sec } from "../engine/engine.ts";
 import { SEGMENT, createPlaylist, resolve } from "../model.ts";
 import { conditions, groupName, silenceAt, silenceNote, valueName } from "../advisor.ts";
 import { groupValue, parameterValue, syncAt, syncControls } from "../../audio/wwise.ts";
-import { spaced } from "../../../public/value-names.ts";
+import { spaced } from "../../catalog/value-names.ts";
 import { FINISH } from "./record.ts";
 import { fadeStart } from "./voices.ts";
 import { lastPlan, pickCommand, planOf } from "./schedule.ts";

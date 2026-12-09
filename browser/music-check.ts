@@ -19,7 +19,7 @@
 // `checked`, the last-modified time last checked, and `check`, the count of
 // misses and the last one.
 import type { Snapshot, Catalog } from "../types/catalog.d.ts";
-import type { InstallRow, VersionStore } from "../public/version-store.ts";
+import type { InstallRow, VersionStore } from "../src/catalog/version-store.ts";
 export const CHECK_DELAY = 3000;
 const DISTRUSTED = "sc-music-distrusted";
 

@@ -1,5 +1,5 @@
 import { CATALOG_VERSION } from "./catalog-format.ts";
-import type { Catalog } from "../types/catalog.d.ts";
+import type { Catalog } from "../../types/catalog.d.ts";
 // Where the app's catalog comes from: the desktop app or the browser build
 // hand it over (`desktopMusic` / `browserMusic` on the window); the server
 // build fetches the exported files under /data/.
@@ -14,7 +14,7 @@ export const gameVersionLabel = (channel: string | null | undefined, build: stri
 // browser build bundles them.
 const modules = {
   desktopCatalog: () => import("./desktop-catalog.ts"),
-  wemSource: () => import("../src/audio/wem-source.ts"),
+  wemSource: () => import("../audio/wem-source.ts"),
 };
 
 // { events, media, nodes, segmentList, gameSync, channel, build,

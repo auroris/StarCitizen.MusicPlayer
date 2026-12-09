@@ -105,7 +105,7 @@ export class Archive {
       const { start, length, files } = readTail(size, this.readAt);
       if (length > MAX_BYTES) throw Error("Invalid archive directory bounds");
       // Where the directory lies, and how many files it lists: with the size,
-      // what names the archive (public/index-snapshot.ts).
+      // what names the archive (src/catalog/index-snapshot.ts).
       this.directory = { start, length, files };
       profile?.stage("directory");
       const bytes = this.readAt(start, length);

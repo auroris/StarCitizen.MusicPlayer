@@ -2,7 +2,7 @@
 // its container, a voice's track.
 import type { Segment } from "../../../types/catalog.d.ts";
 import type { Nodes } from "../../audio/wwise.ts";
-import { spaced } from "../../../public/value-names.ts";
+import { spaced } from "../../catalog/value-names.ts";
 
 // `names`: event id → event name.
 export function eventLabel(names: Map<number, string>, id: number) {

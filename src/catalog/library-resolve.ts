@@ -1,14 +1,14 @@
-import type { GameSync } from "../src/audio/wwise.ts";
+import type { GameSync } from "../audio/wwise.ts";
 import type { ChoiceId } from "./library.ts";
-import type { Catalog } from "../types/catalog.d.ts";
-import type { Draft, PlayableSegment } from "../types/player.d.ts";
+import type { Catalog } from "../../types/catalog.d.ts";
+import type { Draft, PlayableSegment } from "../../types/player.d.ts";
 // Pure lookups over the Library catalog: what a choice id plays, the game
 // situation that plays a segment, and the takes its tracks play. `catalog` is
 // { cues, media, nodes, segments, settings } (settings: the game sync settings).
-import { selectedTakes } from "./mix-state.ts";
-import { followSwitches } from "../src/audio/wwise.ts";
-import { resolve as resolveMusic } from "../src/music-logic/model.ts";
-import { impliedSync, switchPath } from "../src/music-logic/advisor.ts";
+import { selectedTakes } from "../../public/mix-state.ts";
+import { followSwitches } from "../audio/wwise.ts";
+import { resolve as resolveMusic } from "../music-logic/model.ts";
+import { impliedSync, switchPath } from "../music-logic/advisor.ts";
 
 // A one-track segment over a single recording.
 export function directPart(id: number | string, path: string, duration: number): PlayableSegment {

@@ -46,7 +46,7 @@ function locateDirectory(archiveSize: number, read: Read<Buffer | Promise<Buffer
 // ZIP_TAIL_SIZE of the archive or all of a smaller one): where its directory
 // lies ({ start, length }) and how many files it lists (`files`). With the
 // archive's size, `files` and `length` name the archive (index layout 10,
-// public/index-snapshot.ts). The ZIP64 end record is read from the tail when
+// src/catalog/index-snapshot.ts). The ZIP64 end record is read from the tail when
 // it lies there, as in the game's archives, else on its own. read(offset,
 // length) may return bytes or a promise of bytes; the result follows suit.
 function readTail(archiveSize: number, read: Read<Buffer>): Bounds;

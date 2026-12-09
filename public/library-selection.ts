@@ -1,5 +1,5 @@
 import type { PlayerCatalog, TakesFor, ResolveChoice, ImpliedFor, Playback } from "../types/library-ui.d.ts";
-import type { LibraryCue, ChoiceId } from "./library.ts";
+import type { LibraryCue, ChoiceId } from "../src/catalog/library.ts";
 import type { Player } from "../src/audio/engine.ts";
 import type { PlayableSegment, Takes, Draft } from "../types/player.d.ts";
 import { localRecordingReader, recordingBlob } from "../src/audio/recording-source.ts";
@@ -10,8 +10,8 @@ import { localRecordingReader, recordingBlob } from "../src/audio/recording-sour
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
 import { createNavHistory, emptyVariationFilter } from "./variation-state.ts";
-import { forgetCues, matchingCues } from "./other-cues.ts";
-import { directPart } from "./library-resolve.ts";
+import { forgetCues, matchingCues } from "../src/catalog/other-cues.ts";
+import { directPart } from "../src/catalog/library-resolve.ts";
 
 export function createLibrarySelection({
   catalog,

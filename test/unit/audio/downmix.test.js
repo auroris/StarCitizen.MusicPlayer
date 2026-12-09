@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { foldInterleaved, foldPlanes, stereoGains } from "../../../src/audio/downmix.ts";
 import { Player } from "../../../src/audio/engine.ts";
-import { directPart } from "../../../public/library-resolve.ts";
+import { directPart } from "../../../src/catalog/library-resolve.ts";
 import { Recordings } from "../../../src/audio/recordings.ts";
 
 const H = Math.SQRT1_2;

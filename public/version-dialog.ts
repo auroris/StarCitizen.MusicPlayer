@@ -1,9 +1,9 @@
-import { encodeSnapshot, readSnapshot } from "./index-snapshot.ts";
+import { encodeSnapshot, readSnapshot } from "../src/catalog/index-snapshot.ts";
 import { renderVersionManager } from "./version-manager-view.ts";
 import { downloadBlob } from "./downloads.ts";
 import { $ } from "./ui.ts";
 
-import type { VersionStore, VersionInfo } from "./version-store.ts";
+import type { VersionStore, VersionInfo } from "../src/catalog/version-store.ts";
 import type { versionManagerState } from "./version-manager-state.ts";
 import type { Compare } from "../types/hosts.d.ts";
 type Action = () => unknown;

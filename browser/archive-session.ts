@@ -15,7 +15,7 @@ interface SessionOptions {
 }
 
 import { readTail } from "../extractor/zip64-directory.ts";
-import { INDEX_LAYOUT } from "../public/catalog-format.ts";
+import { INDEX_LAYOUT } from "../src/catalog/catalog-format.ts";
 import { parseCentralDirectory } from "../extractor/central-directory.ts";
 import {
   MAX_BYTES, RECORDINGS, indexableArchive, musicPath, recordingReader, unpackEntry,

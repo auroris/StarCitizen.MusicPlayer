@@ -14,7 +14,7 @@ import { RATE, toSeconds as sec } from "../engine/engine.ts";
 import { groupValue, list, parameterValue } from "../../audio/wwise.ts";
 import { choices, groupName, valueName } from "../advisor.ts";
 import { playlistPieces } from "../model.ts";
-import { spaced } from "../../../public/value-names.ts";
+import { spaced } from "../../catalog/value-names.ts";
 import { SYNC_LABEL, decisionPoints, leaveBy } from "./points.ts";
 import { copySync } from "./sync.ts";
 import { Needs } from "./needs.ts";
