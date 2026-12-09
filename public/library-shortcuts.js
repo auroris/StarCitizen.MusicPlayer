@@ -5,10 +5,11 @@
 //   { type: "history", step: -1 | 1 }        Alt+Left / Alt+Right
 //   { type: "closePane" }                    Escape with the versions pane open
 //   { type: "stop" | "pause" | "play" }      Space
+//   { type: "begin" }                        Enter in the track list
 //   { type: "variation", step: -1 | 1 }      [ and ], however the layout types them
 // state: { liveMode, dialogOpen, typing, activeTag, paneOpen, canBack,
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
-// playing }.
+// playing, inTrackList }.
 export function libraryKeyAction(e, state) {
   // The Library's keys belong to the Library; Music Logic has its own.
   if (state.liveMode) return null;
@@ -31,9 +32,14 @@ export function libraryKeyAction(e, state) {
     return { type: "variation", step: e.key === "[" ? -1 : 1 };
   }
   if (e.ctrlKey || e.altKey) return null;
-  if (e.code === "Space" && state.selected && state.audioAvailable) {
-    // Space belongs to a focused button, summary, track or version row, or slider.
-    if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag)) return null;
+  if (!state.selected || !state.audioAvailable) return null;
+  // As in a media player: in the track list, Enter plays the selected track
+  // from its start, and Space is play/pause there as anywhere. A track row
+  // is a radio button, whose own Space would only click it.
+  if (e.key === "Enter" && state.inTrackList) return { type: "begin" };
+  if (e.code === "Space") {
+    // Space belongs to a focused button, summary, version row, or slider.
+    if (["BUTTON", "INPUT", "SUMMARY"].includes(state.activeTag) && !state.inTrackList) return null;
     if (state.looping || state.auditioning) return { type: "stop" };
     return { type: state.playing ? "pause" : "play" };
   }
@@ -78,6 +84,7 @@ export function libraryKeyHandler({
       looping: playback.looping(),
       auditioning: playback.auditioning(),
       playing: playback.playing(),
+      inTrackList: active?.tagName === "INPUT" && active.type === "radio" && Boolean(active.closest?.("#results")),
     });
     if (!action) return;
     e.preventDefault();
@@ -87,6 +94,7 @@ export function libraryKeyHandler({
     else if (action.type === "stop") playback.stop();
     else if (action.type === "pause") playback.pause();
     else if (action.type === "play") playback.play().catch((err) => onStatus(err.message));
+    else if (action.type === "begin") playback.play(0).catch((err) => onStatus(err.message));
     else if (action.type === "variation")
       selectVariation(adjacentVariation(selection.choices, selection.segment.id, action.step));
   };

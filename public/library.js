@@ -6,6 +6,12 @@ export { spaced, valueLabel };
 // The location group of recordings the game plays only in part, tied to no
 // place.
 export const OTHER_MUSIC = "Other music";
+// The location group of recordings that sound objects play and no event or
+// music segment reaches: the game's ambience (room tones, drones, machines),
+// kept because a music bank's mixer holds them.
+export const AMBIENCE = "Ambience";
+// Groups that "All locations" leaves out: shown only when picked.
+export const SET_APART = [OTHER_MUSIC, AMBIENCE];
 // Values nearly every path passes through, so they tell entries apart poorly.
 const ROUTINE = new Set([
   "pu",
@@ -222,6 +228,7 @@ export function buildLibrary(events, segments, nodes, media, names) {
         "branch",
       );
     }
+  addAmbience(nodes, media, coveredMedia, audible, add);
   for (const id of Object.keys(media))
     if (!coveredMedia.has(id) && audible(id))
       add("part:" + id, "Recording " + id, ["part:" + id], []);
@@ -284,6 +291,45 @@ export function buildLibrary(events, segments, nodes, media, names) {
   }
   const cues = [...entries.values()];
   return cues.concat(underusedRecordings(cues, segments, nodes, media));
+}
+
+// Containers whose sounds are takes of one thing: one plays at a time, or
+// all at once as layers. Their sounds are listed as one entry's variations.
+const TAKES = new Set(["CAkRanSeqCntr", "CAkLayerCntr"]);
+
+// A bank's name read as words, without a short capitals tag in front of it
+// ("ENVP_RoomTone" is "Room Tone").
+export const bankLabel = (bank) => spaced(String(bank ?? "").replace(/^[A-Z0-9]{2,5}_(?=.)/, "")) || "Ambience";
+
+// Recordings that no event or music segment reaches, and that only sound
+// objects play (never a music track), are ambience. Sounds that are takes of
+// one container make one entry; each entry is named for the bank its sound
+// is in and numbered within that name, in order of its first recording's id.
+function addAmbience(nodes, media, covered, audible, add) {
+  const players = new Map();
+  for (const [id, node] of Object.entries(nodes))
+    for (const m of node?.media ?? []) players.set(m, [...(players.get(m) ?? []), id]);
+  const groups = new Map();
+  for (const id of Object.keys(media)) {
+    if (covered.has(id) || !audible(id)) continue;
+    const owners = players.get(id) ?? [];
+    if (!owners.length || owners.some((o) => nodes[o]?.type !== "CAkSound")) continue;
+    const sound = owners[0],
+      parent = nodes[sound].parent?.[0],
+      key = TAKES.has(nodes[parent]?.type) ? parent : sound;
+    if (!groups.has(key)) groups.set(key, { label: bankLabel(nodes[sound].bank), ids: [] });
+    groups.get(key).ids.push(id);
+  }
+  const byNumber = (a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+  const ordered = [...groups].map(([key, group]) => [key, { ...group, ids: group.ids.sort(byNumber) }])
+    .sort(([, a], [, b]) => (a.label < b.label ? -1 : a.label > b.label ? 1 : byNumber(a.ids[0], b.ids[0])));
+  const counts = new Map();
+  for (const [key, { label, ids }] of ordered) {
+    const number = (counts.get(label) ?? 0) + 1;
+    counts.set(label, number);
+    const choices = ids.map((id) => "part:" + id);
+    add(choices.length === 1 ? choices[0] : key, label + " " + number, choices, [AMBIENCE]);
+  }
 }
 
 function underusedRecordings(cues, segments, nodes, media) {

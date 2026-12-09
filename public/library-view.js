@@ -1,5 +1,5 @@
 import { $, clean, clock, el, status } from "./ui.js";
-import { OTHER_MUSIC } from "./library.js";
+import { SET_APART } from "./library.js";
 
 
 // The cues by the name each row shows: case and accents aside, numbers in
@@ -18,18 +18,18 @@ function sortedByName(cues) {
 }
 
 // The location group to pick so a cue can be seen: "All locations" leaves
-// out Other music.
-export const regionFor = (q) => (q?.locations.has(OTHER_MUSIC) ? OTHER_MUSIC : "");
+// out Other music and Ambience.
+export const regionFor = (q) => SET_APART.find((group) => q?.locations.has(group)) ?? "";
 
 // The cues the track list shows, by name: only added/changed ones when asked,
-// in the region picked (any but Other music when none is), whose name or
+// in the region picked (any but Other music and Ambience when none is), whose name or
 // locations contain the search text.
 export function filterLibrary(cues, { query = "", region = "", addedOnly = false, changes = new Map() } = {}) {
   const input = String(query).trim().toLowerCase();
   return sortedByName(cues).filter(
     (q) =>
       (!addedOnly || changes.has(q.id)) &&
-      (region ? q.locations.has(region) : !q.locations.has(OTHER_MUSIC)) &&
+      (region ? q.locations.has(region) : !SET_APART.some((group) => q.locations.has(group))) &&
       (!input ||
         (q.name + " " + [...q.locations].join(" "))
           .toLowerCase()
@@ -118,7 +118,8 @@ export function renderLibrary(cues, selected, choose, changes = new Map(), added
       state.rows.set(q, row);
     }
     row.radio.checked = selected === q;
-    // click, not change: clicking the selected track again restarts it.
+    // click, not change: the caller decides what picking the picked track
+    // again means.
     row.radio.onclick = () => Promise.resolve().then(() => choose(q)).catch(err => status(err.message));
     frag.append(row.node);
   }

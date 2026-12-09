@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildLibrary } from "../public/library.js";
+import { buildLibrary, bankLabel } from "../public/library.js";
 
 const clip = (sourceID, eventID = "0") => ({
   sourceID,
@@ -184,4 +184,38 @@ test("music reached by setting a switch is named for the switch values that lead
       .name,
     "Internal Set State Combat 1",
   );
+});
+
+test("recordings only sound objects play, which no event or segment reaches, are ambience named for their bank", () => {
+  const media = Object.fromEntries(["5", "6", "7", "8", "9", "10"].map((id) => [id, { audio: "audio/" + id + ".wav" }]));
+  const nodes = {
+    mixer: { type: "CAkActorMixer", children: ["takes", "hum", "fan", "both"] },
+    takes: { type: "CAkRanSeqCntr", parent: ["mixer"], children: ["a", "b"] },
+    a: { type: "CAkSound", bank: "ENVP_RoomTone", media: ["7"], parent: ["takes"] },
+    b: { type: "CAkSound", bank: "ENVP_RoomTone", media: ["6"], parent: ["takes"] },
+    hum: { type: "CAkSound", bank: "ENVP_RoomTone", media: ["10"], parent: ["mixer"] },
+    fan: { type: "CAkSound", bank: "ENVA_Drones", media: ["5"], parent: ["mixer"] },
+    // A recording a music track also holds is not ambience.
+    both: { type: "CAkSound", bank: "ENVA_Drones", media: ["9"], parent: ["mixer"] },
+    track: { type: "CAkMusicTrack", media: ["9", "8"] },
+  };
+  const library = buildLibrary([], new Map(), nodes, media);
+  assert.deepEqual(
+    library.map((q) => [q.id, q.name, q.choices, [...q.locations]]),
+    [
+      ["part:5", "Drones 1", ["part:5"], ["Ambience"]],
+      ["takes", "Room Tone 1", ["part:6", "part:7"], ["Ambience"]],
+      ["part:10", "Room Tone 2", ["part:10"], ["Ambience"]],
+      ["part:8", "Recording 8", ["part:8"], []],
+      ["part:9", "Recording 9", ["part:9"], []],
+    ],
+  );
+});
+
+test("a bank's label drops a short capitals tag and spaces its words", () => {
+  assert.equal(bankLabel("ENVP_RoomTone"), "Room Tone");
+  assert.equal(bankLabel("ENVA_PU_Stanton_ArcCorp"), "PU Stanton Arc Corp");
+  assert.equal(bankLabel("Ambient_Hall"), "Ambient Hall");
+  assert.equal(bankLabel("SFX"), "SFX");
+  assert.equal(bankLabel(undefined), "Ambience");
 });

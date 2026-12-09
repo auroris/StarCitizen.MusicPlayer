@@ -111,8 +111,16 @@ const detail = createLibraryDetail({
   onRendered: () => updateMediaSession(),
 });
 
+// A click or an arrow key in the track list picks a track and plays nothing;
+// Enter or a double-click plays it from its start (library-shortcuts.js).
+// The transport plays the picked track, so picking another stops the one
+// playing. Picking the picked track again leaves it alone.
+const pickTrack = (q) => {
+  if (q !== selection.selected) choose(q, q.choices[0], { autoPlay: false });
+};
+
 function browse() {
-  renderLibrary(catalog.cues, selection.selected, choose, changes, $("#added-only").checked);
+  renderLibrary(catalog.cues, selection.selected, pickTrack, changes, $("#added-only").checked);
 }
 
 let mediaSession = null;
@@ -262,6 +270,10 @@ async function init() {
     $("#region").add(new Option(r, r));
   $("#region").onchange = () => browse();
   $("#search").oninput = () => browse();
+  $("#results").ondblclick = (e) => {
+    if (catalog.audioAvailable && selection.selected && e.target.closest?.("label"))
+      playback.play(0).catch((err) => status(err.message));
+  };
   browse();
   if (cues.length) {
     const defaultCue = cues.find(q => q.name.includes("Moonlight Sonata")) || cues[0];

@@ -51,6 +51,14 @@ test("filterLibrary leaves Other music out of all locations, and shows it when p
   assert.equal(regionFor(null), "");
 });
 
+test("filterLibrary leaves Ambience out of all locations too, and shows it when picked", () => {
+  const room = cue("part:2", "Room Tone 1", ["Ambience"]);
+  const ids = (opts) => filterLibrary([...cues, room], opts).map((q) => q.id);
+  assert.deepEqual(ids({}), ["global", "nyx", "pyro"]);
+  assert.deepEqual(ids({ region: "Ambience" }), ["part:2"]);
+  assert.equal(regionFor(room), "Ambience");
+});
+
 function libraryDom(search = "", region = "") {
   const make = (tag, id, value) => {
     const node = document.createElement(tag);

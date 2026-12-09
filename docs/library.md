@@ -6,18 +6,18 @@ Browse music cues in a Star Citizen build, audition Wwise game-state mixing, bui
 
 ## Browse and filter the library
 
-The left sidebar lists playable cues indexed from the active build. Selecting a cue opens its default arrangement; clicking the active cue restarts playback from `0:00`.
+The left sidebar lists playable cues indexed from the active build. Clicking a cue, or moving to it with the arrow keys, selects it and opens its default arrangement without playing it (a cue that was playing stops). Double-click a cue, or press `Enter` in the list, to play it from `0:00`.
 
 In the web player, copy the address bar to share the selected song and variation. Songs in the newest published snapshot have readable `/song/` URLs with Discord previews. Other builds can share local-only selections using hash links. Recipients open an archive or snapshot to browse the linked variation.
 
 - **Search tracks:** Filters by cue name and location tags (for example, `TSG`).
-- **Location dropdown:** Filters by star system, planet, mission group, or shared category derived from event aliases and switch values. Choosing **SC Music** lists full recordings ≥ 1 minute long whose indexed clips cover under 50% of the source (overlapping excerpts count once), showing a referencing cue, searchable recording ID, used/full duration, and a **Play** button for full-length playback.
+- **Location dropdown:** Filters by star system, planet, mission group, or shared category derived from event aliases and switch values. Choosing **Other music** lists full recordings ≥ 1 minute long whose indexed clips cover under 50% of the source (overlapping excerpts count once), showing a referencing cue, searchable recording ID, used/full duration, and a **Play** button for full-length playback. Choosing **Ambience** lists the room tones, drones and machine sounds that a music bank's mixer holds but no event or music segment plays. **All locations** leaves out both groups.
 - **Badges:** `Nv` (distinct segment versions), `New cue` and `+N rec` (additions relative to the active [comparison baseline](versions-and-extraction.md#compare-game-builds)).
 - **Sidebar layout:** Drag the divider (or focus it and press `←` / `→`) to resize; collapse with `◂` or `Ctrl+B` and restore via **▸ Tracks** in the transport bar.
 
 ### How cues are named
 
-Direct Wwise event cues keep their event name. Switch-driven cues inside the global music hierarchy take their switch path (for example, **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**). Events resolving to the same playback structure collapse into one entry with merged location tags. Unnamed music segments are included; silent Wwise timer objects used purely for game logic are omitted.
+Direct Wwise event cues keep their event name. Switch-driven cues inside the global music hierarchy take their switch path (for example, **Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1**). Events resolving to the same playback structure collapse into one entry with merged location tags. Unnamed music segments are included; silent Wwise timer objects used purely for game logic are omitted. Ambience entries are named for the soundbank their sound sits in, numbered within that name (for example, **Room Tone 12**); the takes of one random or layer container are one entry's versions.
 
 ## Playback and transport
 
@@ -112,6 +112,7 @@ Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, *
 | Shortcut | Action |
 | --- | --- |
 | `Space` | Play/pause (or stop an active recording audition or embedded loop) |
+| `Enter` / double-click (in the track list) | Play the selected cue from `0:00` |
 | `[` / `]` | Previous / next version in the active cue (also where the layout types them with `AltGr` or `Option`) |
 | `Alt+←` / `Alt+→` | Back / forward in cue and version history |
 | `Ctrl+B` (`Cmd+B`) | Toggle track list sidebar |
