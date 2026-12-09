@@ -1,9 +1,11 @@
-import type { MusicSession } from "../../music-logic/session/session.ts";
-import type { ChoiceId, LibraryCue } from "../../catalog/library.ts";
-// Music Logic's wiring that is not DOM: the act() wrapper every view action
-// goes through, the session autosave and its timers, the "Restored last
-// session" notice and the switch between the Library and Music Logic.
-import { createAutosave } from "../../state/live-autosave.ts";
+import type { MusicSession } from "../music-logic/session/session.ts";
+import type { ChoiceId, LibraryCue } from "../catalog/library.ts";
+// The live store: whether Music Logic is shown (`shown`), the act() wrapper
+// every view action goes through, the session autosave and its timers, and
+// the "Restored last session" notice. `news` changes whenever the Music
+// Logic view should be drawn again, so an effect can draw it.
+import { signal } from "@preact/signals-core";
+import { createAutosave } from "./live-autosave.ts";
 
 // The Library entry a piece belongs to, if it has one (looked up once per id).
 export function createCueLookup(getCues: () => LibraryCue[]) {
@@ -14,37 +16,33 @@ export function createCueLookup(getCues: () => LibraryCue[]) {
   };
 }
 
-export interface ControllerOptions {
+export interface LiveOptions {
   storage?: Storage; catalog: string; autosave?: ReturnType<typeof createAutosave>;
-  getSession(): MusicSession | undefined; refresh(): void; onStatus(text: string): void;
-  isLive(): boolean; setLive(on: boolean): void; showMode(on: boolean): void;
-  stopLibrary(): void; mount(): void; updateMediaSession(): void;
+  getSession(): MusicSession | undefined; onStatus(text: string): void;
+  stopLibrary?(): void; resumeLibrary?(): void;
   setTimeout?(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout>;
   clearTimeout?(id: ReturnType<typeof globalThis.setTimeout> | undefined): void;
   setInterval?(fn: () => void, ms: number): unknown;
 }
 
-// getSession() is the mounted session (or undefined); refresh() redraws the
-// Music Logic view; isLive()/setLive() read and set the mode; showMode(on)
-// shows it in the page; stopLibrary() stops Library playback; mount() builds
-// Music Logic on first use; onStatus(text) is the status line.
-export function createLiveController({
+// getSession() is the mounted session (or undefined); stopLibrary() and
+// resumeLibrary() are the playback store's, for entering and leaving Music
+// Logic; onStatus(text) is the status line.
+export function createLive({
   storage,
   catalog,
   autosave = createAutosave(storage, catalog),
   getSession,
-  refresh,
   onStatus,
-  isLive,
-  setLive,
-  showMode,
-  stopLibrary,
-  mount,
-  updateMediaSession,
+  stopLibrary = () => {},
+  resumeLibrary = () => {},
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
-}: ControllerOptions) {
+}: LiveOptions) {
+  const shown = signal(false),
+    news = signal(0);
+  const refresh = () => news.value++;
   // The session is kept across reloads: saved shortly after each thing the
   // listener does (once for a run of them, such as a slider drag), every few
   // seconds while it plays, and (by the caller) when the page is left.
@@ -83,24 +81,24 @@ export function createLiveController({
     return restored;
   }
 
-  // `fresh`: the caller starts a new log at once, replacing any restored one.
+  // Shows Music Logic (on) or the Library. Effects show the mode and mount
+  // Music Logic on first use. `fresh`: the caller starts a new log at once,
+  // replacing any restored one.
   function setMode(on: boolean, { fresh = false } = {}) {
-    if (on === isLive()) return;
-    setLive(on);
-    showMode(on);
+    if (on === shown.value) return;
+    shown.value = on;
     if (on) {
       stopLibrary();
-      mount();
       onStatus(restored && !fresh ? "Restored last session" : "");
       restored = false;
     } else {
       getSession()?.pause().catch((e: unknown) => onStatus(e instanceof Error ? e.message : String(e)));
       getSession()?.forget();
       onStatus("");
+      resumeLibrary();
     }
     refresh();
-    updateMediaSession();
   }
 
-  return { act, keep, restore, setMode };
+  return { shown, news, isLive: () => shown.value, act, keep, restore, setMode };
 }

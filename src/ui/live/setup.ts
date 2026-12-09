@@ -1,5 +1,5 @@
 import type { DownloadSelection } from "../../export/downloads.ts";
-import type { ControllerOptions } from "./controller.ts";
+import type { LiveOptions } from "../../state/live.ts";
 import type { PlayerCatalog, Playback, Selection } from "../../../types/library-ui.d.ts";
 import type { LiveLine, PointedOption, RemovalTrial } from "../../../types/live.d.ts";
 import type { CatalogEvent, Segment } from "../../../types/catalog.d.ts";
@@ -13,7 +13,8 @@ import { Player } from "../../audio/engine.ts";
 import { MusicHost } from "../../music-logic/host/host.ts";
 import { MusicSession } from "../../music-logic/session/session.ts";
 import { createLiveView, removalStatus } from "./view.ts";
-import { createCueLookup, createLiveController } from "./controller.ts";
+import { createCueLookup, createLive } from "../../state/live.ts";
+import { effect, untracked } from "@preact/signals-core";
 import { switchPathNames } from "../../catalog/library.ts";
 import { downloadBlob as saveBlob } from "../../export/downloads.ts";
 import { $, el } from "../primitives/ui.ts";
@@ -31,7 +32,7 @@ interface SetupOptions {
   downloadBlob?: typeof saveBlob; win?: Window & { scMusic?: Partial<Mounted> & { livePlayer?: Player } }; doc?: Document;
   container?: () => HTMLElement;
   make?: { Player: typeof Player; MusicHost: typeof MusicHost; MusicSession: typeof MusicSession; createLiveView: typeof createLiveView };
-  controllerOptions?: Partial<ControllerOptions>;
+  controllerOptions?: Partial<LiveOptions>;
 }
 
 export const NO_GAME_STATE =
@@ -41,7 +42,7 @@ export const NO_GAME_STATE =
 // action (status line on error, redraw and save after); `openInLibrary(index)`
 // takes a log entry's piece to the Library.
 export function liveViewHandlers(c: MusicSession, { act, onStatus, openDownload, downloadBlob, refresh, openInLibrary }: {
-  act: ReturnType<typeof createLiveController>["act"]; onStatus(text: string): void;
+  act: ReturnType<typeof createLive>["act"]; onStatus(text: string): void;
   openDownload(selection: DownloadSelection): void; downloadBlob: typeof saveBlob;
   refresh(): void; openInLibrary(index: number): void;
 }) {
@@ -116,36 +117,45 @@ export function setupMusicLogic({
   make = { Player, MusicHost, MusicSession, createLiveView },
   controllerOptions = {},
 }: SetupOptions) {
-  let liveMode = false,
-    live: Partial<Mounted> | null = null,
+  let live: Partial<Mounted> | null = null,
     moved = false;
   const refresh = () => {
-    if (!live?.view || !live.session || !liveMode) return;
+    if (!live?.view || !live.session || !store.shown.value) return;
     live.session.tick();
     live.view.update(live.session.snapshot());
     updateMediaSession();
   };
   let storage;
   try { storage = win.localStorage; } catch {}
-  const { act, keep, restore, setMode } = createLiveController({
+  const store = createLive({
     storage,
     catalog: catalogKey,
     getSession: () => live?.session,
-    refresh,
     onStatus,
-    isLive: () => liveMode,
-    setLive: (on: boolean) => {
-      liveMode = on;
-    },
-    showMode: (on: boolean) => {
-      viewSwitch.set(on ? "live" : "library");
-      // Back in the Library, the selection's opening is decoded again.
-      if (!on && catalog.audioAvailable) playback.cue();
-    },
     stopLibrary: () => playback.rest(),
-    mount,
-    updateMediaSession,
+    // Back in the Library, the selection's opening is decoded again.
+    resumeLibrary: () => catalog.audioAvailable && playback.cue(),
     ...controllerOptions,
+  });
+  const { act, keep, restore, setMode } = store;
+  // The page follows the store: the view switch shows the mode, Music Logic
+  // is built the first time it is shown, and its view and the OS controls
+  // are drawn again on its news.
+  let shownBefore = false;
+  effect(() => {
+    const on = store.shown.value;
+    if (on === shownBefore) return;
+    shownBefore = on;
+    untracked(() => {
+      viewSwitch.set(on ? "live" : "library");
+      if (on) mount();
+    });
+  });
+  let firstNews = true;
+  effect(() => {
+    void store.news.value;
+    if (firstNews) firstNews = false;
+    else untracked(() => (refresh(), updateMediaSession()));
   });
   // Saved also when the page is left.
   win.addEventListener("pagehide", keep);
@@ -246,7 +256,7 @@ export function setupMusicLogic({
   return {
     refresh,
     setMode,
-    isLive: () => liveMode,
+    isLive: store.isLive,
     // What is mounted: {} without game state data, else { session, host,
     // view, player, playFromLibrary, transport }.
     get live() {
@@ -256,7 +266,7 @@ export function setupMusicLogic({
     // the session moves on and the OS media controls follow. Answers
     // whether it sounds, so the frame clock is woken.
     pump() {
-      if (!live?.view || !live.session?.sounding || !liveMode) return false;
+      if (!live?.view || !live.session?.sounding || !store.shown.value) return false;
       live.session.tick();
       updateMediaSession();
       moved = true;
@@ -267,7 +277,7 @@ export function setupMusicLogic({
     // snapshot costs too much to build at the display's rate. Answers
     // whether it still sounds.
     frame() {
-      if (!live?.view || !live.session || !liveMode) return false;
+      if (!live?.view || !live.session || !store.shown.value) return false;
       if (moved) {
         moved = false;
         live.view.update(live.session.snapshot());

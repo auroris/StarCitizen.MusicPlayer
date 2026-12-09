@@ -1,7 +1,8 @@
 import test from "node:test";
+import { effect } from "@preact/signals-core";
 import assert from "node:assert/strict";
 import { memoryStorage } from "../../helpers/memory-storage.js";
-import { createCueLookup, createLiveController } from "../../../src/ui/live/controller.ts";
+import { createCueLookup, createLive } from "../../../src/state/live.ts";
 
 // Manual timers: run(ms) fires what is due.
 function fakeTimers() {
@@ -42,29 +43,37 @@ const idleSession = () => ({ phase: "stopped", pause: async () => {}, forget() {
 function setup({ session = idleSession(), restores = false, live = false } = {}) {
   const log = [];
   const timers = fakeTimers();
-  const state = { live, session };
+  const state = { session };
   const autosave = {
     save: (s) => log.push(["save", s]),
     restore: (s) => (log.push(["restore", s]), restores),
   };
-  const ctl = createLiveController({
+  const ctl = createLive({
     autosave,
     getSession: () => state.session,
-    refresh: () => log.push(["refresh"]),
     onStatus: (text) => log.push(["status", text]),
-    isLive: () => state.live,
-    setLive: (on) => {
-      state.live = on;
-      log.push(["live", on]);
-    },
-    showMode: (on) => log.push(["show", on]),
     stopLibrary: () => log.push(["stopLibrary"]),
-    mount: () => log.push(["mount"]),
-    updateMediaSession: () => log.push(["media"]),
+    resumeLibrary: () => log.push(["resumeLibrary"]),
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
     setInterval: timers.setInterval,
   });
+  // What the page's effects do: show the mode (and mount on entering), and
+  // draw the view on news.
+  let first = true;
+  effect(() => {
+    const on = ctl.shown.value;
+    if (!first) log.push(["show", on]);
+  });
+  effect(() => {
+    void ctl.news.value;
+    if (!first) log.push(["refresh"]);
+  });
+  first = false;
+  if (live) {
+    ctl.setMode(true);
+    log.length = 0;
+  }
   return { ctl, log, timers, state };
 }
 
@@ -137,11 +146,10 @@ test("live autosave: with real storage, act debounces the saved session", () => 
   const session = { phase: "stopped" }; // nothing to keep: no timeline
   storage.setItem("sc-music.session:LIVE/1", "{}");
   writes = 0;
-  const { act } = createLiveController({
+  const { act } = createLive({
     storage,
     catalog: "LIVE/1",
     getSession: () => session,
-    refresh() {},
     onStatus() {},
     ...timers,
   });
@@ -164,11 +172,10 @@ test("live mode: setMode(false) pauses and forgets the session and clears the st
   ctl.setMode(false);
   assert.deepEqual(calls, ["pause", "forget"]);
   assert.deepEqual(log, [
-    ["live", false],
     ["show", false],
     ["status", ""],
+    ["resumeLibrary"],
     ["refresh"],
-    ["media"],
   ]);
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(log.at(-1), ["status", "pause failed"]);
@@ -181,23 +188,21 @@ test("live mode: setMode(false) without a session only switches", () => {
   const { ctl, log, state } = setup({ live: true });
   state.session = undefined;
   ctl.setMode(false);
-  assert.deepEqual(log.map(([k]) => k), ["live", "show", "status", "refresh", "media"]);
+  assert.deepEqual(log.map(([k]) => k), ["show", "status", "resumeLibrary", "refresh"]);
 });
 
-test("live mode: setMode(true) stops the Library, mounts, and says a restore once", () => {
+test("live mode: setMode(true) shows Music Logic, stops the Library, and says a restore once", () => {
   const { ctl, log } = setup({ restores: true });
   assert.equal(ctl.restore({ id: "s" }), true);
   log.length = 0;
   ctl.setMode(true);
   assert.deepEqual(log, [
-    ["live", true],
     ["show", true],
     ["stopLibrary"],
-    ["mount"],
     ["status", "Restored last session"],
     ["refresh"],
-    ["media"],
   ]);
+  assert.equal(ctl.isLive(), true);
   ctl.setMode(false);
   log.length = 0;
   ctl.setMode(true);
