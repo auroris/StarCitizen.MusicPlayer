@@ -9,17 +9,17 @@
 //       the recording. `size` is the file's length in bytes, when known.
 //   any failure → { id, error }
 declare function importScripts(...urls: string[]): void;
-declare function createVgmRuntime(module: WebAssembly.Module): import('../src/audio/vgmstream.ts').DecoderRuntime;
+declare function createVgmRuntime(module: WebAssembly.Module): import('../audio/vgmstream.ts').DecoderRuntime;
 
-type DecoderTools = { recordingOf: ReturnType<typeof import('../src/audio/http-recording.ts').httpRecordings>; decoder: ReturnType<typeof import('../src/audio/vgmstream.ts').vgmstream> };
+type DecoderTools = { recordingOf: ReturnType<typeof import('../audio/http-recording.ts').httpRecordings>; decoder: ReturnType<typeof import('../audio/vgmstream.ts').vgmstream> };
 importScripts("/decoder/vgmstream-runtime.js"); // createVgmRuntime(module)
 
 let tools: Promise<DecoderTools> | null;
 // Loaded on first use; a failed load is tried again by the next request.
 function loaded() {
   tools ??= Promise.all([
-    import("../src/audio/vgmstream.ts"),
-    import("../src/audio/http-recording.ts"),
+    import("../audio/vgmstream.ts"),
+    import("../audio/http-recording.ts"),
     fetch("/decoder/vgmstream-cli.wasm").then(async (response) => {
       if (!response.ok) throw Error("The audio decoder is missing from this site.");
       return WebAssembly.compile(await response.arrayBuffer());
@@ -34,7 +34,7 @@ function loaded() {
   return tools;
 }
 
-self.onmessage = async ({ data: { id, path, size, piece } }: MessageEvent<import("../src/audio/wem-source.ts").DecodeJob & { id: number }>) => {
+self.onmessage = async ({ data: { id, path, size, piece } }: MessageEvent<import("../audio/wem-source.ts").DecodeJob & { id: number }>) => {
   try {
     const { decoder, recordingOf } = await loaded();
     const recording = await recordingOf("/data/" + path, size);

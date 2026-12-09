@@ -12,7 +12,7 @@ import { isEntryPoint } from "./extractor/entry-point.ts";
 const self = fileURLToPath(import.meta.url);
 const defaultRoot = path.dirname(self);
 
-// The audio decoder for the page's worker (public/wem-worker.ts), from the one
+// The audio decoder for the page's worker (src/workers/wem-worker.ts), from the one
 // npm ci installed: the runtime script and the WebAssembly it runs, each
 // checked against its release and kept once made.
 function decoderFiles(folder = installedDecoder) {

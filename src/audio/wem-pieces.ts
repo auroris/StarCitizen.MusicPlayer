@@ -8,7 +8,7 @@
 // A recording is read through `read(start, length)` → its bytes (a
 // Uint8Array, or a promise of one: an archive on disk answers at once, a
 // file on a web server after a range request). Shared by the desktop app's
-// audio worker, the web player's archive worker and public/wem-worker.ts.
+// audio worker, the web player's archive worker and src/workers/wem-worker.ts.
 
 export type ReadRange = (start: number, length: number) => Uint8Array | Promise<Uint8Array>;
 export interface Recording { size: number; read: ReadRange }

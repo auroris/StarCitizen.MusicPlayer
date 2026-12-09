@@ -12,7 +12,7 @@ import { ENTRY_KEY } from "../extractor/archive-entry.ts";
 // (browser/aes.ts), decompressed and decoded in WebAssembly. Decoding is vgmstream.ts's, on the
 // runtime the build put in front of this script. The decompressor and the
 // decoder are asked for when an archive is opened and load once; a failed
-// load is tried again by the next request, as in public/wem-worker.ts.
+// load is tried again by the next request, as in src/workers/wem-worker.ts.
 const key = Buffer.from(ENTRY_KEY, "hex");
 // Made on the first encrypted entry: most of what is read is not encrypted.
 declare function createVgmRuntime(module: WebAssembly.Module): DecoderRuntime;

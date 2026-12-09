@@ -1,5 +1,5 @@
 // The audio decoder for a site that serves an exported catalog: the files
-// public/wem-worker.ts loads from /decoder/.
+// src/workers/wem-worker.ts loads from /decoder/.
 //
 //   node browser/bundle-decoder.ts <site folder>     e.g. public
 import { mkdir, writeFile } from "node:fs/promises";

@@ -28,7 +28,7 @@ const playerHtml = html.replace("<html ", "<html data-static-build ")
   .replace('src="/app.js"', `src="${assetPath}/player.js"`)
   .replace('href="/style.css"', `href="/style.css?v=${buildId}"`);
 await writeFile(out + "/index.html", playerHtml);
-await copySiteScript("public/encode-worker.ts", assetDir + "/encode-worker.js");
+await copySiteScript("src/workers/encode-worker.ts", assetDir + "/encode-worker.js");
 const decoder = await ensureDecoder();
 await writeFile(assetDir + "/vgmstream-cli.wasm", await decoderFile(decoder, "vgmstream-cli.wasm"));
 const runtime = await browserRuntime(decoder);

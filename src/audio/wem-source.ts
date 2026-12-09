@@ -1,5 +1,5 @@
 // Audio for an exported catalog whose recordings are the game's .wem files,
-// served as static files: a few workers (public/wem-worker.ts) fetch byte
+// served as static files: a few workers (src/workers/wem-worker.ts) fetch byte
 // ranges of them and decode, so playback reads a piece at a time over HTTP
 // and the server only has to serve files.
 import { fetchRecording, setLocalRecordingReader, setPieceReader } from "./recording-source.ts";

@@ -310,7 +310,7 @@ test("an invalid channel count is reported without starting the encoder", async 
 });
 
 test("the encode worker runs exactly the posted command line", async () => {
-  const source = stripTypeScriptTypes(fs.readFileSync(new URL("../../../public/encode-worker.ts", import.meta.url), "utf8"));
+  const source = stripTypeScriptTypes(fs.readFileSync(new URL("../../../src/workers/encode-worker.ts", import.meta.url), "utf8"));
   const run = async (message) => {
     const self = {},
       written = {};

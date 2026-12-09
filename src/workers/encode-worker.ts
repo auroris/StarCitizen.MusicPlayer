@@ -7,7 +7,7 @@ declare function createFFmpegCore(options: { wasmBinary: ArrayBuffer }): Promise
   ret: number;
 }>;
 
-type EncodeJob = ReturnType<typeof import("../src/export/downloads.ts").encodeJob> & { input?: ArrayBuffer; compressedEncoder?: boolean };
+type EncodeJob = ReturnType<typeof import("../export/downloads.ts").encodeJob> & { input?: ArrayBuffer; compressedEncoder?: boolean };
 
 self.onmessage = async ({ data: { args, output, extension, mime, path, channels, input, compressedEncoder } }: MessageEvent<EncodeJob>) => {
   try {
