@@ -137,6 +137,8 @@ test("Music Logic mounts at once on a player of its own and redraws only while s
     assert.equal(views[0].updates.length, updates, "the pump draws nothing");
     assert.equal(logic.frame(), true);
     assert.equal(views[0].updates.length, updates + 1, "the frame draws");
+    assert.equal(logic.frame(), true);
+    assert.equal(views[0].updates.length, updates + 1, "once for each pass of the pump");
     assert.equal(logic.isLive(), true);
   }));
 

@@ -5,13 +5,16 @@ import { prefs as createPrefs } from "./prefs.ts";
 import { createPanes } from "./panes.ts";
 import { createStatus } from "./status.ts";
 import { createBrowse } from "./browse.ts";
+import { createCatalog } from "./catalog.ts";
 
 export function createAppState({ prefs = createPrefs() }: { prefs?: ReturnType<typeof createPrefs> } = {}) {
+  const catalog = createCatalog();
   return {
     prefs,
     status: createStatus(),
     panes: createPanes(prefs),
-    browse: createBrowse(),
+    catalog,
+    browse: createBrowse({ cues: catalog.cues }),
   };
 }
 export type AppState = ReturnType<typeof createAppState>;

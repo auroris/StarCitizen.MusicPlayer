@@ -117,7 +117,8 @@ export function setupMusicLogic({
   controllerOptions = {},
 }: SetupOptions) {
   let liveMode = false,
-    live: Partial<Mounted> | null = null;
+    live: Partial<Mounted> | null = null,
+    moved = false;
   const refresh = () => {
     if (!live?.view || !live.session || !liveMode) return;
     live.session.tick();
@@ -258,13 +259,19 @@ export function setupMusicLogic({
       if (!live?.view || !live.session?.sounding || !liveMode) return false;
       live.session.tick();
       updateMediaSession();
+      moved = true;
       return true;
     },
-    // Its part of the frame clock: the view drawn from the session. Answers
+    // Its part of the frame clock: the view drawn from the whole snapshot,
+    // once for each pass of the pump (80 ms), not on every frame, since a
+    // snapshot costs too much to build at the display's rate. Answers
     // whether it still sounds.
     frame() {
       if (!live?.view || !live.session || !liveMode) return false;
-      live.view.update(live.session.snapshot());
+      if (moved) {
+        moved = false;
+        live.view.update(live.session.snapshot());
+      }
       return Boolean(live.session.sounding);
     },
   };

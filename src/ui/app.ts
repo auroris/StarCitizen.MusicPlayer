@@ -2,7 +2,7 @@
 // panel, track list, shortcuts, page links), Music Logic, the OS media
 // controls, and the audio pump and frame clock that keep them moving.
 import type { CatalogEvent } from "../../types/catalog.d.ts";
-import type { ImpliedFor, PlayerCatalog, Playback, ResolveChoice, Selection } from "../../types/library-ui.d.ts";
+import type { ImpliedFor, Playback, ResolveChoice, Selection } from "../../types/library-ui.d.ts";
 import type { Draft, PlayableSegment, Takes } from "../../types/player.d.ts";
 import type { GameSync } from "../audio/wwise.ts";
 import type { LibraryCue, ChoiceId } from "../catalog/library.ts";
@@ -20,7 +20,6 @@ import {
 } from "../catalog/library-resolve.ts";
 import { libraryDiff } from "../catalog/index-snapshot.ts";
 import { renderLibrary, selectLibraryCue, showSelectedTrack } from "./library/view.ts";
-import { regionOptions } from "../catalog/library-filter.ts";
 import { createDownloads, exportDialogElements } from "../export/downloads.ts";
 import { buildLibrary } from "../catalog/library.ts";
 import { Player } from "../audio/engine.ts";
@@ -39,25 +38,19 @@ import { $, el, status as writeStatus, typingTarget } from "./primitives/ui.ts";
 
 const { openDownload } = createDownloads(exportDialogElements());
 
-// The catalog the Library and Music Logic read, filled in by init(): cues
-// (the Library's entries), events, media, nodes, segments, settings (the
-// game sync settings), baseline (the game state the Library starts from)
-// and audioAvailable.
-const catalog: PlayerCatalog = {
-  cues: [], events: [], media: {}, nodes: {}, segments: new Map(),
-  settings: { names: {}, parameters: {}, switchGroups: {}, stateGroups: {} },
-  baseline: { groups: {}, parameters: {} },
-  audioAvailable: true,
-};
 let player: Player;
 let logic: ReturnType<typeof setupMusicLogic> | null = null;
 let links: ReturnType<typeof libraryLinks> | null = null;
 let toggleSidebarFn: ((collapsed: boolean) => void) | null = null;
-let loadedCatalog = false;
 
 const isLive = () => logic?.isLive() ?? false;
 const state = createAppState();
 const { prefs: appPrefs, panes, browse } = state;
+// The catalog the Library and Music Logic read, filled in by init(): cues
+// (the Library's entries), events, media, nodes, segments, settings (the
+// game sync settings), baseline (the game state the Library starts from)
+// and audioAvailable.
+const catalog = state.catalog.data;
 const status = state.status.say;
 effect(() => writeStatus(state.status.said.value.text));
 
@@ -267,11 +260,9 @@ async function init() {
 
   const loaded = await loadCatalog();
   const { media, nodes, gameSync, channel, build, setupComparison } = loaded;
-  loadedCatalog = true;
   Object.assign(catalog, { events: loaded.events, media, nodes });
   catalog.audioAvailable = loaded.audioAvailable;
   const gameVersion = gameVersionLabel(channel, build);
-  $("#build").textContent = gameVersion + (catalog.audioAvailable ? "" : " · Index only");
   const segments = new Map(loaded.segmentList.map(s => [s.id, s]));
   catalog.segments = new Map(segments);
   // The desktop app decodes recordings piece by piece, four at a time.
@@ -286,7 +277,7 @@ async function init() {
     catalog.baseline = initialSync(start.id, nodes, segments, media, player.settings);
   player.sync = structuredClone(catalog.baseline);
   const cues = (catalog.cues = buildLibrary(catalog.events, segments, nodes, media, gameSync?.names));
-  browse.cues.value = cues;
+  state.catalog.loaded({ version: gameVersion });
   if (setupComparison)
     await setupComparison(older => {
       browse.changes.value = older ? libraryDiff(cues, segments, media, older) : new Map();
@@ -310,11 +301,6 @@ async function init() {
       updateMediaSession,
     });
   liveInput.disabled = !logic;
-  for (const { label, value, disabled } of regionOptions(cues)) {
-    const option = new Option(label, value);
-    option.disabled = disabled;
-    $<HTMLSelectElement>("#region").add(option);
-  }
   $("#results").ondblclick = (e) => {
     if (catalog.audioAvailable && selection.selected && e.target instanceof Element && e.target.closest("label"))
       playback.play(0).catch((err) => status(err.message));
@@ -354,8 +340,27 @@ async function init() {
   });
 }
 
+// What is shown of the catalog: the game version in the header, the
+// location list, and the desktop app's empty state when none could load.
+effect(() => {
+  const version = state.catalog.gameVersion.value;
+  if (version) $("#build").textContent = version + (state.catalog.audioAvailable.value ? "" : " · Index only");
+});
+effect(() => {
+  const region = $<HTMLSelectElement>("#region");
+  for (const { label, value, disabled } of state.catalog.regionOptions.value) {
+    if ([...region.options].some((option) => option.value === value)) continue;
+    const option = new Option(label, value);
+    option.disabled = disabled;
+    region.add(option);
+  }
+});
+effect(() => {
+  if (state.catalog.status.value === "error" && window.desktopMusic) untracked(() => showEmptyDesktop(state.catalog.error.value));
+});
+
 init().catch((e) => {
   const message = e?.message ?? String(e);
   status(message);
-  if (window.desktopMusic && !loadedCatalog) showEmptyDesktop(message);
+  state.catalog.failed(message);
 });
