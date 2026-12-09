@@ -47,22 +47,7 @@
     </main>
     <section id="live" aria-label="Music Logic"></section>
     <div id="version-manager-root"></div>
-    <dialog id="export-dialog" aria-labelledby="export-title">
-      <form method="dialog">
-        <h2 id="export-title">Export...</h2>
-        <p id="export-name"></p>
-        <label class="choice"
-          >Format<select id="export-format"></select
-        ></label>
-        <p id="export-status" role="status"></p>
-        <div class="controls">
-          <button type="button" class="primary" id="export-save">
-            Save file
-          </button>
-          <button>Close</button>
-        </div>
-      </form>
-    </dialog>
+    <div id="export-root"></div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

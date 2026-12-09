@@ -1,7 +1,5 @@
-import { localRecordingReader, recordingBlob } from "../audio/recording-source.ts";
 import { Player } from "../audio/engine.ts";
 import { RANK } from "../audio/engine-ranks.ts";
-import { encodeFloat32Wav, wavFits, wavTooLong } from "../audio/wav.ts";
 import { ffmpegArgs } from "./encode-args.ts";
 
 // What a recording is saved as: its own format, or WAV for the game's .wem
@@ -51,7 +49,7 @@ export const originalFile = (selection: { path: string; name: string }) => ({
   name: exportTitle(selection.name, "original") + "." + extension(selection.path),
 });
 
-function exportTitle(name: string, preset: string) {
+export function exportTitle(name: string, preset: string) {
   const title = name.replaceAll(" · ", " - ");
   if (!preset.startsWith("mp3-")) return title;
   return title.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]/gu, "_");
@@ -84,7 +82,8 @@ export function downloadBlob(blob: Blob, name: string, save = download) {
 }
 
 let mixes = 0;
-async function mix(t: DownloadSelection) {
+// The selection rendered as two 48 kHz channels, with the game state heard.
+export async function mix(t: DownloadSelection) {
   if (!t.segment || !t.media) throw Error("No segment selected for export.");
   // On the listener's own store: what is decoded for playback is not decoded
   // again, and the rest is claimed for this mix alone, under its own owner.
@@ -111,131 +110,4 @@ async function mix(t: DownloadSelection) {
   } finally {
     renderer.release(owner);
   }
-}
-
-// The download dialog's elements in index.html.
-export function exportDialogElements(root = document) {
-  const dialog = root.querySelector<HTMLDialogElement>("#export-dialog")!;
-  return {
-    dialog,
-    format: dialog.querySelector<HTMLSelectElement>("select")!,
-    save: dialog.querySelector<HTMLButtonElement>("#export-save")!,
-    status: dialog.querySelector<HTMLElement>("#export-status")!,
-    nameLabel: root.querySelector<HTMLElement>("#export-name")!,
-  };
-}
-
-export function createDownloads({
-  dialog,
-  format,
-  save,
-  status,
-  nameLabel,
-  makeWorker = () => new Worker(new URL("./encode-worker.js", import.meta.url)),
-  makeOption = (label, id) => new Option(label, id),
-  renderMix = mix,
-  download: saveUrl = download,
-}: ReturnType<typeof exportDialogElements> & {
-  makeWorker?: () => Worker; makeOption?: (label: string, id: string) => HTMLOptionElement;
-  renderMix?: typeof mix; download?: typeof download;
-}) {
-  let target: DownloadSelection | null,
-    worker: Worker | null,
-    generation = 0;
-
-  function openDownload(selection: DownloadSelection) {
-    target = selection;
-    nameLabel.textContent = selection.name;
-    format.replaceChildren(
-      ...exportOptions(selection).map(([id, label]) => makeOption(label, id)),
-    );
-    save.disabled = format.disabled = false;
-    status.textContent = "";
-    dialog.showModal();
-  }
-
-  dialog.onclose = () => {
-    generation++;
-    worker?.terminate();
-    worker = null;
-    target = null;
-  };
-  save.onclick = async () => {
-    const t = target,
-      job = ++generation,
-      preset = format.value;
-    if (!t) return;
-    if (preset === "original" && t.path) {
-      const file = originalFile({ path: t.path, name: t.name });
-      if (localRecordingReader) {
-        save.disabled = true;
-        try {
-          const blob = await recordingBlob(t.path);
-          if (job !== generation) return;
-          downloadBlob(blob, file.name, saveUrl);
-        } catch (error) {
-          if (job === generation) { status.textContent = error instanceof Error ? error.message : String(error); save.disabled = false; }
-          return;
-        }
-      } else saveUrl(file.url, file.name);
-      dialog.close();
-      return;
-    }
-    save.disabled = format.disabled = true;
-    const fail = (message: string) => {
-      if (job !== generation) return;
-      worker?.terminate();
-      worker = null;
-      status.textContent = message;
-      save.disabled = format.disabled = false;
-    };
-    try {
-      status.textContent = t.path
-        ? "Preparing recording…"
-        : t.render
-          ? "Rendering the log…"
-          : "Rendering selected layers…";
-      // A selection can bring its own renderer: two 48 kHz channels.
-      const channels = t.path ? null : t.render ? await t.render() : await renderMix(t);
-      if (job !== generation) return;
-      if (preset === "wav" && channels) {
-        // Refused before the file is built: RIFF sizes are 32-bit.
-        const frames = Math.min(...channels.map((b) => b.byteLength / 4));
-        if (!wavFits(frames)) throw wavTooLong(frames, 48000);
-        const [left, right] = channels.map((b) => new Float32Array(b));
-        const bytes = encodeFloat32Wav(left, right, 48000);
-        downloadBlob(new Blob([bytes], { type: "audio/wav" }), exportTitle(t.name, preset) + ".wav", saveUrl);
-        dialog.close();
-        return;
-      }
-      status.textContent = "Encoding…";
-      const message: ReturnType<typeof encodeJob> & { compressedEncoder?: boolean; input?: ArrayBuffer } = encodeJob(t, preset, channels);
-      if (globalThis.document?.documentElement?.hasAttribute("data-static-build")) message.compressedEncoder = true;
-      if (localRecordingReader) {
-        if (t.path) message.input = await localRecordingReader(t.path);
-        if (job !== generation) return;
-      }
-      worker = makeWorker();
-      worker.onerror = (e) => fail(e.message || "Encoder failed to load.");
-      worker.onmessageerror = () => fail("Could not read the encoder response.");
-      worker.onmessage = ({ data }) => {
-        if (job !== generation) return;
-        if (!data || "error" in data || !data.bytes?.byteLength || !data.extension || !data.mime) {
-          fail(data?.error || "Encoder returned no usable recording.");
-          return;
-        }
-        downloadBlob(
-          new Blob([data.bytes], { type: data.mime }),
-          exportTitle(t.name, preset) + "." + data.extension,
-          saveUrl,
-        );
-        dialog.close();
-      };
-      worker.postMessage(message, channels || (message.input ? [message.input] : []));
-    } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
-    }
-  };
-
-  return { openDownload };
 }

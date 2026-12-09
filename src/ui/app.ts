@@ -24,7 +24,8 @@ import { libraryDiff } from "../catalog/index-snapshot.ts";
 import { TrackList } from "./library/TrackList/TrackList.tsx";
 import { island } from "./app-context.ts";
 import { h } from "preact";
-import { createDownloads, exportDialogElements } from "../export/downloads.ts";
+import { createExport } from "../state/exporter.ts";
+import { ExportDialog } from "./versions/ExportDialog/ExportDialog.tsx";
 import { buildLibrary } from "../catalog/library.ts";
 import { Player } from "../audio/engine.ts";
 import { fetchPiece, setPieceReader } from "../audio/recording-source.ts";
@@ -40,7 +41,10 @@ import { createFrameClock } from "./frame.ts";
 import { $, el, typingTarget } from "./primitives/ui.ts";
 
 export function start(state: AppState) {
-  const { openDownload } = createDownloads(exportDialogElements());
+  // The export dialog, which the Library and Music Logic open.
+  const exporter = createExport();
+  const openDownload = exporter.open;
+  island($("#export-root"), state, h(ExportDialog, { exporter }));
 
   let player: Player;
   let logic: ReturnType<typeof setupMusicLogic> | null = null;
