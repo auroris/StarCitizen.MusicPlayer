@@ -111,12 +111,12 @@ const detail = createLibraryDetail({
   onRendered: () => updateMediaSession(),
 });
 
-// A click or an arrow key in the track list picks a track and plays nothing;
-// Enter or a double-click plays it from its start (library-shortcuts.js).
-// The transport plays the picked track, so picking another stops the one
-// playing. Picking the picked track again leaves it alone.
+// A click or Up/Down selects a track: while something plays, the new track
+// plays from its start; otherwise nothing starts. Enter or a double-click
+// plays it from its start (library-shortcuts.js). Picking the selected track
+// again leaves it alone.
 const pickTrack = (q) => {
-  if (q !== selection.selected) choose(q, q.choices[0], { autoPlay: false });
+  if (q !== selection.selected) choose(q);
 };
 
 function browse() {

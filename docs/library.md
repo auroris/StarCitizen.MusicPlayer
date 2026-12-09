@@ -6,7 +6,7 @@ Browse music cues in a Star Citizen build, audition Wwise game-state mixing, bui
 
 ## Browse and filter the library
 
-The left sidebar lists playable cues indexed from the active build. Clicking a cue, or moving to it with the arrow keys, selects it and opens its default arrangement without playing it (a cue that was playing stops). Double-click a cue, or press `Enter` in the list, to play it from `0:00`.
+The left sidebar lists playable cues indexed from the active build. Clicking a cue, or moving to it with `↑` / `↓`, selects it and opens its default arrangement. While something is playing, the newly selected cue plays from `0:00`; otherwise selecting does not start playback. Double-click a cue, or press `Enter` in the list, to play it from `0:00`.
 
 In the web player, copy the address bar to share the selected song and variation. Songs in the newest published snapshot have readable `/song/` URLs with Discord previews. Other builds can share local-only selections using hash links. Recipients open an archive or snapshot to browse the linked variation.
 
@@ -115,7 +115,7 @@ These work anywhere on the Library page, as in a media player. A focused control
 | --- | --- |
 | `Space` | Play/pause (or stop an active recording audition or embedded loop) |
 | `Enter` / double-click a track | Play the selected cue from `0:00` |
-| `↑` / `↓` | Select the track above / below in the list (selecting does not play) |
+| `↑` / `↓` | Select the track above / below in the list (it plays from `0:00` if something was playing) |
 | `←` / `→` | Previous / next version of the selected cue; nothing when it has one version |
 | `[` / `]` | Previous / next version in the active cue (also where the layout types them with `AltGr` or `Option`) |
 | `Alt+←` / `Alt+→` | Back / forward in cue and version history |
