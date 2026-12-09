@@ -4,12 +4,14 @@
 import { prefs as createPrefs } from "./prefs.ts";
 import { createPanes } from "./panes.ts";
 import { createStatus } from "./status.ts";
+import { createBrowse } from "./browse.ts";
 
 export function createAppState({ prefs = createPrefs() }: { prefs?: ReturnType<typeof createPrefs> } = {}) {
   return {
     prefs,
     status: createStatus(),
     panes: createPanes(prefs),
+    browse: createBrowse(),
   };
 }
 export type AppState = ReturnType<typeof createAppState>;

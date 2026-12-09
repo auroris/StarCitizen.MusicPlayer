@@ -10,7 +10,7 @@ import { libraryLinks } from "./library/links.ts";
 import { adjacentVariation } from "../catalog/variation-state.ts";
 import { createLibraryPlayback } from "./library/playback.ts";
 import { createLibrarySelection } from "./library/selection.ts";
-import { libraryKeyHandler } from "./library/shortcuts.ts";
+import { focusKind, libraryKeyHandler } from "./library/shortcuts.ts";
 import { createMediaSession, mediaSessionHandlers, mediaSessionModel } from "./shell/media-session.ts";
 import { createSidebar } from "./shell/sidebar.ts";
 import {
@@ -18,8 +18,9 @@ import {
   resolveChoice,
   takesFor,
 } from "../catalog/library-resolve.ts";
-import { libraryDiff, type LibraryChanges } from "../catalog/index-snapshot.ts";
-import { regionFor, regionOptions, renderLibrary, selectLibraryCue, stepTrack } from "./library/view.ts";
+import { libraryDiff } from "../catalog/index-snapshot.ts";
+import { renderLibrary, selectLibraryCue, showSelectedTrack } from "./library/view.ts";
+import { regionOptions } from "../catalog/library-filter.ts";
 import { createDownloads, exportDialogElements } from "../export/downloads.ts";
 import { buildLibrary } from "../catalog/library.ts";
 import { Player } from "../audio/engine.ts";
@@ -28,7 +29,7 @@ import { syncAt } from "../audio/wwise.ts";
 import { initialSync, startEvents } from "../music-logic/advisor.ts";
 import { createLibraryDetail } from "./library/detail.ts";
 import { createAppState } from "../state/app-state.ts";
-import { effect } from "@preact/signals-core";
+import { effect, untracked } from "@preact/signals-core";
 import { setupMusicLogic } from "./live/setup.ts";
 import { gameVersionLabel, loadCatalog } from "./shell/app-catalog.ts";
 import { startAppLoop } from "./app-loop.ts";
@@ -51,12 +52,11 @@ let player: Player;
 let logic: ReturnType<typeof setupMusicLogic> | null = null;
 let links: ReturnType<typeof libraryLinks> | null = null;
 let toggleSidebarFn: ((collapsed: boolean) => void) | null = null;
-let changes: LibraryChanges = new Map();
 let loadedCatalog = false;
 
 const isLive = () => logic?.isLive() ?? false;
 const state = createAppState();
-const { prefs: appPrefs, panes } = state;
+const { prefs: appPrefs, panes, browse } = state;
 const status = state.status.say;
 effect(() => writeStatus(state.status.said.value.text));
 
@@ -129,8 +129,33 @@ const pickTrack = (q: LibraryCue) => {
   if (q !== selection.selected) choose(q);
 };
 
-function browse() {
-  renderLibrary(catalog.cues, selection.selected, pickTrack, changes, $<HTMLInputElement>("#added-only").checked);
+// Up and Down: the track above or below in the list as shown. A focused
+// track row hands the focus on to the new one.
+function stepTrack(step: number) {
+  const next = browse.step(selection.selected, step);
+  if (!next) return;
+  const focused = focusKind(document.activeElement) === "list";
+  try {
+    pickTrack(next);
+  } catch (err) {
+    status(err instanceof Error ? err.message : String(err));
+  }
+  showSelectedTrack({ focus: focused });
+}
+
+// The track list and its filters follow the browse store; the filters'
+// controls write to it.
+function showTrackList() {
+  const search = $<HTMLInputElement>("#search"), region = $<HTMLSelectElement>("#region"), addedOnly = $<HTMLInputElement>("#added-only");
+  search.oninput = () => (browse.query.value = search.value);
+  region.onchange = () => (browse.region.value = region.value);
+  addedOnly.onchange = () => (browse.addedOnly.value = addedOnly.checked);
+  effect(() => {
+    if (search.value !== browse.query.value) search.value = browse.query.value;
+    if (region.value !== browse.region.value) region.value = browse.region.value;
+    if (addedOnly.checked !== browse.addedOnly.value) addedOnly.checked = browse.addedOnly.value;
+  });
+  effect(() => renderLibrary(browse.visibleCues.value, untracked(() => selection.selected ?? null), pickTrack, browse.changes.value));
 }
 
 let mediaSession: ReturnType<typeof createMediaSession> | null = null;
@@ -251,13 +276,11 @@ async function init() {
     catalog.baseline = initialSync(start.id, nodes, segments, media, player.settings);
   player.sync = structuredClone(catalog.baseline);
   const cues = (catalog.cues = buildLibrary(catalog.events, segments, nodes, media, gameSync?.names));
-  if (setupComparison) {
-    $<HTMLInputElement>("#added-only").onchange = browse;
+  browse.cues.value = cues;
+  if (setupComparison)
     await setupComparison(older => {
-      changes = older ? libraryDiff(cues, segments, media, older) : new Map();
-      browse();
+      browse.changes.value = older ? libraryDiff(cues, segments, media, older) : new Map();
     });
-  }
   if (catalog.audioAvailable)
     logic = setupMusicLogic({
       catalog: { ...catalog, segments },
@@ -282,13 +305,11 @@ async function init() {
     option.disabled = disabled;
     $<HTMLSelectElement>("#region").add(option);
   }
-  $<HTMLSelectElement>("#region").onchange = () => browse();
-  $<HTMLInputElement>("#search").oninput = () => browse();
   $("#results").ondblclick = (e) => {
     if (catalog.audioAvailable && selection.selected && e.target instanceof Element && e.target.closest("label"))
       playback.play(0).catch((err) => status(err.message));
   };
-  browse();
+  showTrackList();
   if (cues.length) {
     const defaultCue = cues.find(q => q.name.includes("Moonlight Sonata")) || cues[0];
     if (window.desktopMusic) choose(defaultCue);
@@ -302,12 +323,9 @@ async function init() {
           choose(cue, variation, { recordHistory: false, autoPlay: false });
         },
         reveal() {
-          $<HTMLSelectElement>("#region").value = regionFor(selection.selected);
-          $<HTMLInputElement>("#search").value = "";
-          $<HTMLInputElement>("#added-only").checked = false;
+          browse.reveal(selection.selected);
           toggleSidebarFn?.(false);
-          browse();
-          $("#results input:checked")?.closest("label")?.scrollIntoView({ block: "nearest" });
+          showSelectedTrack();
         },
       });
       links.start();

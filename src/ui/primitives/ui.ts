@@ -33,11 +33,7 @@ export const status = (text: string) => {
   const s = $("#status");
   if (s) s.textContent = text;
 };
-export const clean = (s: unknown) =>
-  String(s)
-    .replace(/^MUS_Enter_Location_|^Play_|^MUS_/i, "")
-    .replaceAll("_", " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2");
+export { clean } from "../../catalog/display-name.ts";
 export const clock = (s: number) =>
   Math.floor(Math.max(0, s) / 60) +
   ":" +
