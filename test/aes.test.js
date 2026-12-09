@@ -5,8 +5,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { aesCbcDecryptor } from "../browser/aes.js";
 import { unpackEntry } from "../extractor/archive-entry.js";
 import { encrypt } from "./helpers/p4k-builder.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
-const KEY = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
+const KEY = Buffer.from(ENTRY_KEY, "hex");
 
 // Node's AES-128-CBC with an all-zero vector and no padding of its own.
 function node(key, data, decipher = true) {

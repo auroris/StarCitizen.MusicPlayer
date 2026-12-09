@@ -13,6 +13,7 @@ import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
 import { PATHS, themeBank, triggers } from "./helpers/music-archive.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
 // A made-up archive with something in every round: XML files (one
 // encrypted), music banks, other banks sought through (a recording only a
@@ -164,7 +165,7 @@ test("the web worker's index with reads made ahead is the desktop app's", async 
   const desktop = await outcome(dir, asItGoes);
   assert.ok(desktop.catalog);
   const { aesCbcDecryptor } = await import("../browser/aes.js");
-  const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));
+  const aes = aesCbcDecryptor(Buffer.from(ENTRY_KEY, "hex"));
   const session = archiveSession({
     read: (file, offset, length) => file.bytes.subarray(offset, offset + length),
     readAsync: async (file, offset, length) => (asked.push(length), file.bytes.subarray(offset, offset + length)),

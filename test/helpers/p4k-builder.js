@@ -4,8 +4,9 @@
 // read them.
 import zlib from "node:zlib";
 import { createCipheriv } from "node:crypto";
+import { ENTRY_KEY } from "../../extractor/archive-entry.js";
 
-const KEY = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
+const KEY = Buffer.from(ENTRY_KEY, "hex");
 
 // AES-128-CBC without padding of its own: zeros fill the last block, as the
 // archive's encrypted entries have alignment padding after their data.

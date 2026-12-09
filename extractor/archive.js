@@ -2,7 +2,7 @@ import { readTail } from "./zip64-directory.cjs";
 import { parseBuildManifest } from "./build-manifest.cjs";
 import { parseCentralDirectory } from "./central-directory.js";
 import {
-  MAX_BYTES, RECORDINGS, indexableArchive, recordingReader, unpackEntry,
+  ENTRY_KEY, MAX_BYTES, RECORDINGS, indexableArchive, recordingReader, unpackEntry,
 } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
 import fs from "node:fs";
@@ -55,7 +55,7 @@ export function openRecording(archive, entry) {
 
 function decrypt(bytes) {
   const aes = crypto.createDecipheriv("aes-128-cbc",
-    Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"), Buffer.alloc(16));
+    Buffer.from(ENTRY_KEY, "hex"), Buffer.alloc(16));
   aes.setAutoPadding(false);
   return Buffer.concat([aes.update(bytes), aes.final()]);
 }

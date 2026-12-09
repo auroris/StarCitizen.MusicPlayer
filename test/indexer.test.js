@@ -12,6 +12,7 @@ import { indexRecordings } from "./helpers/steps.js";
 import { scanBank, parseObject } from "../extractor/bank.js";
 import { buildCatalog } from "./helpers/steps.js";
 import { musicRecords } from "../extractor/datacore.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
 function chunk(tag, payload) {
   const header = Buffer.alloc(8);
@@ -30,7 +31,7 @@ test("encrypted P4K frames discard alignment padding before selecting embedded a
   frame.copy(padded);
   const cipher = createCipheriv(
     "aes-128-cbc",
-    Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"),
+    Buffer.from(ENTRY_KEY, "hex"),
     Buffer.alloc(16),
   );
   cipher.setAutoPadding(false);
@@ -351,7 +352,7 @@ test("unpack rejects truncated encrypted Zstandard frames and out-of-bounds embe
     plain.copy(padded);
     const cipher = createCipheriv(
       "aes-128-cbc",
-      Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"),
+      Buffer.from(ENTRY_KEY, "hex"),
       Buffer.alloc(16),
     );
     cipher.setAutoPadding(false);

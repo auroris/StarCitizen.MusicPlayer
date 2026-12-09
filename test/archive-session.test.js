@@ -13,6 +13,7 @@ import { bank } from "./helpers/bank-builder.js";
 import { recording } from "./helpers/fake-wem.js";
 import { p4k } from "./helpers/p4k-builder.js";
 import { PATHS, themeBank, triggers } from "./helpers/music-archive.js";
+import { ENTRY_KEY } from "../extractor/archive-entry.js";
 
 const wem = recording({ packets: 2000 }),
   jukebox = Buffer.from("OggS" + "a standalone track".repeat(20));
@@ -29,7 +30,7 @@ const contents = [
 // own decryption (browser/aes.js), over an archive in memory. `decoded` lists
 // what the decoder was asked for, and `loads` what was loaded: the
 // decompressor and the decoder.
-const aes = aesCbcDecryptor(Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex"));
+const aes = aesCbcDecryptor(Buffer.from(ENTRY_KEY, "hex"));
 function session(bytes = p4k(contents), { digest, reads = [] } = {}) {
   const decoded = [], progress = [], loads = [];
   const { handle } = archiveSession({

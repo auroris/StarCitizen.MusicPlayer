@@ -10,8 +10,9 @@
 import crypto from "node:crypto";
 import { aesCbcDecryptor } from "../../browser/aes.js";
 import { MB } from "./common.js";
+import { ENTRY_KEY } from "../../extractor/archive-entry.js";
 
-const key = Buffer.from("5e7a2002302eeb1a3bb617c30fde1e47", "hex");
+const key = Buffer.from(ENTRY_KEY, "hex");
 const worker = aesCbcDecryptor(key);
 const native = (data) => {
   const aes = crypto.createDecipheriv("aes-128-cbc", key, Buffer.alloc(16));
