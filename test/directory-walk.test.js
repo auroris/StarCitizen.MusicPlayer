@@ -201,8 +201,40 @@ function oddRecord(rand) {
   return Buffer.concat([record, name, extra]);
 }
 
-test("it tells numbered records whose entries can be read exactly as take() and checkEntryAt do", async () => {
-  const { numberedNames } = await import("../extractor/numbered-names.js");
+// numbered-names.js's take() as it was in script, the reference for the
+// walk's: whether the name [start, end) of `dir` is a number from 0 to
+// 2^32 - 1 spelled as that number is, then `ending` in either case, after a
+// slash or nothing, in folders unsafeArchivePath lets in.
+function takes(dir, start, end, ending) {
+  const codes = Buffer.from(ending.toLowerCase()), tail = end - codes.length;
+  if (tail <= start) return false;
+  for (let k = 0; k < codes.length; k++) {
+    const fold = codes[k] >= 97 && codes[k] <= 122 ? 32 : 0;
+    if ((dir[tail + k] | fold) !== codes[k]) return false;
+  }
+  let i = tail - 1,
+    number = 0;
+  for (let scale = 1; i >= start && tail - i <= 11; i--, scale *= 10) {
+    const c = dir[i];
+    if (c < 48 || c > 57) break;
+    number += (c - 48) * scale;
+  }
+  const digits = tail - 1 - i;
+  if (digits < 1 || digits > 10 || number > 0xffffffff || (digits > 1 && dir[i + 1] === 48)) return false;
+  if (i >= start && dir[i] !== 47 && dir[i] !== 92) return false;
+  if (i < start) return true;
+  if (dir[start] === 47 || dir[start] === 92) return false;
+  for (let j = start, part = start; j <= i; j++) {
+    const c = dir[j];
+    if (c === 58) return false;
+    if (c !== 47 && c !== 92) continue;
+    if (dir[part] === 46 && (j - part === 1 || (j - part === 2 && dir[part + 1] === 46))) return false;
+    part = j + 1;
+  }
+  return true;
+}
+
+test("it tells numbered records whose entries can be read exactly as the script's take() and checkEntryAt do", async () => {
   const { checkEntryAt } = await import("../extractor/p4k-entry.js");
   const rand = random(99),
     records = [];
@@ -210,7 +242,7 @@ test("it tells numbered records whose entries can be read exactly as take() and 
   const dir = Buffer.concat(records);
   // In script: which of the records the byte test keeps are numbered and readable.
   const expected = [],
-    taker = numberedNames(dir, ".wem", {});
+    taker = { take: (p, start, end) => takes(dir, start, end, ".wem") };
   for (const p of inScript(dir, musicPath.bytes).kept) {
     const x = p + 46 + dir.readUInt16LE(p + 28);
     let number = null;

@@ -121,10 +121,6 @@ export function parseCentralDirectory(dir, filter = () => true, { numbered } = {
   // there is none. Its place and lengths are already checked.
   function record(p) {
     const x = nameEnd(dir, p);
-    if (aside && aside.take(p, p + 46, x)) {
-      checkEntryAt(dir, p, dir, x, x + dir.readUInt16LE(p + 30));
-      return;
-    }
     const name = entryName(dir, p + 46, x);
     if (filter(name) && !name.endsWith("/")) {
       if (unsafeArchivePath(name)) throw Error("Invalid archive path");
