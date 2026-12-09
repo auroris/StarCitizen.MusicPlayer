@@ -78,7 +78,6 @@ try {
 const versions = db && browserVersions(db, {
   shell,
   addInstall() {
-    $<HTMLDialogElement>("#version-manager").close();
     if (window.browserMusic) location.reload();
     else input.click();
   },

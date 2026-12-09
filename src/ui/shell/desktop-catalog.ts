@@ -1,7 +1,7 @@
 import { snapshot } from "../../catalog/index-snapshot.ts";
 import { versionStore } from "../../catalog/version-store.ts";
 import { versionDialog } from "../versions/version-dialog.ts";
-import { storedActive, versionManagerState } from "../versions/version-manager-state.ts";
+import { storedActive, versionManagerState } from "../../state/version-manager.ts";
 import { resolveStartup } from "./desktop-startup.ts";
 import { indexProgress } from "../../catalog/index-progress.ts";
 import { prefs } from "../../state/prefs.ts";
@@ -87,6 +87,7 @@ export async function desktopCatalog(shell: Pick<Shell, "busy" | "openVersions">
     state.active = result.active;
     state.versions = result.versions;
     state.installs = result.installs;
+    vm.refresh();
     vm.rememberActive();
     if (result.unsaved) status("Index could not be saved for the next launch.");
     dialog.setAudioAvailable(Boolean(source));

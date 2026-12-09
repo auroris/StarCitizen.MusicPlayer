@@ -4,11 +4,10 @@ import {
   channelTone,
   describeVersionEntry,
   parseVersionMeta,
-  primaryActionState,
   newestFirst,
   shortVersionLabel,
   sortVersions,
-} from "../../../src/ui/versions/version-manager-view.ts";
+} from "../../../src/catalog/version-list.ts";
 import { versionStore } from "../../../src/catalog/version-store.ts";
 
 test("v2 opens a separate database without reading previous indexes", async () => {
@@ -134,57 +133,4 @@ test("describeVersionEntry distinguishes local audio installs from index-only sn
   assert.equal(importedSnapshot.isActive, false);
   assert.equal(importedSnapshot.hasAudio, false);
   assert.equal(importedSnapshot.subtitle, "362 cues · exported snapshot");
-});
-
-test("primaryActionState adapts label and mode to switching, comparing, or no-op", () => {
-  const ptu = { id: "ptu", channel: "PTU", build: "5.0.203.55743" };
-  const live = { id: "live", channel: "LIVE", build: "4.10.201.48085" };
-
-  assert.deepEqual(primaryActionState({ selected: null }), {
-    label: "Open Library",
-    disabled: true,
-    mode: "none",
-  });
-
-  assert.deepEqual(
-    primaryActionState({
-      selected: live,
-      activeId: "ptu",
-      hasLibrary: true,
-    }),
-    { label: "Open LIVE 4.10", disabled: false, mode: "open" },
-  );
-
-  assert.deepEqual(
-    primaryActionState({
-      selected: ptu,
-      activeId: "ptu",
-      compareId: "live",
-      appliedCompareId: "",
-      hasLibrary: true,
-    }),
-    { label: "Apply comparison", disabled: false, mode: "compare" },
-  );
-
-  assert.deepEqual(
-    primaryActionState({
-      selected: ptu,
-      activeId: "ptu",
-      compareId: "",
-      appliedCompareId: "live",
-      hasLibrary: true,
-    }),
-    { label: "Clear comparison", disabled: false, mode: "compare" },
-  );
-
-  assert.deepEqual(
-    primaryActionState({
-      selected: ptu,
-      activeId: "ptu",
-      compareId: "live",
-      appliedCompareId: "live",
-      hasLibrary: true,
-    }),
-    { label: "Done", disabled: false, mode: "done" },
-  );
 });

@@ -1,0 +1,46 @@
+.vm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: rgba(8, 19, 27, 0.45);
+}
+
+#version-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+  flex: 1 1 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#version-status.is-info {
+  color: var(--cyan);
+}
+
+#version-status.is-error {
+  color: var(--red);
+}
+
+#version-status.is-warn {
+  color: var(--amber);
+}
+
+.vm-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.vm-footer-actions button {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12px;
+}

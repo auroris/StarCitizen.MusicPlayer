@@ -1,121 +1,50 @@
+// Manage versions' actions, over its store (state/version-manager.ts), with
+// the dialog (VersionManager/) rendered into `container`. Built by host code
+// before the app: the desktop app's startup, or the web player's versions.
+import { h, render } from "preact";
+import "@preact/signals";
 import { encodeSnapshot, readSnapshot } from "../../catalog/index-snapshot.ts";
-import { renderVersionManager } from "./version-manager-view.ts";
 import { downloadBlob } from "../../export/downloads.ts";
-import { $ } from "../primitives/ui.ts";
+import { VersionManager } from "./VersionManager/VersionManager.tsx";
+import { DESKTOP_WORDING, type ManagerActions, type ManagerWording } from "./VersionManager/types.ts";
 
 import type { VersionStore, VersionInfo } from "../../catalog/version-store.ts";
-import type { versionManagerState } from "./version-manager-state.ts";
+import type { versionManagerState } from "../../state/version-manager.ts";
 import type { Compare } from "../../../types/hosts.d.ts";
 import type { Shell } from "../../state/shell.ts";
 type Action = () => unknown;
-// `shell` is given the way to open the dialog, for the header.
-export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshVersions, prepareSelection }: {
+
+// `shell` is given the way to open the dialog, for the header. `wording`:
+// what the add buttons and the empty library say on this host.
+export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshVersions, prepareSelection, wording = DESKTOP_WORDING, container = document.querySelector("#version-manager-root")! }: {
   db: VersionStore; vm: ReturnType<typeof versionManagerState>; shell: Pick<Shell, "openVersions">; addInstall: Action; openVersion(id: string): unknown;
   refreshVersions?(): Promise<VersionInfo[]>; prepareSelection?(id: string, baseline: string): Promise<void>;
+  wording?: ManagerWording; container?: Element;
 }) {
-  const dialog = $<HTMLDialogElement>("#version-manager");
-  const file = $<HTMLInputElement>("#index-file");
-  const els = {
-    count: $("#version-count"),
-    populated: $("#vm-populated"),
-    empty: $("#vm-empty"),
-    list: $("#version-list"),
-    compareSummary: $("#vm-compare-summary"),
-    clearCompare: $("#clear-compare"),
-    openBtn: $<HTMLButtonElement>("#open-version"),
-    status: $("#version-status"),
-  };
   const state = vm.state;
-  let onCompare: Compare | undefined, audioAvailable = false;
-
-  function renderDialog() {
-    renderVersionManager(
-      els,
-      {
-        versions: state.versions,
-        installs: state.installs,
-        activeId: state.active.id || "",
-        activeFolder: state.active.folder || "",
-        audioAvailable,
-        selectedId: state.selectedId,
-        compareId: state.compareId,
-        appliedCompareId: state.appliedCompareId,
-        hasLibrary: Boolean(onCompare),
-        statusMessage: state.statusMessage,
-        statusTone: state.statusTone,
-        removeArmed: state.removeArmed,
-      },
-      {
-        onSelect(id) {
-          if (vm.select(id)) renderDialog();
-        },
-        onActivate(id) {
-          vm.activate(id);
-          commitSelection();
-        },
-        onToggleCompare(id) {
-          if (vm.toggleCompare(id)) renderDialog();
-        },
-        onExport(id, label) {
-          run(async () => {
-            const data = await db.get(id);
-            if (!data) throw Error("Saved music index is unavailable.");
-            downloadBlob(await encodeSnapshot(data), "Music index " + label + ".json.gz");
-            vm.setStatus("Exported " + label, "info");
-            renderDialog();
-          });
-        },
-        onRemove(id, label) {
-          if (id === state.active.id) return;
-          if (!vm.armRemove(id, label)) {
-            renderDialog();
-            // The list was rebuilt: keep the keyboard on the armed button.
-            els.list.querySelector<HTMLElement>(".vm-remove-btn.armed")?.focus();
-            return;
-          }
-          run(async () => {
-            if ((await vm.remove(id)) && onCompare) {
-              await applyComparison();
-            }
-            vm.setStatus("Removed " + label);
-            renderDialog();
-          });
-        },
-      },
-    );
-  }
+  let onCompare: Compare | undefined;
 
   function openManager() {
     vm.open();
-    renderDialog();
-    if (!dialog.open) dialog.showModal();
     if (refreshVersions) run(async () => {
       state.versions = await refreshVersions();
       vm.open();
-      renderDialog();
     });
   }
 
-  // Disable actions while the selected file or installation is being processed.
+  // Actions wait while a file or an installation is being read.
   let busyDepth = 0;
   async function run(action: Action) {
     busyDepth++;
-    dialog.inert = true;
+    vm.busy.value = true;
     try {
       await action();
     } catch (e) {
       vm.setStatus(e instanceof Error ? e.message : String(e), "error");
-      renderDialog();
     } finally {
       busyDepth = Math.max(0, busyDepth - 1);
-      if (!busyDepth) dialog.inert = false;
+      if (!busyDepth) vm.busy.value = false;
     }
-  }
-
-  async function importFile(selectedFile?: File) {
-    if (!selectedFile) return;
-    await vm.importSnapshot(await readSnapshot(selectedFile));
-    renderDialog();
   }
 
   async function applyComparison() {
@@ -130,62 +59,53 @@ export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshV
       if (next === "none") return;
       if (next === "reopen") await openVersion(state.selectedId);
       if (next === "apply") await applyComparison();
-      dialog.close();
+      vm.close();
     });
   }
 
-  shell.openVersions.value = openManager;
-
-  $("#close-versions").onclick = () => dialog.close();
-  $("#close-versions-x").onclick = () => dialog.close();
-  $("#add-install").onclick = () => run(addInstall);
-  $("#empty-add-install").onclick = () => run(addInstall);
-  $("#import-index").onclick = () => file.click();
-  $("#empty-import-index").onclick = () => file.click();
-  $("#clear-compare").onclick = () => {
-    vm.clearCompare();
-    renderDialog();
+  const actions: ManagerActions = {
+    select: (id) => void vm.select(id),
+    activate(id) {
+      vm.activate(id);
+      commitSelection();
+    },
+    toggleCompare: (id) => void vm.toggleCompare(id),
+    exportVersion(id, label) {
+      run(async () => {
+        const data = await db.get(id);
+        if (!data) throw Error("Saved music index is unavailable.");
+        downloadBlob(await encodeSnapshot(data), "Music index " + label + ".json.gz");
+        vm.setStatus("Exported " + label, "info");
+      });
+    },
+    // The first click arms the removal (the button keeps the focus, being
+    // the same button); the second goes ahead.
+    remove(id, label) {
+      if (id === state.active.id || !vm.armRemove(id, label)) return;
+      run(async () => {
+        if ((await vm.remove(id)) && onCompare) await applyComparison();
+        vm.setStatus("Removed " + label);
+      });
+    },
+    clearCompare: () => vm.clearCompare(),
+    commit: () => void commitSelection(),
+    addInstall: () => void run(addInstall),
+    importFile: (file) => void run(async () => vm.importSnapshot(await readSnapshot(file))),
   };
-  $<HTMLButtonElement>("#open-version").onclick = commitSelection;
 
-  file.onchange = () =>
-    run(async () => {
-      const selected = file.files?.[0];
-      file.value = "";
-      await importFile(selected);
-    });
-
-  let dragDepth = 0;
-  dialog.addEventListener("dragenter", (event) => {
-    if (!event.dataTransfer?.types?.includes("Files")) return;
-    event.preventDefault();
-    dragDepth++;
-    dialog.classList.add("is-drop-target");
-  });
-  dialog.addEventListener("dragover", (event) => {
-    if (!event.dataTransfer?.types?.includes("Files")) return;
-    event.preventDefault();
-  });
-  dialog.addEventListener("dragleave", () => {
-    if (dragDepth > 0) dragDepth--;
-    if (!dragDepth) dialog.classList.remove("is-drop-target");
-  });
-  dialog.addEventListener("drop", (event) => {
-    dragDepth = 0;
-    dialog.classList.remove("is-drop-target");
-    const dropped = event.dataTransfer?.files?.[0];
-    if (!dropped) return;
-    event.preventDefault();
-    run(() => importFile(dropped));
-  });
-  dialog.addEventListener("close", () => {
-    dragDepth = 0;
-    dialog.classList.remove("is-drop-target");
-  });
+  render(h(VersionManager, { vm, actions, wording }), container);
+  shell.openVersions.value = openManager;
 
   return {
     openManager,
-    setAudioAvailable(value: boolean) { audioAvailable = value; },
-    async setupComparison(change: Compare) { onCompare = change; await applyComparison(); },
+    setAudioAvailable(value: boolean) {
+      state.audioAvailable = value;
+      vm.refresh();
+    },
+    async setupComparison(change: Compare) {
+      onCompare = change;
+      state.hasLibrary = true;
+      await applyComparison();
+    },
   };
 }

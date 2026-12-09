@@ -1,0 +1,51 @@
+.vm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  background:
+    radial-gradient(
+      ellipse at top right,
+      rgba(30, 86, 126, 0.28),
+      transparent 65%
+    ),
+    var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.vm-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vm-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.vm-count {
+  font: var(--mono);
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.vm-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.vm-head-actions button:not(.icon-btn) {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}

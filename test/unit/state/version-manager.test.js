@@ -5,7 +5,7 @@ import {
   comparisonKey,
   storedActive,
   versionManagerState,
-} from "../../../src/ui/versions/version-manager-state.ts";
+} from "../../../src/state/version-manager.ts";
 import { identityKey } from "../../../src/catalog/index-snapshot.ts";
 import { prefs } from "../../../src/state/prefs.ts";
 

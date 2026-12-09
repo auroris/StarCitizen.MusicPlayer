@@ -1,0 +1,54 @@
+// One saved version: a radio (its info) with the channel, build and tags,
+// and its buttons. A click on the row selects it and a double-click opens
+// it; clicks on its buttons do neither. Enter or Space selects; Up and Down
+// move the selection and the focus to the next row, round the list.
+import type { VersionEntry } from "../model.ts";
+import { Pill } from "./Pill/Pill.tsx";
+import { RowActions } from "./RowActions/RowActions.tsx";
+
+interface Props {
+  entry: VersionEntry; selected: VersionEntry | null; isSelected: boolean; isBaseline: boolean; armed: boolean; many: boolean;
+  /** Takes the tab stop: the selected row, or the first where none is. */
+  tabStop: boolean;
+  onSelect: () => void; onActivate: () => void; onStep: (step: number, from: HTMLElement) => void;
+  onCompare: () => void; onExport: () => void; onRemove: () => void;
+}
+
+const onButton = (event: Event) => event.target instanceof Element && event.target.closest("button");
+
+export function VersionRow(props: Props) {
+  const { entry, isSelected, isBaseline, tabStop, onSelect, onActivate, onStep } = props;
+  return (
+    <div
+      class={"vm-row" + (isSelected ? " is-selected" : "") + (isBaseline ? " is-baseline" : "")}
+      onClick={(event) => onButton(event) || onSelect()}
+      onDblClick={(event) => onButton(event) || onActivate()}
+    >
+      <div
+        class="vm-row-info" role="radio" aria-checked={isSelected} aria-label={`${entry.channel} ${entry.build}`} tabIndex={tabStop ? 0 : -1}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelect();
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            onStep(event.key === "ArrowDown" ? 1 : -1, event.currentTarget);
+          }
+        }}
+      >
+        <div class="vm-row-top">
+          <span class="vm-radio" />
+          <span class={`vm-channel vm-channel-${entry.tone}`}>{entry.channel}</span>
+          <span class="vm-build">{entry.build}</span>
+          {entry.isActive && <Pill kind="open" text="Open" />}
+          {isBaseline && <Pill kind="baseline" text="Baseline" />}
+        </div>
+        <div class="vm-row-sub">
+          {entry.hasAudio ? <Pill kind="audio" text="Audio" /> : <Pill kind="index" text="Index only" />}
+          <span class="vm-meta" title={entry.folder || entry.subtitle}>{entry.subtitle}</span>
+        </div>
+      </div>
+      <RowActions {...props} />
+    </div>
+  );
+}

@@ -1,9 +1,10 @@
-import { identityOf, sameArchive } from "../../catalog/index-snapshot.ts";
-import { newestFirst } from "./version-manager-view.ts";
+import { signal } from "@preact/signals-core";
+import { identityOf, sameArchive } from "../catalog/index-snapshot.ts";
+import { newestFirst } from "../catalog/version-list.ts";
 
-import type { VersionStore, VersionInfo, ActiveVersion, InstallRow } from "../../catalog/version-store.ts";
-import type { Snapshot } from "../../../types/catalog.d.ts";
-import type { prefs as preferences } from "../../state/prefs.ts";
+import type { VersionStore, VersionInfo, ActiveVersion, InstallRow } from "../catalog/version-store.ts";
+import type { Snapshot } from "../../types/catalog.d.ts";
+import type { prefs as preferences } from "./prefs.ts";
 type Preferences = ReturnType<typeof preferences>;
 export const activeKey = "sc-music-active-version";
 export const comparisonKey = (id: string) => "sc-music-compare-" + id;
@@ -14,8 +15,10 @@ export function storedActive(prefs: Preferences): ActiveVersion {
   return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
 }
 
-// The version manager's state. `db` is the version store, `prefs` a prefs()
-// store. Methods change `state` only; the caller renders and touches the DOM.
+// The version manager's store. `db` is the version store, `prefs` a prefs()
+// store. `state` is plain; each method that changes it, and refresh() after
+// a host writes it, tells the dialog through `news`. `isOpen` and `busy`
+// (while a file or an installation is being read) are the dialog's.
 export function versionManagerState({ db, prefs, active = {}, versions = [], installs = [] }: { db: VersionStore; prefs: Preferences; active?: ActiveVersion; versions?: VersionInfo[]; installs?: InstallRow[] }) {
   const state = {
     active,
@@ -28,7 +31,13 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
     statusTone: "",
     // The version whose removal waits for a second click.
     removeArmed: "",
+    // Whether the version open plays audio, and whether a Library is open to
+    // apply a comparison to: the host's to say.
+    audioAvailable: false,
+    hasLibrary: false,
   };
+  const news = signal(0), isOpen = signal(false), busy = signal(false);
+  const changed = <T>(value: T) => (news.value++, value);
 
   const defaultBase = (id?: string) => {
     if (!id) return "";
@@ -64,32 +73,37 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
   }
 
   return {
-    state,
+    state, news, isOpen, busy,
     resolvedCompareFor,
-    setStatus,
+    setStatus: (message: string, tone = "") => changed(setStatus(message, tone)),
+    refresh: () => changed(undefined),
     open() {
       selectDefault();
       setStatus("");
+      changed(isOpen.value = true);
+    },
+    close() {
+      isOpen.value = false;
     },
     // False when nothing changed.
     select(id: string) {
       if (state.selectedId === id) return false;
       choose(id);
       setStatus("");
-      return true;
+      return changed(true);
     },
     activate(id: string) {
-      if (state.selectedId !== id) choose(id);
+      if (state.selectedId !== id) changed(choose(id));
     },
     toggleCompare(id: string) {
       if (id === state.selectedId) return false;
       state.compareId = state.compareId === id ? "" : id;
       setStatus("");
-      return true;
+      return changed(true);
     },
     clearCompare() {
       state.compareId = "";
-      setStatus("");
+      changed(setStatus(""));
     },
     // Removal takes two clicks: the first arms it and says what is lost, the
     // second (true) goes ahead. An index built from an install can be built
@@ -97,14 +111,14 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
     armRemove(id: string, label: string) {
       if (state.removeArmed === id) {
         state.removeArmed = "";
-        return true;
+        return changed(true);
       }
       const rebuildable = state.installs.some((item) => item.id === id);
       setStatus("Click again to remove " + label + ". " + (rebuildable
         ? "Adding its installation again indexes it anew."
         : "It cannot be recovered without an exported copy."), "warn");
       state.removeArmed = id;
-      return false;
+      return changed(false);
     },
     // Deletes a version; a baseline choice naming it becomes "none" (removing
     // the key would fall back to the install's previous). True when the
@@ -121,7 +135,7 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
       state.installs = await db.installs();
       if (state.compareId === id) state.compareId = "";
       if (state.selectedId === id) selectDefault();
-      return state.appliedCompareId === id;
+      return changed(state.appliedCompareId === id);
     },
     // A snapshot built from an install here stays; startup would re-index over
     // an imported one. It is the install's when it is of the same archive and
@@ -137,7 +151,7 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
       state.versions = await db.versions();
       choose(info.id);
       setStatus((local ? "Already indexed " : "Imported ") + info.label, "info");
-      return info;
+      return changed(info);
     },
     // Saves the baseline choice and says what the primary button does next:
     // "none", "reopen" (another version or no library yet), "apply" or "close".
@@ -153,7 +167,7 @@ export function versionManagerState({ db, prefs, active = {}, versions = [], ins
       const info = state.versions.find((item) => item.id === id && id !== state.active.id);
       const older = info ? await db.get(id) : null;
       state.appliedCompareId = older ? id : "";
-      return { info, older };
+      return changed({ info, older });
     },
     rememberActive(selection = state.active) {
       prefs.setJSON(activeKey, selection);

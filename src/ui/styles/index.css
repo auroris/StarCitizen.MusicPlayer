@@ -29,6 +29,12 @@
 @import "../primitives/LevelMeter/LevelMeter.css";
 @import "./timeline.css";
 @import "./dialogs.css";
+@import "../versions/VersionManager/VersionManager.css";
+@import "../versions/VersionManager/Head/Head.css";
+@import "../versions/VersionManager/VersionRow/VersionRow.css";
+@import "../versions/VersionManager/CompareBar/CompareBar.css";
+@import "../versions/VersionManager/EmptyLibrary/EmptyLibrary.css";
+@import "../versions/VersionManager/Footer/Footer.css";
 @import "./game-state.css";
 @import "./narrow-screens.css";
 @import "./music-logic.css";
