@@ -11,6 +11,9 @@ import { versionSummary } from "../public/version-store.js";
 import path from "node:path";
 
 const out = "dist/web";
+// tsconfig.json is for the type checker alone: esbuild would otherwise take
+// its "strict" as a reason to add "use strict" to every bundled module.
+const tsconfigRaw = {};
 const buildId = randomUUID();
 const assetPath = "/assets/" + buildId;
 const assetDir = out + assetPath;
@@ -29,9 +32,9 @@ const decoder = await ensureDecoder();
 await writeFile(assetDir + "/vgmstream-cli.wasm", await decoderFile(decoder, "vgmstream-cli.wasm"));
 const runtime = await browserRuntime(decoder);
 await build({ entryPoints: ["browser/archive-worker.js"], outfile: assetDir + "/archive-worker.js",
-  bundle: true, minify: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" },
+  bundle: true, minify: true, format: "iife", inject: ["browser/buffer.js"], alias: { "node:path": "path-browserify" }, tsconfigRaw,
   banner: { js: runtime } });
-await build({ entryPoints: ["browser/music-worker.js"], outfile: assetDir + "/music-worker.js", bundle: true, minify: true, format: "iife" });
+await build({ entryPoints: ["browser/music-worker.js"], outfile: assetDir + "/music-worker.js", bundle: true, minify: true, format: "iife", tsconfigRaw });
 await cp("node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm", assetDir + "/zstd.wasm");
 await bundleEncoder(assetDir);
 
@@ -54,7 +57,7 @@ await writeSongPages(out, playerHtml, latest?.snapshot.catalog, SITE_ORIGIN);
 const routes = path.resolve(out, "song-routes.js");
 await build({
   entryPoints: ["browser/start.js"], outfile: assetDir + "/player.js",
-  bundle: true, format: "esm", minify: true,
+  bundle: true, format: "esm", minify: true, tsconfigRaw,
   plugins: [{
     name: "song-routes",
     setup(builder) {

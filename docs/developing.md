@@ -24,6 +24,18 @@ Runs `node --test "test/*.test.js"` against lightweight fixtures (no Star Citize
 - **Helpers (`test/helpers/`):** `fake-dom.js` (DOM, events, dialogs, focus, `withFakeDom`), `memory-storage.js` (Web Storage stand-in), `bank-builder.js` (Wwise HIRC writer), `p4k-builder.js` (a made-up `Data.p4k`, packed and encrypted entries included), `music-archive.js` (the files of a tiny game archive with music in it), and Music Logic fixtures/fakes.
 - **Golden replay (`test/music-engine-golden.test.js`):** Hashes 20 engine scenarios to detect replay drift; re-record intentional engine changes with `GOLDEN_PRINT=1`.
 
+### Type checking
+
+```sh
+npm run typecheck
+```
+
+Runs the TypeScript checker (`tsc`, configured by `tsconfig.json`) over the JavaScript without compiling anything: the code stays plain `.js`, and the browser, the desktop app and the local server load it as before. A file is checked once its first line is `// @ts-check`; the others are left alone, so checking spreads one file at a time. Checked files are held to `strict`, so their functions say what they take in JSDoc (`@param`, `@returns`, `@typedef`).
+
+The music index's shapes are in `types/catalog.d.ts`: the snapshot, the catalog, and the Wwise objects under wwiser's field names. Bring them into a file with `/** @import { Catalog, AudioNode } from "../types/catalog.js" */`. Catalog format version 1 keeps a bank's numbers as decimal text; the types name that text `Id` and `Decimal`, so a value still to be converted shows as such.
+
+`browser/build.js` passes esbuild an empty `tsconfigRaw`, so the checker's settings never change the bundles.
+
 ### Desktop smoke test
 
 ```sh
