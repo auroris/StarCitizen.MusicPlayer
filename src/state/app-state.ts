@@ -6,12 +6,14 @@ import { createPanes } from "./panes.ts";
 import { createStatus } from "./status.ts";
 import { createBrowse } from "./browse.ts";
 import { createCatalog } from "./catalog.ts";
+import { createShell } from "./shell.ts";
 
 export function createAppState({ prefs = createPrefs() }: { prefs?: ReturnType<typeof createPrefs> } = {}) {
   const catalog = createCatalog();
   return {
     prefs,
     status: createStatus(),
+    shell: createShell(),
     panes: createPanes(prefs),
     catalog,
     browse: createBrowse({ cues: catalog.cues }),

@@ -1,21 +1,6 @@
 /* ══ Live mode (Music Logic) ══════════════════════════════════════════
-   Header mode switch, the #live container and everything live-view.js
+   The #live container and everything live-view.js
    renders. Self-contained: nothing above is restyled. */
-.mode-switch .seg-btn {
-  min-width: 58px;
-  font-weight: 600;
-}
-
-.segmented.mode-switch .seg-btn:has(:checked) {
-  background: var(--cyan);
-  color: #051621;
-}
-
-.mode-switch .seg-btn:has(:disabled) {
-  opacity: 0.45;
-  cursor: default;
-}
-
 body:has(#mode-live:checked) > #workspace,
 body:not(:has(#mode-live:checked)) > #live,
 .live [hidden] {

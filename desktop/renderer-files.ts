@@ -12,7 +12,7 @@ export const RENDERER_DIR = "renderer";
 // What the build bundles, by served name, with its entry: the page, its
 // workers and its stylesheet.
 export const RENDERER_BUNDLES: Readonly<Record<string, string>> = Object.freeze({
-  "app.js": "src/ui/app.ts",
+  "app.js": "src/ui/entry.ts",
   "wem-worker.js": "src/workers/wem-worker.ts",
   "encode-worker.js": "src/workers/encode-worker.ts",
   "style.css": "src/ui/styles/index.css",

@@ -3,6 +3,10 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./top-bar.css";
+@import "../shell/Header/Header.css";
+@import "../shell/Header/Brand/Brand.css";
+@import "../shell/Header/BuildLabel/BuildLabel.css";
+@import "../shell/Header/StatusLine/StatusLine.css";
 @import "./workspace.css";
 @import "./sidebar.css";
 @import "./versions-pane.css";
@@ -12,6 +16,7 @@
 @import "../primitives/SeekBar/SeekBar.css";
 @import "./variations.css";
 @import "../primitives/Segmented/Segmented.css";
+@import "../shell/Header/ViewSwitch/ViewSwitch.css";
 @import "./mixer.css";
 @import "../primitives/LevelMeter/LevelMeter.css";
 @import "./timeline.css";

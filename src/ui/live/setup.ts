@@ -18,6 +18,7 @@ import { effect, untracked } from "@preact/signals-core";
 import { switchPathNames } from "../../catalog/library.ts";
 import { downloadBlob as saveBlob } from "../../export/downloads.ts";
 import { $, el } from "../primitives/ui.ts";
+import type { Shell } from "../../state/shell.ts";
 
 interface Mounted {
   session: MusicSession; host: MusicHost; player: Player; view: ReturnType<typeof createLiveView>;
@@ -25,7 +26,7 @@ interface Mounted {
 }
 interface SetupOptions {
   hasGameState?: boolean; catalog: Omit<PlayerCatalog, "segments"> & { segments: Map<number, Segment> };
-  getPlayer(): Player; catalogKey: string; gameVersion: string; viewSwitch: { set(value: string): void };
+  getPlayer(): Player; catalogKey: string; gameVersion: string; shell: Pick<Shell, "liveShown" | "switchView">;
   playback: Pick<Playback, "cue" | "rest">; selection: Pick<Selection, "segment">;
   openInLibrary(cue: LibraryCue, segmentId: number, sync: GameSync): void;
   onStatus(text: string): void; openDownload(selection: DownloadSelection): void; updateMediaSession(): void;
@@ -93,7 +94,8 @@ export function liveViewHandlers(c: MusicSession, { act, onStatus, openDownload,
 
 // `catalog`: the app's catalog ({ cues, events, media, nodes, segments,
 // audioAvailable }); `getPlayer()`: the Library's player; `catalogKey` names
-// the catalog for the autosave; `viewSwitch` the Library/Music Logic switch;
+// the catalog for the autosave; `shell` holds whether Music Logic is shown
+// and is given the switch between it and the Library;
 // `playback`/`selection`: the Library's; `openInLibrary(cue, segmentId,
 // sync)` opens a piece there; `updateMediaSession()` redraws the OS
 // controls. The rest is injectable for tests.
@@ -103,7 +105,7 @@ export function setupMusicLogic({
   getPlayer,
   catalogKey,
   gameVersion,
-  viewSwitch,
+  shell,
   playback,
   selection,
   openInLibrary,
@@ -135,21 +137,20 @@ export function setupMusicLogic({
     stopLibrary: () => playback.rest(),
     // Back in the Library, the selection's opening is decoded again.
     resumeLibrary: () => catalog.audioAvailable && playback.cue(),
+    shown: shell.liveShown,
     ...controllerOptions,
   });
   const { act, keep, restore, setMode } = store;
-  // The page follows the store: the view switch shows the mode, Music Logic
-  // is built the first time it is shown, and its view and the OS controls
+  shell.switchView.value = (on: boolean) => setMode(on);
+  // The page follows the store: Music Logic is built the first time it is
+  // shown, and its view and the OS controls
   // are drawn again on its news.
   let shownBefore = false;
   effect(() => {
     const on = store.shown.value;
     if (on === shownBefore) return;
     shownBefore = on;
-    untracked(() => {
-      viewSwitch.set(on ? "live" : "library");
-      if (on) mount();
-    });
+    if (on) untracked(mount);
   });
   let firstNews = true;
   effect(() => {

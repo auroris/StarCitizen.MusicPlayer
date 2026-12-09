@@ -10,6 +10,8 @@ interface Common {
   class?: string;
   /** Options that cannot be chosen now. */
   disabled?: readonly string[];
+  /** Element ids for options' inputs, where the page's stylesheet needs one. */
+  ids?: Readonly<Record<string, string>>;
 }
 type Props = Common & (
   | { multiple?: false; value: string; onPick: (value: string) => void }
@@ -17,7 +19,7 @@ type Props = Common & (
 );
 
 export function Segmented(props: Props) {
-  const { label, options, value, disabled = [], multiple = false } = props;
+  const { label, options, value, disabled = [], ids = {}, multiple = false } = props;
   checkOptions(options);
   const name = useId();
   function pick(id: string, checked: boolean) {
@@ -29,7 +31,7 @@ export function Segmented(props: Props) {
       {options.map(([id, text, hint]) => (
         <label class="seg-btn" title={hint} key={id}>
           <input
-            type={multiple ? "checkbox" : "radio"} name={name} value={id}
+            type={multiple ? "checkbox" : "radio"} name={name} value={id} id={ids[id]}
             checked={isChosen(value, id)} disabled={disabled.includes(id)}
             onChange={(event) => pick(id, event.currentTarget.checked)}
           />

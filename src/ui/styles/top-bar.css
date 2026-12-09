@@ -1,97 +1,5 @@
-/* ── Top utility bar ─────────────────────────────────────────────── */
-header {
-  height: 40px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.header-left,
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.header-right {
-  margin-left: auto;
-}
-
-.windows-titlebar header {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin-left: env(titlebar-area-x, 0px);
-  width: env(titlebar-area-width, 100%);
-  height: env(titlebar-area-height, 40px);
-  app-region: drag;
-}
-
-.windows-titlebar header button,
-.windows-titlebar header .mode-switch,
-.windows-titlebar #build.version-trigger {
-  app-region: no-drag;
-}
-
-.windows-titlebar #build {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 760px) {
-  .windows-titlebar #build,
-  .windows-titlebar .brand {
-    display: none;
-  }
-
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font: 600 11px Consolas, monospace;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-}
-
-.logo {
-  font: 16px/1 Georgia, serif;
-  color: var(--cyan);
-}
-
-#build {
-  font: var(--mono);
-  color: var(--cyan);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 3px;
-  padding: 2px 6px;
-  white-space: nowrap;
-}
-
-#build.version-trigger {
-  cursor: pointer;
-}
-
-#build.version-trigger:hover {
-  border-color: var(--cyan);
-  background: var(--surface-3);
-}
-
-header > button {
-  padding: 3px 8px;
-  font-size: 11px;
-  height: 26px;
-  flex: none;
-}
-
+/* ── Opening an archive: the web picker and the indexing card ────────
+   (the header itself is shell/Header). */
 #desk:has(> #index-card:not([hidden])),
 #desk:has(.archive-picker) {
   display: grid;
@@ -173,16 +81,5 @@ button.archive-picker {
   width: 100%;
   height: 8px;
   accent-color: #a38aff;
-}
-
-.header-right {
-  min-width: 0;
-}
-
-#status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 

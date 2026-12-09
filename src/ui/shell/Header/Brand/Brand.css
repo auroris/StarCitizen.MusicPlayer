@@ -1,0 +1,19 @@
+.brand {
+    display: none;
+  }
+
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 11px Consolas, monospace;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.logo {
+  font: 16px/1 Georgia, serif;
+  color: var(--cyan);
+}

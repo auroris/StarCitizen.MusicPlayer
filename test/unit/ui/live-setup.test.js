@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { withFakeDom } from "../../helpers/fake-dom.js";
 import { memoryStorage } from "../../helpers/memory-storage.js";
 import { NO_GAME_STATE, liveViewHandlers, setupMusicLogic } from "../../../src/ui/live/setup.ts";
+import { createShell } from "../../../src/state/shell.ts";
+import { effect } from "@preact/signals-core";
 
 // A session that records the calls made to it.
 function fakeSession(log) {
@@ -64,13 +66,21 @@ function setup({ names = { 1: "One" } } = {}) {
     events: [], media: {}, nodes: {}, segments: new Map(), audioAvailable: true,
   };
   const playback = { cue: () => log.push(["cue"]), rest: () => log.push(["rest"]) };
+  // The header's view switch shows what the shell store says.
+  const shell = createShell();
+  let first = true;
+  effect(() => {
+    const on = shell.liveShown.value;
+    if (first) first = false;
+    else modes.push(on ? "live" : "library");
+  });
   let session;
   const logic = setupMusicLogic({
     catalog,
     getPlayer: () => player,
     catalogKey: "LIVE/1",
     gameVersion: "LIVE / 1",
-    viewSwitch: { set: (mode) => modes.push(mode) },
+    shell,
     playback,
     selection: { segment: { id: 101 } },
     openInLibrary: (...args) => opened.push(args),

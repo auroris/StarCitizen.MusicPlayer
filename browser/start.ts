@@ -8,6 +8,8 @@ import { versionStore } from "../src/catalog/version-store.ts";
 import { indexProgress } from "../src/catalog/index-progress.ts";
 import { setLocalRecordingReader, setPieceReader } from "../src/audio/recording-source.ts";
 import { $ } from "../src/ui/primitives/ui.ts";
+import { createAppState } from "../src/state/app-state.ts";
+import { mountShell } from "../src/ui/shell/mount.ts";
 import type { Catalog, ArchiveIdentity, Snapshot } from "../types/catalog.d.ts";
 import type { InstallRow, VersionStore } from "../src/catalog/version-store.ts";
 import type { ArchiveClient } from "./archive-client.ts";
@@ -32,11 +34,14 @@ function profileAsked() {
 }
 const profiling = profileAsked();
 
-const manage = $<HTMLButtonElement>("#manage-versions");
+// The app's state, and the header on it, from the start: the picker's
+// messages go to its status line, and the app starts on the same state.
+const state = createAppState();
+mountShell(state);
+const say = state.status.say, shell = state.shell;
 const button = document.createElement("button");
 button.className = "archive-picker";
 const detail = $("#detail");
-const status = $("#status");
 const input = document.createElement("input");
 input.type = "file";
 input.accept = ".p4k";
@@ -67,10 +72,11 @@ try {
   installRow = (await db.installs()).find(row => row.folder === "browser");
   ({ id: cachedId, handle: kept } = installRow ?? {});
 } catch {
-  status.textContent = "Browser storage unavailable. You can still open an archive.";
+  say("Browser storage unavailable. You can still open an archive.");
 }
 
 const versions = db && browserVersions(db, {
+  shell,
   addInstall() {
     $<HTMLDialogElement>("#version-manager").close();
     if (window.browserMusic) location.reload();
@@ -91,12 +97,16 @@ async function openSaved(id: string) {
   await launch(saved.catalog, saved.archive, false, saved.channel);
 }
 
+let started = false;
 async function launch(catalog: Catalog, identity: ArchiveIdentity, available: boolean, channel = "Data.p4k") {
   detail.replaceChildren();
   await versions?.activate(identityKey(identity), available);
   window.browserMusic = { ...catalog, channel: catalog.build ? channel : channel + " · " + archiveTag(identity),
     audioAvailable: available, setupComparison: versions?.setupComparison };
-  return import("../src/ui/app.ts");
+  // Once: the app, like the module it was, starts one time a page.
+  if (started) return;
+  started = true;
+  (await import("../src/ui/app.ts")).start(state);
 }
 
 async function checkLater({ file, data, id, source }: { file: File; data: Snapshot; id: string; source: string }) {
@@ -110,7 +120,7 @@ async function checkLater({ file, data, id, source }: { file: File; data: Snapsh
     [cachedId, kept] = [row.id, row.handle];
     if (profiling) console.log("Archive check: " + JSON.stringify({ result, ms, check: row.check }));
     if (result === "miss")
-      status.textContent = "This Data.p4k is not the archive its index was made from. Open it again to index it anew.";
+      say("This Data.p4k is not the archive its index was made from. Open it again to index it anew.");
   } catch (error) {
     // Checked another time: the index stays as it is.
     if (profiling) console.warn("Archive check failed", error);
@@ -142,9 +152,9 @@ async function openArchive(file: File, { reopened = false } = {}) {
   underway?.close();
   let client: ArchiveClient | undefined, gone = false;
   const mine = (underway = { close: () => ((gone = true), client?.close()) });
-  manage.disabled = true;
+  shell.busy.value = true;
   button.disabled = !reopened;
-  status.textContent = "";
+  say("");
   const card = $("#index-card");
   const stage = $("#index-stage");
   $("#index-heading").textContent = "Opening " + file.name;
@@ -177,14 +187,14 @@ async function openArchive(file: File, { reopened = false } = {}) {
       setTimeout(() => checkLater({ file, data, id, source }), CHECK_DELAY);
   } catch (error) {
     client?.close();
-    if (!gone) status.textContent = error instanceof Error ? error.message : String(error);
+    if (!gone) say(error instanceof Error ? error.message : String(error));
   } finally {
     if (underway === mine) underway = undefined;
     progress.stop();
     // A later archive's opening has the card and the buttons now.
     if (!gone) {
       card.hidden = true;
-      manage.disabled = button.disabled = false;
+      shell.busy.value = button.disabled = false;
     }
   }
 }
@@ -238,7 +248,7 @@ async function saveIndex(file: File, data: Snapshot, save: boolean) {
       installRow = install;
       [cachedId, kept] = [id, handle];
       if (save) await versions?.activate(id, true);
-    } catch { status.textContent = "Index could not be saved for the next visit."; }
+    } catch { say("Index could not be saved for the next visit."); }
   }
   return id;
 }
@@ -250,7 +260,7 @@ if (requested && db) {
   url.searchParams.delete("version");
   history.replaceState(null, "", url);
   try { await openSaved(requested); }
-  catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
+  catch (error) { say(error instanceof Error ? error.message : String(error)); }
 } else if (kept) await reopenKept();
 
 // The archive opened last time, from the handle kept for it: at once if this

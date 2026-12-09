@@ -8,6 +8,7 @@ import { prefs } from "../../state/prefs.ts";
 import { $, status } from "../primitives/ui.ts";
 
 import type { DesktopMusic, InstallSource } from "../../../types/hosts.d.ts";
+import type { Shell } from "../../state/shell.ts";
 import type { ActiveVersion } from "../../catalog/version-store.ts";
 async function indexInstall(api: DesktopMusic, source: InstallSource) {
   const steps: Record<string, string> = {
@@ -37,7 +38,9 @@ async function indexInstall(api: DesktopMusic, source: InstallSource) {
   }
 }
 
-export async function desktopCatalog() {
+// `shell`: the header's store, told while startup runs and given Manage
+// versions.
+export async function desktopCatalog(shell: Pick<Shell, "busy" | "openVersions">) {
   const api = window.desktopMusic!;
   const db = await versionStore();
   const store = prefs();
@@ -49,21 +52,20 @@ export async function desktopCatalog() {
     installs: await db.installs(),
   });
   const state = vm.state;
-  const manage = $<HTMLButtonElement>("#manage-versions");
   let source: InstallSource | null | undefined;
   function reopen(selection: ActiveVersion) {
     vm.rememberActive(selection);
     location.reload();
   }
   const dialog = versionDialog({
-    db, vm,
+    db, vm, shell,
     openVersion: id => reopen({ id }),
     async addInstall() {
       const picked = await api.install(true);
       if (picked) reopen({ folder: picked.folder });
     },
   });
-  manage.disabled = true;
+  shell.busy.value = true;
   try {
     const result = await resolveStartup({
       api,
@@ -93,6 +95,6 @@ export async function desktopCatalog() {
       setupComparison: dialog.setupComparison,
     };
   } finally {
-    manage.disabled = false;
+    shell.busy.value = false;
   }
 }

@@ -29,10 +29,11 @@ export const setText = (node: Node, text: string) => {
 export const toggle = (node: Element, cls: string, on: boolean) => {
   if (node.classList.contains(cls) !== on) node.classList.toggle(cls, on);
 };
-export const status = (text: string) => {
-  const s = $("#status");
-  if (s) s.textContent = text;
-};
+// The status line, for code that has no status store at hand: the entry
+// hands it the store's say() (shell/mount.ts).
+let say = (_text: string) => {};
+export const setStatusSink = (sink: (text: string) => void) => void (say = sink);
+export const status = (text: string) => say(text);
 export { clean } from "../../catalog/display-name.ts";
 export const clock = (s: number) =>
   Math.floor(Math.max(0, s) / 60) +

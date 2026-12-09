@@ -4,7 +4,7 @@ import type { ChoiceId, LibraryCue } from "../catalog/library.ts";
 // every view action goes through, the session autosave and its timers, and
 // the "Restored last session" notice. `news` changes whenever the Music
 // Logic view should be drawn again, so an effect can draw it.
-import { signal } from "@preact/signals-core";
+import { signal, type Signal } from "@preact/signals-core";
 import { createAutosave } from "./live-autosave.ts";
 
 // The Library entry a piece belongs to, if it has one (looked up once per id).
@@ -18,6 +18,8 @@ export function createCueLookup(getCues: () => LibraryCue[]) {
 
 export interface LiveOptions {
   storage?: Storage; catalog: string; autosave?: ReturnType<typeof createAutosave>;
+  /** Whether Music Logic is shown: the shell store's, or a signal of its own. */
+  shown?: Signal<boolean>;
   getSession(): MusicSession | undefined; onStatus(text: string): void;
   stopLibrary?(): void; resumeLibrary?(): void;
   setTimeout?(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout>;
@@ -39,9 +41,9 @@ export function createLive({
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
+  shown = signal(false),
 }: LiveOptions) {
-  const shown = signal(false),
-    news = signal(0);
+  const news = signal(0);
   const refresh = () => news.value++;
   // The session is kept across reloads: saved shortly after each thing the
   // listener does (once for a run of them, such as a slider drag), every few

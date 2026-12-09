@@ -6,14 +6,14 @@ import { $ } from "../primitives/ui.ts";
 import type { VersionStore, VersionInfo } from "../../catalog/version-store.ts";
 import type { versionManagerState } from "./version-manager-state.ts";
 import type { Compare } from "../../../types/hosts.d.ts";
+import type { Shell } from "../../state/shell.ts";
 type Action = () => unknown;
-export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions, prepareSelection }: {
-  db: VersionStore; vm: ReturnType<typeof versionManagerState>; addInstall: Action; openVersion(id: string): unknown;
+// `shell` is given the way to open the dialog, for the header.
+export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshVersions, prepareSelection }: {
+  db: VersionStore; vm: ReturnType<typeof versionManagerState>; shell: Pick<Shell, "openVersions">; addInstall: Action; openVersion(id: string): unknown;
   refreshVersions?(): Promise<VersionInfo[]>; prepareSelection?(id: string, baseline: string): Promise<void>;
 }) {
   const dialog = $<HTMLDialogElement>("#version-manager");
-  const manage = $<HTMLButtonElement>("#manage-versions");
-  const buildBadge = $("#build");
   const file = $<HTMLInputElement>("#index-file");
   const els = {
     count: $("#version-count"),
@@ -139,23 +139,7 @@ export function versionDialog({ db, vm, addInstall, openVersion, refreshVersions
     });
   }
 
-  manage.hidden = false;
-  manage.onclick = openManager;
-  if (buildBadge) {
-    buildBadge.classList.add("version-trigger");
-    buildBadge.title = "Manage versions";
-    buildBadge.tabIndex = 0;
-    buildBadge.setAttribute("role", "button");
-    buildBadge.onkeydown = event => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        buildBadge.click();
-      }
-    };
-    buildBadge.onclick = () => {
-      if (!manage.disabled) openManager();
-    };
-  }
+  shell.openVersions.value = openManager;
 
   $("#close-versions").onclick = () => dialog.close();
   $("#close-versions-x").onclick = () => dialog.close();

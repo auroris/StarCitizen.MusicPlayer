@@ -1,5 +1,6 @@
 import { CATALOG_VERSION } from "../../catalog/catalog-format.ts";
 import type { Catalog } from "../../../types/catalog.d.ts";
+import { createShell, type Shell } from "../../state/shell.ts";
 // Where the app's catalog comes from: the desktop app or the browser build
 // hand it over (`desktopMusic` / `browserMusic` on the window); the server
 // build fetches the exported files under /data/.
@@ -18,15 +19,17 @@ const modules = {
 };
 
 // { events, media, nodes, segmentList, gameSync, channel, build,
-// setupComparison, audioAvailable }. `win`, `fetch` and `load` (the modules
+// setupComparison, audioAvailable }. The desktop app's startup tells `shell`
+// (the header's store) how it goes. `win`, `fetch` and `load` (the modules
 // above) are injectable for tests.
 export async function loadCatalog({
+  shell = createShell(),
   win = window,
   fetch = globalThis.fetch,
   load = modules,
-} = {}) {
+}: { shell?: Pick<Shell, "busy" | "openVersions">; win?: Window; fetch?: typeof globalThis.fetch; load?: typeof modules } = {}) {
   if (win.desktopMusic || win.browserMusic) {
-    const host = win.browserMusic ?? await (await load.desktopCatalog()).desktopCatalog();
+    const host = win.browserMusic ?? await (await load.desktopCatalog()).desktopCatalog(shell);
     const { events, media, objects: nodes, segments: segmentList, gameSync, channel, build, setupComparison, audioAvailable } = host;
     return { events, media, nodes, segmentList, gameSync, channel, build, setupComparison, audioAvailable };
   }
