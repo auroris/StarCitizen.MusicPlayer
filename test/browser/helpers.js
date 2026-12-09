@@ -17,13 +17,15 @@ export async function openPlayer(page) {
 
 // Goes to `address`. Firefox under Playwright can report a page's load as
 // interrupted by a second navigation to the same address (seen in CI, not
-// from anything the page does); that one is the page, and it is waited for.
+// from anything the page does), and the page it leaves then never loads; so
+// the navigation is made again, up to three times in all.
 export async function open(page, address) {
-  try {
-    await page.goto(address, { waitUntil: "commit" });
-  } catch (error) {
-    if (!/interrupted by another navigation/.test(error.message)) throw error;
-    await page.waitForURL((url) => url.href === new URL(address, url).href, { waitUntil: "commit" });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await page.goto(address, { waitUntil: "commit" });
+    } catch (error) {
+      if (attempt === 3 || !/interrupted by another navigation/.test(error.message)) throw error;
+    }
   }
 }
 

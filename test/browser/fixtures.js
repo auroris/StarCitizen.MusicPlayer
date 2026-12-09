@@ -11,8 +11,14 @@ export const test = base.extend({
     });
     page.on("pageerror", (error) => said.push(`uncaught: ${error.stack ?? error.message}`));
     await use(page);
-    if (testInfo.status !== testInfo.expectedStatus && said.length)
-      console.log(`\n[${testInfo.project.name}] ${testInfo.title}: the page said\n  ` + said.join("\n  "));
+    if (testInfo.status === testInfo.expectedStatus) return;
+    // Where the page was, and how far it had got.
+    const where = await Promise.race([
+      page.evaluate(() => `${location.href}, ${document.readyState}, body: ${document.body?.innerHTML.slice(0, 300) ?? "none"}`),
+      new Promise((resolve) => setTimeout(resolve, 5000, `${page.url()}, not answering`)),
+    ]).catch((error) => `${page.url()}, not readable: ${error.message}`);
+    said.push(`at ${where}`);
+    console.log(`\n[${testInfo.project.name}] ${testInfo.title}: the page said\n  ` + said.join("\n  "));
   },
 });
 export { expect };
