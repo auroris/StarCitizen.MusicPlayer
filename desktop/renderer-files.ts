@@ -25,5 +25,6 @@ export const RENDERER_STATIC = Object.freeze([
   "icons/player-180.png",
   "icons/player-192.png",
   "icons/player-512.png",
+  "icons/made-by-the-community.png",
 ]);
 export const RENDERER_FILES = Object.freeze([...Object.keys(RENDERER_BUNDLES), ...RENDERER_STATIC]);
