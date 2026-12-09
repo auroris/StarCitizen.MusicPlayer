@@ -6,7 +6,9 @@
 //   { type: "closePane" }                    Escape with the versions pane open
 //   { type: "stop" | "pause" | "play" }      Space
 //   { type: "begin" }                        Enter in the track list
-//   { type: "variation", step: -1 | 1 }      [ and ], however the layout types them
+//   { type: "variation", step: -1 | 1 }      [ and ], however the layout types them,
+//                                            or Left/Right in the track list
+//   { type: "none" }                         Left/Right in the track list, no versions
 // state: { liveMode, dialogOpen, typing, activeTag, paneOpen, canBack,
 // canForward, selected, audioAvailable, hasVariations, looping, auditioning,
 // playing, inTrackList }.
@@ -23,6 +25,13 @@ export function libraryKeyAction(e, state) {
   if (e.altKey && e.key === "ArrowRight" && !dialogOpen && state.canForward)
     return { type: "history", step: 1 };
   if (e.key === "Escape" && state.paneOpen && !dialogOpen) return { type: "closePane" };
+  // In the track list, Left and Right step through the selected track's
+  // versions rather than move along the list, and do nothing where it has
+  // none ({ type: "none" } only keeps the row from moving). Held, they keep
+  // stepping.
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && state.inTrackList && !dialogOpen &&
+      !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey)
+    return state.hasVariations ? { type: "variation", step: e.key === "ArrowLeft" ? -1 : 1 } : { type: "none" };
   if (e.repeat || e.metaKey || state.typing || dialogOpen) return null;
   // [ and ] are judged by the character typed: many layouts type them with
   // AltGr (reported on Windows as Ctrl+Alt) or, on macOS, Option. Ctrl

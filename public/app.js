@@ -15,7 +15,7 @@ import {
   takesFor,
 } from "./library-resolve.js";
 import { libraryDiff } from "./index-snapshot.js";
-import { regionFor, renderLibrary, selectLibraryCue } from "./library-view.js";
+import { regionFor, regionOptions, renderLibrary, selectLibraryCue } from "./library-view.js";
 import { createDownloads, exportDialogElements } from "./downloads.js";
 import { buildLibrary } from "./library.js";
 import { Player } from "./engine.js";
@@ -264,10 +264,11 @@ async function init() {
       updateMediaSession,
     });
   liveInput.disabled = !logic;
-  $("#region").add(new Option("All locations", ""));
-  const locations = new Set(cues.flatMap(q => [...q.locations]));
-  for (const r of [...locations].sort())
-    $("#region").add(new Option(r, r));
+  for (const { label, value, disabled } of regionOptions(cues)) {
+    const option = new Option(label, value);
+    option.disabled = disabled;
+    $("#region").add(option);
+  }
   $("#region").onchange = () => browse();
   $("#search").oninput = () => browse();
   $("#results").ondblclick = (e) => {
