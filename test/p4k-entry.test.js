@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entryMetadata } from "../extractor/p4k-entry.js";
+import { entryMetadata } from "./helpers/entry-metadata.js";
 
 test("ZIP64 sizes and P4K encryption survive unrelated and reordered fields", () => {
   const dir = Buffer.alloc(46);

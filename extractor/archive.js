@@ -1,12 +1,10 @@
 import { readTail } from "./zip64-directory.cjs";
 import { parseBuildManifest } from "./build-manifest.cjs";
-import { entryMetadata } from "./p4k-entry.js";
 import { parseCentralDirectory } from "./central-directory.js";
 import {
   MAX_BYTES, RECORDINGS, indexableArchive, recordingReader, unpackEntry,
 } from "./archive-entry.js";
 export { musicPath } from "./archive-entry.js";
-export { entryMetadata };
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
