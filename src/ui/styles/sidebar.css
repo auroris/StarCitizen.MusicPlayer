@@ -1,0 +1,15 @@
+/* ── Collapsible Left Sidebar ────────────────────────────────────── */
+#sidebar {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+
+main.sidebar-collapsed #sidebar {
+  border-right-width: 0;
+}
+

@@ -6,7 +6,7 @@ import path from "node:path";
 import http from "node:http";
 import { resolveServerRequest } from "../../../server-routes.ts";
 import { createServer } from "../../../server.ts";
-import { RENDERER_SCRIPTS } from "../../../desktop/renderer-files.ts";
+import { RENDERER_BUNDLES } from "../../../desktop/renderer-files.ts";
 
 const root = path.resolve("/app"),
   catalog = path.resolve("/catalog");
@@ -95,11 +95,11 @@ async function fixture(t, options = {}) {
   await fs.writeFile(path.join(data, "catalog.json"), "{\"a\":1}");
   await fs.writeFile(path.join(data, "audio", "a.wav"), "0123456789");
   await fs.writeFile(path.join(data, "audio", "7.wem"), "RIFFabcdefWAVE");
-  for (const source of Object.values(RENDERER_SCRIPTS)) {
+  for (const source of Object.values(RENDERER_BUNDLES)) {
     await fs.mkdir(path.dirname(path.join(appRoot, source)), { recursive: true });
     await fs.writeFile(path.join(appRoot, source), "");
   }
-  await fs.writeFile(path.join(appRoot, RENDERER_SCRIPTS["app.js"]), "export const volume: number = 1;");
+  await fs.writeFile(path.join(appRoot, RENDERER_BUNDLES["app.js"]), "export const volume: number = 1;");
   const server = createServer({ catalog: data, root: appRoot, decoder: options.decoder });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -159,7 +159,7 @@ test("server handler serves public files and catalog data with policy headers", 
 test("the server builds the page again for each page load, so an edit shows on reload", async (t) => {
   const { appRoot, request } = await fixture(t);
   assert.match((await request("/app.js")).body, /volume = 1/);
-  await fs.writeFile(path.join(appRoot, RENDERER_SCRIPTS["app.js"]), "export const volume: number = 2;");
+  await fs.writeFile(path.join(appRoot, RENDERER_BUNDLES["app.js"]), "export const volume: number = 2;");
   assert.match((await request("/app.js")).body, /volume = 1/, "not between loads");
   assert.equal((await request("/")).status, 200);
   assert.match((await request("/app.js")).body, /volume = 2/);

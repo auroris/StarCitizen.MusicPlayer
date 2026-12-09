@@ -7,7 +7,7 @@
 import { build, context, type BuildOptions, type Plugin } from "esbuild";
 import { cp, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { RENDERER_DIR, RENDERER_SCRIPTS, RENDERER_STATIC } from "../desktop/renderer-files.ts";
+import { RENDERER_DIR, RENDERER_BUNDLES, RENDERER_STATIC } from "../desktop/renderer-files.ts";
 import { isEntryPoint } from "../extractor/entry-point.ts";
 
 // tsconfig.json is for the type checker alone: esbuild would otherwise take
@@ -42,22 +42,31 @@ export function workerOptions({ entry, outfile, minify = true, sourcemap = false
   };
 }
 
-// The renderer's scripts' options, for `root` (the checkout), written under
+// The stylesheet's options: its region files in cascade order as one file.
+// The page serves its icons beside style.css, so their urls stay as written.
+export function styleOptions({ entry, outfile, minify = true, sourcemap = false, absWorkingDir }: Omit<PageOptions, "plugins" | "external">): BuildOptions {
+  return {
+    entryPoints: [entry], outfile, bundle: true, minify, sourcemap, charset: "utf8", external: ["./icons/*"],
+    ...(absWorkingDir && { absWorkingDir }),
+  };
+}
+
+// The renderer's bundles' options, for `root` (the checkout), written under
 // `out` unless `write` is false.
 function scriptOptions(root: string, out: string, { minify = true, sourcemap = false as BuildOptions["sourcemap"] } = {}) {
-  return Object.entries(RENDERER_SCRIPTS).map(([name, entry]) => {
+  return Object.entries(RENDERER_BUNDLES).map(([name, entry]) => {
     const options = { entry, outfile: path.join(out, name), minify, sourcemap, absWorkingDir: root };
-    return name === "app.js" ? pageOptions(options) : workerOptions(options);
+    return name === "app.js" ? pageOptions(options) : name.endsWith(".css") ? styleOptions(options) : workerOptions(options);
   });
 }
 
-// Writes the renderer's scripts into `out`, bundled and minified.
+// Writes the renderer's bundles into `out`, minified.
 export async function buildRendererScripts(out: string, { root = process.cwd() } = {}) {
   await Promise.all(scriptOptions(root, path.resolve(root, out)).map((options) => build({ ...options, logLevel: "error" })));
 }
 
 // Writes the renderer into `out` (RENDERER_DIR for the packaged app),
-// emptied first: the scripts bundled and minified, the static files copied.
+// emptied first: the bundles minified, the static files copied.
 export async function buildRenderer(out: string, { root = process.cwd() } = {}) {
   out = path.resolve(root, out);
   await rm(out, { recursive: true, force: true });
@@ -77,7 +86,7 @@ export async function rendererSource({ root = process.cwd() } = {}) {
     scriptOptions(root, root, { minify: false, sourcemap: "inline" }).map((options) =>
       context({ ...options, write: false, logLevel: "error" })),
   );
-  const names = Object.keys(RENDERER_SCRIPTS);
+  const names = Object.keys(RENDERER_BUNDLES);
   let scripts = new Map<string, Uint8Array>();
   async function rebuild() {
     const results = await Promise.all(contexts.map((c) => c.rebuild()));
@@ -87,7 +96,7 @@ export async function rendererSource({ root = process.cwd() } = {}) {
   return {
     async file(name: string): Promise<Uint8Array | null> {
       if (name === "index.html") ready = ready.catch(() => {}).then(rebuild);
-      if (name in RENDERER_SCRIPTS) {
+      if (name in RENDERER_BUNDLES) {
         await ready;
         return scripts.get(name) ?? null;
       }

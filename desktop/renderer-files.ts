@@ -9,20 +9,21 @@
 // that folder out of the app it packs.
 export const RENDERER_DIR = "renderer";
 
-// The scripts the build bundles, by served name, with their source.
-export const RENDERER_SCRIPTS: Readonly<Record<string, string>> = Object.freeze({
+// What the build bundles, by served name, with its entry: the page, its
+// workers and its stylesheet.
+export const RENDERER_BUNDLES: Readonly<Record<string, string>> = Object.freeze({
   "app.js": "src/ui/app.ts",
   "wem-worker.js": "src/workers/wem-worker.ts",
   "encode-worker.js": "src/workers/encode-worker.ts",
+  "style.css": "src/ui/styles/index.css",
 });
 // The files the build copies as they are, from public/.
 export const RENDERER_STATIC = Object.freeze([
   "index.html",
-  "style.css",
   "manifest.webmanifest",
   "icons/player.svg",
   "icons/player-180.png",
   "icons/player-192.png",
   "icons/player-512.png",
 ]);
-export const RENDERER_FILES = Object.freeze([...Object.keys(RENDERER_SCRIPTS), ...RENDERER_STATIC]);
+export const RENDERER_FILES = Object.freeze([...Object.keys(RENDERER_BUNDLES), ...RENDERER_STATIC]);

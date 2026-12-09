@@ -3,7 +3,7 @@ import { copySiteScript } from "./site-assets.ts";
 import { SITE_ORIGIN } from "./site-origin.ts";
 import { randomUUID } from "node:crypto";
 import { build } from "esbuild";
-import { pageOptions } from "./build-renderer.ts";
+import { pageOptions, styleOptions } from "./build-renderer.ts";
 import { cp, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { bundleEncoder } from "./bundle-encoder.ts";
 import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
@@ -20,8 +20,9 @@ const assetPath = "/assets/" + buildId;
 const assetDir = out + assetPath;
 await rm(out, { recursive: true, force: true });
 await mkdir(assetDir, { recursive: true });
-for (const name of ["icons", "manifest.webmanifest", "social-preview.png", "style.css"])
+for (const name of ["icons", "manifest.webmanifest", "social-preview.png"])
   await cp("public/" + name, out + "/" + name, { recursive: true });
+await build({ ...styleOptions({ entry: "src/ui/styles/index.css", outfile: out + "/style.css" }), logLevel: "error" });
 
 const html = await readFile("public/index.html", "utf8");
 const playerHtml = html.replace("<html ", "<html data-static-build ")

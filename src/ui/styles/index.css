@@ -1,0 +1,18 @@
+/* The page's stylesheet, in the order its rules cascade. The renderer build
+   (browser/build-renderer.ts) bundles it into the one style.css the page links. */
+@import "./tokens.css";
+@import "./base.css";
+@import "./top-bar.css";
+@import "./workspace.css";
+@import "./sidebar.css";
+@import "./versions-pane.css";
+@import "./controls.css";
+@import "./authoring-desk.css";
+@import "./transport.css";
+@import "./variations.css";
+@import "./mixer.css";
+@import "./timeline.css";
+@import "./dialogs.css";
+@import "./game-state.css";
+@import "./narrow-screens.css";
+@import "./music-logic.css";

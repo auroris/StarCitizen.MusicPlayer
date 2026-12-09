@@ -1,0 +1,31 @@
+/* ── Main split workspace ────────────────────────────────────────── */
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  --versions-width: 0px;
+  --sidebar-max: max(160px, calc(100% - var(--versions-width) - 360px));
+  --sidebar-size: clamp(160px, var(--sidebar-width, var(--sidebar-default, 256px)), var(--sidebar-max));
+  grid-template-columns: var(--sidebar-size) minmax(0, 1fr) var(--versions-width);
+}
+
+main.sidebar-collapsed {
+  --sidebar-size: 0px;
+}
+
+main.versions-open {
+  --versions-width: 356px;
+}
+
+#sidebar-divider {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#sidebar-divider:is(:hover, :focus-visible, :active) {
+  background: var(--cyan);
+}
+

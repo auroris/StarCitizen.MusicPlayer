@@ -1,0 +1,27 @@
+:root {
+  color-scheme: dark;
+  font:
+    13px/1.35 "Segoe UI",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  --bg: #08131b;
+  --surface: #0d1d29;
+  --surface-2: #112636;
+  --surface-3: #163145;
+  --line: #1f3c52;
+  --line-bright: #2e5978;
+  --text: #e8f3fa;
+  --muted: #8ab0c9;
+  --cyan: #4db8ff;
+  --cyan-dim: rgba(77, 184, 255, 0.16);
+  --amber: #f5b951;
+  --amber-dim: rgba(245, 185, 81, 0.16);
+  --green: #4ade80;
+  --green-dim: rgba(74, 222, 128, 0.14);
+  --red: #ff6b6b;
+  --red-dim: rgba(255, 107, 107, 0.2);
+  --mono: 11px Consolas, "Cascadia Mono", ui-monospace, monospace;
+  color: var(--text);
+  background: var(--bg);
+}

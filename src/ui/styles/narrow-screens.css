@@ -1,0 +1,40 @@
+/* ── Medium & narrow screens ─────────────────────────────────────── */
+@media (max-width: 1120px) {
+  main.versions-open {
+    --sidebar-default: 236px;
+    --versions-width: 308px;
+  }
+}
+
+@media (max-width: 760px) {
+  html,
+  body {
+    overflow: auto;
+  }
+
+  main,
+  main.sidebar-collapsed,
+  main.versions-open,
+  main.sidebar-collapsed.versions-open {
+    display: block;
+  }
+
+  #sidebar-divider,
+  main.sidebar-collapsed #sidebar,
+  main:not(.versions-open) #versions-pane {
+    display: none;
+  }
+
+  #sidebar {
+    height: 36dvh;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  #versions-pane {
+    height: 44dvh;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
