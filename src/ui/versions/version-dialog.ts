@@ -26,9 +26,10 @@ export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshV
 
   function openManager() {
     vm.open();
+    // The list read again: the dialog shows it, unless it was closed meanwhile.
     if (refreshVersions) run(async () => {
       state.versions = await refreshVersions();
-      vm.open();
+      if (vm.isOpen.peek()) vm.open();
     });
   }
 
