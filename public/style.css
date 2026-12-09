@@ -3203,3 +3203,14 @@ input[type="range"]::-moz-range-thumb {
     scroll-behavior: auto !important;
   }
 }
+
+/* "Where next" rows for a new piece fade in, so the change is noticed. */
+.where-next .arrive {
+  animation: where-next-arrive 0.25s ease-out;
+}
+@keyframes where-next-arrive {
+  from { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .where-next .arrive { animation: none; }
+}

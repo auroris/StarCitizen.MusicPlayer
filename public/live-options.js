@@ -94,6 +94,7 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
   let snap = null,
     pinned = null,
     sig = null,
+    shownId,
     rows = [],
     query = "",
     place = saved.x != null ? { x: saved.x, y: saved.y } : null;
@@ -278,6 +279,9 @@ export function createOptionsWindow(handlers, { storage = defaultStorage() } = {
         fits = build(sections.here, false),
         far = build(sections.elsewhere, false);
       rows = [...quick, ...fits, ...far];
+      // Another piece's options: they fade in, so the change is seen.
+      if (e?.id !== shownId) for (const r of rows) r.node.classList.add("arrive");
+      shownId = e?.id;
       own.replaceChildren(...quick.map((r) => r.node));
       here.replaceChildren(...fits.map((r) => r.node));
       elsewhere.replaceChildren(...far.map((r) => r.node));
