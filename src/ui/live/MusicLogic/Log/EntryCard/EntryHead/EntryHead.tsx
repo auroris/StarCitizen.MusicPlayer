@@ -2,6 +2,7 @@
 // (fading out, layers heard, Open in Library).
 import { layersLabel } from "../../../../view-model.ts";
 import type { LiveStructure } from "../../../../../../../types/live.d.ts";
+import { Button } from "../../../../../primitives/Button/Button.tsx";
 
 export function EntryHead({ entry: e, index, onOpenInLibrary }: {
   entry: LiveStructure["entries"][number]; index: number; onOpenInLibrary(): void;
@@ -15,8 +16,8 @@ export function EntryHead({ entry: e, index, onOpenInLibrary }: {
       <span class="live-tags">
         <span class="live-tag" hidden={!e.fading}>Fading out</span>
         <span class="live-layers">{layersLabel(e.layers)}</span>
-        <button type="button" class="tiny-btn" hidden={!e.inLibrary} title="Open this piece in the Library, with the game state it had here"
-          onClick={onOpenInLibrary}>Open in Library</button>
+        <Button size="tiny" hidden={!e.inLibrary} title="Open this piece in the Library, with the game state it had here"
+          onClick={onOpenInLibrary}>Open in Library</Button>
       </span>
     </div>
   );

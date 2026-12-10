@@ -11,6 +11,7 @@ import { useLive } from "../context.ts";
 import { Segmented } from "../../../primitives/Segmented/Segmented.tsx";
 import { OptionRow } from "./OptionRow/OptionRow.tsx";
 import { WHEN, clampTo, countText, emptyText, optionSections, shownIndex, windowKey } from "./model.ts";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 export function WhereNext() {
   const { live, handlers } = useLive();
@@ -116,21 +117,21 @@ export function WhereNext() {
           <h2>Where next</h2>
           <span role="note" aria-label="Options for" class="where-next-from" title={e?.name ?? ""}>{e ? "from #" + (index + 1) + " · " + e.name : ""}</span>
         </div>
-        <button type="button" class="tiny-btn" hidden={pinned == null || e?.state === "current"} title="Show the options of the piece playing"
-          onClick={live.whereNext.follow}>Follow playback</button>
-        <button type="button" class="icon-btn where-next-close" title="Close (Esc)" aria-label="Close" onClick={dismiss}>×</button>
+        <Button size="tiny" hidden={pinned == null || e?.state === "current"} title="Show the options of the piece playing"
+          onClick={live.whereNext.follow}>Follow playback</Button>
+        <Button size="icon" class="where-next-close" title="Close (Esc)" aria-label="Close" onClick={dismiss}>×</Button>
       </div>
       <input ref={filter} class="where-next-filter" type="search" placeholder="Filter by music or game input" aria-label="Filter options"
         hidden={sections.total < 8 && !query} value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
       <div ref={body} class="where-next-body">
         <div class="where-next-own">
           {sections.own.map((o) => (
-            <button key={e!.id + o.id} type="button" class="live-option arrive"
+            <Button key={e!.id + o.id} class="live-option arrive"
               aria-pressed={e?.selected === o.id} title={o.label + (o.detail ? " — " + o.detail : "")}
               onClick={() => pick(o, true)} onPointerEnter={() => point(null)} onFocus={() => point(null)}>
               {o.key ? <span class="live-option-key" aria-hidden="true">{String(o.key)}</span> : null}
               <span class="live-option-label">{o.label}</span>
-            </button>
+            </Button>
           ))}
         </div>
         <ol class="where-next-list" aria-label="Fits where the music is" hidden={!sections.here.length}>{sections.here.map(row)}</ol>
@@ -143,7 +144,7 @@ export function WhereNext() {
             held back so the piece plays up to its last one. */}
         <fieldset class="where-next-timing">
           <legend>Change</legend>
-          <Segmented label="Change" options={WHEN} value={when} onPick={(v) => live.whereNext.setTiming(v === "last" ? "last" : "soon")} />
+          <Segmented variant="timing" label="Change" options={WHEN} value={when} onPick={(v) => live.whereNext.setTiming(v === "last" ? "last" : "soon")} />
         </fieldset>
         <label class="where-next-keep" title="Stay open after a pick and show the new options as the music moves">
           <input type="checkbox" checked={keep} onChange={(event) => {

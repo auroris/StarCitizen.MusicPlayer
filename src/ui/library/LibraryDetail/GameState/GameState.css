@@ -18,19 +18,8 @@
   align-items: center;
 }
 
-.game-sync .choice select,
-.game-sync .choice input {
+.game-sync .choice select {
   grid-column: 1;
   min-width: 0;
   width: 100%;
-}
-
-.game-sync .choice input {
-  accent-color: var(--cyan);
-}
-
-.game-sync .choice output {
-  font: var(--mono);
-  color: var(--cyan);
-  text-align: right;
 }

@@ -12,6 +12,7 @@ import { HistoryButtons } from "./HistoryButtons/HistoryButtons.tsx";
 import { VersionPills } from "./VersionPills/VersionPills.tsx";
 import { VersionTrigger } from "./VersionTrigger/VersionTrigger.tsx";
 import { PaneButtons } from "./PaneButtons/PaneButtons.tsx";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 interface Props {
   choices: ChoiceId[];
@@ -40,11 +41,11 @@ export function VersionBar({ choices, items, segmentId, paneOpen, paneTab, share
         )}
         {model.layout !== "single" && (
           <>
-            <button type="button" class="icon-btn" title="Previous version ([)" aria-label="Previous version" onClick={() => step(-1)}>◀</button>
+            <Button size="icon" title="Previous version ([)" aria-label="Previous version" onClick={() => step(-1)}>◀</Button>
             {model.layout === "pills"
               ? <VersionPills pills={model.pills} onSelect={onSelect} />
               : model.trigger && <VersionTrigger trigger={model.trigger} expanded={model.cueTabOpen} onOpen={() => onOpenPane("cue")} />}
-            <button type="button" class="icon-btn" title="Next version (])" aria-label="Next version" onClick={() => step(1)}>▶</button>
+            <Button size="icon" title="Next version (])" aria-label="Next version" onClick={() => step(1)}>▶</Button>
           </>
         )}
         {model.inlineMeta != null && <span class="var-inline-meta">{model.inlineMeta}</span>}

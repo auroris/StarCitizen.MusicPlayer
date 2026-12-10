@@ -8,7 +8,7 @@ export function ParameterField({ name, label, title, read, onChange }: {
   return (
     <label class="choice" title={title}>
       {label}
-      <ParameterSlider name={name} read={read} onChange={onChange} />
+      <ParameterSlider layout="library" name={name} read={read} onChange={onChange} />
     </label>
   );
 }

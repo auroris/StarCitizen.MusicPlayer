@@ -7,6 +7,7 @@ import { SeekBar } from "../../../primitives/SeekBar/SeekBar.tsx";
 import { TrackTitle } from "./TrackTitle/TrackTitle.tsx";
 import { LoopReadout } from "./LoopReadout/LoopReadout.tsx";
 import { showsSeekBar, transportPlayState } from "./model.ts";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 interface Props {
   cue: LibraryCue;
@@ -30,14 +31,14 @@ export function Transport({ cue, hasSegment, audioAvailable, running, looping, a
       <div class="transport-head">
         <TrackTitle name={cue.name} locations={cue.locations} onShowTracks={onShowTracks} />
         <div class="transport-actions">
-          {audioAvailable && <button type="button" class="ghost-btn" onClick={onDownload}>↓ Export track</button>}
+          {audioAvailable && <Button variant="ghost" onClick={onDownload}>↓ Export track</Button>}
         </div>
       </div>
       <div class="transport-deck">
         <PlayButton text={play.text} title={play.title} disabled={play.disabled} onPress={onToggle} />
-        <button type="button" class="icon-btn" title="Stop" aria-label="Stop" disabled={play.disabled} onClick={onStop}>■</button>
+        <Button size="icon" title="Stop" aria-label="Stop" disabled={play.disabled} onClick={onStop}>■</Button>
         {showsSeekBar({ segment: hasSegment, looping, auditioning })
-          ? <SeekBar label="Seek" id="seek" read={read} onSeek={onSeek} />
+          ? <SeekBar label="Seek" read={read} onSeek={onSeek} />
           : <LoopReadout text={looping ? "Looping embedded region" : ""} read={read} />}
       </div>
     </div>

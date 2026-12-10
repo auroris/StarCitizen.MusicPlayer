@@ -3,6 +3,7 @@
 // from closing the pane); Reset calls `onReset` and returns to the box.
 // `onEnter` sees Enter, and answers whether it used it.
 import { useRef } from "preact/hooks";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 interface Props {
   class: string;
@@ -30,11 +31,11 @@ export function PaneSearch({ class: className, label, placeholder, query, filter
             onQuery("");
           }
         }} />
-      <button type="button" class="tiny-btn" title={resetTitle} hidden={!filtering}
+      <Button size="tiny" title={resetTitle} hidden={!filtering}
         onClick={() => {
           onReset();
           box.current?.focus();
-        }}>Reset</button>
+        }}>Reset</Button>
     </div>
   );
 }

@@ -23,8 +23,3 @@
   white-space: nowrap;
   min-width: 0;
 }
-
-.vp-meta-strip .tiny-btn {
-  margin-left: auto;
-  flex: none;
-}

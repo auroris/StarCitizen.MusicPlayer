@@ -1,12 +1,12 @@
 // The game state of a made-up segment with one state group and one game
 // parameter, its sync kept the way the player keeps it. `window.actual`
 // sets where the music is on the parameter's rail.
+import "../../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../../testing/page.tsx";
 import type { PlayableSegment } from "../../../../../types/player.d.ts";
 import type { GameSync, Nodes } from "../../../../audio/wwise.ts";
 import { GameState } from "./GameState.tsx";
-import "../../../styles/index.css";
 
 declare global { interface Window { actual: number; custom: typeof custom; canPlay: typeof canPlay } }
 window.actual = 50;

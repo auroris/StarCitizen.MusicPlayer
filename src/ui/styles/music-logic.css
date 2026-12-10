@@ -16,12 +16,6 @@
   background: var(--bg);
 }
 
-.segmented .seg-btn:has(:checked) {
-  background: var(--cyan-dim);
-  color: var(--cyan);
-  box-shadow: inset 0 -2px 0 var(--cyan);
-}
-
 @media (max-width: 760px) {
   #live,
   .live {
@@ -53,38 +47,6 @@
    other lines', so every line's time starts in the same column. */
 .live-line:is([data-kind="transition"], [data-kind="playback"], [data-kind="event"], [data-kind="stinger"], [data-kind="swap"], [data-kind="bridge"], [data-kind="logic"]) .live-line-text {
   font-size: 11.5px;
-}
-
-/* The thumb shows the target and the rail shows the audible value. */
-.live-param input.parameter-rail,
-.game-sync input.parameter-rail {
-  appearance: none;
-  height: 24px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  color: var(--cyan);
-  background: linear-gradient(currentColor, currentColor) left center no-repeat,
-              linear-gradient(#42515a, #42515a) left center no-repeat;
-  cursor: pointer;
-}
-input[type="range"]::-webkit-slider-thumb {
-  appearance: none;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  border: 1px solid #c4e6fa;
-  border-radius: 50%;
-  background: var(--cyan);
-}
-input[type="range"]::-moz-range-thumb {
-  appearance: none;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  border: 1px solid #c4e6fa;
-  border-radius: 50%;
-  background: var(--cyan);
 }
 
 @media (prefers-reduced-motion: reduce) {

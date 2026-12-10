@@ -35,7 +35,7 @@ header {
 }
 
 [data-windows-titlebar] header button,
-[data-windows-titlebar] header .mode-switch,
+[data-windows-titlebar] header [data-variant="mode"],
 [data-windows-titlebar] #build.version-trigger {
   app-region: no-drag;
 }

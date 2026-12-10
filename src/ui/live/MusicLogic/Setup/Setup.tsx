@@ -9,6 +9,7 @@ import { useHeldList } from "../../../held-list/use-held-list.ts";
 import { Condition } from "./Condition/Condition.tsx";
 import { Parameter } from "./Parameter/Parameter.tsx";
 import { TIMINGS, gameInputs, idleToggle, inputSig, type GameInput } from "./model.ts";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 export function Setup({ showIdle, onShowIdle }: { showIdle: boolean; onShowIdle(on: boolean): void }) {
   const { live, handlers, moving } = useLive();
@@ -39,9 +40,9 @@ export function Setup({ showIdle, onShowIdle }: { showIdle: boolean; onShowIdle(
             {starts.map((e) => <option key={e.id} value={String(e.id)}>{e.name}</option>)}
           </select>
         </label>
-        <button type="button" class="tiny-btn" hidden={idle.hidden} title="Conditions the music does not use right now"
-          aria-expanded={showIdle} onClick={() => onShowIdle(!showIdle)}>{idle.text}</button>
-        <button type="button" class="primary live-begin" hidden={phase !== "setup"} onClick={handlers.onBegin}>Begin</button>
+        <Button size="tiny" hidden={idle.hidden} title="Conditions the music does not use right now"
+          aria-expanded={showIdle} onClick={() => onShowIdle(!showIdle)}>{idle.text}</Button>
+        <Button variant="primary" class="live-begin" hidden={phase !== "setup"} onClick={handlers.onBegin}>Begin</Button>
       </div>
       <div ref={ref} role="group" aria-label="Game state and parameters" class="live-conditions">
         {rows.map(({ key, build, item, gone }) =>

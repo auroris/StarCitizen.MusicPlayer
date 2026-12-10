@@ -44,7 +44,7 @@
   margin-left: auto;
 }
 
-.vm-head-actions button:not(.icon-btn) {
+.vm-head-actions button:not([data-size="icon"]) {
   height: 26px;
   padding: 0 9px;
   font-size: 12px;

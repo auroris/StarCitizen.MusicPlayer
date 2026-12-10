@@ -1,12 +1,12 @@
 // The track list on 3,000 made-up cues, the size of a real catalog, with a
 // comparison that marks some of them.
+import "../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show } from "../../testing/page.tsx";
 import { AppContext } from "../../app-context.ts";
 import { createAppState } from "../../../state/app-state.ts";
 import type { LibraryCue } from "../../../catalog/library.ts";
 import { TrackList } from "./TrackList.tsx";
-import "../../styles/index.css";
 
 const places = ["Nyx", "Pyro", "Stanton", "Castra"];
 const cues = Array.from({ length: 3000 }, (_, i) => ({

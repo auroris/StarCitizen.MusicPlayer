@@ -24,6 +24,14 @@ Selection, playback, layout, version status, and frame-driven meter and mixer st
 
 All 25 computed-style captures matched Phase 1 exactly. The unit tests and type check passed, and all 296 browser cases passed across the full run and three isolated Firefox retries.
 
+## Phase 3 · Shared controls
+
+Every application button uses the shared Button component. Segmented owns its mode switch, filter dots and timing layout. Tabs, SeekBar, PlayButton, Badge, EmptyState, Kicker, LevelMeter, GainFader and ParameterSlider import their own modules. The mixer and parameter views select their layouts explicitly. Bare controls and dialogs use elements.css. The loop timer and history separator own the rules they previously borrowed from primitive stylesheets.
+
+All seven full-player captures matched Phase 2. Three standalone fixtures now show styles that previously loaded only on the full page. Tabs and Segmented gained their borders, dimensions and selected looks. The wrapped SeekBar gained its painted track and overlay positioning. These accounted for all 592 computed-property differences. A repeat capture after the final mixer adjustment showed zero additional differences.
+
+Units, types and all 296 browser cases passed, including two isolated Firefox timing retries. The mixer’s eight browser cases also passed after the final toggle adjustment.
+
 ## Global bridges
 
 None.

@@ -12,6 +12,7 @@ import { clock } from "../../../primitives/ui.ts";
 import { Badge } from "../../../primitives/Badge/Badge.tsx";
 import { PaneSearch } from "../PaneSearch/PaneSearch.tsx";
 import { MetaStrip } from "../MetaStrip/MetaStrip.tsx";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 interface Props {
   shared: SharedGroup[];
@@ -45,13 +46,13 @@ export function SharedTab({ shared, query, expanded, current, versionsInCue, onQ
           if (versions.length === 1) {
             const v = versions[0], m = sharedItemModel(cue, v, currentTotal);
             return (
-              <button key={cue.id} type="button" class="shared-item" title={m.title} onClick={() => onOpenCue(cue, v.id)}>
+              <Button key={cue.id} class="shared-item" title={m.title} onClick={() => onOpenCue(cue, v.id)}>
                 <div class="shared-item-head">
                   <span class="shared-name">{cue.name}</span>
                   <Match text={m.match} exact={v.exact} />
                 </div>
                 {m.sub && <div class="shared-sub">{m.sub}</div>}
-              </button>
+              </Button>
             );
           }
           return (
@@ -60,18 +61,18 @@ export function SharedTab({ shared, query, expanded, current, versionsInCue, onQ
               <summary class="shared-group-head" title={`${cue.name} · ${versions.length} matching versions`}>
                 <span class="shared-caret">▸</span>
                 <span class="shared-name">{cue.name}</span>
-                <Badge text={`${versions.length}v`} />
+                <Badge class="shared-badge" text={`${versions.length}v`} />
                 <Match text={formatMatchText(most, currentTotal, exact)} exact={exact} />
               </summary>
               <div class="shared-versions">
                 {versions.map((v) => (
-                  <button key={v.id} type="button" class="shared-ver-row" title={sharedVersionTitle(cue, v, currentTotal)}
+                  <Button key={v.id} class="shared-ver-row" title={sharedVersionTitle(cue, v, currentTotal)}
                     onClick={() => onOpenCue(cue, v.id)}>
                     <span class="vr-num">#{v.number}</span>
                     <span class="vr-dur">{clock(v.durationMs / 1000)}</span>
                     <span class="vr-layers">{v.layers}L</span>
                     <Match text={formatMatchText(v.shared, currentTotal, v.exact)} exact={v.exact} />
-                  </button>
+                  </Button>
                 ))}
               </div>
             </details>

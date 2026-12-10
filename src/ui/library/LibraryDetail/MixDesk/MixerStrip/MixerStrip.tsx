@@ -26,7 +26,7 @@ interface Props {
 export function MixerStrip({ strip, custom, read, peak, onLevel, onRelease, onTake, onMute, onSolo }: Props) {
   const { label, id, base } = strip, master = id === null;
   const fader = useGainFader({
-    label, level: strip.level, base, resettable: custom || master, onLevel, read,
+    label, vertical: true, level: strip.level, base, resettable: custom || master, onLevel, read,
     onReset: master ? onRelease : () => onLevel(base),
   });
   const keys: MeterKey[] = master ? ["left", "right"] : [id];

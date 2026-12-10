@@ -1,6 +1,7 @@
 // The Versions pane on a made-up cue of 40 versions (one long, two banks)
 // and six cues sharing its audio, one of them through two versions. The
 // fixture keeps the pane's state the way the Library's stores do.
+import "../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../testing/page.tsx";
 import { describeVariations, emptyVariationFilter, type VariationFilter } from "../../../catalog/variation-state.ts";
@@ -9,7 +10,6 @@ import type { SharedGroup, SharedVersion } from "../../../catalog/other-cues.ts"
 import type { VersionsTab } from "../../../state/panes.ts";
 import type { PlayableSegment } from "../../../../types/player.d.ts";
 import { VersionsPane } from "./VersionsPane.tsx";
-import "../../styles/index.css";
 
 const choices = Array.from({ length: 40 }, (_, i) => "s" + (i + 1));
 const items = describeVariations(choices, {

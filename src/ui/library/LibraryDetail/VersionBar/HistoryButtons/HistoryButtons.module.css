@@ -1,0 +1,6 @@
+.separator {
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+  flex: none;
+}

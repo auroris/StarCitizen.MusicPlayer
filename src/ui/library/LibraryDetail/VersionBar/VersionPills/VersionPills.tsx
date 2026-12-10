@@ -1,5 +1,6 @@
 // A button per version, for a cue with a few; the open one marked.
 import type { ChoiceId } from "../../../../../catalog/library.ts";
+import { Button } from "../../../../primitives/Button/Button.tsx";
 
 export interface Pill { id: ChoiceId; label: string; active: boolean; title: string }
 
@@ -7,7 +8,7 @@ export function VersionPills({ pills, onSelect }: { pills: Pill[]; onSelect: (id
   return (
     <div class="var-pills">
       {pills.map((pill) => (
-        <button key={pill.id} type="button" class="var-pill" aria-pressed={pill.active} title={pill.title} onClick={() => onSelect(pill.id)}>{pill.label}</button>
+        <Button key={pill.id} class="var-pill" aria-pressed={pill.active} title={pill.title} onClick={() => onSelect(pill.id)}>{pill.label}</Button>
       ))}
     </div>
   );

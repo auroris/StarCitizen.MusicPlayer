@@ -8,6 +8,7 @@ import { Kicker } from "../../../primitives/Kicker/Kicker.tsx";
 import { PlayButton } from "../../../primitives/PlayButton/PlayButton.tsx";
 import { SeekBar } from "../../../primitives/SeekBar/SeekBar.tsx";
 import { TopGhost } from "./TopGhost.tsx";
+import { Button } from "../../../primitives/Button/Button.tsx";
 
 export function TopBar() {
   const { live, handlers, moving } = useLive();
@@ -28,12 +29,12 @@ export function TopBar() {
           <Kicker text={m.kicker} />
         </div>
         <div class="transport-actions">
-          <button type="button" class="ghost-btn" disabled={m.undoDisabled} title="Take back the last pick, input change, reset or loaded log (Ctrl+Z)" onClick={handlers.onUndo}>↶ Undo</button>
-          <button type="button" class="ghost-btn" disabled={m.redoDisabled} title="Bring back what was undone (Ctrl+Y)" onClick={handlers.onRedo}>↷ Redo</button>
-          <button type="button" class="ghost-btn" disabled={m.resetDisabled} title="Clear the log back to the initial conditions" onClick={handlers.onReset}>Reset</button>
-          <button type="button" class="ghost-btn" disabled={m.saveDisabled} onClick={handlers.onSaveLog}>Save Log</button>
-          <button type="button" class="ghost-btn" disabled={m.loadDisabled} onClick={() => file.current?.click()}>Load Log</button>
-          <button type="button" class="ghost-btn" disabled={m.downloadDisabled} title="Export the whole log as one audio file" onClick={handlers.onDownload}>{m.downloadText}</button>
+          <Button variant="ghost" disabled={m.undoDisabled} title="Take back the last pick, input change, reset or loaded log (Ctrl+Z)" onClick={handlers.onUndo}>↶ Undo</Button>
+          <Button variant="ghost" disabled={m.redoDisabled} title="Bring back what was undone (Ctrl+Y)" onClick={handlers.onRedo}>↷ Redo</Button>
+          <Button variant="ghost" disabled={m.resetDisabled} title="Clear the log back to the initial conditions" onClick={handlers.onReset}>Reset</Button>
+          <Button variant="ghost" disabled={m.saveDisabled} onClick={handlers.onSaveLog}>Save Log</Button>
+          <Button variant="ghost" disabled={m.loadDisabled} onClick={() => file.current?.click()}>Load Log</Button>
+          <Button variant="ghost" disabled={m.downloadDisabled} title="Export the whole log as one audio file" onClick={handlers.onDownload}>{m.downloadText}</Button>
           <input ref={file} type="file" accept=".json,application/json" hidden
             onChange={(event) => {
               const input = event.currentTarget, selected = input.files?.[0];
@@ -45,9 +46,9 @@ export function TopBar() {
       <div class="transport-deck">
         <PlayButton text={m.playText} title={m.playTitle} loading={m.playLoading} disabled={m.playDisabled}
           onPress={() => handlers[playAction(phase).handler]()} />
-        <button type="button" class="icon-btn" title="Stop" aria-label="Stop" disabled={m.stopDisabled} onClick={handlers.onStop}>■</button>
+        <Button size="icon" title="Stop" aria-label="Stop" disabled={m.stopDisabled} onClick={handlers.onStop}>■</Button>
         {/* The top bar spans the whole log; each entry has its own bar below. */}
-        <SeekBar label="Seek" wrap="live-seek-wrap" disabled={m.seekDisabled}
+        <SeekBar label="Seek" wrap disabled={m.seekDisabled}
           read={() => ({ position: current ? moving().timeline : 0, duration: timeline?.duration ?? 0 })}
           onSeek={(seconds) => current && handlers.onSeekLog(seconds)}>
           <div class="live-ticks">

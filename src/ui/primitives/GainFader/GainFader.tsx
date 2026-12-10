@@ -10,19 +10,21 @@
 import { useRef } from "preact/hooks";
 import { useFrame } from "../../use-frame.ts";
 import { faderFill, faderMax, faderMin, faderReadout, formatDb, resetHint, snapToUnity } from "./model.ts";
+import * as styles from "./GainFader.module.css";
 
 export interface GainFaderProps {
   label: string;
   level: number;
   base: number;
   resettable?: boolean;
+  vertical?: boolean;
   onLevel: (db: number) => void;
   onReset?: () => void;
   onCommit?: () => void;
   read?: () => { db: number; manual: boolean; setting: number };
 }
 
-export function useGainFader({ label, level, base, resettable = false, onLevel, onReset, onCommit, read }: GainFaderProps) {
+export function useGainFader({ label, level, base, resettable = false, vertical = false, onLevel, onReset, onCommit, read }: GainFaderProps) {
   const slider = useRef<HTMLInputElement | null>(null), value = useRef<HTMLOutputElement | null>(null);
   // Whether the gesture is the pointer's, and whether there was input since
   // the last commit: a drag released where it began fires no native change,
@@ -77,7 +79,7 @@ export function useGainFader({ label, level, base, resettable = false, onLevel, 
   return {
     slider: (
       <input
-        ref={slider} type="range" min={faderMin(base)} max={faderMax(base)} step="0.5" value={level}
+        ref={slider} class={vertical ? styles.slider : undefined} type="range" min={faderMin(base)} max={faderMax(base)} step="0.5" value={level}
         aria-label={label + " gain"} title={"Right-click for 0.0 dB. Double-click to reset to " + base.toFixed(1) + " dB"}
         onPointerDown={() => void (gesture.current.pointer = true)}
         onPointerUp={commitIfDirty}
@@ -101,7 +103,7 @@ export function useGainFader({ label, level, base, resettable = false, onLevel, 
     ),
     readout: (
       <output
-        ref={value} title={hint} tabIndex={resettable ? 0 : undefined} role={resettable ? "button" : undefined}
+        ref={value} class={vertical ? styles.readout : undefined} title={hint} tabIndex={resettable ? 0 : undefined} role={resettable ? "button" : undefined}
         onClick={resettable ? resetToBase : undefined}
         onKeyDown={resettable ? (event) => {
           if (event.key !== "Enter" && event.key !== " ") return;

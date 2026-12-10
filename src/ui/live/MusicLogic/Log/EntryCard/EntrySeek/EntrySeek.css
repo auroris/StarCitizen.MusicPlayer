@@ -3,20 +3,3 @@
   align-items: center;
   gap: 8px;
 }
-
-.live-seek-wrap {
-  position: relative;
-  flex: 1;
-  min-width: 80px;
-  background: linear-gradient(var(--cyan), var(--cyan)) left center / 0 4px no-repeat,
-              linear-gradient(#42515a, #42515a) center / 100% 4px no-repeat;
-}
-
-.live-seek-wrap .seek-slider {
-  display: block;
-  width: 100%;
-  margin: 0;
-  background: transparent;
-  position: relative;
-  z-index: 1;
-}

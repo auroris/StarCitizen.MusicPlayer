@@ -8,11 +8,3 @@
     0 -8px 0 var(--bg),
     0 6px 14px rgba(0, 0, 0, 0.4);
 }
-
-.live-top .seek-slider:disabled {
-  cursor: default;
-}
-
-.live-top .live-seek-wrap:has(> .seek-slider:disabled) {
-  opacity: 0.4;
-}

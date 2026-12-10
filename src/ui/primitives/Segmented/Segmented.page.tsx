@@ -1,7 +1,6 @@
 import { signal } from "@preact/signals";
 import { show, record } from "../../testing/page.tsx";
 import { Segmented } from "./Segmented.tsx";
-import "./Segmented.css";
 
 const view = signal("library"), kinds = signal<string[]>(["yours"]);
 const pickedView = record("view"), pickedKinds = record("kinds");

@@ -2,6 +2,7 @@
    (browser/build-renderer.ts) bundles it into the one style.css the page links. */
 @import "./tokens.css";
 @import "./base.css";
+@import "./elements.css";
 @import "./top-bar.css";
 @import "../shell/Header/Header.css";
 @import "../shell/Header/Brand/Brand.css";
@@ -10,22 +11,16 @@
 @import "./workspace.css";
 @import "./sidebar.css";
 @import "./versions-pane.css";
-@import "../primitives/EmptyState/EmptyState.css";
 @import "../library/TrackList/TrackList.css";
 @import "../library/TrackList/Filters/Filters.css";
 @import "../library/TrackList/Filters/ComparisonBar/ComparisonBar.css";
 @import "../library/TrackList/Filters/SearchRow/SearchRow.css";
 @import "../library/TrackList/Filters/Count/Count.css";
 @import "../library/TrackList/TrackRow/TrackRow.css";
-@import "../primitives/Badge/Badge.css";
 @import "../library/TrackList/NoMatches/NoMatches.css";
-@import "./controls.css";
 @import "./authoring-desk.css";
 @import "../library/LibraryDetail/Transport/Transport.css";
 @import "../library/LibraryDetail/Transport/TrackTitle/TrackTitle.css";
-@import "../primitives/Kicker/Kicker.css";
-@import "../primitives/PlayButton/PlayButton.css";
-@import "../primitives/SeekBar/SeekBar.css";
 @import "../library/LibraryDetail/VersionBar/VersionBar.css";
 @import "../library/LibraryDetail/VersionBar/HistoryButtons/HistoryButtons.css";
 @import "../library/LibraryDetail/VersionBar/VersionPills/VersionPills.css";
@@ -38,16 +33,12 @@
 @import "../library/VersionsPane/MetaStrip/MetaStrip.css";
 @import "../library/VersionsPane/CueTab/VersionRow/VersionRow.css";
 @import "../library/VersionsPane/SharedTab/SharedTab.css";
-@import "../primitives/segments.css";
-@import "../primitives/Segmented/Segmented.css";
-@import "../shell/Header/ViewSwitch/ViewSwitch.css";
 @import "../library/LibraryDetail/MixDesk/MixDesk.css";
 @import "../library/LibraryDetail/MixDesk/MixerStrip/MixerStrip.css";
 @import "../library/LibraryDetail/MixDesk/MixerStrip/TakeSelect/TakeSelect.css";
 @import "../library/LibraryDetail/MixDesk/MixerStrip/ReleaseButton/ReleaseButton.css";
 @import "../library/LibraryDetail/MixDesk/MixerStrip/StripButtons/StripButtons.css";
 @import "../library/LibraryDetail/MixDesk/MixerStrip/ClipLight/ClipLight.css";
-@import "../primitives/LevelMeter/LevelMeter.css";
 @import "../library/LibraryDetail/Timeline/Timeline.css";
 @import "../library/LibraryDetail/Timeline/TimelineRow/TimelineRow.css";
 @import "../library/LibraryDetail/Timeline/TimelineRow/Lane/Lane.css";

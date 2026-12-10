@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { cssOptions, tsconfigRaw } from "../../browser/build-renderer.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const STYLES = ["tokens.css", "base.css", "controls.css"].map((name) => path.join(root, "src/ui/styles", name));
+const STYLES = ["tokens.css", "base.css", "elements.css"].map((name) => path.join(root, "src/ui/styles", name));
 const bundles = new Map();
 
 async function bundle(fixture) {

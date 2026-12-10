@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ExportStore } from "../../../state/exporter.ts";
 import { FormatSelect } from "./FormatSelect/FormatSelect.tsx";
 import { ExportStatus } from "./ExportStatus/ExportStatus.tsx";
+import { Button } from "../../primitives/Button/Button.tsx";
 
 export function ExportDialog({ exporter }: { exporter: ExportStore }) {
   const dialog = useRef<HTMLDialogElement | null>(null);
@@ -28,8 +29,8 @@ export function ExportDialog({ exporter }: { exporter: ExportStore }) {
         <FormatSelect options={exporter.options.value} value={exporter.format.value} disabled={busy} onChange={(value) => (exporter.format.value = value)} />
         <ExportStatus text={exporter.status.value} />
         <div class="controls">
-          <button type="button" class="primary" disabled={busy} onClick={() => void exporter.save()}>Save file</button>
-          <button>Close</button>
+          <Button variant="primary" disabled={busy} onClick={() => void exporter.save()}>Save file</Button>
+          <Button type="submit">Close</Button>
         </div>
       </form>
     </dialog>

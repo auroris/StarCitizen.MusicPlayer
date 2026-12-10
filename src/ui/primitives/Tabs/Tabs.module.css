@@ -1,0 +1,38 @@
+.root {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  flex: none;
+
+  &[data-fill] .option {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  &[data-fill] { display: flex; }
+}
+
+.option {
+  height: 24px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 9px;
+  font-size: 12px;
+  background: var(--surface-2);
+
+  & + .option {
+    border-left: 1px solid var(--line);
+  }
+
+  &[aria-selected="true"] {
+    background: var(--cyan);
+    color: #051621;
+    font-weight: 600;
+  }
+}

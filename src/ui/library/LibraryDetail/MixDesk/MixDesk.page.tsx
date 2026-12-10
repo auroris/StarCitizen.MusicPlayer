@@ -1,11 +1,11 @@
 // The mixer desk with two layers and the master, on a made-up mix kept the
 // way the library store keeps it. `window.peaks` sets what the meters read.
+import "../../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../../testing/page.tsx";
 import { deskModel } from "./model.ts";
 import { MixDesk } from "./MixDesk.tsx";
 import type { MeterKey } from "../actions.ts";
-import "../../../styles/index.css";
 
 declare global { interface Window { peaks: Partial<Record<MeterKey, number>> } }
 window.peaks = {};

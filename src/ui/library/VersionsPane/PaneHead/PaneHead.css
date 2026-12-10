@@ -11,17 +11,6 @@
 .vp-tabs {
   flex: 1;
   min-width: 0;
-  display: flex;
-}
-
-.vp-tabs .seg-btn {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0 8px;
 }
 
 .vp-tab-count {
@@ -32,7 +21,7 @@
   color: var(--muted);
 }
 
-.vp-tabs .seg-btn[aria-selected="true"] .vp-tab-count {
+.vp-tab-count[data-selected] {
   background: rgba(5, 22, 33, 0.22);
   color: #051621;
 }

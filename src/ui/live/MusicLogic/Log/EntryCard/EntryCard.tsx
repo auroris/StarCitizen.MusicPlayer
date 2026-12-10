@@ -11,6 +11,7 @@ import { QuickOptions } from "./QuickOptions/QuickOptions.tsx";
 import { Picked } from "./Picked/Picked.tsx";
 import { History } from "./History/History.tsx";
 import { lineKeys } from "./History/model.ts";
+import { Button } from "../../../../primitives/Button/Button.tsx";
 
 export function EntryCard({ id, index }: { id: string; index: number }) {
   const { live, handlers, moving, removals } = useLive();
@@ -30,11 +31,11 @@ export function EntryCard({ id, index }: { id: string; index: number }) {
         ghost={<Ghost at={ghostLine?.at ?? null} when={ghostLine?.when} duration={e.duration} />} />
       <div class="live-options" role="group" aria-label="Next">
         <QuickOptions options={quick} selected={e.selected} onChoose={(option) => handlers.onChoose(index, option, "soon")} />
-        <button type="button" class="live-option live-more" hidden={!ways}
+        <Button class="live-option live-more" hidden={!ways}
           aria-expanded={shownHere} title="Every place the music can go from this piece (W)"
           onClick={() => (shownHere ? live.whereNext.hide() : live.whereNext.show(following ? null : id))}>
           {"Where next · " + ways}
-        </button>
+        </Button>
         <Picked entry={e} picked={picked} />
       </div>
       <History entry={id} lines={lines} removals={removals} pointed={live.pointedLine} onSeek={(at) => handlers.onSeek(index, at)} />

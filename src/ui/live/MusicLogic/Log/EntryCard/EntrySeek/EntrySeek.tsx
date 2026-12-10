@@ -12,7 +12,7 @@ export function EntrySeek({ entry, position, onSeek, ghost }: {
 }) {
   return (
     <div class="live-entry-seek">
-      <SeekBar label={"Seek in " + entry.name} wrap="live-seek-wrap" wrapTitle={TICKS_TITLE}
+      <SeekBar label={"Seek in " + entry.name} wrap wrapTitle={TICKS_TITLE}
         read={() => ({ position: position(), duration: entry.duration })} onSeek={onSeek}>
         <div class="live-ticks">
           <Ticks entry={entry} />

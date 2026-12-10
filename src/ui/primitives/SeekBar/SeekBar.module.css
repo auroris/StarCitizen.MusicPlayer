@@ -1,0 +1,44 @@
+.time {
+  font: 600 11px Consolas, monospace;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.slider {
+  appearance: none;
+  flex: 1;
+  min-width: 80px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(var(--cyan), var(--cyan)) left center / 0 4px no-repeat,
+              linear-gradient(#42515a, #42515a) center / 100% 4px no-repeat;
+  accent-color: var(--cyan);
+  cursor: pointer;
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.track {
+  position: relative;
+  flex: 1;
+  min-width: 80px;
+  background: linear-gradient(var(--cyan), var(--cyan)) left center / 0 4px no-repeat,
+              linear-gradient(#42515a, #42515a) center / 100% 4px no-repeat;
+
+  &:has(> .slider:disabled) {
+    opacity: 0.4;
+  }
+
+  & .slider {
+    display: block;
+    width: 100%;
+    margin: 0;
+    background: transparent;
+    position: relative;
+    z-index: 1;
+  }
+}

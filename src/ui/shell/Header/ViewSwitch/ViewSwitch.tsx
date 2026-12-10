@@ -12,7 +12,7 @@ const IDS = { library: "mode-library", live: "mode-live" };
 export function ViewSwitch({ live, onSwitch }: { live: boolean; onSwitch: ((live: boolean) => void) | null }) {
   return (
     <Segmented
-      label="View" class="mode-switch" options={VIEWS} ids={IDS} value={live ? "live" : "library"}
+      label="View" variant="mode" options={VIEWS} ids={IDS} value={live ? "live" : "library"}
       disabled={onSwitch ? [] : ["live"]} onPick={(view) => onSwitch?.(view === "live")}
     />
   );

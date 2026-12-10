@@ -2,6 +2,7 @@
 // is what the session shows, window.publish() publishes it after a change,
 // window.trial is what trying a removal answers. Every action is recorded;
 // the page's keys go to Music Logic as they do in the app.
+import "../../styles/index.css";
 import { show, record } from "../../testing/page.tsx";
 import { createLive } from "../../../state/live.ts";
 import { createRemovals } from "../removal.ts";
@@ -9,7 +10,6 @@ import { liveKeys } from "../keys.ts";
 import { MusicLogic } from "./MusicLogic.tsx";
 import type { LiveStructure, RemovalTrial } from "../../../../types/live.d.ts";
 import type { liveViewHandlers } from "../setup.ts";
-import "../../styles/index.css";
 
 declare global { interface Window { structure: LiveStructure; publish(): void; trial: RemovalTrial; saved: Map<string, string> } }
 // A bare page has no localStorage: what is remembered is kept here.

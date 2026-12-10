@@ -1,0 +1,6 @@
+.time {
+  font: 600 11px Consolas, monospace;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

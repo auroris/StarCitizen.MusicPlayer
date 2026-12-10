@@ -2,6 +2,7 @@
 // has one) and export (↓) each.
 import { Fragment } from "preact";
 import type { Part } from "../../model.ts";
+import { Button } from "../../../../../primitives/Button/Button.tsx";
 
 interface Props {
   parts: Part[];
@@ -11,7 +12,7 @@ interface Props {
 }
 
 const Tiny = ({ text, label, title, onPress }: { text: string; label: string; title: string; onPress: () => void }) => (
-  <button type="button" class="tiny-btn" title={title} aria-label={label} onClick={onPress}>{text}</button>
+  <Button size="tiny" title={title} aria-label={label} onClick={onPress}>{text}</Button>
 );
 
 export function RowActions({ parts, onListen, onLoop, onExport }: Props) {

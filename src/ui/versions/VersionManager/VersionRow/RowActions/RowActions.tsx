@@ -3,6 +3,7 @@
 // (`armed`) and is refused for the version open. A published version has
 // only the first.
 import type { VersionEntry } from "../../model.ts";
+import { Button } from "../../../../primitives/Button/Button.tsx";
 
 interface Props {
   entry: VersionEntry; selected: VersionEntry | null; isSelected: boolean; isBaseline: boolean; armed: boolean; many: boolean;
@@ -13,18 +14,18 @@ export function RowActions({ entry, selected, isSelected, isBaseline, armed, man
   return (
     <div class="vm-row-actions">
       {!isSelected && many && (
-        <button
-          type="button" class="vm-compare-btn" aria-pressed={isBaseline} onClick={onCompare}
+        <Button
+          class="vm-compare-btn" aria-pressed={isBaseline} onClick={onCompare}
           title={isBaseline ? "Stop comparing against this version" : `Compare ${selected?.label ?? "selected version"} against ${entry.label}`}
-        >{isBaseline ? "Comparing ✓" : "Compare"}</button>
+        >{isBaseline ? "Comparing ✓" : "Compare"}</Button>
       )}
-      {!entry.published && <button type="button" class="ghost-btn" title={`Export ${entry.label} as JSON`} onClick={onExport}>Export</button>}
+      {!entry.published && <Button variant="ghost" title={`Export ${entry.label} as JSON`} onClick={onExport}>Export</Button>}
       {!entry.published && (
-        <button
-          type="button" class="ghost-btn vm-remove-btn" data-armed={armed ? "" : undefined} disabled={entry.isActive} onClick={onRemove}
+        <Button
+          variant="ghost" class="vm-remove-btn" data-armed={armed ? "" : undefined} disabled={entry.isActive} onClick={onRemove}
           aria-label={(armed ? "Confirm: Remove " : "Remove ") + entry.label}
           title={entry.isActive ? "Cannot remove the currently open version" : armed ? `Click again to remove ${entry.label}` : `Remove ${entry.label} from saved versions`}
-        >{armed ? "Remove?" : "✕"}</button>
+        >{armed ? "Remove?" : "✕"}</Button>
       )}
     </div>
   );

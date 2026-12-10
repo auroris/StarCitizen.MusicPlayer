@@ -7,16 +7,19 @@
 import { useRef } from "preact/hooks";
 import { useFrame } from "../../use-frame.ts";
 import { railFill, railMoved, railText, type Rail } from "./model.ts";
+import * as styles from "./ParameterSlider.module.css";
 
 export interface ParameterSliderProps {
   name: string;
+  layout?: "library" | "live";
+  waiting?: boolean;
   read: () => Rail;
   onChange: (value: number | null, gesture?: object) => void;
 }
 
 interface Drag { abort: AbortController; start: DOMRect; good: string; shifted: boolean; gesture?: object }
 
-export function ParameterSlider({ name, read, onChange }: ParameterSliderProps) {
+export function ParameterSlider({ name, layout, waiting, read, onChange }: ParameterSliderProps) {
   const input = useRef<HTMLInputElement | null>(null), value = useRef<HTMLOutputElement | null>(null);
   const drag = useRef<Drag | null>(null), initial = useRef(0);
   const show = (number: number) => {
@@ -45,7 +48,7 @@ export function ParameterSlider({ name, read, onChange }: ParameterSliderProps) 
   return (
     <>
       <input
-        ref={input} class="parameter-rail" type="range" step="any" aria-label={name}
+        ref={input} class={layout ? styles.rail : undefined} data-layout={layout} data-waiting={waiting ? "" : undefined} type="range" step="any" aria-label={name}
         onPointerDown={(event) => {
           release();
           const rail = event.currentTarget, abort = new AbortController();
@@ -73,7 +76,7 @@ export function ParameterSlider({ name, read, onChange }: ParameterSliderProps) 
           onChange(null);
         }}
       />
-      <output ref={value} />
+      <output class={layout ? styles.readout : undefined} data-layout={layout} ref={value} />
     </>
   );
 }

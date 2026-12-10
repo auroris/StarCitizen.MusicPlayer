@@ -1,10 +1,10 @@
 // The transport for a made-up track, its state set from the spec through
 // `window.transport`.
+import "../../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../../testing/page.tsx";
 import type { LibraryCue } from "../../../../catalog/library.ts";
 import { Transport } from "./Transport.tsx";
-import "../../../styles/index.css";
 
 const state = signal({ hasSegment: true, audioAvailable: true, running: true, looping: false, auditioning: false, position: 30, duration: 90 });
 declare global { interface Window { transport: typeof state } }

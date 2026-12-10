@@ -11,7 +11,7 @@ export function Parameter({ name, waiting, would, gone, read, onChange }: {
       <span class="live-cond-name" data-would={would}>
         <span>{name}</span>
       </span>
-      <ParameterSlider name={name} read={read} onChange={onChange} />
+      <ParameterSlider layout="live" waiting={waiting} name={name} read={read} onChange={onChange} />
     </label>
   );
 }

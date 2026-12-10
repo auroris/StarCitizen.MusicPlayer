@@ -1,6 +1,8 @@
 // The game state's head: its title, the note that says when the music is
 // silent here (hidden once the mix is the listener's), Play in Music Logic
 // where the game state can start it there, and Reset.
+import { Button } from "../../../../primitives/Button/Button.tsx";
+
 interface Props {
   note: string;
   noteHidden: boolean;
@@ -14,8 +16,8 @@ export function Head({ note, noteHidden, playInMusicLogic, onReset }: Props) {
     <div class="game-sync-head">
       <strong title="States and game parameters the game sets while this music plays">Game state</strong>
       <span role="status" aria-label="Layer audibility" class="game-sync-note" hidden={noteHidden}>{note}</span>
-      {playInMusicLogic && <button type="button" hidden={playInMusicLogic.hidden} onClick={playInMusicLogic.onPlay}>Play in Music Logic</button>}
-      <button type="button" title="Restore the starting game state and original mix" onClick={onReset}>Reset</button>
+      {playInMusicLogic && <Button hidden={playInMusicLogic.hidden} onClick={playInMusicLogic.onPlay}>Play in Music Logic</Button>}
+      <Button title="Restore the starting game state and original mix" onClick={onReset}>Reset</Button>
     </div>
   );
 }

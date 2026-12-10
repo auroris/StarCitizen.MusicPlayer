@@ -3,11 +3,14 @@
 // `onPick` with the new choice, and the owner decides whether it stands.
 import { useState } from "preact/hooks";
 import { checkOptions, isChosen, type SegmentOption } from "./model.ts";
+import * as styles from "./Segmented.module.css";
 
 interface Common {
   label: string;
   options: readonly SegmentOption[];
   class?: string;
+  variant?: "mode" | "filter" | "timing";
+  tones?: Readonly<Record<string, "muted" | "cyan" | "amber" | "green">>;
   /** Options that cannot be chosen now. */
   disabled?: readonly string[];
   /** Element ids for options' inputs, where the page's stylesheet needs one. */
@@ -31,9 +34,9 @@ export function Segmented(props: Props) {
     else props.onPick(id);
   }
   return (
-    <div class={"seg-group segmented" + (props.class ? " " + props.class : "")} role={multiple ? "group" : "radiogroup"} aria-label={label}>
+    <div class={[styles.root, props.class].filter(Boolean).join(" ")} data-variant={props.variant} role={multiple ? "group" : "radiogroup"} aria-label={label}>
       {options.map(([id, text, hint]) => (
-        <label class="seg-btn" title={hint} key={id}>
+        <label class={styles.option} data-tone={props.tones?.[id]} title={hint} key={id}>
           <input
             type={multiple ? "checkbox" : "radio"} name={name} value={id} id={ids[id]}
             checked={isChosen(value, id)} disabled={disabled.includes(id)}

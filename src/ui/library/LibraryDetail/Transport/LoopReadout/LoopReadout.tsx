@@ -3,6 +3,7 @@
 import { useRef } from "preact/hooks";
 import { useFrame } from "../../../../use-frame.ts";
 import { timeLabel } from "../../../../primitives/SeekBar/model.ts";
+import * as styles from "./LoopReadout.module.css";
 
 export function LoopReadout({ text, read }: { text: string; read: () => { position: number; duration: number } }) {
   const time = useRef<HTMLSpanElement>(null);
@@ -13,7 +14,7 @@ export function LoopReadout({ text, read }: { text: string; read: () => { positi
   return (
     <>
       <span class="seek-spacer">{text}</span>
-      <span ref={time} class="time" />
+      <span ref={time} class={styles.time} />
     </>
   );
 }

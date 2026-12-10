@@ -1,11 +1,11 @@
 // The version bar for made-up cues of 1, 3 and 9 versions (`window.versions`),
 // with history to go back to.
+import "../../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../../testing/page.tsx";
 import { describeVariations } from "../../../../catalog/variation-state.ts";
 import type { PlayableSegment } from "../../../../../types/player.d.ts";
 import { VersionBar } from "./VersionBar.tsx";
-import "../../../styles/index.css";
 
 const versions = signal(3), open = signal("s1");
 declare global { interface Window { versions: typeof versions } }

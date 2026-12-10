@@ -1,0 +1,29 @@
+.slider {
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 22px;
+  height: 90px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(var(--cyan), var(--cyan)) center bottom / 4px 0 no-repeat,
+              linear-gradient(#42515a, #42515a) center / 4px 100% no-repeat;
+  accent-color: var(--cyan);
+  cursor: ns-resize;
+}
+
+.readout {
+  font: 10.5px Consolas, monospace;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  &[data-edited] {
+    color: var(--cyan);
+    background: var(--cyan-dim);
+  }
+
+  &:hover {
+    color: var(--cyan);
+  }
+}

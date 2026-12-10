@@ -1,5 +1,4 @@
-/* A small line of context beside a title. */
-.kicker {
+.root {
   font: var(--mono);
   color: var(--muted);
   white-space: nowrap;

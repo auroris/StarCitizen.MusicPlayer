@@ -1,12 +1,12 @@
 // Manage versions over a made-up version store: three saved versions, the
 // LIVE one open with its install, and an index to import.
+import "../../styles/index.css";
 import { show } from "../../testing/page.tsx";
 import { createShell } from "../../../state/shell.ts";
 import { prefs } from "../../../state/prefs.ts";
 import { versionManagerState } from "../../../state/version-manager.ts";
 import { versionDialog } from "../../../state/version-dialog.ts";
 import { VersionManager } from "./VersionManager.tsx";
-import "../../styles/index.css";
 
 const saved: { id: string; label: string; channel: string; build: string; cues: number; recordings: number }[] = [
   { id: "live", label: "LIVE / 4.1.0", channel: "LIVE", build: "4.1.0", cues: 10, recordings: 4 },

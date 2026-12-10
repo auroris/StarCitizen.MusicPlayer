@@ -117,18 +117,6 @@
   min-width: 0;
 }
 
-.where-next-timing .segmented {
-  max-width: 100%;
-  grid-auto-columns: minmax(0, 1fr);
-}
-
-.where-next-timing .seg-btn {
-  height: auto;
-  min-height: 24px;
-  white-space: normal;
-  text-align: center;
-}
-
 .where-next-timing legend {
   float: left;
   padding: 0;

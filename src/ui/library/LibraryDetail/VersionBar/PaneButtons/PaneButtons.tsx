@@ -2,6 +2,7 @@
 // with a few; with many, the trigger does) or on the other cues sharing
 // audio, each with its count.
 import type { VersionsTab } from "../../../../../state/panes.ts";
+import { Button } from "../../../../primitives/Button/Button.tsx";
 
 interface PaneButton { title: string; count: string; disabled?: boolean }
 interface Props {
@@ -14,10 +15,10 @@ interface Props {
 
 function PaneButton({ text, button, expanded, onOpen }: { text: string; button: PaneButton; expanded: boolean; onOpen: () => void }) {
   return (
-    <button type="button" class="ghost-btn var-pane-btn" title={button.title} disabled={button.disabled} aria-expanded={expanded ? "true" : "false"} onClick={onOpen}>
+    <Button variant="ghost" class="var-pane-btn" title={button.title} disabled={button.disabled} active={expanded} aria-expanded={expanded} onClick={onOpen}>
       <span>{text}</span>
       <span class="var-btn-count">{button.count}</span>
-    </button>
+    </Button>
   );
 }
 

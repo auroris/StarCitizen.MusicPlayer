@@ -1,11 +1,11 @@
 // The catalog gate on a made-up web host that waits for an archive (with
 // one to reopen), and the state to move it along from the spec.
+import "../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../testing/page.tsx";
 import { AppContext } from "../../app-context.ts";
 import { createAppState } from "../../../state/app-state.ts";
 import { CatalogGate } from "./CatalogGate.tsx";
-import "../../styles/index.css";
 
 const reopenName = signal<string | null>("Data.p4k"), busy = signal(false);
 const state = createAppState({

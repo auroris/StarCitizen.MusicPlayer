@@ -1,26 +1,26 @@
 // A seek bar: a range input and its "0:03 / 0:08" readout. `read()` gives
 // the position and length on each frame; while the bar is dragged it shows
 // where the thumb is instead, and `onSeek` gets the value when the drag (or
-// a key) commits it. With `wrap`, the input sits in a div of that class with
+// a key) commits it. With `wrap`, the input sits in a track with
 // `children` (ticks drawn over the bar), and the div's background is the one
 // painted.
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { useFrame } from "../../use-frame.ts";
 import { playedFill, seekMax, timeLabel } from "./model.ts";
+import * as styles from "./SeekBar.module.css";
 
 export interface SeekBarProps {
   label: string;
   read: () => { position: number; duration: number };
   onSeek: (seconds: number) => void;
-  wrap?: string;
+  wrap?: boolean;
   wrapTitle?: string;
-  id?: string;
   disabled?: boolean;
   children?: ComponentChildren;
 }
 
-export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, disabled, children }: SeekBarProps) {
+export function SeekBar({ label, read, onSeek, wrap, wrapTitle, disabled, children }: SeekBarProps) {
   const input = useRef<HTMLInputElement | null>(null),
     track = useRef<HTMLDivElement | null>(null),
     time = useRef<HTMLSpanElement | null>(null),
@@ -44,7 +44,7 @@ export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, disabled, ch
   const release = () => void (dragging.current = false);
   const bar = (
     <input
-      ref={input} id={id} disabled={disabled} class="seek-slider" type="range" min="0" step="0.01" aria-label={label}
+      ref={input} disabled={disabled} class={styles.slider} type="range" min="0" step="0.01" aria-label={label}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -60,8 +60,8 @@ export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, disabled, ch
   );
   return (
     <>
-      {wrap ? <div ref={track} class={wrap} title={wrapTitle}>{bar}{children}</div> : bar}
-      <span ref={time} role="timer" aria-label={label + " time"} class="time" />
+      {wrap ? <div ref={track} class={styles.track} title={wrapTitle}>{bar}{children}</div> : bar}
+      <span ref={time} role="timer" aria-label={label + " time"} class={styles.time} />
     </>
   );
 }
