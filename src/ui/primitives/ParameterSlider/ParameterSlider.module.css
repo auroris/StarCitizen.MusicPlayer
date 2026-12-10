@@ -1,14 +1,14 @@
 .rail {
   appearance: none;
   width: 100%;
-  height: 24px;
+  height: var(--control-compact);
   margin: 0;
   padding: 0;
   border: 0;
   color: var(--cyan);
   accent-color: var(--cyan);
   background: linear-gradient(currentColor, currentColor) left center no-repeat,
-              linear-gradient(#42515a, #42515a) left center no-repeat;
+              linear-gradient(var(--range-track), var(--range-track)) left center no-repeat;
   cursor: pointer;
 
   &[data-layout="library"] {

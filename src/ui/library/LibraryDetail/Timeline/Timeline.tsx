@@ -6,7 +6,7 @@ import type { Catalog } from "../../../../../types/catalog.d.ts";
 import { useMemo } from "preact/hooks";
 import { playheadLeft, timelineRows, type Part } from "./model.ts";
 import { TimelineRow } from "./TimelineRow/TimelineRow.tsx";
-import { Button } from "../../../primitives/Button/Button.tsx";
+import { buttonProps } from "../../../primitives/Button/Button.tsx";
 import * as styles from "./Timeline.module.css";
 
 interface Props {
@@ -33,9 +33,9 @@ export function Timeline({ segment, media, variants, audioAvailable, open, posit
   return (
     <div class={styles.root}>
       <div class={styles.timelineHead}>
-        <Button class={styles.timelineToggle} aria-expanded={open ? "true" : "false"} onClick={() => onToggleOpen(!open)}>
+        <button {...buttonProps({ class: styles.timelineToggle })} aria-expanded={open ? "true" : "false"} onClick={() => onToggleOpen(!open)}>
           {(open ? "▾ " : "▸ ") + `Timeline & Clips (${segment.tracks.length} layers)`}
-        </Button>
+        </button>
       </div>
       {open && (
         <div class={styles.timelineGrid}>

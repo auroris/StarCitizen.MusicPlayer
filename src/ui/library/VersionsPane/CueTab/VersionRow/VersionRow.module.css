@@ -9,7 +9,7 @@
   text-align: left;
   padding: 6px 8px;
   border: 0;
-  border-bottom: 1px solid rgba(31, 60, 82, 0.5);
+  border-bottom: 1px solid var(--line-subtle);
   border-radius: 0;
   background: transparent;
   font: var(--mono);
@@ -21,7 +21,7 @@
 
   &:has(:checked) {
     background: var(--surface-3);
-    color: #fff;
+    color: var(--text-highlight);
     box-shadow: inset 2px 0 0 var(--cyan);
   }
 }
@@ -53,7 +53,7 @@
 
 .meta {
   font-family: "Segoe UI", system-ui, sans-serif;
-  font-size: 11px;
+  font-size: var(--font-small);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,5 +1,5 @@
 import type { ComponentProps } from "preact";
-import { Button } from "../../../primitives/Button/Button.tsx";
+import { Button, buttonProps } from "../../../primitives/Button/Button.tsx";
 import { OptionKey } from "../OptionKey/OptionKey.tsx";
 import * as styles from "./OptionButton.module.css";
 
@@ -9,9 +9,9 @@ type Props = Omit<ComponentProps<typeof Button>, "class" | "children"> & {
 
 export function OptionButton({ label, number, selected, more, arrive, ...props }: Props) {
   return (
-    <Button {...props} class={styles.root} data-more={more ? "" : undefined} data-arrive={arrive ? "" : undefined} aria-pressed={selected}>
+    <button {...buttonProps({ ...props, class: styles.root })} data-more={more ? "" : undefined} data-arrive={arrive ? "" : undefined} aria-pressed={selected}>
       {number ? <OptionKey number={number} selected={selected} /> : null}
       {more ? label : <span class={styles.label}>{label}</span>}
-    </Button>
+    </button>
   );
 }

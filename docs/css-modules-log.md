@@ -58,6 +58,27 @@ The log, Game Inputs, history, seek markers and Where next own their modules. Bo
 
 All 25 captures matched Phase 6 apart from two generated keyframe names on Where next options. Both animations retained their timing and appearance. The capture found no newly hidden elements. Units and types passed. All 296 browser cases passed across the suite and targeted reruns. One run lost the static test server during a rebuild. The web fixture now waits for Manage versions to become available before supplying the archive so its index can be saved even when Firefox initializes browser storage slowly.
 
+## Phase 8 · Tokens and close-out
+
+The 97 component modules use the palette in `styles/tokens.css`. The only global imports are tokens, base and elements. The convention tests enforce module ownership and import order, checked local class names, the global file list, and the palette. There are no migration bridges. Repeated control heights (24, 26 and 28 px), the 4 px control radius, and the 11 and 12 px font sizes now have tokens. Two declarations referenced an undefined radius. Removing them preserves the previous square corners.
+
+The plan required both shared Button behavior everywhere and local classes used only for placement when passed to children. Standard actions use Button. Controls with their own appearance render their native button and use `buttonProps` from Button for its classes, variants, semantics and default type. The version manager uses explicit Button sizes for its ordinary actions.
+
+Four color values were merged. Other palette values were preserved.
+
+| Previous value | Final value | Token |
+| --- | --- | --- |
+| `rgba(31, 60, 82, 0.45)` | `rgba(31, 60, 82, 0.5)` | `--line-subtle` |
+| `rgba(31, 60, 82, 0.55)` | `rgba(31, 60, 82, 0.5)` | `--line-subtle` |
+| `rgba(255, 255, 255, 0.05)` | `rgba(255, 255, 255, 0.06)` | `--badge-fill` |
+| `rgba(255, 255, 255, 0.07)` | `rgba(255, 255, 255, 0.06)` | `--badge-fill` |
+
+Across 25 captures, all 6,500 changed rendered property values were badge backgrounds and separator colors. The other 542,512 changes were newly inherited theme and size tokens. A separate comparison of the seven full-player states against the pre-conversion Phase 2 capture found only those colors, the new tokens and the two scoped animation names.
+
+The minified stylesheets for the web player, packaged renderer and exported-catalog player were byte-identical at 42,177 bytes. The developer guide and the CSS section of the Preact plan describe the final build and ownership rules.
+
+Final validation passed on the completed tree. The unit suite reported 1,389 passes and its existing off-grid gain-fader TODO. Type checking passed, all 296 browser cases passed in one run, and the desktop smoke harness passed all 82 checks using the installed PTU 5.0.204.12554.
+
 ## Global bridges
 
 None.

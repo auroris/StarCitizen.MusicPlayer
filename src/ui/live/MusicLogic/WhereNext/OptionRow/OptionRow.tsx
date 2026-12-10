@@ -4,7 +4,7 @@
 // the audition gets its audio ready.
 import type { KeyedOption } from "../../../../../../types/live.d.ts";
 import { listeningHistory, needsLabel } from "../model.ts";
-import { Button } from "../../../../primitives/Button/Button.tsx";
+import { buttonProps } from "../../../../primitives/Button/Button.tsx";
 import { OptionKey } from "../../OptionKey/OptionKey.tsx";
 import * as styles from "./OptionRow.module.css";
 
@@ -14,7 +14,7 @@ export function OptionRow({ o, selected, auditioning, onPick, onPoint, onAuditio
 }) {
   return (
     <li class={styles.root}>
-      <Button class={styles.option} data-keyed={o.key ? "" : undefined} data-history={listeningHistory(o)} aria-pressed={selected}
+      <button {...buttonProps({ class: styles.option })} data-keyed={o.key ? "" : undefined} data-history={listeningHistory(o)} aria-pressed={selected}
         onClick={onPick} onPointerEnter={() => onPoint(true)} onFocus={() => onPoint(true)}
         onPointerLeave={() => onPoint(false)} onBlur={() => onPoint(false)}>
         {o.key ? <OptionKey number={o.key} /> : null}
@@ -26,13 +26,13 @@ export function OptionRow({ o, selected, auditioning, onPick, onPoint, onAuditio
             {o.sync && <span class={styles.sync}>{o.sync}</span>}
           </span>
         </span>
-      </Button>
+      </button>
       {/* Beside the pick: hear where it leads first. The log is not touched. */}
-      <Button class={styles.audition} aria-pressed={auditioning} aria-label={"Audition " + (o.music || o.label)}
+      <button {...buttonProps({ class: styles.audition })} aria-pressed={auditioning} aria-label={"Audition " + (o.music || o.label)}
         title={auditioning ? "Stop the audition" : "Hear where this leads: a few seconds across the change. The log is not touched."}
         onClick={onAudition} onPointerEnter={onConsider} onFocus={onConsider}>
         {auditioning ? "■" : "▶"}
-      </Button>
+      </button>
     </li>
   );
 }

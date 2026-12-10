@@ -9,15 +9,15 @@
   text-align: left;
   background: transparent;
   border: 0;
-  border-bottom: 1px solid rgba(31, 60, 82, 0.55);
+  border-bottom: 1px solid var(--line-subtle);
   border-left: 2px solid transparent;
   border-radius: 0;
   padding: 5px 8px;
-  font-size: 12px;
+  font-size: var(--font-control);
   line-height: 1.25;
   color: var(--text);
   content-visibility: auto;
-  height: 26px;
+  height: var(--control-height);
 
   &[hidden] {
     display: none;
@@ -43,7 +43,7 @@
   &:has(:checked) {
     background: var(--surface-3);
     border-left-color: var(--cyan);
-    color: #fff;
+    color: var(--text-highlight);
   }
 }
 

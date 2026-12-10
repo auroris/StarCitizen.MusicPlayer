@@ -1,7 +1,7 @@
 .root {
   display: inline-flex;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--control-radius);
   overflow: hidden;
   flex: none;
 
@@ -19,11 +19,11 @@
 }
 
 .option {
-  height: 24px;
+  height: var(--control-compact);
   border: 0;
   border-radius: 0;
   padding: 0 9px;
-  font-size: 12px;
+  font-size: var(--font-control);
   background: var(--surface-2);
 
   & + .option {
@@ -32,7 +32,7 @@
 
   &[aria-selected="true"] {
     background: var(--cyan);
-    color: #051621;
+    color: var(--on-accent);
     font-weight: 600;
   }
 }

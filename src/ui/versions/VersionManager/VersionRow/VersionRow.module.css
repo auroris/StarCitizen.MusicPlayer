@@ -101,25 +101,25 @@
 
   &[data-tone="live"] {
     background: var(--cyan-dim);
-    border-color: rgba(77, 184, 255, 0.35);
+    border-color: var(--cyan-outline);
     color: var(--cyan);
   }
 
   &[data-tone="ptu"] {
     background: var(--amber-dim);
-    border-color: rgba(245, 185, 81, 0.35);
+    border-color: var(--amber-outline);
     color: var(--amber);
   }
 
   &[data-tone="other"] {
-    background: rgba(163, 138, 255, 0.16);
-    border-color: rgba(163, 138, 255, 0.35);
-    color: #c4b5fd;
+    background: var(--violet-dim);
+    border-color: var(--violet-border);
+    color: var(--violet-text);
   }
 }
 
 .build {
-  font: 600 12px Consolas, monospace;
+  font: 600 var(--font-control) Consolas, monospace;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -128,7 +128,7 @@
 
 .root {
   &:has(> [aria-checked="true"]) .build {
-    color: #fff;
+    color: var(--text-highlight);
   }
 }
 

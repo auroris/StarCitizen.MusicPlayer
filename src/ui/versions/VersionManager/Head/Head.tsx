@@ -14,8 +14,8 @@ export function Head({ count, wording, onAddInstall, onImport, onClose }: {
         <span class={styles.count}>{count}</span>
       </div>
       <div class={styles.actions}>
-        <Button title={wording.addInstallTitle} onClick={onAddInstall}>{wording.addInstall}</Button>
-        <Button title="Import a .json.gz or .json music index" onClick={onImport}>↑ Import index…</Button>
+        <Button size="standard" title={wording.addInstallTitle} onClick={onAddInstall}>{wording.addInstall}</Button>
+        <Button size="standard" title="Import a .json.gz or .json music index" onClick={onImport}>↑ Import index…</Button>
         <Button variant="ghost" size="icon" aria-label="Close" title="Close" onClick={onClose}>✕</Button>
       </div>
     </div>

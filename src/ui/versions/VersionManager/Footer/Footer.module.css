@@ -6,12 +6,12 @@
   gap: 8px;
   padding: 10px 14px;
   border-top: 1px solid var(--line);
-  background: rgba(8, 19, 27, 0.45);
+  background: var(--footer-shade);
 }
 
 .status {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-control);
   color: var(--muted);
   min-width: 0;
   flex: 1 1 160px;
@@ -38,9 +38,4 @@
   gap: 6px;
   margin-left: auto;
 
-  & button {
-    height: 28px;
-    padding: 0 12px;
-    font-size: 12px;
-  }
 }

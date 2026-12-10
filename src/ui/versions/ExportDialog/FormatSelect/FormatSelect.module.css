@@ -3,5 +3,5 @@
   gap: 4px;
   margin: 8px 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-control);
 }

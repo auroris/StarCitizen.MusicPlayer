@@ -1,3 +1,12 @@
+:root {
+  font:
+    13px/1.35 "Segoe UI",
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
 
 * {
   box-sizing: border-box;

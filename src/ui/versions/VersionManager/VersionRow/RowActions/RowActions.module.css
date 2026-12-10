@@ -4,35 +4,30 @@
   gap: 4px;
   flex: none;
 
-  & button {
-    height: 24px;
-    padding: 0 8px;
-    font-size: 11.5px;
-  }
 
   & .compare[aria-pressed="true"] {
     background: var(--amber-dim);
-    border-color: rgba(245, 185, 81, 0.5);
+    border-color: var(--warning-border);
     color: var(--amber);
     font-weight: 600;
   }
 
   & .remove {
-    width: 24px;
-    min-width: 24px;
+    width: var(--control-compact);
+    min-width: var(--control-compact);
     padding: 0;
     color: var(--muted);
   }
 
   & .remove:hover:not(:disabled) {
     background: var(--red-dim);
-    border-color: rgba(255, 107, 107, 0.55);
+    border-color: var(--danger-border);
     color: var(--red);
   }
 
   & .remove[data-armed] {
     background: var(--red-dim);
-    border-color: rgba(255, 107, 107, 0.55);
+    border-color: var(--danger-border);
     color: var(--red);
   }
 

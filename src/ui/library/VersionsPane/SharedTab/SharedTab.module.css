@@ -15,7 +15,7 @@
 .empty {
   padding: 16px 12px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-control);
   color: var(--muted);
 }
 
@@ -79,7 +79,7 @@
 .name {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-control);
   line-height: 1.35;
   color: var(--text);
   overflow-wrap: anywhere;
@@ -96,14 +96,14 @@
   font: 10px Consolas, monospace;
   padding: 1px 5px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--badge-fill);
   color: var(--muted);
   white-space: nowrap;
 
   &[data-exact] {
     background: var(--cyan-dim);
     color: var(--cyan);
-    border: 1px solid rgba(77, 184, 255, 0.35);
+    border: 1px solid var(--cyan-outline);
   }
 }
 
@@ -143,7 +143,7 @@
 .caret {
   flex: none;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--font-small);
   line-height: 1;
   color: var(--muted);
   transition: transform 120ms ease;
@@ -173,7 +173,7 @@
   text-align: left;
   padding: 5px 8px 5px 22px;
   border: 0;
-  border-bottom: 1px solid rgba(31, 60, 82, 0.45);
+  border-bottom: 1px solid var(--line-subtle);
   border-radius: 0;
   background: transparent;
   font: var(--mono);

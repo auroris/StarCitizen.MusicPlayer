@@ -15,7 +15,7 @@
 .empty {
   padding: 16px 12px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-control);
   color: var(--muted);
 }
 

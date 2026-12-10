@@ -4,5 +4,5 @@
   right: 0;
   height: 17px;
   padding: 0 3px;
-  font: 11px Consolas, monospace;
+  font: var(--font-small) Consolas, monospace;
 }

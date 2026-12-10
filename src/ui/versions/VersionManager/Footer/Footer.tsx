@@ -11,8 +11,8 @@ export function Footer({ status, tone, primary, onClose, onCommit }: {
     <div class={styles.root}>
       <p class={styles.status} role="status" data-tone={tone || undefined}>{status}</p>
       <div class={styles.actions}>
-        <Button onClick={onClose}>Close</Button>
-        <Button variant="primary" disabled={primary.disabled} data-mode={primary.mode} onClick={onCommit}>{primary.label}</Button>
+        <Button size="dialog" onClick={onClose}>Close</Button>
+        <Button size="dialog" variant="primary" disabled={primary.disabled} data-mode={primary.mode} onClick={onCommit}>{primary.label}</Button>
       </div>
     </div>
   );

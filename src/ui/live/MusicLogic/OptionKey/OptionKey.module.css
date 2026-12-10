@@ -15,6 +15,6 @@
   &[data-selected] {
     background: var(--cyan);
     border-color: var(--cyan);
-    color: #051621;
+    color: var(--on-accent);
   }
 }

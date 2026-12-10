@@ -1,6 +1,6 @@
 .root {
   background:
-    radial-gradient(ellipse at top right, rgba(30, 86, 126, 0.35), transparent 60%),
+    radial-gradient(ellipse at top right, var(--panel-glow), transparent 60%),
     var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -39,6 +39,6 @@
     flex: none;
     box-shadow:
       0 -8px 0 var(--bg),
-      0 6px 14px rgba(0, 0, 0, 0.4);
+      0 6px 14px var(--panel-shadow);
   }
 }

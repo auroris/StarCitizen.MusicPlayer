@@ -13,12 +13,12 @@
   &[data-kind="mute"][aria-pressed="true"] {
     background: var(--red);
     border-color: var(--red);
-    color: #200;
+    color: var(--on-danger);
   }
 
   &[data-kind="solo"][aria-pressed="true"] {
     background: var(--amber);
     border-color: var(--amber);
-    color: #210;
+    color: var(--on-warning);
   }
 }

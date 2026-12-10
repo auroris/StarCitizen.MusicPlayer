@@ -9,7 +9,7 @@ import { useHeldList } from "../../../held-list/use-held-list.ts";
 import { Condition } from "./Condition/Condition.tsx";
 import { Parameter } from "./Parameter/Parameter.tsx";
 import { TIMINGS, gameInputs, idleToggle, inputSig, type GameInput } from "./model.ts";
-import { Button } from "../../../primitives/Button/Button.tsx";
+import { Button, buttonProps } from "../../../primitives/Button/Button.tsx";
 import * as styles from "./Setup.module.css";
 
 export function Setup({ class: placement, showIdle, onShowIdle }: { class: string; showIdle: boolean; onShowIdle(on: boolean): void }) {
@@ -43,7 +43,7 @@ export function Setup({ class: placement, showIdle, onShowIdle }: { class: strin
         </label>
         <Button size="tiny" hidden={idle.hidden} title="Conditions the music does not use right now"
           aria-expanded={showIdle} onClick={() => onShowIdle(!showIdle)}>{idle.text}</Button>
-        <Button variant="primary" class={styles.begin} hidden={phase !== "setup"} onClick={handlers.onBegin}>Begin</Button>
+        <button {...buttonProps({ class: styles.begin, variant: "primary" })} hidden={phase !== "setup"} onClick={handlers.onBegin}>Begin</button>
       </div>
       <div ref={ref} role="group" aria-label="Game state and parameters" class={styles.conditions}>
         {rows.map(({ key, build, item, gone }) =>

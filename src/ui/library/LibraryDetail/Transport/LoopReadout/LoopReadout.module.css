@@ -1,5 +1,5 @@
 .time {
-  font: 600 11px Consolas, monospace;
+  font: 600 var(--font-small) Consolas, monospace;
   color: var(--cyan);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { tabStep } from "./model.ts";
-import { Button } from "../Button/Button.tsx";
+import { buttonProps } from "../Button/Button.tsx";
 import * as styles from "./Tabs.module.css";
 
 export interface Tab<T extends string> { id: T; label: ComponentChildren }
@@ -30,7 +30,7 @@ export function Tabs<T extends string>({ label, tabs, value, class: className, f
       {tabs.map(({ id, label }, index) => {
         const shown = id === value;
         return (
-          <Button key={id} role="tab" class={styles.option} aria-selected={shown ? "true" : "false"}
+          <button {...buttonProps({ class: styles.option })} key={id} role="tab" aria-selected={shown ? "true" : "false"}
             tabIndex={shown ? 0 : -1} onClick={() => onPick(id)}
             onKeyDown={(event) => {
               const next = tabStep(event.key, index, tabs.length);
@@ -40,7 +40,7 @@ export function Tabs<T extends string>({ label, tabs, value, class: className, f
               onPick(tabs[next].id);
             }}>
             {label}
-          </Button>
+          </button>
         );
       })}
     </div>

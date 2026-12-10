@@ -39,24 +39,24 @@
   flex: none;
   width: 32px;
   padding: 0;
-  font-size: 11px;
+  font-size: var(--font-small);
   color: var(--cyan);
   background: var(--surface-2);
 
   &[aria-pressed="true"] {
     background: var(--cyan-dim);
     border-color: var(--cyan);
-    color: #fff;
+    color: var(--text-highlight);
   }
 }
 
 .option {
   &[data-history="unheard"] {
-    box-shadow: inset 3px 0 #67ca8c;
+    box-shadow: inset 3px 0 var(--history-unheard);
   }
 
   &[data-history="heard"] {
-    box-shadow: inset 3px 0 #efa15c;
+    box-shadow: inset 3px 0 var(--history-heard);
   }
 
   &:not([data-keyed]) {
@@ -86,7 +86,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 0 10px;
-  font-size: 11px;
+  font-size: var(--font-small);
   color: var(--muted);
 }
 
@@ -99,6 +99,6 @@
   &[aria-pressed="true"] {
     background: var(--cyan-dim);
     border-color: var(--cyan);
-    color: #fff;
+    color: var(--text-highlight);
   }
 }

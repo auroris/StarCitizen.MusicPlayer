@@ -6,13 +6,13 @@
 
   &[data-kind="open"] {
     background: var(--cyan-dim);
-    border: 1px solid rgba(77, 184, 255, 0.4);
+    border: 1px solid var(--cyan-pill-border);
     color: var(--cyan);
   }
 
   &[data-kind="baseline"] {
     background: var(--amber-dim);
-    border: 1px solid rgba(245, 185, 81, 0.45);
+    border: 1px solid var(--amber-pill-border);
     color: var(--amber);
   }
 
@@ -22,7 +22,7 @@
   }
 
   &[data-kind="index"] {
-    background: rgba(138, 176, 201, 0.12);
+    background: var(--muted-dim);
     color: var(--muted);
   }
 }

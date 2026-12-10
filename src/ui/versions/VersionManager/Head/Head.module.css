@@ -8,7 +8,7 @@
   background:
     radial-gradient(
       ellipse at top right,
-      rgba(30, 86, 126, 0.28),
+      var(--dialog-glow),
       transparent 65%
     ),
     var(--surface);
@@ -33,7 +33,7 @@
 .count {
   font: var(--mono);
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--badge-fill);
   border-radius: 3px;
   padding: 1px 6px;
   white-space: nowrap;
@@ -45,9 +45,4 @@
   gap: 6px;
   margin-left: auto;
 
-  & button:not([data-size="icon"]) {
-    height: 26px;
-    padding: 0 9px;
-    font-size: 12px;
-  }
 }

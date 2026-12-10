@@ -34,13 +34,13 @@
   }
 
   &[data-landing="held"] {
-    background: #fff;
+    background: var(--text-highlight);
     box-shadow: 0 0 6px var(--amber);
   }
 
   &[data-landing="pointed"] {
     background: transparent;
-    border: 1px solid #fff;
+    border: 1px solid var(--text-highlight);
     box-shadow: none;
   }
 

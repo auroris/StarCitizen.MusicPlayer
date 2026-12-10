@@ -1,5 +1,5 @@
 .time {
-  font: 600 11px Consolas, monospace;
+  font: 600 var(--font-small) Consolas, monospace;
   color: var(--cyan);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -13,7 +13,7 @@
   padding: 0;
   border: 0;
   background: linear-gradient(var(--cyan), var(--cyan)) left center / 0 4px no-repeat,
-              linear-gradient(#42515a, #42515a) center / 100% 4px no-repeat;
+              linear-gradient(var(--range-track), var(--range-track)) center / 100% 4px no-repeat;
   accent-color: var(--cyan);
   cursor: pointer;
 
@@ -27,7 +27,7 @@
   flex: 1;
   min-width: 80px;
   background: linear-gradient(var(--cyan), var(--cyan)) left center / 0 4px no-repeat,
-              linear-gradient(#42515a, #42515a) center / 100% 4px no-repeat;
+              linear-gradient(var(--range-track), var(--range-track)) center / 100% 4px no-repeat;
 
   &:has(> .slider:disabled) {
     opacity: 0.4;

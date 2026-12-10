@@ -6,7 +6,7 @@
 }
 
 .pill {
-  height: 24px;
+  height: var(--control-compact);
   min-width: 26px;
   padding: 0 6px;
   font: var(--mono);
@@ -14,7 +14,7 @@
 
   &[aria-pressed="true"] {
     background: var(--cyan);
-    color: #051621;
+    color: var(--on-accent);
     border-color: var(--cyan);
     font-weight: 700;
   }

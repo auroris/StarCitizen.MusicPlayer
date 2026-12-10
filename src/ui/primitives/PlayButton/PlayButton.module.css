@@ -1,8 +1,8 @@
 .root {
-  height: 26px;
+  height: var(--control-height);
   min-width: 78px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--font-control);
 
   &[aria-busy="true"]::before {
     content: "";

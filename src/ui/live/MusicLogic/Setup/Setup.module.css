@@ -34,7 +34,7 @@
 }
 
 .label {
-  font-size: 12px;
+  font-size: var(--font-control);
   color: var(--muted);
   white-space: nowrap;
 }
@@ -47,7 +47,7 @@
 
 .begin {
   margin-left: auto;
-  height: 28px;
+  height: var(--control-tall);
   min-width: 96px;
   font-size: 13px;
 }

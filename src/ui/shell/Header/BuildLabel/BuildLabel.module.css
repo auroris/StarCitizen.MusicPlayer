@@ -29,8 +29,8 @@
 [data-windows-titlebar] .root {
   @media (max-width: 760px) {
     padding: 3px 8px;
-    font-size: 11px;
-    height: 26px;
+    font-size: var(--font-small);
+    height: var(--control-height);
     flex: none;
   }
 }

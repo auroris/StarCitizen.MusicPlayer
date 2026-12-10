@@ -6,7 +6,7 @@
   margin: -6px 0 0 -6px;
   border: 1.5px dashed var(--text);
   border-radius: 50%;
-  background: rgba(232, 243, 250, 0.12);
+  background: var(--text-dim);
   pointer-events: none;
   z-index: 2;
 }

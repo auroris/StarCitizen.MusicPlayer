@@ -17,7 +17,7 @@
     flex: 0 0 88px;
     background: var(--surface-2);
     border-color: var(--line-bright);
-    box-shadow: -6px 0 12px rgba(0, 0, 0, 0.35);
+    box-shadow: -6px 0 12px var(--mixer-shadow);
   }
 
   &[data-muted] {
@@ -40,7 +40,7 @@
 
 .root {
   & strong {
-    font: 600 11px Consolas, monospace;
+    font: 600 var(--font-small) Consolas, monospace;
     color: var(--text);
   }
 }

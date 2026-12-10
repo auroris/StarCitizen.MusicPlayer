@@ -238,12 +238,9 @@ One `keydown` listener on `window` (`ui/shortcuts.ts`) replaces the two installe
 
 ## 7. CSS
 
-- In phase 2 `style.css` is cut at its existing section boundaries into files per region, plus `tokens.css` (the custom properties) and `base.css` (reset, typography, generic buttons and inputs). `ui/styles/index.css` imports them in today's source order and esbuild bundles them back into the one `style.css` the page links.
-- **The cut is a pure move.** A check concatenates the parts in import order and compares the result with the old file byte for byte. Because order is preserved, the cascade cannot change.
-- In phases 4 to 6, as each component is made, its rules move from the region file into the stylesheet in its own folder (section 5), and may be rewritten where the component's markup changed. This is checked by the behaviour flows, not by bytes. When the last component of a region is made, the region file is empty and is deleted.
-- Class names stay global, plain and prefixed by feature (`vm-`, `live-`, `var-`, `mix-`); a component may rename its own. No CSS modules and no CSS-in-JS: readable class names are worth keeping in the inspector and the smoke test, and CSS-in-JS would need `style-src 'unsafe-inline'`.
-- Cascade layers (`@layer base, controls, features`) and a tidy of the tokens are worth doing, but they change how rules win, so they come after the migration as their own reviewed step.
-- Preact applies `style` props through the CSSOM, which `style-src 'self'` permits. The first island that sets a style confirms this in Electron.
+The initial Preact refactor split the old stylesheet by region and preserved its bytes. The subsequent CSS Modules migration moved those rules into the component folders.
+
+Each styled component imports its own `Name.module.css` last. The page entry first imports `ui/styles/index.css`, which contains the palette, base and element imports. esbuild scopes the classes, flattens native nesting and emits the single linked `/style.css` used by each host. Preact sets dynamic values through the CSSOM under `style-src 'self'`. [Style conventions](developing.md#styles) · [Migration log](css-modules-log.md)
 
 ## 8. Test strategy
 

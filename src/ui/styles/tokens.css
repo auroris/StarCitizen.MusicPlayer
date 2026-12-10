@@ -1,10 +1,6 @@
+/* Viewport breakpoints: 1120px, 760px and 560px. */
 :root {
   color-scheme: dark;
-  font:
-    13px/1.35 "Segoe UI",
-    system-ui,
-    -apple-system,
-    sans-serif;
   --bg: #08131b;
   --surface: #0d1d29;
   --surface-2: #112636;
@@ -21,7 +17,47 @@
   --green-dim: rgba(74, 222, 128, 0.14);
   --red: #ff6b6b;
   --red-dim: rgba(255, 107, 107, 0.2);
-  --mono: 11px Consolas, "Cascadia Mono", ui-monospace, monospace;
-  color: var(--text);
-  background: var(--bg);
+  --on-accent: #051621;
+  --on-danger: #200;
+  --on-warning: #210;
+  --text-highlight: #fff;
+  --thumb-border: #c4e6fa;
+  --range-track: #42515a;
+  --meter-low: #2791d9;
+  --history-unheard: #67ca8c;
+  --history-heard: #efa15c;
+  --violet: #a38aff;
+  --violet-text: #c4b5fd;
+  --violet-dim: rgba(163, 138, 255, 0.16);
+  --violet-border: rgba(163, 138, 255, 0.35);
+  --line-subtle: rgba(31, 60, 82, 0.5);
+  --muted-dim: rgba(138, 176, 201, 0.12);
+  --text-dim: rgba(232, 243, 250, 0.12);
+  --badge-fill: rgba(255, 255, 255, 0.06);
+  --tab-count-fill: rgba(255, 255, 255, 0.08);
+  --tab-count-selected: rgba(5, 22, 33, 0.22);
+  --cyan-wash: rgba(77, 184, 255, 0.22);
+  --cyan-outline-subtle: rgba(77, 184, 255, 0.25);
+  --cyan-outline: rgba(77, 184, 255, 0.35);
+  --cyan-pill-border: rgba(77, 184, 255, 0.4);
+  --timeline-clip: rgba(77, 184, 255, 0.55);
+  --amber-outline: rgba(245, 185, 81, 0.35);
+  --amber-pill-border: rgba(245, 185, 81, 0.45);
+  --warning-border: rgba(245, 185, 81, 0.5);
+  --danger-border: rgba(255, 107, 107, 0.55);
+  --panel-glow: rgba(30, 86, 126, 0.35);
+  --dialog-glow: rgba(30, 86, 126, 0.28);
+  --strip-shade: rgba(8, 19, 27, 0.35);
+  --footer-shade: rgba(8, 19, 27, 0.45);
+  --mixer-shadow: rgba(0, 0, 0, 0.35);
+  --panel-shadow: rgba(0, 0, 0, 0.4);
+  --dialog-shadow: rgba(0, 0, 0, 0.65);
+
+  --control-compact: 24px;
+  --control-height: 26px;
+  --control-tall: 28px;
+  --control-radius: 4px;
+  --font-small: 11px;
+  --font-control: 12px;
+  --mono: var(--font-small) Consolas, "Cascadia Mono", ui-monospace, monospace;
 }

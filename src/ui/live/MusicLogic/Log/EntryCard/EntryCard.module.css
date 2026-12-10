@@ -12,7 +12,7 @@
     background:
       radial-gradient(
         ellipse at top right,
-        rgba(30, 86, 126, 0.35),
+        var(--panel-glow),
         transparent 60%
       ),
       var(--surface);

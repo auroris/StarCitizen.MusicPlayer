@@ -12,7 +12,7 @@ import { clock } from "../../../primitives/ui.ts";
 import { Badge } from "../../../primitives/Badge/Badge.tsx";
 import { PaneSearch } from "../PaneSearch/PaneSearch.tsx";
 import { MetaStrip } from "../MetaStrip/MetaStrip.tsx";
-import { Button } from "../../../primitives/Button/Button.tsx";
+import { buttonProps } from "../../../primitives/Button/Button.tsx";
 import * as styles from "./SharedTab.module.css";
 
 interface Props {
@@ -47,13 +47,13 @@ export function SharedTab({ shared, query, expanded, current, versionsInCue, onQ
           if (versions.length === 1) {
             const v = versions[0], m = sharedItemModel(cue, v, currentTotal);
             return (
-              <Button key={cue.id} class={styles.item} title={m.title} onClick={() => onOpenCue(cue, v.id)}>
+              <button {...buttonProps({ class: styles.item })} key={cue.id} title={m.title} onClick={() => onOpenCue(cue, v.id)}>
                 <div class={styles.itemHead}>
                   <span class={styles.name}>{cue.name}</span>
                   <Match text={m.match} exact={v.exact} />
                 </div>
                 {m.sub && <div class={styles.sub}>{m.sub}</div>}
-              </Button>
+              </button>
             );
           }
           return (
@@ -67,13 +67,13 @@ export function SharedTab({ shared, query, expanded, current, versionsInCue, onQ
               </summary>
               <div class={styles.versions}>
                 {versions.map((v) => (
-                  <Button key={v.id} class={styles.verRow} title={sharedVersionTitle(cue, v, currentTotal)}
+                  <button {...buttonProps({ class: styles.verRow })} key={v.id} title={sharedVersionTitle(cue, v, currentTotal)}
                     onClick={() => onOpenCue(cue, v.id)}>
                     <span class={styles.number}>#{v.number}</span>
                     <span class={styles.dur}>{clock(v.durationMs / 1000)}</span>
                     <span class={styles.layers}>{v.layers}L</span>
                     <Match text={formatMatchText(v.shared, currentTotal, v.exact)} exact={v.exact} />
-                  </Button>
+                  </button>
                 ))}
               </div>
             </details>

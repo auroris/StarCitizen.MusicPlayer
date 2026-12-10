@@ -1,5 +1,4 @@
-/* The page's stylesheet, in the order its rules cascade. The renderer build
-   (browser/build-renderer.ts) bundles it into the one style.css the page links. */
+/* Shared defaults load before the components that use them. */
 @import "./tokens.css";
 @import "./base.css";
 @import "./elements.css";

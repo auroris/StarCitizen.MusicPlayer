@@ -2,7 +2,7 @@
   display: grid;
   gap: 2px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--font-small);
   color: var(--muted);
 }
 
@@ -20,8 +20,8 @@
   & select {
     width: 100%;
     min-width: 0;
-    height: 24px;
-    font-size: 12px;
+    height: var(--control-compact);
+    font-size: var(--font-control);
   }
 
   &[data-unset] select {

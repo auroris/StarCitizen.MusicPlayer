@@ -9,6 +9,6 @@
   &[data-over] {
     background: var(--red);
     border-color: var(--red);
-    color: #200;
+    color: var(--on-danger);
   }
 }

@@ -14,9 +14,9 @@
 
 .link {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-control);
   text-decoration: none;
-  border-radius: 4px;
+  border-radius: var(--control-radius);
   padding: 2px 6px;
 
   &:hover {

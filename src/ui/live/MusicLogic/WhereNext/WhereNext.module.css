@@ -10,8 +10,8 @@
   background: var(--surface);
   border: 1px solid var(--line-bright);
   border-radius: 6px;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
-  font-size: 12px;
+  box-shadow: 0 20px 48px var(--dialog-shadow);
+  font-size: var(--font-control);
 }
 
 .head {
@@ -83,7 +83,7 @@
   margin: 12px 0 6px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--font-small);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;

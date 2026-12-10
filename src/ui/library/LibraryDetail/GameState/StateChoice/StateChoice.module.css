@@ -2,7 +2,7 @@
   display: grid;
   gap: 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--font-control);
 
   margin: 6px 0;
   grid-template-columns: minmax(0, 1fr);
