@@ -3,13 +3,6 @@
 @import "./tokens.css";
 @import "./base.css";
 @import "./elements.css";
-@import "./dialogs.css";
-@import "../versions/VersionManager/VersionManager.css";
-@import "../versions/VersionManager/Head/Head.css";
-@import "../versions/VersionManager/VersionRow/VersionRow.css";
-@import "../versions/VersionManager/CompareBar/CompareBar.css";
-@import "../versions/VersionManager/EmptyLibrary/EmptyLibrary.css";
-@import "../versions/VersionManager/Footer/Footer.css";
 @import "../live/MusicLogic/MusicLogic.css";
 @import "../live/MusicLogic/Log/Log.css";
 @import "../live/MusicLogic/Log/EntryCard/EntryCard.css";

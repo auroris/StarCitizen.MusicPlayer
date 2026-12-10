@@ -7,6 +7,7 @@ import type { ExportStore } from "../../../state/exporter.ts";
 import { FormatSelect } from "./FormatSelect/FormatSelect.tsx";
 import { ExportStatus } from "./ExportStatus/ExportStatus.tsx";
 import { Button } from "../../primitives/Button/Button.tsx";
+import * as styles from "./ExportDialog.module.css";
 
 export function ExportDialog({ exporter }: { exporter: ExportStore }) {
   const dialog = useRef<HTMLDialogElement | null>(null);
@@ -18,7 +19,7 @@ export function ExportDialog({ exporter }: { exporter: ExportStore }) {
   }, [target]);
   return (
     <dialog
-      ref={dialog} id="export-dialog" aria-labelledby="export-title"
+      ref={dialog} aria-labelledby="export-title"
       // The event comes a task after the close: a dialog opened again
       // meanwhile stays open.
       onClose={(event) => event.currentTarget.open || exporter.close()}
@@ -28,7 +29,7 @@ export function ExportDialog({ exporter }: { exporter: ExportStore }) {
         <p>{target?.name}</p>
         <FormatSelect options={exporter.options.value} value={exporter.format.value} disabled={busy} onChange={(value) => (exporter.format.value = value)} />
         <ExportStatus text={exporter.status.value} />
-        <div class="controls">
+        <div class={styles.controls}>
           <Button variant="primary" disabled={busy} onClick={() => void exporter.save()}>Save file</Button>
           <Button type="submit">Close</Button>
         </div>

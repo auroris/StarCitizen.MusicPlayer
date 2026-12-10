@@ -1,4 +1,4 @@
-.vm-head {
+.root {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -15,20 +15,22 @@
   border-bottom: 1px solid var(--line);
 }
 
-.vm-title-wrap {
+.title {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
 
-.vm-head h2 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+.root {
+  & h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
 }
 
-.vm-count {
+.count {
   font: var(--mono);
   color: var(--muted);
   background: rgba(255, 255, 255, 0.06);
@@ -37,15 +39,15 @@
   white-space: nowrap;
 }
 
-.vm-head-actions {
+.actions {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
-}
 
-.vm-head-actions button:not([data-size="icon"]) {
-  height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
+  & button:not([data-size="icon"]) {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
 }

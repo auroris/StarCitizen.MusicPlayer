@@ -2,6 +2,7 @@
 import type { ManagerActions } from "../types.ts";
 import type { VersionEntry } from "../model.ts";
 import { VersionRow } from "../VersionRow/VersionRow.tsx";
+import * as styles from "./VersionList.module.css";
 
 interface Props {
   entries: VersionEntry[]; selected: VersionEntry | null; baseline: VersionEntry | null; removeArmed: string;
@@ -18,11 +19,11 @@ export function VersionList({ entries, selected, baseline, removeArmed, actions 
   };
   return (
     <>
-      <div class="vm-list-caption">
+      <div class={styles.caption}>
         <span>Select a library version to open</span>
-        <span class="vm-hint">Double-click to open · Drop an index to import</span>
+        <span class={styles.hint}>Double-click to open · Drop an index to import</span>
       </div>
-      <div class="vm-list" role="radiogroup" aria-label="Saved versions">
+      <div class={styles.root} role="radiogroup" aria-label="Saved versions">
         {entries.map((entry, index) => (
           <VersionRow
             key={entry.id} entry={entry} selected={selected}

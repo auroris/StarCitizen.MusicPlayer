@@ -1,4 +1,4 @@
-.vm-footer {
+.root {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -9,7 +9,7 @@
   background: rgba(8, 19, 27, 0.45);
 }
 
-#version-status {
+.status {
   margin: 0;
   font-size: 12px;
   color: var(--muted);
@@ -18,29 +18,29 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+
+  &[data-tone="info"] {
+    color: var(--cyan);
+  }
+
+  &[data-tone="error"] {
+    color: var(--red);
+  }
+
+  &[data-tone="warn"] {
+    color: var(--amber);
+  }
 }
 
-#version-status[data-tone="info"] {
-  color: var(--cyan);
-}
-
-#version-status[data-tone="error"] {
-  color: var(--red);
-}
-
-#version-status[data-tone="warn"] {
-  color: var(--amber);
-}
-
-.vm-footer-actions {
+.actions {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
-}
 
-.vm-footer-actions button {
-  height: 28px;
-  padding: 0 12px;
-  font-size: 12px;
+  & button {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
 }

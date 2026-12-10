@@ -1,6 +1,5 @@
 // Manage versions over a made-up version store: three saved versions, the
 // LIVE one open with its install, and an index to import.
-import "../../styles/index.css";
 import { show } from "../../testing/page.tsx";
 import { createShell } from "../../../state/shell.ts";
 import { prefs } from "../../../state/prefs.ts";

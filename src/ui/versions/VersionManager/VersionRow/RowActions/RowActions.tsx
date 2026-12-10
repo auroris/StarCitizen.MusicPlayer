@@ -4,6 +4,7 @@
 // only the first.
 import type { VersionEntry } from "../../model.ts";
 import { Button } from "../../../../primitives/Button/Button.tsx";
+import * as styles from "./RowActions.module.css";
 
 interface Props {
   entry: VersionEntry; selected: VersionEntry | null; isSelected: boolean; isBaseline: boolean; armed: boolean; many: boolean;
@@ -12,17 +13,17 @@ interface Props {
 
 export function RowActions({ entry, selected, isSelected, isBaseline, armed, many, onCompare, onExport, onRemove }: Props) {
   return (
-    <div class="vm-row-actions">
+    <div class={styles.root}>
       {!isSelected && many && (
         <Button
-          class="vm-compare-btn" aria-pressed={isBaseline} onClick={onCompare}
+          class={styles.compare} aria-pressed={isBaseline} onClick={onCompare}
           title={isBaseline ? "Stop comparing against this version" : `Compare ${selected?.label ?? "selected version"} against ${entry.label}`}
         >{isBaseline ? "Comparing ✓" : "Compare"}</Button>
       )}
       {!entry.published && <Button variant="ghost" title={`Export ${entry.label} as JSON`} onClick={onExport}>Export</Button>}
       {!entry.published && (
         <Button
-          variant="ghost" class="vm-remove-btn" data-armed={armed ? "" : undefined} disabled={entry.isActive} onClick={onRemove}
+          variant="ghost" class={styles.remove} data-armed={armed ? "" : undefined} disabled={entry.isActive} onClick={onRemove}
           aria-label={(armed ? "Confirm: Remove " : "Remove ") + entry.label}
           title={entry.isActive ? "Cannot remove the currently open version" : armed ? `Click again to remove ${entry.label}` : `Remove ${entry.label} from saved versions`}
         >{armed ? "Remove?" : "✕"}</Button>

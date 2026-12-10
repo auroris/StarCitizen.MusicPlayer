@@ -1,0 +1,27 @@
+.root {
+  width: min(560px, 94vw);
+  padding: 0;
+  overflow: hidden;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
+
+  &[inert] {
+    opacity: 0.72;
+  }
+
+  &[data-drop-target] {
+    border-color: var(--cyan);
+    box-shadow:
+      0 0 0 2px var(--cyan-dim),
+      0 20px 48px rgba(0, 0, 0, 0.65);
+  }
+}
+
+.body {
+  padding: 12px 14px;
+}
+
+.populated {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

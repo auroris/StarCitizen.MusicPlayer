@@ -46,6 +46,12 @@ TrackList, the transport, version bar, mixer, timeline, game state and versions 
 
 The first comparison found that the versions tabs expanded to fill the pane after their parent became the last importer. Removing the previously overridden flex setting restored their measured width. The final comparison matched all 25 Phase 4 captures exactly. Units and types passed. All 296 browser cases passed across the suite and its two Firefox retries.
 
+## Phase 6 · Version and export dialogs
+
+Manage versions and Export now load their styles through the components that render them. The global dialog stylesheet has been removed. All 25 computed-style captures matched Phase 5 exactly.
+
+Unit tests and type checking passed. All 296 browser cases passed across the full run and a focused rerun. The keyboard-only held-list test now parks the pointer outside the list and advances the fixture’s 300 ms key timer with Playwright’s clock. This makes the expiry check repeatable in Firefox.
+
 ## Global bridges
 
 None.

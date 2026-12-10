@@ -10,6 +10,7 @@ import { VersionList } from "./VersionList/VersionList.tsx";
 import { CompareBar } from "./CompareBar/CompareBar.tsx";
 import { EmptyLibrary } from "./EmptyLibrary/EmptyLibrary.tsx";
 import { Footer } from "./Footer/Footer.tsx";
+import * as styles from "./VersionManager.module.css";
 
 const hasFiles = (event: DragEvent) => Boolean(event.dataTransfer?.types?.includes("Files"));
 
@@ -32,7 +33,7 @@ export function VersionManager({ vm, actions, wording }: VersionManagerProps) {
   const pickFile = () => file.current?.click();
   return (
     <dialog
-      ref={dialog} id="version-manager" aria-labelledby="version-heading" inert={vm.busy.value}
+      ref={dialog} class={styles.root} aria-labelledby="version-heading" inert={vm.busy.value}
       data-drop-target={dragDepth ? "" : undefined}
       // Closed by Escape, or by the effect above. The event comes a task
       // later: a dialog opened again meanwhile stays open.
@@ -64,9 +65,9 @@ export function VersionManager({ vm, actions, wording }: VersionManagerProps) {
           if (picked) actions.importFile(picked);
         }}
       />
-      <div class="vm-body">
+      <div class={styles.body}>
         {view.entries.length ? (
-          <div class="vm-populated">
+          <div class={styles.populated}>
             <VersionList entries={view.entries} selected={view.selected} baseline={view.baseline} removeArmed={state.removeArmed} actions={actions} />
             <CompareBar summary={view.summary} onClear={actions.clearCompare} />
           </div>

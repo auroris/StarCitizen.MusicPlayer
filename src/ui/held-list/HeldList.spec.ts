@@ -36,11 +36,16 @@ test("a pressed pointer holds the list until it is let go, even outside it", asy
 });
 
 test("a key pressed in the list holds it a moment", async ({ page }) => {
+  await away(page);
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1000));
   await page.getByRole("button", { name: "Go c" }).focus();
   await page.keyboard.press("Shift");
   await setItems(page, ["c", "b", "a"]);
   await expect.poll(() => order(page)).toEqual(["a", "b", "c"]);
-  await expect.poll(() => order(page), { timeout: 2000 }).toEqual(["c", "b", "a"]);
+  await page.clock.runFor(301);
+  await expect.poll(() => order(page)).toEqual(["c", "b", "a"]);
 });
 
 test("an open select holds the list until it is chosen from or left", async ({ page }) => {

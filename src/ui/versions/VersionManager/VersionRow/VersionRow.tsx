@@ -5,6 +5,7 @@
 import type { VersionEntry } from "../model.ts";
 import { Pill } from "./Pill/Pill.tsx";
 import { RowActions } from "./RowActions/RowActions.tsx";
+import * as styles from "./VersionRow.module.css";
 
 interface Props {
   entry: VersionEntry; selected: VersionEntry | null; isSelected: boolean; isBaseline: boolean; armed: boolean; many: boolean;
@@ -20,12 +21,12 @@ export function VersionRow(props: Props) {
   const { entry, isSelected, isBaseline, tabStop, onSelect, onActivate, onStep } = props;
   return (
     <div
-      class="vm-row" data-baseline={isBaseline ? "" : undefined}
+      class={styles.root} data-baseline={isBaseline ? "" : undefined}
       onClick={(event) => onButton(event) || onSelect()}
       onDblClick={(event) => onButton(event) || onActivate()}
     >
       <div
-        class="vm-row-info" role="radio" aria-checked={isSelected} aria-label={`${entry.channel} ${entry.build}`} tabIndex={tabStop ? 0 : -1}
+        class={styles.info} role="radio" aria-checked={isSelected} aria-label={`${entry.channel} ${entry.build}`} tabIndex={tabStop ? 0 : -1}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -36,16 +37,16 @@ export function VersionRow(props: Props) {
           }
         }}
       >
-        <div class="vm-row-top">
-          <span class="vm-radio" />
-          <span class="vm-channel" data-tone={entry.tone}>{entry.channel}</span>
-          <span class="vm-build">{entry.build}</span>
+        <div class={styles.top}>
+          <span class={styles.radio} />
+          <span class={styles.channel} data-tone={entry.tone}>{entry.channel}</span>
+          <span class={styles.build}>{entry.build}</span>
           {entry.isActive && <Pill kind="open" text="Open" />}
           {isBaseline && <Pill kind="baseline" text="Baseline" />}
         </div>
-        <div class="vm-row-sub">
+        <div class={styles.sub}>
           {entry.hasAudio ? <Pill kind="audio" text="Audio" /> : <Pill kind="index" text="Index only" />}
-          <span class="vm-meta" title={entry.folder || entry.subtitle}>{entry.subtitle}</span>
+          <span class={styles.meta} title={entry.folder || entry.subtitle}>{entry.subtitle}</span>
         </div>
       </div>
       <RowActions {...props} />

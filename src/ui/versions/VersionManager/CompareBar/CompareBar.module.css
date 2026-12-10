@@ -1,4 +1,4 @@
-.vm-compare-bar {
+.root {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -11,20 +11,20 @@
   color: var(--muted);
 }
 
-.vm-compare-summary {
+.summary {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
   min-width: 0;
-}
 
-[data-comparison="target"] {
-  font: 600 11.5px Consolas, monospace;
-  color: var(--cyan);
-}
+  & [data-comparison="target"] {
+    font: 600 11.5px Consolas, monospace;
+    color: var(--cyan);
+  }
 
-[data-comparison="baseline"] {
-  font: 600 11.5px Consolas, monospace;
-  color: var(--amber);
+  & [data-comparison="baseline"] {
+    font: 600 11.5px Consolas, monospace;
+    color: var(--amber);
+  }
 }
