@@ -1,12 +1,9 @@
 // The Library's detail panel (connected), rendered into #detail: for the
 // track selected, its transport, and for the segment open its version bar,
-// game state, mixer desk and timeline. Each part reads the store signals it
-// shows: the selection's and playback's news redraw the panel, mix news
-// the desk and timeline, game state news the game state. What moves with
-// the music is drawn on the frame clock by the parts themselves.
-//
-// A component drawn with the props it had before is not drawn again
-// (@preact/signals), so each part reads the news it follows itself.
+// game state, mixer desk and timeline. Each part reads the store getters it
+// shows; those getters read their backing signals directly, so each part
+// redraws only when what it shows changes. What moves with the music is drawn
+// on the frame clock by the parts themselves.
 import type { Panes, Playback, PlayerCatalog, Selection } from "../../../../types/library-ui.d.ts";
 import type { GameSync } from "../../../audio/wwise.ts";
 import type { Player } from "../../../audio/engine.ts";
@@ -29,7 +26,7 @@ export interface LibraryDetailProps {
   panes: Panes;
   actions: LibraryDetailActions;
   catalog: PlayerCatalog;
-  getPlayer: () => Player;
+  getPlayer: () => Player | undefined;
   /** The open cue's versions, described (the same object while the cue stands). */
   describe: () => Variation[];
   getLive: () => MusicLogicLink;
@@ -41,7 +38,6 @@ export function LibraryDetail(props: LibraryDetailProps) {
   const { selection, playback, panes, actions, catalog } = props;
   const { layout } = useAppState();
   const wake = useWake();
-  void [selection.news.value, playback.news.value];
   const cue = selection.selected, segment = selection.segment;
   if (!cue) return null;
   const seek = (seconds: number) => {
@@ -72,10 +68,10 @@ export function LibraryDetail(props: LibraryDetailProps) {
 type SegmentProps = LibraryDetailProps & { segment: NonNullable<Selection["segment"]> };
 
 function DetailGameState({ selection, actions, catalog, getPlayer, getLive, segment }: SegmentProps) {
-  void [selection.news.value, selection.syncNews.value, selection.mixNews.value];
   const player = getPlayer(), live = getLive();
+  if (!player) return null;
   return (
-    <GameState segment={segment} nodes={catalog.nodes} settings={player.settings} sync={player.sync} custom={selection.draft.custom}
+    <GameState segment={segment} nodes={catalog.nodes} settings={player.settings} sync={selection.sync ?? player.sync} custom={selection.draft.custom}
       baseline={actions.startingState()} read={actions.parameter}
       onChange={selection.applyGameSync} onReset={selection.resetGameState}
       playInMusicLogic={live?.playFromLibrary ? {
@@ -86,8 +82,6 @@ function DetailGameState({ selection, actions, catalog, getPlayer, getLive, segm
 }
 
 function DetailDesk({ selection, actions }: SegmentProps) {
-  void [selection.news.value, selection.mixNews.value];
-  const { layout } = useAppState();
   const wake = useWake();
   return (
     <MixDesk strips={actions.strips()} custom={selection.draft.custom} readLayer={actions.layerLevel} peak={actions.peak}
@@ -96,8 +90,7 @@ function DetailDesk({ selection, actions }: SegmentProps) {
 }
 
 function DetailTimeline({ selection, playback, panes, catalog, openDownload, segment, onSeek }: SegmentProps & { onSeek: (seconds: number) => void }) {
-  void [selection.news.value, selection.mixNews.value];
-  const name = selection.selected.name;
+  const name = selection.selected!.name;
   return (
     <Timeline segment={segment} media={catalog.media} variants={selection.variants} audioAvailable={catalog.audioAvailable}
       open={panes.timelineOpen} position={playback.elapsed} onToggleOpen={panes.setTimelineOpen} onSeek={onSeek}

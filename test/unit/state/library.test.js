@@ -84,7 +84,7 @@ function setup({ playing = false, audioAvailable = true, implied = {} } = {}) {
     onStatus: (text) => log.push(["status", text]),
   });
   // What the app's effects see: the cue checked in the track list, a segment
-  // opened, and news for the detail panel.
+  // opened, and changes to the selected cue or segment.
   effect(() => {
     const cue = selection.selectedCue.value;
     if (cue) log.push(["selectCue", cue.id]);
@@ -94,7 +94,7 @@ function setup({ playing = false, audioAvailable = true, implied = {} } = {}) {
   });
   let first = true;
   effect(() => {
-    void selection.news.value;
+    void [selection.selected, selection.segment, selection.choices];
     if (first) first = false;
     else log.push(["render"]);
   });
@@ -136,11 +136,11 @@ test("choosing a cue opens its first segment from the baseline's implied state",
   assert.deepEqual(selection.variants, { base: "a1", custom: false });
   assert.deepEqual(log, [
     ["stop"],
-    ["selectCue", "A"],
     ["implied", "a1", baseline],
     ["gameSync", implied.a1],
     ["position", 0],
     ["segment"],
+    ["selectCue", "A"],
     ["render"],
     ["status", ""],
   ]);
@@ -158,12 +158,13 @@ test("a segment the game state already plays leaves the state alone", () => {
   assert.deepEqual(log[0], ["implied", "a1", player.sync]);
 });
 
-test("setSegment with renderNow false does not render; a null id clears the segment", () => {
+test("a null id clears the segment", () => {
   const { selection, cues, log } = setup();
   selection.choose(cues[0]);
   log.length = 0;
-  selection.setSegment("a2", { renderNow: false });
-  assert.equal(log.some((e) => e[0] === "render"), false);
+  selection.setSegment("a2");
+  assert.equal(selection.segment.id, "a2");
+  assert.equal(log.filter((e) => e[0] === "render").length, 1);
   selection.setSegment(null);
   assert.equal(selection.segment, null);
   assert.equal(log.filter((e) => e[0] === "implied").length, 1, "only for a2");
@@ -188,35 +189,35 @@ test("drafts belong to a [cue, segment] and survive switching away and back", ()
   );
 });
 
-// Counts each change of a signal after the first run.
-function news(signal) {
+// Counts each change observed by `read` after the first run.
+function track(read) {
   const seen = { count: -1 };
-  effect(() => void (signal.value, seen.count++));
+  effect(() => void (read(), seen.count++));
   return seen;
 }
 
-test("the first mix edit makes the mix the listener's; a layer's first level is news, its next moves are not", () => {
+test("the first mix edit makes the mix the listener's; a layer's first level is reactive, its next moves are not", () => {
   const { selection, cues, log } = setup();
   selection.choose(cues[0]);
-  const mixNews = news(selection.mixNews);
+  const mixUpdates = track(() => [selection.draft, selection.variants]);
   log.length = 0;
   selection.mix.level(1, -6);
   assert.equal(selection.draft.custom, true);
   assert.deepEqual(selection.draft.levels, { 1: -6 });
   assert.deepEqual(selection.variants, { base: "a1", custom: true }, "the takes follow the manual mix");
   assert.deepEqual(log, [["mix", true]]);
-  assert.equal(mixNews.count, 1, "a manual mix, and a level of the listener's, told once");
+  assert.equal(mixUpdates.count, 1, "a manual mix, and a level of the listener's, told once");
   selection.mix.level(1, -7);
   selection.mix.level(null, -2);
   assert.equal(selection.draft.master, -2);
-  assert.equal(mixNews.count, 1, "a fader's moves draw on the frame clock");
+  assert.equal(mixUpdates.count, 1, "a fader's moves draw on the frame clock");
   assert.deepEqual(selection.currentMix(), { custom: true, levels: { 1: -7 }, mutes: [], master: -2, solos: [] });
 });
 
-test("mute, solo and a take are news; a take changes the takes playing", () => {
+test("mute, solo and a take update mix subscribers; a take changes the takes playing", () => {
   const { selection, cues, log } = setup();
   selection.choose(cues[0]);
-  const mixNews = news(selection.mixNews);
+  const mixUpdates = track(() => [selection.draft, selection.solos, selection.variants]);
   selection.mix.mute(1);
   selection.mix.solo(2);
   log.length = 0;
@@ -225,7 +226,7 @@ test("mute, solo and a take are news; a take changes the takes playing", () => {
   assert.deepEqual([...selection.solos], [2]);
   assert.deepEqual(selection.draft.takes, { 1: 5 });
   assert.deepEqual(log, [["mix", false]], "the takes the fake picks did not change");
-  assert.equal(mixNews.count, 3);
+  assert.equal(mixUpdates.count, 3);
 });
 
 test("releasing a layer's level gives it back to the game, and the mix with it when nothing else is the listener's", () => {
@@ -241,25 +242,26 @@ test("releasing a layer's level gives it back to the game, and the mix with it w
   assert.equal(selection.draft.custom, false);
 });
 
-test("a game state change goes to the player and is news; Reset clears the mix and solos too", () => {
+test("a game state change goes to the player and updates sync; Reset clears the mix and solos too", () => {
   const { selection, cues, player, log } = setup();
   selection.choose(cues[0]);
-  const syncNews = news(selection.syncNews), mixNews = news(selection.mixNews);
+  const syncUpdates = track(() => selection.sync), mixUpdates = track(() => selection.draft);
   selection.mix.solo(1);
   selection.mix.level(1, -6);
   log.length = 0;
   const next = { groups: { g: 2 }, parameters: {} };
   selection.applyGameSync(next);
   assert.equal(player.sync, next);
-  assert.equal(syncNews.count, 1);
+  assert.equal(selection.sync, next);
+  assert.equal(syncUpdates.count, 1);
   const start = { groups: {}, parameters: {} };
   selection.resetGameState(start);
   assert.equal(player.sync, start);
   assert.equal(selection.draft.custom, false);
   assert.deepEqual(selection.draft.levels, {});
   assert.equal(selection.solos.size, 0);
-  assert.equal(syncNews.count, 2);
-  assert.equal(mixNews.count, 3);
+  assert.equal(syncUpdates.count, 2);
+  assert.equal(mixUpdates.count, 3);
 });
 
 test("history records cue and version and replays them", () => {
@@ -408,12 +410,13 @@ test("no probe without audio, for a cue with a segment, or with no recording", (
   }
 });
 
-test("choosing while playing restarts on the new segment without an extra render", () => {
+test("choosing while playing restarts on the new segment in one batched update", () => {
   const { selection, cues, log } = setup({ playing: true });
   selection.choose(cues[0]);
-  assert.equal(log.some((e) => e[0] === "render"), false);
+  assert.equal(log.filter((e) => e[0] === "render").length, 1);
   assert.deepEqual(log.slice(-2), [["status", ""], ["play", 0]]);
-  assert.deepEqual(log.slice(0, 2), [["stop"], ["selectCue", "A"]], "the track list follows at once");
+  assert.equal(log[0][0], "stop");
+  assert.equal(log.some((e) => e[0] === "selectCue" && e[1] === "A"), true, "the track list follows at once");
 });
 
 test("choosing a file-only cue while playing plays once the recording loads", () => {
@@ -425,8 +428,9 @@ test("choosing a file-only cue while playing plays once the recording loads", ()
 test("choosing a cue with nothing to play while playing stops and renders", () => {
   const { selection, cues, log } = setup({ playing: true });
   selection.choose(cues[3]);
-  assert.deepEqual(log.slice(-2), [["status", ""], ["render"]]);
-  assert.deepEqual(log.slice(0, 2), [["stop"], ["selectCue", "E"]]);
+  assert.deepEqual(log.slice(-2), [["render"], ["status", ""]]);
+  assert.equal(log[0][0], "stop");
+  assert.equal(log.some((e) => e[0] === "selectCue" && e[1] === "E"), true);
   assert.equal(log.some((e) => e[0] === "play"), false);
 });
 

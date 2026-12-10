@@ -14,14 +14,14 @@ import { localRecordingReader, recordingBlob } from "../audio/recording-source.t
 // { cues, nodes, segments, baseline, audioAvailable }; resolve/impliedFor/
 // takes are the Library's lookups bound to the catalog.
 //
-// Signals for effects: `selectedCue` (the cue selected), `segmentNews` (a
-// segment was opened: { cue, id }), `news`, which changes whenever the
-// detail panel should be drawn again, and `paneNews`, which changes when the
-// Versions pane's own view state does (its filter, search, open groups),
-// `mixNews`, when what the mixer desk and timeline show changes (the takes,
-// mutes, solos, a level becoming manual or the manual mix itself; not each
-// move of a fader), and `syncNews`, when the game state changes. `solos`
-// (the layers soloed) belongs to the segment open and empties with each one.
+// Signals back each state getter directly (`selected`, `segment`, `choices`,
+// `draft`, `solos`, `variants`, `sync`, `varFilter`, `sharedQuery`,
+// `expandedShared`), so components and effects subscribe to only what they
+// read. Structural mix edits (a level becoming manual, mutes, solos, takes,
+// reset — not subsequent moves of a fader) update `draft`/`solos`; game state
+// changes update `sync`. `selectedCue` and `segmentNews` ({ cue, id }) remain
+// exposed as signals for the track list and URL history. `solos` belongs to
+// the segment open and empties with each one.
 //
 // Mix edits (`mix`) and game state changes (`applyGameSync`) are actions here;
 // `currentMix()` is the mix the player applies.
@@ -40,16 +40,11 @@ export function createLibrary({
   makeAudio = () => new Audio(),
   onStatus,
 }: {
-  catalog: PlayerCatalog; getPlayer: () => Player; resolve: ResolveChoice; impliedFor: ImpliedFor; takes: TakesFor; playback: Playback;
+  catalog: PlayerCatalog; getPlayer: () => Player | undefined; resolve: ResolveChoice; impliedFor: ImpliedFor; takes: TakesFor; playback: Playback;
   makeAudio?: () => HTMLAudioElement; onStatus: (text: string) => void;
 }) {
-  let selected: LibraryCue,
-    segment: PlayableSegment | null | undefined,
-    variants: Takes = {},
-    metadata: Promise<boolean> | null = null,
+  let metadata: Promise<boolean> | null = null,
     draft: Draft,
-    choices: ChoiceId[] = [],
-    sharedQuery = "",
     sharedCache: { key: string; groups: ReturnType<typeof matchingCues> } = { key: "", groups: [] };
   const navHistory = createNavHistory(50);
   const expandedShared = new Set<ChoiceId>();
@@ -57,21 +52,24 @@ export function createLibrary({
   const drafts = new Map<string, Draft>();
   const solos = new Set<number>();
   const selectedCue = signal<LibraryCue | undefined>(undefined),
+    segmentSig = signal<PlayableSegment | null | undefined>(undefined),
+    choicesSig = signal<ChoiceId[]>([]),
+    variantsSig = signal<Takes>({}),
     segmentNews = signal<{ cue: LibraryCue; id?: ChoiceId } | null>(null),
-    news = signal(0),
-    paneNews = signal(0),
-    mixNews = signal(0),
-    syncNews = signal(0);
-  const onChange = () => news.value++;
-  const onPaneChange = () => paneNews.value++;
+    mixSig = signal(0),
+    syncSig = signal<GameSync | undefined>(undefined),
+    sharedQuerySig = signal(""),
+    expandedSig = signal(0),
+    varFilterSig = signal(0);
 
   function getSharedCues() {
+    const selected = selectedCue.value, segment = segmentSig.value;
     if (!selected || !segment) return [];
     const key = `${selected.id}\0${segment.id}`;
     if (sharedCache.key !== key) {
       sharedCache = {
         key,
-        groups: matchingCues(segment, catalog.cues, resolve, choices, catalog.nodes),
+        groups: matchingCues(segment, catalog.cues, resolve, choicesSig.peek(), catalog.nodes),
       };
     }
     return sharedCache.groups;
@@ -101,31 +99,39 @@ export function createLibrary({
       autoPlay && catalog.audioAvailable && playback.running(),
     );
     playback.stop();
-    selected = q;
-    selectedCue.value = q;
-    metadata = null;
-    sharedQuery = "";
-    expandedShared.clear();
-    sharedCache = { key: "", groups: [] };
-    resetVarFilter();
-    choices = q.choices;
-    if (recordHistory) navHistory.visit({ cueId: q.id, segmentId: variation });
-    setSegment(variation, { renderNow: !wasPlaying, from: catalog.baseline });
-    if (catalog.audioAvailable && !segment && q.audio) {
+    batch(() => {
+      selectedCue.value = q;
+      metadata = null;
+      sharedQuerySig.value = "";
+      if (expandedShared.size) {
+        expandedShared.clear();
+        expandedSig.value++;
+      }
+      sharedCache = { key: "", groups: [] };
+      resetVarFilter();
+      varFilterSig.value++;
+      choicesSig.value = q.choices;
+      if (recordHistory) navHistory.visit({ cueId: q.id, segmentId: variation });
+      setSegment(variation, { from: catalog.baseline });
+    });
+    if (catalog.audioAvailable && !segmentSig.peek() && q.audio) {
       // A cue with only a recording: its segment once the duration is known.
       const audio = makeAudio(), path = q.audio;
       audio.preload = "metadata";
       metadata = new Promise((ready) => {
         audio.onerror = () => ready(false);
         audio.onloadedmetadata = () => {
-          if (selected !== q || !Number.isFinite(audio.duration))
+          if (selectedCue.peek() !== q || !Number.isFinite(audio.duration))
             return ready(false);
           const id = "file:" + q.audio;
           catalog.segments.set(id, directPart(id, path, audio.duration));
-          choices = q.choices = [id];
-          // The cue now plays a segment the shared-audio index has not seen.
-          forgetCues(catalog.cues);
-          setSegment(id);
+          batch(() => {
+            q.choices = [id];
+            choicesSig.value = q.choices;
+            // The cue now plays a segment the shared-audio index has not seen.
+            forgetCues(catalog.cues);
+            setSegment(id);
+          });
           ready(true);
         };
       });
@@ -139,40 +145,47 @@ export function createLibrary({
       } else audio.src = "/data/" + q.audio;
     }
     onStatus("");
-    if (wasPlaying && (segment || metadata)) {
+    if (wasPlaying && (segmentSig.peek() || metadata)) {
       playback.play(0).catch((e) => onStatus(e.message));
-    } else if (wasPlaying) {
-      onChange();
     }
   }
 
-  function setSegment(id: ChoiceId | undefined, { renderNow = true, from = getPlayer().sync } = {}) {
-    segment = id != null ? resolve(id) : null;
-    expandedShared.clear();
-    sharedQuery = "";
-    sharedCache = { key: "", groups: [] };
-    if (selected && id != null) navHistory.updateCurrent(id);
-    // Opening an entry puts the game where it plays, so "… · Combat" starts
-    // with combat set and its combat-only layers audible.
-    const implied = id != null && impliedFor(id, from);
-    const player = getPlayer();
-    if (implied && JSON.stringify(implied) !== JSON.stringify(player.sync))
-      player.gameSync(implied);
-    playback.setPosition(0);
-    solos.clear();
-    segmentNews.value = { cue: selected, id };
-    const key = JSON.stringify([selected.id, id]);
-    draft = drafts.get(key) ?? {
-      levels: {},
-      takes: {},
-      mutes: [],
-      master: 0,
-      custom: false,
-    };
-    drafts.set(key, draft);
-    variants = takes(segment, draft);
-    if (catalog.audioAvailable && segment) playback.cue?.();
-    if (renderNow) onChange();
+  function setSegment(id: ChoiceId | undefined, { from = getPlayer()?.sync ?? catalog.baseline } = {}) {
+    const selected = selectedCue.peek();
+    const resolved = id != null ? resolve(id) : null;
+    batch(() => {
+      segmentSig.value = resolved;
+      if (expandedShared.size) {
+        expandedShared.clear();
+        expandedSig.value++;
+      }
+      sharedQuerySig.value = "";
+      sharedCache = { key: "", groups: [] };
+      if (selected && id != null) navHistory.updateCurrent(id);
+      // Opening an entry puts the game where it plays, so "… · Combat" starts
+      // with combat set and its combat-only layers audible.
+      const implied = id != null && impliedFor(id, from);
+      const player = getPlayer();
+      if (player && implied && JSON.stringify(implied) !== JSON.stringify(player.sync)) {
+        player.gameSync(implied);
+        syncSig.value = player.sync;
+      }
+      playback.setPosition(0);
+      solos.clear();
+      if (selected) segmentNews.value = { cue: selected, id };
+      const key = JSON.stringify([selected?.id, id]);
+      draft = drafts.get(key) ?? {
+        levels: {},
+        takes: {},
+        mutes: [],
+        master: 0,
+        custom: false,
+      };
+      drafts.set(key, draft);
+      mixSig.value++;
+      variantsSig.value = takes(resolved, draft);
+    });
+    if (catalog.audioAvailable && resolved) playback.cue?.();
   }
 
   const currentMix = () => mixSettings(draft, draft.custom, solos);
@@ -180,13 +193,17 @@ export function createLibrary({
   // The takes the mix and game state pick now; true (and news) when they
   // changed.
   function updateTakes() {
-    const next = takes(segment ?? null, draft),
-      changed = JSON.stringify(next) !== JSON.stringify(variants);
-    variants = next;
-    if (changed) mixChanged();
+    const next = takes(segmentSig.peek() ?? null, draft),
+      changed = JSON.stringify(next) !== JSON.stringify(variantsSig.peek());
+    if (changed) {
+      batch(() => {
+        variantsSig.value = next;
+        mixChanged();
+      });
+    }
     return changed;
   }
-  const mixChanged = () => void mixNews.value++;
+  const mixChanged = () => void mixSig.value++;
 
   // An edit of the mix: the first one makes it the listener's (manual).
   // Answers whether it did.
@@ -235,12 +252,15 @@ export function createLibrary({
   // another take restarts what plays on it.
   function applyGameSync(next: GameSync) {
     const player = getPlayer();
+    if (!player) return;
     if (player.current)
       next = withParameterGlides({ ...player.sync, parameters: player.sync.parameters ?? {} },
         { ...next, parameters: next.parameters ?? {} }, player.settings, player.ctx.currentTime);
-    player.gameSync(next);
-    playback.applyMix(updateTakes());
-    syncNews.value++;
+    batch(() => {
+      player.gameSync(next);
+      playback.applyMix(updateTakes());
+      syncSig.value = next;
+    });
   }
 
   // Back to `start` and the original mix.
@@ -255,50 +275,52 @@ export function createLibrary({
 
   return {
     selectedCue,
-    mixNews,
-    syncNews,
     mix,
     currentMix,
     updateTakes,
     applyGameSync,
     resetGameState,
     segmentNews,
-    news,
-    paneNews,
-    solos,
+    get solos() {
+      void mixSig.value;
+      return solos;
+    },
+    get sync() {
+      return syncSig.value ?? getPlayer()?.sync;
+    },
     get selected() {
-      return selected;
+      return selectedCue.value;
     },
     get segment() {
-      return segment;
+      return segmentSig.value;
     },
     get choices() {
-      return choices;
+      return choicesSig.value;
     },
     get metadata() {
       return metadata;
     },
     get draft() {
+      void mixSig.value;
       return draft;
     },
     get drafts() {
       return drafts;
     },
     get variants() {
-      return variants;
+      return variantsSig.value;
     },
     get history() {
       return navHistory;
     },
     get sharedQuery() {
-      return sharedQuery;
+      return sharedQuerySig.value;
     },
     setSharedQuery(query: string) {
-      if (sharedQuery === query) return;
-      sharedQuery = query;
-      onPaneChange();
+      sharedQuerySig.value = query;
     },
     get expandedShared() {
+      void expandedSig.value;
       return expandedShared;
     },
     // A group of other cues opened or closed in the Versions pane.
@@ -306,19 +328,20 @@ export function createLibrary({
       if (open === expandedShared.has(id)) return;
       if (open) expandedShared.add(id);
       else expandedShared.delete(id);
-      onPaneChange();
+      expandedSig.value++;
     },
     get varFilter(): Readonly<VariationFilter> {
+      void varFilterSig.value;
       return varFilter;
     },
     // The Versions pane's filter: some fields changed, or all cleared.
     setVarFilter(changes: Partial<VariationFilter>) {
       Object.assign(varFilter, changes);
-      onPaneChange();
+      varFilterSig.value++;
     },
     resetVarFilter() {
       resetVarFilter();
-      onPaneChange();
+      varFilterSig.value++;
     },
     getSharedCues,
     navigateHistory,

@@ -191,6 +191,8 @@ function bundleValue(bundles: PropBundles | undefined, names: Names) {
 }
 
 const stateValue = (state: StateEntry, names: Names) => bundleValue(state[BUNDLE]?.pProps, names);
+const stateAccum = (node: WwiseObject | undefined, names: Names) =>
+  list(node?.stateProps?.AkStatePropertyInfo).find((info) => isNamed(names, info.PropertyId))?.accumType?.label;
 // An object's game-parameter curves for the property.
 export const propertyCurves = (node: WwiseObject | undefined, names: Names) =>
   list(node?.pRTPCMgr)
@@ -203,18 +205,31 @@ export const propertyCurves = (node: WwiseObject | undefined, names: Names) =>
 const PARTS = ["own", "states", "parameters"];
 // A property of object `id` as the game has it under `sync`: what the object
 // is set to ("own"), the offsets of the states it is in ("states") and its
-// game-parameter curves at the parameters' values ("parameters"), added up
-// in that order; `parts` picks which of them count. A Randomizer's range is
-// not among them: it is drawn per play (randomOffsets).
+// game-parameter curves at the parameters' values ("parameters"), combined in
+// that order; `parts` picks which of them count. A Randomizer's range is not
+// among them: it is drawn per play (randomOffsets).
 export function propertyValue(id: Id, nodes: Nodes, names: Names, { sync, settings, parts = PARTS }: { sync?: GameSync | null, settings?: Partial<GameSyncSettings> | null, parts?: string[] } = {}) {
   const node = nodes[id];
   let value = parts.includes("own") ? bundleValue(node?.pProps, names) : 0;
-  if (parts.includes("states"))
+  if (parts.includes("states")) {
+    const accum = stateAccum(node, names);
+    const values: number[] = [];
     for (const chunk of stateChunks(node)) {
       const current = sync?.groups?.[chunk.ulStateGroupID] ?? NONE;
       for (const state of list(chunk.pStates?.AkState))
-        if (state.ulStateID === current) value += stateValue(state, names);
+        if (state.ulStateID === current && named(state[BUNDLE]?.pProps, names).length)
+          values.push(stateValue(state, names));
     }
+    if (values.length) {
+      if (accum === "Exclusive") value = values.at(-1)!;
+      else if (accum === "Maximum") value = Math.max(value, ...values);
+      else if (accum === "Multiply") {
+        for (const v of values) value *= v;
+      } else {
+        for (const v of values) value += v;
+      }
+    }
+  }
   if (parts.includes("parameters"))
     for (const curve of propertyCurves(node, names))
       value += curveValue(curve, parameterValue(curve.RTPCID, sync, settings));

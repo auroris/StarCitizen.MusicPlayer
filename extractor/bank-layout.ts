@@ -34,8 +34,6 @@ export const BASE = {
   beforeVirtualQueue: 5,
   // u16MaxNumInstance u16, eBelowThresholdBehavior u8, then the HDR bits u8.
   afterVirtualQueue: 4,
-  // A state property after its id (vari): accumType u8 and inDb u8.
-  stateProperty: 2,
 };
 // The aux bits flag that the four user auxiliary bus ids follow.
 export const HAS_AUX = 8;

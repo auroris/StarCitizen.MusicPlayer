@@ -22,6 +22,9 @@ function fakeTimers() {
       pending.set(next, { fn, at: now + ms, every: ms });
       return next++;
     },
+    clearInterval(id) {
+      pending.delete(id);
+    },
     run(ms) {
       const end = now + ms;
       for (;;) {
@@ -57,6 +60,7 @@ function setup({ session = idleSession(), restores = false, live = false } = {})
     setTimeout: timers.setTimeout,
     clearTimeout: timers.clearTimeout,
     setInterval: timers.setInterval,
+    clearInterval: timers.clearInterval,
   });
   // What the page's effects do: show the mode (and mount on entering), and
   // draw the view on news.
@@ -276,4 +280,15 @@ test("sync publishes the session's structure; Where next and the history familie
   const again = createLive({ storage, catalog: "x", getSession: () => session, onStatus() {}, setInterval() {} });
   assert.equal(again.whereNext.timing.value, "last");
   assert.equal(again.families.value.logic, true);
+});
+
+test("dispose clears the periodic autosave interval and any pending debounced save", () => {
+  const { ctl, log, timers, state } = setup();
+  state.session = { ...idleSession(), phase: "playing" };
+  ctl.act(() => {})();
+  assert.equal(timers.pending.size, 2);
+  ctl.dispose();
+  assert.equal(timers.pending.size, 0);
+  timers.run(10000);
+  assert.equal(saves(log), 0);
 });

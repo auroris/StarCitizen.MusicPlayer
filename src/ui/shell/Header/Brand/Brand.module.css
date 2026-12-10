@@ -1,8 +1,19 @@
 .root {
-  display: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 600 var(--font-small) Consolas, monospace;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
 .logo {
   font: 16px/1 Georgia, serif;
   color: var(--cyan);
+}
+
+@media (max-width: 760px) {
+  [data-windows-titlebar] .root {
+    display: none;
+  }
 }

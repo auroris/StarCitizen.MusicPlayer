@@ -93,11 +93,13 @@ export function rtpc(r: Reader, n: Built) {
 }
 // State properties stay inside their state: they only apply while the game
 // holds that state, so they must not be read as the node's own properties.
+// The header list (AkStatePropertyInfo) names each state-driven property,
+// its accumulation mode (AkRtpcAccum) and whether it is stored in dB.
 export function states(r: Reader, n: Built) {
-  r.list(r.vari(), () => {
-    r.vari();
-    r.skip(BASE.stateProperty);
-  });
+  const stateProps = r.list(r.vari(), () =>
+    r.fields("PropertyId:vari:AkPropID accumType:u8:AkRtpcAccum inDb:u8"),
+  );
+  group(n, "stateProps", "AkStatePropertyInfo", stateProps);
   const groups = r.list(r.vari(), () => {
     const g = r.fields(
       "ulStateGroupID:id eStateSyncType:u8:AkSyncType ulNumStates:vari",

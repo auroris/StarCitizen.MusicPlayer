@@ -4,7 +4,7 @@
 export const formatDb = (db: number) => (db > 0 ? "+" : "") + Number(db).toFixed(1);
 export const dbText = (db: number) => (Number.isFinite(db) ? formatDb(db) + " dB" : "−∞ dB");
 
-export const faderMin = (base: number) => Math.min(-96, base);
+export const faderMin = (base: number) => Math.min(-96, Math.floor(base * 2) / 2);
 // Room above +12 dB for a base or a shown level that lies there.
 export const faderMax = (base: number, shown = 0) => Math.max(12, base, Number.isFinite(shown) ? shown : 0);
 

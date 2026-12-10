@@ -31,7 +31,7 @@ interface Mounted {
 }
 interface SetupOptions {
   hasGameState?: boolean; catalog: Omit<PlayerCatalog, "segments"> & { segments: Map<number, Segment> };
-  getPlayer(): Player; catalogKey: string; gameVersion: string; shell: Pick<Shell, "liveShown" | "switchView">;
+  getPlayer(): Player | undefined; catalogKey: string; gameVersion: string; shell: Pick<Shell, "liveShown" | "switchView">;
   playback: Pick<Playback, "cue" | "rest">; selection: Pick<Selection, "segment">;
   openInLibrary(cue: LibraryCue, segmentId: number, sync: GameSync): void;
   onStatus(text: string): void; openDownload(selection: DownloadSelection): void; updateMediaSession(): void;
@@ -159,14 +159,14 @@ export function setupMusicLogic({
   // shown, and its view and the OS controls
   // are drawn again on its news.
   let shownBefore = false;
-  effect(() => {
+  const stopShown = effect(() => {
     const on = store.shown.value;
     if (on === shownBefore) return;
     shownBefore = on;
     if (on) untracked(mount);
   });
   let firstNews = true;
-  effect(() => {
+  const stopNews = effect(() => {
     void store.news.value;
     if (firstNews) firstNews = false;
     // Positions can move without the structure changing (a seek while
@@ -174,13 +174,14 @@ export function setupMusicLogic({
     else untracked(() => (refresh(), updateMediaSession(), frames?.wake()));
   });
   // Saved also when the page is left.
+  const onVisibility = () => { if (doc.hidden) keep(); };
   win.addEventListener("pagehide", keep);
-  doc.addEventListener("visibilitychange", () => doc.hidden && keep());
+  doc.addEventListener("visibilitychange", onVisibility);
   const libraryCue = createCueLookup(() => catalog.cues);
   function mount() {
     if (live) return;
     const player = getPlayer();
-    if (!hasGameState || !player.settings?.names) {
+    if (!hasGameState || !player?.settings?.names) {
       live = {};
       view(null);
       return;
@@ -251,10 +252,11 @@ export function setupMusicLogic({
       return now;
     };
     const playFromLibrary = act(async () => {
-      if (!selection.segment || typeof selection.segment.id !== "number") return;
-      const route = c.libraryStart(selection.segment.id, getPlayer().sync);
+      const currentPlayer = getPlayer();
+      if (!currentPlayer || !selection.segment || typeof selection.segment.id !== "number") return;
+      const route = c.libraryStart(selection.segment.id, currentPlayer.sync);
       if (!route) return;
-      const start = { ...route, sync: structuredClone(getPlayer().sync) };
+      const start = { ...route, sync: structuredClone(currentPlayer.sync) };
       setMode(true, { fresh: true });
       await c.begin(start);
     });
@@ -286,10 +288,18 @@ export function setupMusicLogic({
       return getPlayer();
     },
   };
+  function dispose() {
+    stopShown();
+    stopNews();
+    win.removeEventListener?.("pagehide", keep);
+    doc.removeEventListener?.("visibilitychange", onVisibility);
+    store.dispose();
+  }
   mount();
   return {
     refresh,
     setMode,
+    dispose,
     isLive: store.isLive,
     // What is mounted: {} without game state data, else { session, host,
     // removals, player, playFromLibrary, transport, keys }.

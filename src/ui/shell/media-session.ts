@@ -7,7 +7,7 @@
 // session; running/storedPosition describe the Library's playback.
 import type { LibraryCue, ChoiceId } from "../../catalog/library.ts";
 type Model = { metadata: MediaMetadataInit | null; playbackState: MediaSessionPlaybackState };
-interface Selection { selected: LibraryCue | null; segment: { id: ChoiceId } | null | undefined; choices: ChoiceId[] }
+interface Selection { selected: LibraryCue | null | undefined; segment: { id: ChoiceId } | null | undefined; choices: ChoiceId[] }
 interface LiveTransport { session?: { phase: string } | null; transport?: { playPause(): unknown; pause(): unknown; stop(): unknown } }
 export function mediaSessionModel({
   liveMode,

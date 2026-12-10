@@ -37,6 +37,7 @@ export interface LiveOptions {
   setTimeout?(fn: () => void, ms: number): ReturnType<typeof globalThis.setTimeout>;
   clearTimeout?(id: ReturnType<typeof globalThis.setTimeout> | undefined): void;
   setInterval?(fn: () => void, ms: number): unknown;
+  clearInterval?(id: unknown): void;
   /** The session's structure (session/view.ts structure()); injectable for tests. */
   describe?(session: MusicSession): LiveStructure;
 }
@@ -55,6 +56,7 @@ export function createLive({
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
   setInterval = (fn, ms) => globalThis.setInterval(fn, ms),
+  clearInterval = (id) => globalThis.clearInterval(id as ReturnType<typeof globalThis.setInterval>),
   shown = signal(false),
   describe = structureOf,
 }: LiveOptions) {
@@ -119,7 +121,18 @@ export function createLive({
     clearTimeout(soon);
     soon = setTimeout(keep, 400);
   };
-  setInterval(() => getSession()?.phase === "playing" && keep(), 5000);
+  let periodic: unknown = setInterval(
+    () => getSession()?.phase === "playing" && keep(),
+    5000,
+  );
+  function dispose() {
+    clearTimeout(soon);
+    soon = undefined;
+    if (periodic !== undefined) {
+      clearInterval(periodic);
+      periodic = undefined;
+    }
+  }
 
   // Wraps a view action: errors (thrown or rejected) go to the status line,
   // and the view is refreshed and the session saved soon after.
@@ -164,7 +177,7 @@ export function createLive({
   }
 
   return {
-    shown, news, isLive: () => shown.value, act, keep, restore, setMode,
+    shown, news, isLive: () => shown.value, act, keep, restore, setMode, dispose,
     structure, sync, whereNext, pointed, pointedLine, families, showFamilies,
   };
 }

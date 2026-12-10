@@ -3,12 +3,11 @@ import { effect } from "@preact/signals-core";
 import assert from "node:assert/strict";
 import { CUE_DELAY, createPlayback, loopPlayhead } from "../../../src/state/playback.ts";
 
-// Logs "render" each time the playback has news, as the detail panel's
-// effect draws it again.
+// Logs "render" each time the playback's reactive state changes.
 function renders(playback, log) {
   let first = true;
   effect(() => {
-    void playback.news.value;
+    void [playback.running(), playback.playing(), playback.looping(), playback.auditioning(), playback.busy(), playback.storedPosition(), playback.duration()];
     if (first) first = false;
     else log.push("render");
   });
@@ -114,7 +113,7 @@ test("play loads, then mixes and reports Playing", async () => {
   const done = playback.play(2);
   assert.equal(playback.busy(), true);
   assert.equal(playback.playing(), true);
-  assert.deepEqual(log, ["status:Stopped", "render", "status:Loading layers…", "render"]);
+  assert.deepEqual(log, ["status:Stopped", "render", "status:Loading layers…"]);
   player.pending[0].resolve();
   await done;
   assert.equal(playback.busy(), false);
@@ -122,7 +121,7 @@ test("play loads, then mixes and reports Playing", async () => {
     ["play", "seg", { a: "take" }, 2, { n: 1 }],
     ["mix", { n: 2 }],
   ]);
-  assert.deepEqual(log.slice(4), ["status:Playing", "render"]);
+  assert.deepEqual(log.slice(3), ["status:Playing", "render"]);
 });
 
 test("play past the end starts from the top", async () => {
@@ -200,7 +199,7 @@ test("stop clears the audition, position and loading flag", async () => {
   assert.equal(playback.storedPosition(), 0);
   assert.equal(playback.busy(), false);
   assert.equal(player.calls.at(-1)[0], "stop");
-  assert.deepEqual(log.slice(-2), ["status:Stopped", "render"]);
+  assert.deepEqual(log.slice(-2), ["render", "status:Stopped"]);
 });
 
 test("stop renders only with a selection, and works before the player exists", () => {
@@ -234,7 +233,7 @@ test("listen auditions the recording and reports it", async () => {
   assert.equal(playback.duration(), 30);
   audio.onended();
   assert.equal(playback.auditioning(), false);
-  assert.deepEqual(log.slice(-2), ["status:Playback finished", "render"]);
+  assert.deepEqual(log.slice(-2), ["render", "status:Playback finished"]);
 });
 
 test("a superseded audition's events are ignored", async () => {
@@ -284,7 +283,7 @@ test("applyMix restarts only when the takes changed during playback", async () =
   assert.equal(playback.applyMix(true), true);
   assert.deepEqual(player.calls.map((c) => c[0]), ["stop", "play"]);
   assert.equal(player.calls[1][3], 3);
-  assert.equal(log.at(-1), "render");
+  assert.equal(log.includes("render"), true);
 });
 
 test("applyMix restarts a segment that is still loading", () => {
@@ -369,8 +368,8 @@ test("toggle stops loops and auditions, pauses segments, else plays", () => {
   const { playback, player, log } = setup();
   player.loopVoice = { duration: 3 };
   playback.toggle();
-  assert.equal(log.at(-1), "render");
-  assert.equal(log.at(-2), "status:Stopped");
+  assert.equal(log.at(-1), "status:Stopped");
+  assert.equal(log.at(-2), "render");
   player.current = { start: 0, offset: 0, end: Infinity };
   playback.toggle();
   assert.equal(log.at(-1), "status:Paused");

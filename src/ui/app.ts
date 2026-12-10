@@ -50,7 +50,7 @@ export function start(state: AppState, root: Element = document.getElementById("
   const exporter = createExport({ compressedEncoder: Boolean(state.host.compressedEncoder) });
   const openDownload = exporter.open;
 
-  let player: Player;
+  let player: Player | undefined;
   let logic: ReturnType<typeof setupMusicLogic> | null = null;
   let links: ReturnType<typeof libraryLinks> | null = null;
 
@@ -81,7 +81,7 @@ export function start(state: AppState, root: Element = document.getElementById("
   ): Takes {
     return takesFor(
       catalog,
-      syncAt(player.sync, player.ctx?.currentTime ?? 0),
+      player ? syncAt(player.sync, player.ctx?.currentTime ?? 0) : catalog.baseline,
       base,
       settings,
       customTakes,
@@ -126,7 +126,7 @@ export function start(state: AppState, root: Element = document.getElementById("
   // stores report may move what the frames draw, so it asks for one.
   const frames = createFrameClock({ onError: status });
   effect(() => {
-    void [selection.news.value, selection.mixNews.value, selection.syncNews.value, playback.news.value];
+    void [selection.selected, selection.segment, selection.draft, selection.variants, selection.sync, playback.running(), playback.busy(), playback.storedPosition()];
     frames.wake();
   });
 
@@ -141,10 +141,7 @@ export function start(state: AppState, root: Element = document.getElementById("
   // The Versions pane follows the selection and the panes store; the
   // workspace makes room for it while it shows.
   const versionsPane = { selection, panes, describe: describeVersions, onSelect: (id: ChoiceId) => void detail.selectVariation(id) };
-  const versionsOpen = computed(() => {
-    void selection.news.value;
-    return panes.open && Boolean(untracked(() => selection.segment));
-  });
+  const versionsOpen = computed(() => panes.open && Boolean(selection.segment));
 
   // A click or Up/Down selects a track: while something plays, the new track
   // plays from its start; otherwise nothing starts. Enter or a double-click
@@ -205,7 +202,7 @@ export function start(state: AppState, root: Element = document.getElementById("
     if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
     // The OS controls follow what the panel shows.
     effect(() => {
-      void [selection.news.value, playback.news.value];
+      void [selection.selected, selection.segment, selection.choices, playback.running(), playback.storedPosition()];
       untracked(updateMediaSession);
     });
     mediaSession = createMediaSession({

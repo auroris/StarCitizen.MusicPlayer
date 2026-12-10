@@ -249,6 +249,8 @@ export interface WwiseObject {
   eVirtualQueueBehavior?: Enum;
   /** Nodes and actions. */
   pProps?: PropBundles;
+  /** Nodes and effects: per-property state accumulation metadata (AkStatePropertyInfo). */
+  stateProps?: { AkStatePropertyInfo: OneOrMany<StatePropertyInfo> };
   /** Nodes and effects. */
   pStateChunks?: { AkStateGroupChunk: OneOrMany<StateGroupChunk> };
   /** Nodes, attenuations and effects. */
@@ -370,6 +372,11 @@ export interface RtpcCurve {
   pRTPCMgr?: { AkRTPCGraphPoint: OneOrMany<GraphPoint> };
 }
 
+export interface StatePropertyInfo {
+  PropertyId: Enum;
+  accumType: Enum;
+  inDb: Decimal;
+}
 export interface StateGroupChunk {
   ulStateGroupID: Id;
   eStateSyncType: Enum;

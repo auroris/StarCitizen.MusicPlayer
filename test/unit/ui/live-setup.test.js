@@ -57,7 +57,17 @@ function setup({ names = { 1: "One" } } = {}) {
   const log = [], views = [], modes = [], opened = [];
   let media = 0;
   const player = { settings: names ? { names } : {}, sync: { groups: {}, parameters: {} }, audio: "store" };
-  const win = { localStorage: memoryStorage(), addEventListener() {} };
+  const winListeners = new Map(), docListeners = new Map();
+  const win = {
+    localStorage: memoryStorage(),
+    addEventListener(type, fn) { winListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (winListeners.get(type) === fn) winListeners.delete(type); },
+  };
+  const doc = {
+    hidden: false,
+    addEventListener(type, fn) { docListeners.set(type, fn); },
+    removeEventListener(type, fn) { if (docListeners.get(type) === fn) docListeners.delete(type); },
+  };
   const catalog = {
     cues: [{ id: "A", name: "Cue A", choices: [101] }],
     events: [], media: {}, nodes: {}, segments: new Map(), audioAvailable: true,
@@ -85,7 +95,7 @@ function setup({ names = { 1: "One" } } = {}) {
     openDownload() {},
     updateMediaSession: () => media++,
     win,
-    doc: { addEventListener() {}, hidden: false },
+    doc,
     view: (ui) => views.push(ui),
     make: {
       Player: class { constructor(...args) { this.args = args; } },
@@ -99,9 +109,9 @@ function setup({ names = { 1: "One" } } = {}) {
       },
     },
     // Each publish of the session's structure.
-    controllerOptions: { setInterval: () => 0, setTimeout: () => 0, clearTimeout() {}, describe: (s) => (log.push(["publish"]), { phase: s.phase, entries: [] }) },
+    controllerOptions: { setInterval: () => 1, clearInterval() { log.push(["clearInterval"]); }, setTimeout: () => 0, clearTimeout() {}, describe: (s) => (log.push(["publish"]), { phase: s.phase, entries: [] }) },
   });
-  return { logic, log, views, modes, opened, win, player, session: () => session, media: () => media };
+  return { logic, log, views, modes, opened, win, winListeners, docListeners, player, session: () => session, media: () => media };
 }
 
 test("without game state data Music Logic says so instead of mounting", () =>
@@ -161,3 +171,13 @@ test("a log entry opens in the Library with its game state; Play in Music Logic 
     assert.equal(begin[1].id, 101);
     assert.deepEqual(begin[1].sync, { groups: {}, parameters: {} }, "with the Library's game state");
   })());
+
+test("dispose removes window/document listeners, clears the autosave timer, and stops effects", () => {
+  const { logic, log, winListeners, docListeners } = setup();
+  assert.equal(winListeners.has("pagehide"), true);
+  assert.equal(docListeners.has("visibilitychange"), true);
+  logic.dispose();
+  assert.equal(winListeners.size, 0);
+  assert.equal(docListeners.size, 0);
+  assert.ok(log.some((e) => e[0] === "clearInterval"));
+});

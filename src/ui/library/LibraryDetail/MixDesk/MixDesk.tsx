@@ -27,7 +27,7 @@ export function MixDesk({ strips, custom, readLayer, peak, actions, onMoved }: P
       {strips.map((strip) => {
         const { id } = strip;
         return (
-          <MixerStrip key={strip.label} strip={strip} custom={custom} peak={peak}
+          <MixerStrip key={id ?? "master"} strip={strip} custom={custom} peak={peak}
             read={id === null ? undefined : () => readLayer(id)}
             onLevel={(db) => { actions.level(id, db); onMoved(); }}
             onRelease={() => { actions.release(id); onMoved(); }}

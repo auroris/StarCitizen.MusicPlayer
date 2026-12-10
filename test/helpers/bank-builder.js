@@ -106,12 +106,15 @@ export function rtpcCurve({
 export function rtpc(curves = []) {
   return w().u16(curves.length).raw(...curves.map(rtpcCurve)).build();
 }
-// State chunks: props are [[vari propId, u16 extra]] entries the parser skips;
-// groups are [{ id, sync, states: [{ id, props: [[paramId, f32]] }] }].
+// State chunks: props are [[vari propId, u8 accumType, u8 inDb]] (or legacy
+// [[vari propId, u16 extra]]); groups are [{ id, sync, states: [{ id, props:
+// [[paramId, f32]] }] }].
 export function states({ props: ids = [], groups = [] } = {}) {
   const out = w().vari(ids.length);
-  // accumType and inDb, the two bytes after the id (BASE.stateProperty).
-  for (const [id, extra = 0] of ids) out.vari(id).u16(extra);
+  for (const entry of ids) {
+    if (entry.length >= 3) out.vari(entry[0]).u8(entry[1]).u8(entry[2]);
+    else out.vari(entry[0]).u16(entry[1] ?? 0);
+  }
   out.vari(groups.length);
   for (const g of groups) {
     out.id(g.id).u8(g.sync ?? 0).vari(g.states.length);

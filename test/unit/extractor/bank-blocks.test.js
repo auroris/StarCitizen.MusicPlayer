@@ -25,13 +25,16 @@ test("a node base reads its effects and skips 3D paths and aux sends before its 
     props: [[0, -6]],
     positioning: { bits: 0x23, paths: [2, 1] },
     aux: true,
-    states: { props: [[200, 1]], groups: [{ id: 5, states: [] }] },
+    states: { props: [[0, 2, 1]], groups: [{ id: 5, states: [] }] },
     rtpc: [{ rtpcId: 3 }],
   }));
   assert.deepEqual(Object.keys(n),
-    ["NodeInitialFxParams", "parent", "pProps", "eVirtualQueueBehavior", "pStateChunks", "pRTPCMgr"]);
+    ["NodeInitialFxParams", "parent", "pProps", "eVirtualQueueBehavior", "stateProps", "pStateChunks", "pRTPCMgr"]);
   assert.deepEqual(n.NodeInitialFxParams.pFXChunk.FXChunk.map((s) => [s.uFXIndex, s.fxID]), [[0, 1], [1, 2]]);
   assert.deepEqual(n.pProps, { AkPropBundle: { pID: label(0, "Volume"), pValue: -6 } });
+  assert.deepEqual(n.stateProps, {
+    AkStatePropertyInfo: { PropertyId: label(0, "Volume"), accumType: label(2, "Additive"), inDb: 1 },
+  });
   assert.deepEqual(n.pStateChunks, {
     AkStateGroupChunk: { ulStateGroupID: 5, eStateSyncType: label(0, "Immediate"), ulNumStates: 0 },
   });

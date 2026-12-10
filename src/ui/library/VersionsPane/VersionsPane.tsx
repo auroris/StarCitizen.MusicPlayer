@@ -58,7 +58,6 @@ export interface LibraryVersionsPaneProps {
 }
 
 export function LibraryVersionsPane({ selection, panes, describe, onSelect }: LibraryVersionsPaneProps) {
-  void [selection.news.value, selection.paneNews.value];
   const { selected, segment } = selection;
   if (!panes.open || !selected || !segment) return null;
   return (

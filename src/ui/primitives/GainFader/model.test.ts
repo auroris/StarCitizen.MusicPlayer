@@ -33,6 +33,9 @@ test("the readout shows the applied gain, or the listener's setting with the app
 // A range input steps from its min (value = min + n·step), and the fader's
 // step is 0.5 dB: with a base below −96 dB off that grid, 0 dB is no step,
 // so a drag snapped to unity and a right-click land beside it.
-test("0 dB is a step of the fader for any base", { todo: "faderMin = min(-96, base) puts the steps off 0 for a base below -96 dB off the 0.5 dB grid (bug, kept from the old view)" }, () => {
-  for (const base of [-6, -96, -100, -100.3]) assert.equal((0 - faderMin(base)) % 0.5, 0, "base " + base);
+test("0 dB is a step of the fader for any base", () => {
+  for (const base of [-6, -96, -100, -100.3]) {
+    assert.ok(faderMin(base) <= base, "reaches base " + base);
+    assert.equal((0 - faderMin(base)) % 0.5, 0, "base " + base);
+  }
 });

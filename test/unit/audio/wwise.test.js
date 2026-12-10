@@ -792,3 +792,24 @@ test("Library edits reverse from the audible value and preserve other active gli
   assert.equal(reversed.glides.b, rising.glides.b);
   assert.deepEqual(withParameterGlides(reversed, sync({ b: 60 }), settings, 14), sync({ b: 60 }));
 });
+
+test("stateProps accumType controls how active states combine on a property", () => {
+  const makeNode = (accum) => ({
+    pProps: { AkPropBundle: { pID: { value: 2, label: "LPF" }, pValue: 10 } },
+    ...(accum && { stateProps: { AkStatePropertyInfo: { PropertyId: { value: 2, label: "LPF" }, accumType: { value: 0, label: accum }, inDb: 0 } } }),
+    pStateChunks: {
+      AkStateGroupChunk: [
+        { ulStateGroupID: "G1", pStates: { AkState: { ulStateID: "a", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { value: 2, label: "LPF" }, pValue: 20 } } } } } },
+        { ulStateGroupID: "G2", pStates: { AkState: { ulStateID: "b", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { value: 2, label: "LPF" }, pValue: 5 } } } } } },
+        // Unrelated property on an active state must not participate in Exclusive/Multiply/Maximum.
+        { ulStateGroupID: "G3", pStates: { AkState: { ulStateID: "c", "AkPropBundle<float,unsigned short>": { pProps: { AkPropBundle: { pID: { value: 0, label: "Volume" }, pValue: -6 } } } } } },
+      ],
+    },
+  });
+  const sync = { groups: { G1: "a", G2: "b", G3: "c" } };
+  assert.equal(propertyValue("n", { n: makeNode(undefined) }, "LPF", { sync }), 35);
+  assert.equal(propertyValue("n", { n: makeNode("Additive") }, "LPF", { sync }), 35);
+  assert.equal(propertyValue("n", { n: makeNode("Exclusive") }, "LPF", { sync }), 5);
+  assert.equal(propertyValue("n", { n: makeNode("Maximum") }, "LPF", { sync }), 20);
+  assert.equal(propertyValue("n", { n: makeNode("Multiply") }, "LPF", { sync }), 1000);
+});

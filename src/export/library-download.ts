@@ -9,6 +9,7 @@ import { hostSync } from "../music-logic/session/sync.ts";
 // shifted so the export starts at its time 0). Null when there is nothing
 // with audio to download.
 export function selectionDownload({ selection, media, nodes, player, mix }: { selection: Selection; media: PlayerCatalog["media"]; nodes: PlayerCatalog["nodes"]; player: Player; mix: Mix }) {
+  if (!selection.selected) return null;
   const part = typeof selection.segment?.id === "string" && selection.segment.id.startsWith("part:")
     ? media[Number(selection.segment.id.slice(5))]
     : null;

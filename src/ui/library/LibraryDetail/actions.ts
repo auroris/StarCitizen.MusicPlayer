@@ -28,16 +28,17 @@ export function createLibraryDetail({
   openDownload,
   onStatus,
 }: {
-  catalog: PlayerCatalog; getPlayer: () => Player; selection: Selection; playback: Playback; impliedFor: ImpliedFor;
+  catalog: PlayerCatalog; getPlayer: () => Player | undefined; selection: Selection; playback: Playback; impliedFor: ImpliedFor;
   openDownload: (options: NonNullable<ReturnType<typeof selectionDownload>> | { name: string; path: string; channels?: number }) => void;
   onStatus: (text: string) => void;
 }) {
   function downloadSelection() {
-    const options = selectionDownload({
+    const player = getPlayer();
+    const options = player && selectionDownload({
       selection,
       media: catalog.media,
       nodes: catalog.nodes,
-      player: getPlayer(),
+      player,
       mix: selection.currentMix(),
     });
     if (!options) return onStatus("Select a variation with audio to download.");
@@ -47,7 +48,7 @@ export function createLibraryDetail({
   async function changeVariation(id: ChoiceId | null | undefined) {
     if (id == null || !selection.segment || selection.segment.id === id) return;
     if (playback.playing()) {
-      selection.setSegment(id, { renderNow: false });
+      selection.setSegment(id);
       await playback.play(0);
     } else {
       playback.stop();
@@ -67,7 +68,7 @@ export function createLibraryDetail({
   let lastTick: ReturnType<Playback["tick"]> = { voice: null, loop: null, active: false };
   function pump() {
     const player = getPlayer();
-    const gliding = Boolean(player.sync?.glides);
+    const gliding = Boolean(player?.sync?.glides);
     if (gliding) {
       if (selection.segment && !playback.busy() && selection.updateTakes()) playback.applyMix(true);
       playback.settleGlides();
@@ -79,12 +80,13 @@ export function createLibraryDetail({
   // The Library's part of the frame clock (ui/frame.ts): the components draw
   // what moves themselves; this answers whether anything still does (the
   // music plays, or a glide moves the game parameters and the levels).
-  const moving = () => lastTick.active || Boolean(getPlayer().sync?.glides);
+  const moving = () => lastTick.active || Boolean(getPlayer()?.sync?.glides);
 
   // A meter's peak now: a layer's by its id, or the master's channels.
   function peak(key: MeterKey) {
     if (!lastTick.active) return 0;
     const player = getPlayer();
+    if (!player) return 0;
     if (key === "left") return peakOf(player.stereo?.[0]);
     if (key === "right") return peakOf(player.stereo?.[1]);
     return peakOf(lastTick.voice?.meters?.get(key));
@@ -93,6 +95,7 @@ export function createLibraryDetail({
   // A game parameter's value set, and where the music is as it glides there.
   function parameter(id: number) {
     const player = getPlayer();
+    if (!player) return { value: 0, actual: 0 };
     const actual = syncAt(player.sync, player.ctx?.currentTime ?? 0);
     return { value: parameterValue(id, player.sync, player.settings), actual: parameterValue(id, actual, player.settings) };
   }
@@ -100,8 +103,9 @@ export function createLibraryDetail({
   // A layer's level as applied now, whether the listener set it, and to what.
   function layerLevel(id: number) {
     const segment = selection.segment!, track = segment.tracks.find((t) => t.id === id)!, draft = selection.draft;
+    const player = getPlayer();
     return {
-      db: getPlayer().layerDb(segment, track, selection.variants[id], playback.elapsed(), selection.currentMix()),
+      db: player ? player.layerDb(segment, track, selection.variants[id], playback.elapsed(), selection.currentMix()) : authoredDb(id, catalog.nodes),
       manual: Object.hasOwn(draft.levels, id),
       setting: draft.levels[id] ?? authoredDb(id, catalog.nodes),
     };

@@ -1,14 +1,15 @@
 import type { Player } from "../audio/engine.ts";
 import type { Mix } from "../../types/player.d.ts";
 import type { PlaybackState } from "../../types/library-ui.d.ts";
-import { signal } from "@preact/signals-core";
+import { batch, signal } from "@preact/signals-core";
 import { localRecordingReader, recordingBlob } from "../audio/recording-source.ts";
 // The playback store, the Library's playback: the transport over the Library's Player (segments and
 // loops) and an Audio element for auditioning a raw recording. Owns the
 // position, the loading flag, the audition and the run counter that drops
 // stale async continuations; the selection is read through getSelection().
-// `news` changes whenever what the transport shows may have changed (playing,
-// loading, pausing, stopping, a position reset), so an effect can redraw.
+// All playback state getters read signals, so components and effects
+// subscribing to running(), playing(), looping(), auditioning(), busy(),
+// duration() or storedPosition() update automatically.
 //
 // Audio is decoded for the track selected and no other. Selecting one calls
 // off whatever was being decoded; once the listener has rested on it for a
@@ -36,48 +37,64 @@ export function createPlayback({
   setTimeout = (fn, ms) => globalThis.setTimeout(fn, ms),
   clearTimeout = (id) => globalThis.clearTimeout(id),
 }: {
-  getPlayer: () => Player; getSelection: () => PlaybackState; mix: () => Mix;
+  getPlayer: () => Player | undefined; getSelection: () => PlaybackState; mix: () => Mix;
   makeAudio?: (url: string) => HTMLAudioElement; onStatus: (text: string) => void;
   setTimeout?: (fn: () => void, ms: number) => ReturnType<typeof globalThis.setTimeout>;
   clearTimeout?: (timer: ReturnType<typeof globalThis.setTimeout> | undefined) => void;
 }) {
   const cursor = new TransportPosition();
-  const news = signal(0);
-  const onChange = () => news.value++;
-  let busy = false,
-    audition: HTMLAudioElement | null = null,
-    auditionUrl: string | null = null,
+  const busy = signal(false),
+    audition = signal<HTMLAudioElement | null>(null),
+    auditionMeta = signal(0),
+    storedPos = signal(0),
+    voice = signal(0);
+  let auditionUrl: string | null = null,
     activeRun = 0,
     cueTimer: ReturnType<typeof globalThis.setTimeout> | undefined;
 
-  const looping = () => Boolean(getPlayer()?.loopVoice);
-  const auditioning = () => Boolean(audition);
-  const playing = () => Boolean(getPlayer()?.current || busy);
-  const running = () => {
-    const player = getPlayer();
-    return Boolean(player?.current || player?.loopVoice || audition || busy);
+  const setCursor = (at: number) => {
+    cursor.position = at;
+    storedPos.value = at;
   };
 
+  const looping = () => {
+    void voice.value;
+    return Boolean(getPlayer()?.loopVoice);
+  };
+  const auditioning = () => Boolean(audition.value);
+  const playing = () => {
+    void voice.value;
+    return Boolean(getPlayer()?.current || busy.value);
+  };
+  const running = () => looping() || auditioning() || playing();
+
   function elapsed() {
+    void voice.value;
     const player = getPlayer();
-    return cursor.elapsed(player.current, player.ctx?.currentTime);
+    return cursor.elapsed(player?.current, player?.ctx?.currentTime);
   }
 
   function position() {
-    return audition ? audition.currentTime : elapsed();
+    const el = audition.peek();
+    return el ? el.currentTime : elapsed();
   }
 
   function duration() {
-    if (audition) return Number.isFinite(audition.duration) ? audition.duration : 0;
+    const el = audition.value;
+    if (el) {
+      void auditionMeta.value;
+      return Number.isFinite(el.duration) ? el.duration : 0;
+    }
+    void voice.value;
     const { segment } = getSelection();
-    return getPlayer().loopVoice?.duration ?? (segment?.durationMs || 0) / 1000;
+    return getPlayer()?.loopVoice?.duration ?? (segment?.durationMs || 0) / 1000;
   }
 
   // The playhead the transport shows: wraps inside a looping voice.
   function playhead() {
     const player = getPlayer(),
-      loop = player.loopVoice;
-    if (!loop) return position();
+      loop = player?.loopVoice;
+    if (!loop || !player?.ctx) return position();
     const { loopStart, loopEnd } = loop.sources[0];
     return loopPlayhead(player.ctx.currentTime - loop.start, loopStart, loopEnd);
   }
@@ -88,17 +105,22 @@ export function createPlayback({
   }
 
   function stop() {
-    cursor.position = 0;
-    busy = false;
     activeRun++;
-    getPlayer()?.stop();
-    if (audition) {
-      audition.pause();
-      releaseAuditionUrl();
-      audition = null;
-    }
+    const player = getPlayer();
+    const hadVoice = Boolean(player?.current || player?.loopVoice);
+    player?.stop();
+    batch(() => {
+      setCursor(0);
+      busy.value = false;
+      const el = audition.peek();
+      if (el) {
+        el.pause();
+        releaseAuditionUrl();
+        audition.value = null;
+      }
+      if (hadVoice) voice.value++;
+    });
     onStatus("Stopped");
-    if (getSelection().selected) onChange();
   }
 
   // The selection changed: what was being decoded for the old one stops and
@@ -112,7 +134,7 @@ export function createPlayback({
       const { segment, variants } = getSelection();
       if (!segment || running()) return;
       try {
-        getPlayer().cue?.(segment, variants, cursor.position);
+        getPlayer()?.cue?.(segment, variants, cursor.position);
       } catch {} // a selection without audio says so when played
     }, CUE_DELAY);
   }
@@ -134,29 +156,27 @@ export function createPlayback({
       if (run !== activeRun) return;
       auditionUrl = url = URL.createObjectURL(blob);
     }
-    audition = makeAudio(url);
-    audition.onloadedmetadata = () => {
-      if (run === activeRun) onChange();
+    const el = makeAudio(url);
+    el.onloadedmetadata = () => {
+      if (run === activeRun) auditionMeta.value++;
     };
-    audition.onended = () => {
+    el.onended = () => {
       if (run === activeRun) {
         releaseAuditionUrl();
-        audition = null;
+        audition.value = null;
         onStatus("Playback finished");
-        onChange();
       }
     };
+    audition.value = el;
     try {
-      await audition.play();
+      await el.play();
     } catch (error) {
       if (run !== activeRun) return;
       releaseAuditionUrl();
-      audition = null;
-      onChange();
+      audition.value = null;
       throw error;
     }
     if (run === activeRun) {
-      onChange();
       onStatus("Auditioning recording");
     }
   }
@@ -165,11 +185,12 @@ export function createPlayback({
     stop();
     clearTimeout(cueTimer);
     cueTimer = undefined;
-    cursor.position = at;
-    busy = true;
     const run = activeRun;
+    batch(() => {
+      setCursor(at);
+      busy.value = true;
+    });
     onStatus("Loading layers…");
-    onChange();
     try {
       const before = getSelection();
       if (!before.segment && before.metadata) {
@@ -179,26 +200,30 @@ export function createPlayback({
       }
       // Read again: the recording's metadata may have just set the segment.
       const { segment, variants } = getSelection();
-      if (!segment) return;
+      const player = getPlayer();
+      if (!segment || !player) return;
       if (at >= segment.durationMs / 1000) at = 0;
-      await getPlayer().play(segment, variants, at, mix());
+      await player.play(segment, variants, at, mix());
       if (run === activeRun) {
-        getPlayer().mix(mix());
+        player.mix(mix());
         onStatus("Playing");
       }
     } finally {
       if (run === activeRun) {
-        busy = false;
-        onChange();
+        batch(() => {
+          voice.value++;
+          busy.value = false;
+        });
       }
     }
   }
 
   function pause() {
     const at = elapsed();
-    stop();
-    cursor.position = at;
-    onChange();
+    batch(() => {
+      stop();
+      setCursor(at);
+    });
     onStatus("Paused");
   }
 
@@ -210,14 +235,17 @@ export function createPlayback({
   async function loop(id: number) {
     stop();
     const run = activeRun;
-    busy = true;
-    onChange();
+    busy.value = true;
     try {
-      await getPlayer().loop(id, mix());
+      const player = getPlayer();
+      if (!player) return;
+      await player.loop(id, mix());
     } finally {
       if (run === activeRun) {
-        busy = false;
-        onChange();
+        batch(() => {
+          voice.value++;
+          busy.value = false;
+        });
       }
     }
     if (run !== activeRun) return;
@@ -233,56 +261,62 @@ export function createPlayback({
       return true;
     }
     if (changed) cue();
-    getPlayer().mix(mix());
+    getPlayer()?.mix(mix());
     return changed;
   }
 
   // An audition moves within its recording; otherwise the position moves and
   // a playing segment restarts there.
   function seek(seconds: number) {
-    if (audition) {
-      if (Number.isFinite(audition.duration))
-        audition.currentTime = Math.min(audition.duration, Math.max(0, seconds));
+    const el = audition.peek();
+    if (el) {
+      if (Number.isFinite(el.duration))
+        el.currentTime = Math.min(el.duration, Math.max(0, seconds));
       return;
     }
-    cursor.seek(seconds, playing(), play)?.catch((e) => onStatus(e.message));
+    const next = cursor.seek(seconds, playing(), play);
+    storedPos.value = cursor.position;
+    next?.catch((e) => onStatus(e.message));
   }
 
   // The player's segment ran out (Player.onEnded): the position resets.
   function ended() {
-    cursor.position = 0;
-    onChange();
+    batch(() => {
+      setCursor(0);
+      voice.value++;
+    });
     onStatus("Playback finished");
   }
 
   // Advances the player (it calls ended() when the segment runs out).
   function tick() {
     const player = getPlayer();
+    if (!player) return { voice: null, loop: null, active: Boolean(audition.peek()) };
     player.tick();
-    const voice = player.current;
+    const current = player.current;
     const loopVoice = player.loopVoice;
-    return { voice, loop: loopVoice, active: Boolean(voice || loopVoice || audition) };
+    return { voice: current, loop: loopVoice, active: Boolean(current || loopVoice || audition.peek()) };
   }
 
   // Drops the parameter glides once all have ended, unless a segment loads.
   function settleGlides() {
     const player = getPlayer();
-    if (Object.values(player.sync.glides ?? {}).every((g) => g.end <= player.ctx.currentTime) && !busy)
+    if (!player?.ctx) return;
+    if (Object.values(player.sync.glides ?? {}).every((g) => g.end <= player.ctx.currentTime) && !busy.peek())
       delete player.sync.glides;
   }
 
   return {
-    news,
     running,
     playing,
     looping,
     auditioning,
-    busy: () => busy,
+    busy: () => busy.value,
     elapsed,
     position,
-    storedPosition: () => cursor.position,
+    storedPosition: () => storedPos.value,
     setPosition(at: number) {
-      cursor.position = at;
+      setCursor(at);
     },
     duration,
     playhead,
