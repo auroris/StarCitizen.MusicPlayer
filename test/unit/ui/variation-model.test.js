@@ -122,7 +122,7 @@ test("variationBarModel picks pills, a trigger or a single line by version count
   assert.equal(make(9).trigger.caret, "▸");
 });
 
-test("variationBarModel marks the active pill and titles the history and Shared buttons", () => {
+test("variationBarModel marks the active pill and titles the Shared button", () => {
   const items = [item(1, { shortBank: "Nyx" }), item(2), item(3)];
   const m = variationBarModel({
     choices: items.map((x) => x.id),
@@ -132,22 +132,10 @@ test("variationBarModel marks the active pill and titles the history and Shared 
     paneOpen: true,
     paneTab: "shared",
     sharedCount: 1,
-    history: {
-      canBack: true,
-      canForward: false,
-      previous: { cueName: "Calm", total: 3, number: 2 },
-      next: null,
-    },
   });
   assert.equal(m.pills[0].title, "Version #1 · 1:05 · 2L · Nyx");
   assert.equal(m.pills[1].active, true);
   assert.equal(m.pills[2].active, false);
-  assert.deepEqual(m.history, {
-    backDisabled: false,
-    backTitle: "Back to Calm (#2) (Alt+←)",
-    forwardDisabled: true,
-    forwardTitle: "Forward (Alt+→)",
-  });
   assert.equal(m.sharedTabOpen, true);
   assert.equal(m.cueTabOpen, false);
   assert.deepEqual(m.sharedButton, {
@@ -161,9 +149,7 @@ test("variationBarModel marks the active pill and titles the history and Shared 
     items: [item(1)],
     segment: { id: "s1" },
     current: item(1),
-    history: { canBack: false, canForward: false },
   });
-  assert.equal(none.history, null);
   assert.equal(none.sharedButton.disabled, true);
   assert.equal(none.sharedButton.title, "No other cues share audio with this version");
 });

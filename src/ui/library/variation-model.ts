@@ -1,17 +1,13 @@
 import type { VersionsTab } from "../../state/panes.ts";
 import type { ChoiceId, LibraryCue } from "../../catalog/library.ts";
-import type { Variation, VariationFilter, CueHistoryEntry } from "../../catalog/variation-state.ts";
+import type { Variation, VariationFilter } from "../../catalog/variation-state.ts";
 import type { SharedVersion } from "../../catalog/other-cues.ts";
 import { shortBankName } from "../../catalog/variation-state.ts";
 import { clock } from "../primitives/ui.ts";
 
-export interface HistoryControls {
-  canBack: boolean; canForward: boolean; previous?: CueHistoryEntry | null; next?: CueHistoryEntry | null;
-  onBack(): void; onForward(): void;
-}
 export interface VariationBarOptions {
   choices: ChoiceId[]; items: Variation[]; segment: { id: ChoiceId }; current: Variation;
-  paneOpen: boolean; paneTab: VersionsTab; sharedCount?: number; history?: HistoryControls | null;
+  paneOpen: boolean; paneTab: VersionsTab; sharedCount?: number;
 }
 
 // Models for the Versions bar and pane.
@@ -26,13 +22,6 @@ export function formatSummary(item: Variation) {
     (item.altTakeLayers ? "+" : "") +
     (item.bpm ? ` · ${item.bpm} BPM` : "")
   );
-}
-
-export function formatHistoryLabel(entry: CueHistoryEntry | null) {
-  if (!entry) return "";
-  return entry.total > 1
-    ? `${entry.cueName} (#${entry.number})`
-    : entry.cueName;
 }
 
 export function formatMatchText(shared: number, currentTotal: number, exact: boolean) {
@@ -59,7 +48,6 @@ export function variationBarModel({
   paneOpen,
   paneTab,
   sharedCount = 0,
-  history = null,
 }: VariationBarOptions) {
   const cueTabOpen = paneOpen && paneTab === "cue";
   const sharedTabOpen = paneOpen && paneTab === "shared";
@@ -70,19 +58,6 @@ export function variationBarModel({
     cueTabOpen,
     sharedTabOpen,
     layout,
-    history:
-      history && (history.canBack || history.canForward)
-        ? {
-            backDisabled: !history.canBack,
-            backTitle: history.previous
-              ? `Back to ${formatHistoryLabel(history.previous)} (Alt+←)`
-              : "Back (Alt+←)",
-            forwardDisabled: !history.canForward,
-            forwardTitle: history.next
-              ? `Forward to ${formatHistoryLabel(history.next)} (Alt+→)`
-              : "Forward (Alt+→)",
-          }
-        : null,
     pills:
       layout === "pills"
         ? items.map((item) => ({

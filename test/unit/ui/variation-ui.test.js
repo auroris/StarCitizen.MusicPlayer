@@ -154,12 +154,11 @@ test("createNavHistory tracks cue jumps, updates active variation, and navigates
   assert.equal(hist.canBack(), false);
   assert.equal(hist.canForward(), false);
 
-  hist.visit({ cueId: "a", segmentId: "a1", cueName: "Cue A", number: 1, total: 3 });
-  hist.updateCurrent({ segmentId: "a3", number: 3, total: 3 });
-  hist.visit({ cueId: "b", segmentId: "b2", cueName: "Cue B", number: 2, total: 5 });
+  hist.visit({ cueId: "a", segmentId: "a1" });
+  hist.updateCurrent("a3");
+  hist.visit({ cueId: "b", segmentId: "b2" });
 
   assert.equal(hist.canBack(), true);
-  assert.equal(hist.previous().segmentId, "a3");
 
   const back = hist.back();
   assert.equal(back.cueId, "a");
@@ -171,7 +170,7 @@ test("createNavHistory tracks cue jumps, updates active variation, and navigates
   assert.equal(fwd.segmentId, "b2");
 
   hist.back();
-  hist.visit({ cueId: "c", segmentId: "c1", cueName: "Cue C", number: 1, total: 1 });
+  hist.visit({ cueId: "c", segmentId: "c1" });
   assert.equal(hist.canForward(), false);
-  assert.equal(hist.previous().cueId, "a");
+  assert.equal(hist.back().cueId, "a");
 });

@@ -109,16 +109,7 @@ export function createLibrary({
     sharedCache = { key: "", groups: [] };
     resetVarFilter();
     choices = q.choices;
-    if (recordHistory) {
-      const varIdx = q.choices.indexOf(variation);
-      navHistory.visit({
-        cueId: q.id,
-        segmentId: variation,
-        cueName: q.name,
-        number: varIdx >= 0 ? varIdx + 1 : 1,
-        total: q.choices.length,
-      });
-    }
+    if (recordHistory) navHistory.visit({ cueId: q.id, segmentId: variation });
     setSegment(variation, { renderNow: !wasPlaying, from: catalog.baseline });
     if (catalog.audioAvailable && !segment && q.audio) {
       // A cue with only a recording: its segment once the duration is known.
@@ -160,14 +151,7 @@ export function createLibrary({
     expandedShared.clear();
     sharedQuery = "";
     sharedCache = { key: "", groups: [] };
-    if (selected && id != null) {
-      const varIdx = choices.indexOf(id);
-      navHistory.updateCurrent({
-        segmentId: id,
-        number: varIdx >= 0 ? varIdx + 1 : 1,
-        total: choices.length,
-      });
-    }
+    if (selected && id != null) navHistory.updateCurrent(id);
     // Opening an entry puts the game where it plays, so "… · Combat" starts
     // with combat set and its combat-only layers audible.
     const implied = id != null && impliedFor(id, from);

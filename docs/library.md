@@ -59,17 +59,16 @@ Moving a layer fader takes control of that layer’s gain. Click **R** at the to
 
 ## Versions and shared cues
 
-The variation bar navigates cue versions and history:
+Use your browser’s Back and Forward controls to revisit cues and versions. In the desktop app, `Alt+←` and `Alt+→` step through the last 50 visited cues and restore the selected version of each.
 
-- **History (`←` / `→`):** Steps through the last 50 visited cues and versions (`Alt+←` / `Alt+→`).
-- **Version selector:** Shows inline pills for 2–8 versions, or a compact trigger (`#1 / 44 · 3:19 · 11L+ · 75 BPM`) for more. Step with `◀` / `▶` or `[` / `]`.
-- **Versions / Shared:** Toggles the docked right-hand pane (`Esc` closes).
+- The **version selector** shows inline pills for 2–8 versions, or a compact trigger (`#1 / 44 · 3:19 · 11L+ · 75 BPM`) for more. Step with `◀` / `▶` or `[` / `]`.
+- **Versions** and **Shared** open their tabs in the docked right-hand pane. Press `Esc` to close it.
 
 ### Browse versions in a cue
 
 Open **This cue** (or click the `#1 / 44` trigger) to list every recovered arrangement. A `+` suffix on the layer count (`11L+`) indicates alternate takes.
 
-![Nyx System · TSG with the docked This cue versions pane open, showing 44 versions, filter and sort controls, navigation history, and an alternate take selector on L5](images/library-versions-pane.png)
+![Nyx System · TSG with the docked This cue versions pane open, showing 44 versions, filter and sort controls, and an alternate take selector on L5](images/library-versions-pane.png)
 
 Cues with more than 8 versions expose pane controls:
 
@@ -78,7 +77,7 @@ Cues with more than 8 versions expose pane controls:
 
 ### Find other cues sharing audio
 
-Click **Shared** (`Shared 10`, etc.) to open **Other cues**. Each row shows stem overlap as **Exact** or a fraction (`12/14`, `10/14`), grouping multi-version matches into expandable rows. Click any match to open it; press `Alt+←` to return.
+Click **Shared** (`Shared 10`, etc.) to open **Other cues**. Each row shows stem overlap as **Exact** or a fraction (`12/14`, `10/14`), grouping multi-version matches into expandable rows. Click any match to open it. Use browser Back or the desktop app’s `Alt+←` shortcut to return.
 
 ![Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1 with the docked Other cues pane listing 10 TSG cues that share stems, marked as Exact or partial overlap](images/library-shared-cues.png)
 
@@ -118,7 +117,7 @@ These work anywhere on the Library page, as in a media player. A focused control
 | `↑` / `↓` | Select the track above / below in the list (it plays from `0:00` if something was playing) |
 | `←` / `→` | Previous / next version of the selected cue; nothing when it has one version |
 | `[` / `]` | Previous / next version in the active cue (also where the layout types them with `AltGr` or `Option`) |
-| `Alt+←` / `Alt+→` | Back / forward in cue and version history |
+| `Alt+←` / `Alt+→` (desktop app) | Revisit the previous or next cue at its selected version |
 | `Ctrl+B` (`Cmd+B`) | Toggle track list sidebar |
 | `Esc` | Clear active Versions pane search, or close the pane |
 | `←` / `→` (on sidebar divider) | Resize sidebar width in 16 px steps |

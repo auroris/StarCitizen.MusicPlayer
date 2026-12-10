@@ -13,7 +13,7 @@ interface VariationCatalog {
 }
 export type Variation = ReturnType<typeof describeVariations>[number];
 export type VariationFilter = ReturnType<typeof emptyVariationFilter>;
-export interface CueHistoryEntry { cueId: ChoiceId; segmentId: ChoiceId; cueName: string; number: number; total: number }
+interface CueHistoryEntry { cueId: ChoiceId; segmentId: ChoiceId }
 
 // Soundbank name without its music prefix, for display: "MUS_Pyro_Space" → "Pyro Space".
 export const shortBankName = (bank?: string) =>
@@ -141,7 +141,7 @@ export function createNavHistory(limit = 50) {
     visit(entry: CueHistoryEntry) {
       if (entry?.cueId == null) return;
       if (index >= 0 && entries[index].cueId === entry.cueId) {
-        entries[index] = { ...entries[index], ...entry };
+        entries[index] = { ...entry };
         return;
       }
       entries = entries.slice(0, index + 1);
@@ -149,21 +149,14 @@ export function createNavHistory(limit = 50) {
       if (entries.length > limit) entries.shift();
       index = entries.length - 1;
     },
-    updateCurrent(patch: Partial<CueHistoryEntry>) {
-      if (index < 0 || !patch) return;
-      entries[index] = { ...entries[index], ...patch };
+    updateCurrent(segmentId: ChoiceId) {
+      if (index >= 0) entries[index].segmentId = segmentId;
     },
     canBack() {
       return index > 0;
     },
     canForward() {
       return index >= 0 && index < entries.length - 1;
-    },
-    previous() {
-      return index > 0 ? entries[index - 1] : null;
-    },
-    next() {
-      return index >= 0 && index < entries.length - 1 ? entries[index + 1] : null;
     },
     back() {
       if (index <= 0) return null;

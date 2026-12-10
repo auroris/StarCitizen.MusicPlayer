@@ -23,8 +23,6 @@ export function linkedSelection(hash: string, cues: LibraryCue[]) {
 // The published paths use the snapshot’s variation order, even if the open build differs.
 export function libraryLinks({ cues, defaultCue, select, reveal, status, routes = [] }: { cues: LibraryCue[]; defaultCue: LibraryCue; select: (cue: LibraryCue, variation?: ChoiceId) => void; reveal: (cue: LibraryCue) => void; status: (message: string) => void; routes?: [string, ChoiceId, ChoiceId[]][] }) {
   let restoring = false;
-  const index = () => history.state?.libraryIndex ?? 0;
-  let last = index();
 
   const byCue = new Map<string,string>(), byPath = new Map<string,string>();
   for (const [slug, id, choices] of routes) {
@@ -52,8 +50,7 @@ export function libraryLinks({ cues, defaultCue, select, reveal, status, routes 
       if (link?.cue) reveal(cue);
       if (link?.message) status(link.message);
       if (!link || link.cue)
-        history.replaceState({ ...history.state, libraryIndex: index() }, "",
-          address(cue, link?.variation ?? cue.choices[0]));
+        history.replaceState(history.state, "", address(cue, link?.variation ?? cue.choices[0]));
       handledUrl = location.href;
     } finally { restoring = false; }
   }
@@ -67,13 +64,8 @@ export function libraryLinks({ cues, defaultCue, select, reveal, status, routes 
     record(cue: LibraryCue, variation?: ChoiceId) {
       const url = address(cue, variation);
       if (restoring || location.pathname + location.hash === url) return;
-      last = index() + 1;
-      history.pushState({ ...history.state, libraryIndex: last }, "", url);
+      history.pushState(history.state, "", url);
       handledUrl = location.href;
-    },
-    controls() {
-      return { canBack: index() > 0, canForward: index() < last,
-        onBack: () => history.back(), onForward: () => history.forward() };
     },
   };
 }

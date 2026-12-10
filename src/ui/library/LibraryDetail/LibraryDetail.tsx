@@ -11,7 +11,6 @@ import type { Panes, Playback, PlayerCatalog, Selection } from "../../../../type
 import type { GameSync } from "../../../audio/wwise.ts";
 import type { Player } from "../../../audio/engine.ts";
 import type { Variation } from "../../../catalog/variation-state.ts";
-import type { HistoryControls } from "../variation-model.ts";
 import type { LibraryDetailActions } from "./actions.ts";
 import type { Part } from "./Timeline/model.ts";
 import { useWake } from "../../use-frame.ts";
@@ -33,8 +32,6 @@ export interface LibraryDetailProps {
   getPlayer: () => Player;
   /** The open cue's versions, described (the same object while the cue stands). */
   describe: () => Variation[];
-  /** Back and forward: the page's history where it has links, else the selection's. */
-  history: () => HistoryControls;
   getLive: () => MusicLogicLink;
   onShowTracks: () => void;
   openDownload: (options: { name: string; path: string; channels?: number }) => void;
@@ -61,7 +58,7 @@ export function LibraryDetail(props: LibraryDetailProps) {
       {segment && (
         <>
           <VersionBar choices={selection.choices} items={props.describe()} segmentId={segment.id} paneOpen={panes.open} paneTab={panes.tab}
-            sharedCount={selection.getSharedCues().length} history={props.history()} onOpenPane={panes.toggle}
+            sharedCount={selection.getSharedCues().length} onOpenPane={panes.toggle}
             onSelect={(id) => void actions.selectVariation(id)} />
           <DetailGameState {...props} segment={segment} />
           <DetailDesk {...props} segment={segment} />

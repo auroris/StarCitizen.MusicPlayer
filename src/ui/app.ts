@@ -133,14 +133,6 @@ export function start(state: AppState, root: Element = document.getElementById("
   // The detail panel follows the selection, playback and panes stores.
   const detailProps = {
     selection, playback, panes, actions: detail, catalog, getPlayer: () => player, describe: describeVersions,
-    history: () => links?.controls() ?? {
-      canBack: selection.history.canBack(),
-      canForward: selection.history.canForward(),
-      previous: selection.history.previous(),
-      next: selection.history.next(),
-      onBack: () => selection.navigateHistory(-1),
-      onForward: () => selection.navigateHistory(1),
-    },
     getLive: () => logic?.live,
     onShowTracks: () => layout.toggleSidebar(false),
     openDownload,

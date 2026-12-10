@@ -267,9 +267,8 @@ test("history records cue and version and replays them", () => {
   const h = selection.history;
   selection.choose(cues[0]);
   selection.setSegment("a2");
-  assert.deepEqual(h.next(), null);
+  assert.equal(h.canForward(), false);
   selection.choose(cues[1]);
-  assert.deepEqual(h.previous(), { cueId: "A", segmentId: "a2", cueName: "Cue A", number: 2, total: 2 });
   selection.navigateHistory(-1);
   assert.equal(selection.selected, cues[0]);
   assert.equal(selection.segment.id, "a2");
@@ -292,14 +291,16 @@ test("a new choice truncates the forward history", () => {
   selection.navigateHistory(-1);
   selection.choose(cues[3]);
   assert.equal(h.canForward(), false);
-  assert.equal(h.previous().cueId, "A");
   // Choosing the same cue again updates its entry instead of adding one.
   selection.choose(cues[3]);
-  assert.equal(h.previous().cueId, "A");
   // recordHistory: false leaves the history alone (only setSegment updates the entry).
   selection.choose(cues[0], "a2", { recordHistory: false });
-  assert.equal(h.previous().cueId, "A");
   assert.equal(h.canForward(), false);
+  selection.navigateHistory(-1);
+  assert.equal(selection.selected, cues[0]);
+  assert.equal(h.canBack(), false);
+  selection.navigateHistory(1);
+  assert.equal(selection.selected, cues[3]);
 });
 
 test("history falls back to the first version, and skips a cue that is gone", () => {

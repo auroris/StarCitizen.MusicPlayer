@@ -114,33 +114,21 @@ test("the versions pane stays open across tracks and follows the selection", asy
   await expect(pane(page).getByText("1 version", { exact: true })).toBeVisible();
 });
 
-test("the history buttons go back and forward through the tracks chosen", async ({ page }) => {
-  await select(page, "Calm");
-  await select(page, "Combat");
-  const back = main(page).getByRole("button", { name: "Previous cue in history" });
-  const forward = main(page).getByRole("button", { name: "Next cue in history" });
-  await expect(forward).toBeDisabled();
-  await back.click();
-  await expect(heading(page)).toHaveText("Calm");
-  await expect(track(page, "Calm")).toBeChecked();
-  await expect(forward).toBeEnabled();
-  await forward.click();
-  await expect(heading(page)).toHaveText("Combat");
-  await expect(track(page, "Combat")).toBeChecked();
-});
-
-test("the page address names the track and version, and the browser's Back returns", async ({ page }) => {
+test("browser Back and Forward restore the track and version from the page address", async ({ page }) => {
   await select(page, "Calm");
   await expect(page).toHaveURL(/#song=path%3A3100%3ACalm&variation=3300$/);
   await main(page).getByRole("button", { name: "2", exact: true }).click();
   await expect(page).toHaveURL(/variation=3302$/);
   await select(page, "Combat");
   await expect(page).toHaveURL(/#song=path%3A3100%3ACombat&variation=3301$/);
+  await expect(main(page).getByRole("button", { name: /^(Previous|Next) cue in history$/ })).toHaveCount(0);
   await page.goBack();
   await expect(heading(page)).toHaveText("Calm");
+  await expect(track(page, "Calm")).toBeChecked();
   await expect.poll(() => shownRecordings(page)).toEqual([505, 506]);
   await page.goForward();
   await expect(heading(page)).toHaveText("Combat");
+  await expect(track(page, "Combat")).toBeChecked();
 });
 
 test("an address naming a track opens on it", async ({ page }) => {

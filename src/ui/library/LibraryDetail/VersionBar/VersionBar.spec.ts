@@ -23,10 +23,8 @@ test("a cue with many versions has one trigger that opens the pane; one version 
   expect(await calls(page)).toEqual([["pane", "cue"]]);
 });
 
-test("history goes back where it can; the pane buttons open their tabs", async ({ page }) => {
-  await expect(page.getByRole("button", { name: "Next cue in history" })).toBeDisabled();
-  await page.getByRole("button", { name: "Previous cue in history" }).click();
+test("the pane buttons open their tabs", async ({ page }) => {
   await page.getByRole("button", { name: /^Versions/ }).click();
   await page.getByRole("button", { name: /^Shared/ }).click();
-  expect(await calls(page)).toEqual([["back"], ["pane", "cue"], ["pane", "shared"]]);
+  expect(await calls(page)).toEqual([["pane", "cue"], ["pane", "shared"]]);
 });
