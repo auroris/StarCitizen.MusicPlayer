@@ -155,9 +155,16 @@ function find(archive: IndexableArchive, artifacts: Artifacts | undefined, paths
     xmlRead++;
     // Bank IDs for states, switches and game parameters are hashes of the
     // names these files declare, so they are the only source of readable names.
-    let { musical, named, root } = look(bytes, selected, file);
-    lap("test");
-    if (!musical && !named) continue;
+    let musical, named, root;
+    try {
+      ({ musical, named, root } = look(bytes, selected, file));
+      lap("test");
+      if (!musical && !named) continue;
+    } catch (error) {
+      if (selected || verifyXml) throw error;
+      skipped.add("xml", file, error);
+      continue;
+    }
     try {
       root ??= xml(bytes);
       lap("parse");

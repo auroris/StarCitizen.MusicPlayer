@@ -112,6 +112,7 @@ app.whenReady().then(async () => {
   const renderer: RendererSource | null = app.isPackaged
     ? null
     : await (await import("../browser/build-renderer.ts")).rendererSource({ root });
+  if (renderer) app.once("before-quit", () => void renderer.dispose());
   protocol.handle("scmusic", async (req) => {
     try {
       const route = resolveAppRequest(req.url, root);

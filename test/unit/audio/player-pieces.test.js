@@ -163,20 +163,19 @@ test("a track selected away from while it loads never starts", async (t) => {
   assert.equal(starts.length, 0);
 });
 
-test("a recording that cannot be read fails the play, and stays silent in a voice", async (t) => {
-  const { player, segment, fail, stream, starts } = setup();
+test("a failed Library play releases its claim so the same track can retry", async (t) => {
+  const { player, segment, fail, stream, drain } = setup();
   t.after(() => player.stop());
-  const playing = player.play(segment, {}, 0, {});
-  const failed = assert.rejects(playing, /Missing audio: m\.wav/);
+  const failed = assert.rejects(player.play(segment), /Missing audio/);
   await new Promise((resolve) => setImmediate(resolve));
   await fail(0, "Missing audio: m.wav");
   await failed;
-  const prepared = player.last.prepared;
-  assert.equal(player.failure(prepared), stream.failed);
-  assert.equal(player.primed(prepared, 0), true, "not waited for");
-  player.schedule(prepared, 0, 0, 0, {});
-  assert.equal(starts.length, 0);
-  await assert.rejects(player.complete(prepared), /Missing audio/);
+  assert.equal(stream.failed, null);
+  const retry = player.play(segment);
+  await new Promise((resolve) => setImmediate(resolve));
+  await drain();
+  await retry;
+  assert.ok(player.current);
 });
 
 test("complete waits for every piece a track needs", async () => {

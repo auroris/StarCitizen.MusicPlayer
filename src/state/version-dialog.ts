@@ -53,6 +53,7 @@ export function versionDialog({ db, vm, shell, addInstall, openVersion, refreshV
   function commitSelection() {
     return run(async () => {
       await prepareSelection?.(state.selectedId, state.compareId);
+      if (!vm.isOpen.peek()) return;
       const next = vm.commit(Boolean(onCompare));
       if (next === "none") return;
       if (next === "reopen") await openVersion(state.selectedId);

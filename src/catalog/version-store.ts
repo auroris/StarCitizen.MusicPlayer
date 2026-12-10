@@ -10,6 +10,7 @@ export interface InstallRow {
   previous?: string;
   handle?: import("../../browser/web-hosts.ts").ArchiveFileHandle;
   checked?: number;
+  published?: boolean;
   check?: { misses: number; lastMiss: { id: string; expected: string; found: string; at: string } };
 }
 export interface ActiveVersion { folder?: string; id?: string }
@@ -60,6 +61,7 @@ export async function versionStore(idb = globalThis.indexedDB) {
   let connection: Promise<IDBDatabase> | null;
   function database() {
     return connection ??= openDatabase(idb).then(db => {
+      db.onclose = () => { connection = null; };
       db.onversionchange = () => { db.close(); connection = null; };
       return db;
     }).catch(error => { connection = null; throw error; });

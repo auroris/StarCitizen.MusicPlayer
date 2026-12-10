@@ -93,7 +93,7 @@ export async function playPause(s: MusicSession) {
   // Play during an audition goes back to the log.
   if (s.trial) {
     const resumes = s.trial.resume;
-    endAudition(s);
+    endAudition(s, false);
     if (resumes) return;
   }
   if (s.phase === "setup") return begin(s);
@@ -144,7 +144,7 @@ export async function pause(s: MusicSession) {
 
 // Stops at the start of the entry playing; play starts it again.
 export function stop(s: MusicSession) {
-  endAudition(s);
+  endAudition(s, false);
   if (s.phase === "setup") {
     if (s.awaiting) supersede(s);
     return;
@@ -153,7 +153,8 @@ export function stop(s: MusicSession) {
   const at = s.parked ?? s.at(),
     index = Math.max(0, at.index);
   leave(s);
-  Promise.resolve(s.host.resume?.()).catch(() => {});
+  s.host.forget?.();
+  if (s.active) Promise.resolve(s.host.resume?.()).catch(() => {});
   s.phase = "stopped";
   park(s, index);
   const e = s.entries[index];
@@ -171,7 +172,8 @@ export function reset(s: MusicSession) {
 export function toSetup(s: MusicSession) {
   supersede(s);
   s.host.halt();
-  Promise.resolve(s.host.resume?.()).catch(() => {});
+  s.host.forget?.();
+  if (s.active) Promise.resolve(s.host.resume?.()).catch(() => {});
   s.clear();
   s.library = null;
   s.phase = "setup";

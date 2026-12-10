@@ -99,7 +99,7 @@ test("an index built in the session is the desktop app's, and its recordings pla
   assert.deepEqual(Buffer.from(wav), wem.subarray(0, 16));
   assert.deepEqual(piece, { start: 4000, frames: 1000, total: 9 });
   assert.deepEqual(s.decoded.at(-1), {
-    key: entry.offset + "|", size: wem.length, want: { path: "audio/123.wav", from: 4000, frames: 1000 }, encoded: false,
+    key: JSON.stringify(entry), size: wem.length, want: { path: "audio/123.wav", from: 4000, frames: 1000 }, encoded: false,
   });
   // A standalone Ogg track is handed over as it is, whole.
   assert.deepEqual(Buffer.from(await s.call("read", "sources/" + JUKEBOX)), jukebox.subarray(0, 16));

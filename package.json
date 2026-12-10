@@ -72,11 +72,14 @@
     },
     "files": [
       "desktop/**/*",
+      "!desktop/icon.svg",
       "renderer/**/*",
       "src/catalog/catalog-format.ts",
       "src/audio/vgmstream.ts",
       "src/audio/wem-pieces.ts",
       "extractor/**/*",
+      "!extractor/*.c",
+      "!extractor/build-wasm.ts",
       ".extract-tools/vgm-wasm-r2168/*"
     ],
     "artifactName": "Star-Citizen-Music-Player-${version}-${arch}.${ext}"

@@ -250,6 +250,7 @@ export class Catalog {
       const segment = this.playlist({ target, jump, states }, () => () => 0, choose).next();
       if (this.has(segment) && !openings.has(segment)) openings.set(segment, [...path, ...draws]);
     }
+    if (memo.size >= 256) memo.delete(memo.keys().next().value!);
     memo.set(key, openings);
     return openings;
   }

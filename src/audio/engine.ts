@@ -98,11 +98,12 @@ export class Player {
     this.ctx ??= liveContext();
     await this.ctx.resume();
   }
-  stop() {
+  stop(keepCue = false) {
     this.generation++;
     for (const v of this.voices) this.end(v);
     this.current = null;
     this.loopVoice = null;
+    if (!keepCue) this.uncue();
     this.audio.poke(); // whoever waits for audio sees it is no longer wanted
   }
   end(v: Voice | LoopVoice) {
@@ -233,7 +234,7 @@ export class Player {
       this.output.channelCount = 2;
       this.output.channelCountMode = "explicit";
       this.output.connect(ctx.destination);
-      if (typeof AudioContext !== "undefined" && ctx instanceof AudioContext) {
+      if (this.owner === "library" && typeof AudioContext !== "undefined" && ctx instanceof AudioContext) {
         const splitter = ctx.createChannelSplitter(2);
         this.output.connect(splitter);
         this.stereo = [analyser(ctx), analyser(ctx)];
@@ -368,12 +369,14 @@ export class Player {
       { at, skip, len } = w,
       when = v.start + at,
       gains = [];
+    const nodes: AudioNode[] = [];
     let head = null,
       tail = null;
     for (const automation of c.envelopes) {
       const steps = envelope(automation, skip + (c.envelopeSkip ?? 0));
       if (!steps.length) continue;
       const shaped = ctx.createGain();
+      nodes.push(shaped);
       writePoints(shaped.gain, steps.map(([at, gain, jump]) => [when + at, gain, jump]));
       gains.push(shaped.gain);
       if (tail) tail.connect(shaped);
@@ -384,9 +387,9 @@ export class Player {
     const shown = { start: when, end: when + len, gains };
     v.clipGains.get(c.track)!.push(shown);
     const before = v.filters.length,
-      into = this.filter(v, c, when, skip + (c.envelopeSkip ?? 0), out);
+      into = this.filter(v, c, when, skip + (c.envelopeSkip ?? 0), out, nodes);
     tail?.connect(into);
-    const f: Feed = { stream: c.stream, clip: c, w, when, cursor: 0, into: head ?? into, sources: [], filters: v.filters.slice(before), shown };
+    const f: Feed = { stream: c.stream, clip: c, w, when, cursor: 0, nodes, into: head ?? into, sources: [], filters: v.filters.slice(before), shown };
     v.feeds.push(f);
     return f;
   }
@@ -433,6 +436,7 @@ export class Player {
       const i = v.sources.indexOf(s);
       if (i >= 0) v.sources.splice(i, 1);
     }
+    for (const node of f.nodes ?? []) node.disconnect();
     f.sources = [];
     v.feeds = v.feeds.filter((x) => x !== f);
     v.filters = v.filters.filter((x) => !f.filters.includes(x));
@@ -444,7 +448,7 @@ export class Player {
   // the offsets of the game's states and parameters, of the voice's
   // Randomizer draws and of the clip's own automation. Returns the node the
   // clip feeds: the first filter, or `out` when it has none.
-  filter(v: Voice, c: PreparedClip, when: number, skip: number, out: AudioNode) {
+  filter(v: Voice, c: PreparedClip, when: number, skip: number, out: AudioNode, nodes: AudioNode[] = []) {
     const chain = [c.track, ...ancestors(v.segment.id, this.nodes)];
     let first = out;
     for (const [name, type] of [...FILTERS].reverse()) {
@@ -452,6 +456,7 @@ export class Player {
         automation = c.sweeps?.[name];
       if (!automation && !uses.some((u) => u.set || u.moves || u.random)) continue;
       const node = this.ctx.createBiquadFilter();
+      nodes.push(node);
       node.type = type;
       // Flat to the cutoff (Butterworth): Web Audio takes these two types' Q in dB.
       node.Q.value = 20 * Math.log10(Math.SQRT1_2);
@@ -517,25 +522,30 @@ export class Player {
     };
   }
   async play(segment: PlayableSegment, variants: Takes = {}, offset = 0, mix: Mix = {}) {
-    this.stop();
+    this.stop(true);
     const gen = this.generation,
       current = () => gen === this.generation;
     const prepared = this.cue(segment, variants, offset, true);
-    await this.activate();
-    await this.audio.until(() => {
-      if (!current()) return true;
-      const error = this.failure(prepared);
-      if (error) throw error;
-      return this.primed(prepared, offset);
-    });
-    if (current())
-      this.current = this.schedule(
-        prepared,
-        this.ctx.currentTime + 0.04,
-        offset,
-        0,
-        mix,
-      );
+    try {
+      await this.activate();
+      await this.audio.until(() => {
+        if (!current()) return true;
+        const error = this.failure(prepared);
+        if (error) throw error;
+        return this.primed(prepared, offset);
+      });
+      if (current())
+        this.current = this.schedule(
+          prepared,
+          this.ctx.currentTime + 0.04,
+          offset,
+          0,
+          mix,
+        );
+    } catch (error) {
+      if (gen === this.generation) this.uncue();
+      throw error;
+    }
   }
   async loop(id: number, mix: Mix = {}) {
     this.stop();
@@ -550,15 +560,20 @@ export class Player {
     // A loop plays one buffer round: the whole recording, decoded and joined.
     const stream = this.audio.stream(media.audio, media.sampleRate, media.channelLayout);
     this.audio.claim(this.owner, [{ stream }], RANK.library);
-    await this.activate();
-    await this.audio.until(() => {
-      if (gen !== this.generation) return true;
-      if (stream.failed) throw stream.failed;
-      return stream.covers();
-    });
-    if (gen !== this.generation) return;
-    const buffer = this.audio.join(stream)!;
-    this.audio.release(this.owner);
+    let buffer;
+    try {
+      await this.activate();
+      await this.audio.until(() => {
+        if (gen !== this.generation) return true;
+        if (stream.failed) throw stream.failed;
+        return stream.covers();
+      });
+      if (gen !== this.generation) return;
+      buffer = this.audio.join(stream);
+      if (!buffer) throw Error("The recording has no decoded audio.");
+    } finally {
+      if (gen === this.generation) this.uncue();
+    }
     const s = this.ctx.createBufferSource(),
       master = this.ctx.createGain();
     s.buffer = buffer;

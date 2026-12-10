@@ -51,6 +51,12 @@ test("app routes serve the renderer build's files, and only those", () => {
   });
   for (const file of RENDERER_FILES)
     assert.equal(resolve("/" + file).target, path.join(root, "renderer", file), file);
+  for (const file of RENDERER_FILES) assert.ok(resolve("/" + file).contentType, file);
+  assert.equal(resolve("/manifest.webmanifest").contentType, "application/manifest+json");
+  assert.equal(resolve("/icons/player.svg").contentType, "image/svg+xml");
+  assert.equal(resolve("/icons/player-192.png").contentType, "image/png");
+  assert.match(APP_CSP, /media-src 'self' blob:/);
+  assert.match(APP_CSP, /manifest-src 'self'/);
   assert.equal(resolve("/app.js").contentType, "text/javascript");
   assert.equal(resolve("/style.css").contentType, "text/css");
   assert.equal(resolve("/encode-worker.js").csp, WORKER_CSP);

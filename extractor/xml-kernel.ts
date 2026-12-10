@@ -74,12 +74,12 @@ export function xmlScanner({ words, tags }: { words: Word[]; tags: string[] }) {
   at.scratch = (at.tags + tagTable.length + 7) & ~7;
   at.out = at.scratch + SCRATCH;
   let cap = 0, input = 0;
-  function room(length: number) {
+  function room(length: number, records = true) {
     // Out: a head and the records, never more than two numbers for each
     // byte of the input (an element is eight numbers and at least four bytes,
     // "<a/>", or a CryXML node of 28; an attribute four numbers and at least
     // five bytes, or a CryXML pair of eight).
-    const wantCap = Math.max(1024, 2 * length + 16);
+    const wantCap = Math.max(1024, records ? 2 * length + 16 : 6);
     if (wantCap > cap || input + length > memory.buffer.byteLength) {
       cap = Math.max(cap, wantCap);
       input = at.out + cap * 4;
@@ -93,10 +93,16 @@ export function xmlScanner({ words, tags }: { words: Word[]; tags: string[] }) {
   room(0);
   return {
     scan(bytes: Buffer, parse: boolean | "all" | "found") {
-      room(bytes.length);
+      room(bytes.length, parse === true || parse === "all");
       new Uint8Array(memory.buffer).set(bytes, input);
       const mode = parse === "all" ? 3 : parse === true ? 2 : parse === "found" ? 1 : 0;
-      const n = exports.scan(input, bytes.length, at.words, at.tags, at.out, cap, mode, at.scratch, SCRATCH);
+      const scan = (parseMode: number) => exports.scan(input, bytes.length, at.words, at.tags, at.out, cap, parseMode, at.scratch, SCRATCH);
+      let n = scan(parse === "found" ? 0 : mode);
+      if (parse === "found" && new Uint32Array(memory.buffer, at.out, 1)[0]) {
+        room(bytes.length);
+        new Uint8Array(memory.buffer).set(bytes, input);
+        n = scan(mode);
+      }
       const out = new Uint32Array(memory.buffer, at.out, n).slice();
       const groups = out[0], status = out[1], cry = out[3] === 1;
       return {

@@ -228,3 +228,8 @@ test("verifying, a file where the kernel and the parser differ fails the index, 
   // Not verifying, the same kernel is taken at its word.
   assert.equal(looker(undefined, { scanner: deaf })(bytes, false, "b.xml").musical, false);
 });
+
+test("text line endings and leading zeroes in character references follow XML rules", () => {
+  const root = xml(Buffer.from("<r>a\r\nb&#x000000000041;</r>"));
+  assert.equal(root.text, "a\nbA");
+});

@@ -52,6 +52,7 @@ export function feedVoice(v: Voice | LoopVoice, ctx: BaseAudioContext) {
       if (!piece) break;
       const inside = run.from - piece.start,
         frames = Math.min(run.frames, piece.frames - inside);
+      if (frames <= 0) break;
       const s = ctx.createBufferSource();
       s.buffer = piece.buffer;
       s.connect(f.into);

@@ -79,6 +79,7 @@ export type Feed = {
   when: number;
   cursor: number;
   into: AudioNode;
+  nodes?: AudioNode[];
   sources: AudioBufferSourceNode[];
   filters: Automation[];
   shown: ShownClip;

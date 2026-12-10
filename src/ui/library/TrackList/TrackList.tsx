@@ -41,7 +41,14 @@ export function TrackList({ selected, onPick, onPlay, onCollapse }: TrackListPro
     Promise.resolve()
       .then(() => onPick(cue))
       .catch((err) => status.say(err instanceof Error ? err.message : String(err)))
-      .finally(() => (row.checked = selected.peek() === cue));
+      .finally(() => {
+        const actual = selected.peek();
+        row.checked = actual === cue;
+        if (!row.checked && actual) {
+          const previous = results.current?.querySelector<HTMLInputElement>(`input[value="${CSS.escape(String(actual.id))}"]`);
+          if (previous) previous.checked = true;
+        }
+      });
   }, [onPick]);
   return (
     <>

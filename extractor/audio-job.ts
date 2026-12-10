@@ -21,7 +21,7 @@ export async function handleJob({ id, archive, entry, passthrough, piece }: Audi
   let recording;
   try {
     recording = open(archive, entry);
-    const key = [archive, entry.offset, entry.start].join("|");
+    const key = JSON.stringify([archive, entry]);
     const result = await (await decoder()).decode(key, recording, piece, passthrough);
     post({ id, ...result }, [result.wav.buffer]);
   } catch (e) {

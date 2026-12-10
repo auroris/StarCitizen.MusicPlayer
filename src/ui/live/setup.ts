@@ -293,6 +293,7 @@ export function setupMusicLogic({
     stopNews();
     win.removeEventListener?.("pagehide", keep);
     doc.removeEventListener?.("visibilitychange", onVisibility);
+    live?.removals?.dispose();
     store.dispose();
   }
   mount();

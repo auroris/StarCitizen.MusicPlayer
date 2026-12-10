@@ -173,10 +173,14 @@ export function archiveSession({ read, readAsync, decrypt, inflater, decoder, re
     const path = method === "piece" ? value?.path : value;
     if (!["read", "piece"].includes(method) || !entries || !Object.hasOwn(entries, path))
       throw Error("Unknown recording");
+    const mine = file;
     const entry = entries[path];
     if (entry.method === 100) inflate = await inflater();
-    const { wav, piece } = await (await decoder()).decode([entry.offset, entry.start].join("|"),
+    const activeDecoder = await decoder();
+    if (file !== mine) throw Error("Archive changed");
+    const { wav, piece } = await activeDecoder.decode(JSON.stringify(entry),
       recordingReader(entry, file.size, readAt, unpack), method === "piece" ? value : null, path.endsWith(".ogg"));
+    if (file !== mine) throw Error("Archive changed");
     return method === "piece" ? { wav: wav.buffer, piece } : wav.buffer;
   }
 

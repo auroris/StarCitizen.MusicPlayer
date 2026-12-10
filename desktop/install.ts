@@ -110,6 +110,6 @@ async function selectInstall(settings: string, choice: string | boolean | undefi
   }
   if (typeof choice !== "string" || !path.isAbsolute(choice) || !folders.some(dir => path.relative(dir, choice) === ""))
     throw Error("Select this folder using Add installation before opening it.");
-  return identifyFolder(choice);
+  return identifyFolder(path.resolve(choice));
 }
 export { identify, selectInstall, installKey, fingerprint };

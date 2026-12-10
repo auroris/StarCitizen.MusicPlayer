@@ -3,7 +3,9 @@ import { byteRange } from "./byte-range.ts";
 // Shared response policy for the scmusic:// protocol handler, the audio service and server.ts.
 const APP_TYPES: Record<string, string> = {
   ".html": "text/html",
-  ".ts": "text/javascript",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".webmanifest": "application/manifest+json",
   ".js": "text/javascript",
   ".css": "text/css",
   ".json": "application/json",
@@ -17,7 +19,7 @@ const SERVER_TYPES: Record<string, string> = {
   ".wem": "application/octet-stream",
 };
 const APP_CSP =
-  "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self'; media-src 'self' blob:; manifest-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
 const DATA_CSP = "default-src 'none'";
 const NOSNIFF = Object.freeze({ "X-Content-Type-Options": "nosniff" });

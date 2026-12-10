@@ -18,7 +18,7 @@ const defaultRoot = path.dirname(self);
 function decoderFiles(folder = installedDecoder) {
   const made = new Map<string, Promise<Buffer>>();
   return (name: string) => {
-    if (!made.has(name))
+    if (!made.has(name)) {
       made.set(
         name,
         Promise.resolve(folder()).then((dir) => {
@@ -26,7 +26,8 @@ function decoderFiles(folder = installedDecoder) {
           return name.endsWith(".js") ? browserRuntime(dir).then((text) => Buffer.from(text)) : decoderFile(dir, name);
         }),
       );
-    made.get(name)!.catch(() => made.delete(name));
+      made.get(name)!.catch(() => made.delete(name));
+    }
     return made.get(name)!;
   };
 }
@@ -38,7 +39,10 @@ function rendererFiles(root: string) {
   let source: Promise<RendererSource> | undefined;
   return {
     async file(name: string) {
-      source ??= import("./browser/build-renderer.ts").then(({ rendererSource }) => rendererSource({ root }));
+      source ??= import("./browser/build-renderer.ts").then(({ rendererSource }) => rendererSource({ root })).catch(error => {
+        source = undefined;
+        throw error;
+      });
       return (await source).file(name);
     },
     async dispose() {
@@ -75,16 +79,16 @@ export function createHandler({ catalog, root = defaultRoot, decoder, renderer =
       let file = "", held: Buffer | null = null, size: number;
       if (route.kind === "renderer") {
         const bytes = await renderer.file(route.name);
-        if (!bytes) throw Error();
+        if (!bytes) return res.writeHead(404).end();
         held = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         size = held.length;
       } else {
         const base = await realpath(route.base);
         file = await realpath(path.resolve(base, route.name));
         const relative = path.relative(base, file);
-        if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw Error();
+        if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) return res.writeHead(404).end();
         const info = await stat(file);
-        if (!info.isFile()) throw Error();
+        if (!info.isFile()) return res.writeHead(404).end();
         size = info.size;
       }
       const headers = {
@@ -105,8 +109,10 @@ export function createHandler({ catalog, root = defaultRoot, decoder, renderer =
         res.on("close", () => stream.destroy());
         stream.on("error", () => res.destroy()).pipe(res);
       }
-    } catch {
-      if (!res.headersSent) res.writeHead(404);
+    } catch (error) {
+      const missing = error instanceof URIError || ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "");
+      if (!missing) console.error(error);
+      if (!res.headersSent) res.writeHead(missing ? 404 : 500);
       res.end();
     }
   };
@@ -115,7 +121,7 @@ export function createHandler({ catalog, root = defaultRoot, decoder, renderer =
 // The server, which stops building the renderer when it closes.
 export function createServer({ root = defaultRoot, renderer = rendererFiles(root), ...options }: ServerOptions) {
   const server = http.createServer(createHandler({ ...options, root, renderer }));
-  server.on("close", () => void renderer.dispose?.());
+  server.on("close", () => void renderer.dispose?.().catch(error => console.error(error)));
   return server;
 }
 

@@ -6,7 +6,7 @@ import type { GameSync } from "./wwise.ts";
 // timing and automation as authored, and a layer's level for the mixer's
 // strips, read from a sounding voice or, with none, worked out from the same
 // clips at the transport cursor. Also the output meters.
-import { ancestors, envelope, syncAt, syncDb } from "./wwise.ts";
+import { ancestors, envelope, scheduledValue, syncAt, syncDb } from "./wwise.ts";
 import { takeClips, takeOf } from "../music-logic/model.ts";
 import { authoredDb, layerGain } from "./engine-policy.ts";
 import { FILTERS, clipAutomation, filterAutomation } from "./engine-automation.ts";
@@ -69,11 +69,11 @@ export function voiceLayerDb(voice: Voice, id: number, chain: number[], now: num
   let loudest = 0;
   for (const clip of voice.clipGains.get(id) ?? []) {
     if (now >= clip.start && now < clip.end)
-      loudest = Math.max(loudest, clip.gains.reduce((g, p) => g * p.value, 1));
+      loudest = Math.max(loudest, clip.gains.reduce((g, p) => g * scheduledValue(p, now), 1));
   }
   const layer = voice.layers.get(id);
   if (!layer) return -Infinity;
-  let gain = layer.input.gain.value * voice.master.gain.value;
+  let gain = layer.input.gain.value * scheduledValue(voice.master.gain, now);
   if (!layer.overridden) {
     for (const key of [id, ...chain]) gain *= (voice.faders.get(key)?.at(now) ?? 1) * (voice.stateFaders?.get(key)?.at(now) ?? 1);
   }

@@ -415,3 +415,12 @@ test("a slider-driven option sets only the inputs its own changes need, not unch
   assert.equal(byId["G1=B"].inputs, undefined, "G1 is not slider-driven: the plain group change");
   assert.deepEqual(byId["G0=S2"].inputs, { groups: {}, parameters: { mode: 10 } });
 });
+
+test("a cyclic switch branch can fall back to a playable sibling", () => {
+  const nodes = {
+    root: sw(["mode"], [["loop", "root"], ["play", "song"]]),
+    song: { type: "CAkMusicSegment" },
+  };
+  const sync = completeSync("root", nodes, { groups: { mode: "loop" } });
+  assert.equal(resolve("root", nodes, sync).target, "song");
+});

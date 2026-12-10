@@ -12,7 +12,7 @@ Play and mix the music from your Star Citizen installation at [scmusic.auroris.n
 
 Open [scmusic.auroris.net](https://scmusic.auroris.net), click **Open a Star Citizen Data.p4k**, and pick `Data.p4k` from your `LIVE` or `PTU` folder. Indexing, caching, and on-demand audio decoding run locally in the browser. Library playback, mixing, Music Logic, audio exports, and build comparisons work the same way as in the desktop app.
 
-Browser file access lasts for one visit, so pick `Data.p4k` on each visit for playback; matching archives reuse the cached index immediately. Open **Manage versions** and select a saved index to browse its catalog without audio.
+Most browsers grant file access for one visit, so pick `Data.p4k` again on later visits for playback; Chrome and Edge can remember the file for quick reopening (see [Web player](docs/versions-and-extraction.md#web-player-scmusicaurorisnet)). Matching archives reuse the cached index immediately. Open **Manage versions** and select a saved index to browse its catalog without audio.
 
 The site publishes indexes of some game builds. When the `Data.p4k` you pick is one of them, the player downloads that index and opens with it instead of indexing the archive, and shows the build by its game version (`LIVE / 4.10.201.48085`). Any other archive is indexed in the browser and shown by its archive size, since only the selected file is readable. Open **Manage versions** to browse a published snapshot without the archive, or use it as a comparison baseline. Snapshots download on demand and stay cached in browser storage.
 

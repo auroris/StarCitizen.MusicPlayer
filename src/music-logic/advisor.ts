@@ -70,8 +70,12 @@ function keysAt(node: WwiseObject, depth: number) {
   }
   return levelKeys.get(node)![depth] ?? new Set<number>();
 }
+type TreeRow = { node: number; values: number[] };
+const rowsOf = new WeakMap<WwiseObject, TreeRow[]>();
 function treeRows(node: WwiseObject) {
-  const rows: { node: number; values: number[] }[] = [];
+  const known = rowsOf.get(node);
+  if (known) return known;
+  const rows: TreeRow[] = [];
   const walk = (x: DecisionNode, values: number[]) => {
     for (const o of list(x.pNodes?.Node)) {
       if (o.audioNodeId !== undefined)
@@ -81,6 +85,7 @@ function treeRows(node: WwiseObject) {
   };
   const root = list(node?.AkDecisionTree?.pNodes?.Node)[0];
   if (root) walk(root, []);
+  rowsOf.set(node, rows);
   return rows;
 }
 
@@ -156,13 +161,13 @@ export function completeSync(rootId: number, nodes: Nodes, sync: GameSync, setti
   function search(id: number, s: GameSync, strict: boolean, tried: Set<number>): GameSync | null {
     const node = nodes[id];
     if (node?.type !== SWITCH) return playable(s) ? s : null;
+    if (tried.has(id)) return null;
+    const path = new Set(tried).add(id);
     const current = branch(id, nodes, s, settings);
     if (current && current.child !== 0) {
-      const done = search(current.child, s, strict, tried);
+      const done = search(current.child, s, strict, path);
       if (done) return done;
     }
-    if (tried.has(id)) return null;
-    tried.add(id);
     const groups = groupsOf(node);
     const options = treeRows(node)
       .filter((row) => row.node !== 0 && row.node !== current?.child)
@@ -186,7 +191,7 @@ export function completeSync(rootId: number, nodes: Nodes, sync: GameSync, setti
           a.overrides - b.overrides || known(b.row.node) - known(a.row.node),
       );
     for (const { row, next } of options) {
-      const done = search(row.node, next, strict, tried);
+      const done = search(row.node, next, strict, path);
       if (done) return done;
     }
     return null;

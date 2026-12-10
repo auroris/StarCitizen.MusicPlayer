@@ -222,8 +222,9 @@ export function propertyValue(id: Id, nodes: Nodes, names: Names, { sync, settin
     }
     if (values.length) {
       if (accum === "Exclusive") value = values.at(-1)!;
-      else if (accum === "Maximum") value = Math.max(value, ...values);
+      else if (accum === "Maximum") value = Math.max(parts.includes("own") ? value : -Infinity, ...values);
       else if (accum === "Multiply") {
+        if (!parts.includes("own")) value = 1;
         for (const v of values) value *= v;
       } else {
         for (const v of values) value += v;
@@ -305,10 +306,12 @@ export function cutoffHz(name: string, value: number | string) {
 
 export function parameterValue(id: Id | `${number}`, sync: GameSync | null | undefined, settings: Partial<GameSyncSettings> | null | undefined): number {
   const value = sync?.parameters?.[id];
-  if (value != null) return value;
+  if (typeof value === "number") return value;
   const name = settings?.names?.[id];
   const overrides: Record<string, number> = defaults.parameters;
-  return (name === undefined ? undefined : overrides[name]) ?? settings?.parameters?.[id] ?? 0;
+  if (typeof name === "string" && Object.hasOwn(overrides, name)) return overrides[name];
+  const initial = settings?.parameters?.[id];
+  return typeof initial === "number" ? initial : 0;
 }
 // Engine time is measured in samples and Library audio time in seconds.
 export function authoredGlide(ramp: ParameterRamp | undefined, from: number, to: number, start: number, samplesPerSecond?: number): Glide | null {
@@ -416,10 +419,9 @@ export function syncChange(id: Id, nodes: Nodes, before: GameSync | null | undef
       from = before?.groups?.[group],
       to = after?.groups?.[group];
     if ((from ?? NONE) === (to ?? NONE)) continue;
-    const states = list(chunk.pStates?.AkState);
-
-    const contribution = (value: Id | undefined) => states.filter(state => state.ulStateID === (value ?? NONE)).reduce((sum, state) => sum + stateValue(state, VOLUME), 0);
-    if (contribution(from) === contribution(to)) continue;
+    const contribution = (sync: GameSync | null | undefined, value: Id | undefined) =>
+      groupDb(id, nodes, { ...sync, groups: { ...sync?.groups, [group]: value ?? NONE } });
+    if (contribution(before, from) === contribution(before, to) && contribution(after, from) === contribution(after, to)) continue;
     if (!stateful) wait = chunk.eStateSyncType?.label ?? "Immediate";
     stateful = true;
     seconds = Math.max(seconds, transitionSeconds(group, from, to, settings));
@@ -589,9 +591,40 @@ export class Fader {
 // the value at its time and any other point ramps linearly to it from the
 // point before. With `cancel`, what the param had scheduled from that time
 // on is dropped first.
+const scheduled = new WeakMap<AudioParam, ParamPoint[]>();
+
+export function scheduledValue(param: AudioParam, time: number) {
+  const path = scheduled.get(param);
+  if (!path?.length) return param.value;
+  let value = param.value;
+  for (let i = 0; i < path.length; i++) {
+    const [at, next, jump] = path[i];
+    if (at > time) {
+      if (jump || !i) return value;
+      const start = path[i - 1][0];
+      return value + (next - value) * (time - start) / (at - start);
+    }
+    value = next;
+  }
+  return value;
+}
+
 export function writePoints(param: AudioParam, points: Iterable<ParamPoint>, cancel?: number | null) {
-  if (cancel != null) param.cancelScheduledValues(cancel);
-  for (const [t, value, jump] of points)
+  const next = Array.from(points);
+  if (cancel != null) {
+    if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(cancel);
+    else {
+      param.cancelScheduledValues(cancel);
+      const previous = scheduled.get(param) ?? [];
+      const end = previous.findIndex(([time]) => time >= cancel);
+      if (end > 0 && !previous[end][2]) {
+        const [start, from] = previous[end - 1], [stop, to] = previous[end];
+        if (stop > start) param.linearRampToValueAtTime(from + (to - from) * (cancel - start) / (stop - start), cancel);
+      }
+    }
+  }
+  scheduled.set(param, next);
+  for (const [t, value, jump] of next)
     if (jump) param.setValueAtTime(value, t);
     else param.linearRampToValueAtTime(value, t);
 }

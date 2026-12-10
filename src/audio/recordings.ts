@@ -198,6 +198,7 @@ export class Recordings {
   // One buffer of a whole, fully decoded recording.
   join(stream: Stream) {
     if (stream.whole) return stream.pieces.get(0);
+    if (!stream.pieces.has(0)) throw Error("The recording has no decoded audio.");
     const channels = stream.pieces.get(0)!.numberOfChannels,
       all = this.blank(channels, stream.total!, stream.rate);
     for (const [index, piece] of stream.pieces)

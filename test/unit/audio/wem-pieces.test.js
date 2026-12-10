@@ -130,6 +130,11 @@ test("decodePiece reads only the piece's bytes and returns exactly its frames", 
   const data = Buffer.from(out);
   assert.equal(data.readUInt32LE(40), 1500 * 4);
   assert.equal(data.readInt16LE(44), 500, "the frames before the piece are cut away");
+  reads.length = 0;
+  const empty = await decodePiece(source, layout.frames, 32, () => assert.fail("decoded past EOF"), layout);
+  assert.equal(empty.piece.frames, 0);
+  assert.equal(Buffer.from(empty.wav).readUInt32LE(40), 0);
+  assert.deepEqual(reads, []);
   assert.equal(await decodePiece(reader(Buffer.from("not a recording")), 0, 10, decode), null);
 });
 

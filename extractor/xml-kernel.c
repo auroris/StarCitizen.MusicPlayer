@@ -305,8 +305,9 @@ static u32 entity(const u8 *in, u32 len, u32 i) {
   for (; j < len && in[j] != ';'; j++, digits++) {
     u8 c = in[j];
     u32 d = c >= '0' && c <= '9' ? c - '0' : hex && (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : 99;
-    if (d == 99 || digits > 8) return 0;
+    if (d == 99) return 0;
     value = value * (hex ? 16 : 10) + d;
+    if (value > 0x10ffffu) return 0;
   }
   if (j >= len || !digits) return 0;
   // A character XML allows.
@@ -348,6 +349,7 @@ static u32 text_xml(const u8 *in, u32 len, const u8 *tags, Out *o, u8 *scratch, 
           escaped = ESCAPED;
           i = e;
         } else {
+          if (in[i] == '\r') escaped = ESCAPED;
           i++;
         }
       }

@@ -35,6 +35,7 @@ export function workerRpc(port: Port, onExit?: () => void, answer: (reply: Reply
     else request.resolve(answer(reply));
   });
   return {
+    close: fail,
     request(job: object, transfer?: ArrayBuffer[]) {
       if (failure) return Promise.reject(failure);
       return new Promise((resolve, reject) => {

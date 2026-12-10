@@ -26,10 +26,10 @@ export function pick(s: MusicSession, index: number, id: string, when = "soon", 
   const hold = when === "last" && e.choices.has(id) && index === current && s.phase !== "stopped" && !s.finishing;
   if (!resumes && !hold && e.picked && e.pick === id && s.schedule.held?.kind !== "pick") return;
   // Held back where it cannot be, it is made at once: still the one step.
+  if (resumes) return resume(s, e, id);
   if (!again) s.step("pick");
   if (hold) return holdPick(s, index, id) ? undefined : pick(s, index, id, "soon", true);
   s.schedule.release();
-  if (resumes) return resume(s, e, id);
   if (s.finishing?.index === index && id !== FINISH) unfinish(s);
   // The entry must exist where the pick is logged.
   const T = Math.max(index === current ? s.timeline!.time : s.entryTime(e, 0), e.enteredAt + 1),
@@ -69,6 +69,8 @@ async function resume(s: MusicSession, e: SessionEntry, id: string) {
   } finally {
     settled(s, gen);
   }
+  s.step("pick");
+  s.schedule.release();
   if (s.timeline!.time < f.exitAt) s.position(f.exitAt);
   s.branch(s.timeline!.time);
   choice(s, e.index, id, true);

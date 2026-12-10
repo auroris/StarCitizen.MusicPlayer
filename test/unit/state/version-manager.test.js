@@ -7,6 +7,7 @@ import {
   versionManagerState,
 } from "../../../src/state/version-manager.ts";
 import { identityKey } from "../../../src/catalog/index-snapshot.ts";
+import { versionDialog } from "../../../src/state/version-dialog.ts";
 import { prefs } from "../../../src/state/prefs.ts";
 
 function memoryStorage(entries = {}) {
@@ -331,4 +332,20 @@ test("armRemove takes a second click, and says when a removal cannot be undone",
   assert.equal(vm.armRemove("live41", "LIVE / 4.1"), false);
   vm.open();
   assert.equal(state.removeArmed, "");
+});
+
+test("closing the version dialog while a selection prepares cancels the switch", async () => {
+  const { db, vm } = setup();
+  const shell = { openVersions: {}, versionManager: {} };
+  const ready = Promise.withResolvers(), opened = [];
+  const dialog = versionDialog({ db, vm, shell, addInstall() {}, openVersion: id => opened.push(id),
+    prepareSelection: () => ready.promise });
+  dialog.openManager();
+  shell.versionManager.value.actions.commit();
+  assert.equal(vm.busy.peek(), true);
+  vm.close();
+  ready.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(opened, []);
+  assert.equal(vm.busy.peek(), false);
 });

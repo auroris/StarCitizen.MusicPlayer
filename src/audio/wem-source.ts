@@ -6,7 +6,7 @@ import { fetchRecording, setLocalRecordingReader, setPieceReader } from "./recor
 
 export type DecodeJob = { path: string; size?: number; piece?: { from: number; frames: number } | null };
 export type DecodeAnswer = { wav: ArrayBuffer; piece?: { start: number; frames: number; total: number } };
-type Task = { job: DecodeJob; resolve: (data: DecodeAnswer) => void; reject: (reason: unknown) => void };
+type Task = { job: DecodeJob; dequeue(): void; resolve: (data: DecodeAnswer) => void; reject: (reason: unknown) => void };
 type DecoderWorker = Worker & { task?: Task | null };
 
 const aborted = () => new DOMException("Aborted", "AbortError");
@@ -25,8 +25,8 @@ export function workerPool({ size = 2, makeWorker = () => new Worker("/wem-worke
     if (task) settle(task);
   }
   function start() {
-    made++;
     const worker: DecoderWorker = makeWorker();
+    made++;
     worker.onmessage = ({ data }: MessageEvent<DecodeAnswer | { error: string }>) => {
       finish(worker, (task) => ("error" in data ? task.reject(Error(data.error)) : task.resolve(data)));
       idle.push(worker);
@@ -35,6 +35,9 @@ export function workerPool({ size = 2, makeWorker = () => new Worker("/wem-worke
     const failed = (event: Event) => {
       event?.preventDefault?.();
       finish(worker, (task) => task.reject(Error("The audio decoder stopped. " + ("message" in event ? event.message : ""))));
+      worker.onerror = worker.onmessageerror = worker.onmessage = null;
+      const index = idle.indexOf(worker);
+      if (index >= 0) idle.splice(index, 1);
       worker.terminate();
       made--;
       next();
@@ -44,9 +47,20 @@ export function workerPool({ size = 2, makeWorker = () => new Worker("/wem-worke
   }
   function next() {
     while (queue.length && (idle.length || made < size)) {
-      const worker = idle.pop() ?? start(),
-        task = (worker.task = queue.shift()!);
-      worker.postMessage({ id: ++sequence, ...task.job });
+      const task = queue.shift()!;
+      task.dequeue();
+      let worker;
+      try {
+        worker = idle.pop() ?? start();
+        worker.task = task;
+        worker.postMessage({ id: ++sequence, ...task.job });
+      } catch (error) {
+        if (worker) {
+          worker.task = null;
+          idle.push(worker);
+        }
+        task.reject(error);
+      }
     }
   }
   return {
@@ -54,18 +68,14 @@ export function workerPool({ size = 2, makeWorker = () => new Worker("/wem-worke
     request(job: DecodeJob, signal?: AbortSignal) {
       return new Promise<DecodeAnswer>((resolve, reject) => {
         if (signal?.aborted) return reject(aborted());
-        const task = { job, resolve, reject };
+        const cancel = () => {
+          const i = queue.indexOf(task);
+          if (i >= 0) queue.splice(i, 1);
+          reject(aborted());
+        };
+        const task = { job, resolve, reject, dequeue: () => signal?.removeEventListener("abort", cancel) };
         queue.push(task);
-        signal?.addEventListener(
-          "abort",
-          () => {
-            const i = queue.indexOf(task);
-            if (i < 0) return;
-            queue.splice(i, 1);
-            reject(aborted());
-          },
-          { once: true },
-        );
+        signal?.addEventListener("abort", cancel, { once: true });
         next();
       });
     },

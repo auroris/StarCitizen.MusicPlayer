@@ -898,7 +898,7 @@ test("a switch track's sub-tracks play in turn inside the voice's graph, through
   // plays on, from where its audio was to stop.
   sync([fading], 4.7);
   const kept = heard(voice, ctx);
-  assert.deepEqual(kept.sources.slice(2), [[5.3, 4.3, "tb1|0", true], [5.8, 4.8, "tb1|1", false]]);
+  assert.deepEqual(kept.sources.slice(2), [[5.3, 4.3, null, true], [5.8, 4.8, "tb1|1", false]]);
   assert.deepEqual(kept.gains["tb1|1"].slice(-1), [["set", 1, 4.7]]);
   assert.deepEqual(kept.gains["tb1|0"].slice(-1), [["set", 0, 4.7]]);
   assert.equal(voice.filters.length, 2);

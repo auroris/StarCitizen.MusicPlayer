@@ -50,6 +50,8 @@ test("an index whose music is not there is counted, removed, and a published one
   assert.equal(row.check.misses, 2);
   assert.deepEqual([row.check.lastMiss.id, row.check.lastMiss.expected, row.check.lastMiss.found], [id, D2, D1]);
   assert.deepEqual([...distrustedIds(miss.kept)], [id]);
+  const reopened = await check({ ...archive, music: D2 }, { row: { id, published: true } });
+  assert.deepEqual([...distrustedIds(reopened.kept)], [id]);
   // One saved here is not marked: only published ones are.
   const local = await check({ ...archive, music: D2 });
   assert.deepEqual([...distrustedIds(local.kept)], []);
@@ -118,4 +120,14 @@ test("the music's fingerprint holds for any copy with the music in place, and no
   const moved = { ...music, "audio/1.wav": { ...music["audio/1.wav"], offset: 101 } };
   assert.notEqual(await of(bytes, moved), fingerprint);
   await assert.rejects(of(bytes.subarray(0, 2020)), /Incomplete archive read/);
+});
+
+test("packed bank fingerprints sample within the stored bank", async () => {
+  const entry = { offset: 100, size: 1000, packed: 80, start: 500, length: 200 };
+  for (const format of [{ method: 100 }, { method: 0, encrypted: true }]) {
+    await musicFingerprint({ recording: { ...entry, ...format } }, (at, length) => {
+      assert.deepEqual([at, length], [100, 80]);
+      return new Uint8Array(length);
+    }, data => createHash("sha256").update(data).digest());
+  }
 });

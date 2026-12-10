@@ -18,8 +18,8 @@ export function HistoryLine({ line, id, removals, onSeek, onPoint }: {
   const waiting = line.kind === "waiting",
     said = lineText(line),
     removable = !!removeLabel(line),
-    armed = removals.armed.value?.key === id ? removals.armed.value : null,
-    trial = removals.tried(id, line);
+    armed = removable && removals.armed.value?.key === id ? removals.armed.value : null,
+    trial = removable ? removals.tried(id, line) : null;
   useEffect(() => () => removals.forget(id), [id]);
   useEffect(() => removals.check(id));
   const seek = () => !waiting && onSeek(line.at);

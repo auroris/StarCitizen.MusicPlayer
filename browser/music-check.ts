@@ -55,7 +55,7 @@ export async function checkMusic({ fingerprint, file, data, id, source, db, row,
   }
   const before = row?.check;
   const check = { misses: (before?.misses ?? 0) + 1, lastMiss: { id, expected, found, at: new Date().toISOString() } };
-  if (source === "published") {
+  if (source === "published" || (row?.id === id && row.published)) {
     const ids = distrustedIds(storage).add(id);
     try {
       storage?.setItem(DISTRUSTED, JSON.stringify([...ids]));

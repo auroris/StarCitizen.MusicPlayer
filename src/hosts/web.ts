@@ -64,7 +64,7 @@ export function createWebHost(): Host {
       shell: state.shell,
       addInstall() {
         if (handed) location.reload();
-        else chooser?.();
+        else if (chooser) pick(chooser);
       },
       async openVersion(id) {
         if (handed) {
@@ -159,7 +159,7 @@ export function createWebHost(): Host {
       // Saved for the next visit once the player has started: this visit does
       // not need it.
       timing.stage("save index");
-      const id = await saveIndex(file, data, save);
+      const id = await saveIndex(file, data, save, source);
       timing.stage();
       if (profiling) await printProfile(client, timing, source);
       // A few seconds on, the music where the index says it is checks it (music-check.ts).
@@ -213,12 +213,12 @@ export function createWebHost(): Host {
   // install row with the handle to reopen `file` with, where this browser gives
   // one, beside which index is its own. The version list, made at launch, then
   // lists it. Answers with the index's id.
-  async function saveIndex(file: File, data: Snapshot, save: boolean) {
+  async function saveIndex(file: File, data: Snapshot, save: boolean, source: string) {
     const id = identityKey(data.archive);
     const handle = host.handle(file);
     // What the row knew of this index's check stays with it.
     const same = installRow?.id === id ? installRow : {};
-    const install = { ...same, folder: "browser", id, ...(handle ? { handle } : { handle: undefined }) };
+    const install = { ...same, ...(source === "published" && { published: true }), folder: "browser", id, ...(handle ? { handle } : { handle: undefined }) };
     if (!handle) delete install.handle;
     if (db && (save || handle !== kept)) {
       try {
@@ -254,6 +254,11 @@ export function createWebHost(): Host {
     }
   }
 
+  function pick(choose: () => void) {
+    if (!host.pick) return choose();
+    host.pick().then((file) => file && openArchive(file), () => choose());
+  }
+
   return {
     kind: "web",
     loadCatalog(appState) {
@@ -263,10 +268,7 @@ export function createWebHost(): Host {
       return catalogReady;
     },
     pickArchive: {
-      pick(choose) {
-        if (!host.pick) return choose();
-        host.pick().then((file) => file && openArchive(file), () => choose());
-      },
+      pick,
       open: (file) => void openArchive(file),
       setChooser: (choose) => void (chooser = choose),
       reopenName,

@@ -33,10 +33,11 @@ export function VersionManager({ vm, actions, wording }: VersionManagerProps) {
   const pickFile = () => file.current?.click();
   return (
     <dialog
-      ref={dialog} class={styles.root} aria-labelledby="version-heading" inert={vm.busy.value}
+      ref={dialog} class={styles.root} aria-labelledby="version-heading" aria-busy={vm.busy.value} tabIndex={-1}
       data-drop-target={dragDepth ? "" : undefined}
       // Closed by Escape, or by the effect above. The event comes a task
       // later: a dialog opened again meanwhile stays open.
+      onCancel={() => vm.close()}
       onClose={(event) => {
         setDragDepth(0);
         if (!event.currentTarget.open) vm.close();
@@ -51,31 +52,33 @@ export function VersionManager({ vm, actions, wording }: VersionManagerProps) {
       onDrop={(event) => {
         setDragDepth(0);
         const dropped = event.dataTransfer?.files?.[0];
-        if (!dropped) return;
+        if (!dropped || vm.busy.peek()) return;
         event.preventDefault();
         actions.importFile(dropped);
       }}
     >
-      <Head count={view.count} wording={wording} onAddInstall={actions.addInstall} onImport={pickFile} onClose={close} />
-      <input
-        ref={file} type="file" accept=".json.gz,.gz,.json" hidden
-        onChange={(event) => {
-          const picked = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (picked) actions.importFile(picked);
-        }}
-      />
-      <div class={styles.body}>
-        {view.entries.length ? (
-          <div class={styles.populated}>
-            <VersionList entries={view.entries} selected={view.selected} baseline={view.baseline} removeArmed={state.removeArmed} actions={actions} />
-            <CompareBar summary={view.summary} onClear={actions.clearCompare} />
-          </div>
-        ) : (
-          <EmptyLibrary wording={wording} onAddInstall={actions.addInstall} onImport={pickFile} />
-        )}
+      <div inert={vm.busy.value}>
+        <Head count={view.count} wording={wording} onAddInstall={actions.addInstall} onImport={pickFile} onClose={close} />
+        <input
+          ref={file} type="file" accept=".json.gz,.gz,.json" hidden
+          onChange={(event) => {
+            const picked = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (picked) actions.importFile(picked);
+          }}
+        />
+        <div class={styles.body}>
+          {view.entries.length ? (
+            <div class={styles.populated}>
+              <VersionList entries={view.entries} selected={view.selected} baseline={view.baseline} removeArmed={state.removeArmed} actions={actions} />
+              <CompareBar summary={view.summary} onClear={actions.clearCompare} />
+            </div>
+          ) : (
+            <EmptyLibrary wording={wording} onAddInstall={actions.addInstall} onImport={pickFile} />
+          )}
+        </div>
+        <Footer status={state.statusMessage} tone={state.statusTone} primary={view.primary} onClose={close} onCommit={actions.commit} />
       </div>
-      <Footer status={state.statusMessage} tone={state.statusTone} primary={view.primary} onClose={close} onCommit={actions.commit} />
     </dialog>
   );
 }

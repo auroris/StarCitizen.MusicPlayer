@@ -35,10 +35,6 @@ jobs:
             platform: linux
             extension: AppImage
     runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-      # Lets the Windows signing steps sign in to Azure with the run's GitHub token.
-      id-token: write
     steps:
       - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -46,6 +42,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
       - name: Build the Linux AppImage
         if: matrix.platform == 'linux'
@@ -60,9 +57,45 @@ jobs:
       - name: Pack the Windows application
         if: matrix.platform == 'windows'
         run: npx electron-builder --win dir --x64 --publish never
-      - name: Sign the application
+      - name: Wrap the unsigned test build
+        if: matrix.platform == 'windows' && github.ref != 'refs/heads/main'
+        run: npx electron-builder --win portable --x64 --publish never --prepackaged dist/win-unpacked
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        if: matrix.platform == 'linux' || github.ref != 'refs/heads/main'
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*.${{ matrix.extension }}
+          if-no-files-found: error
+      - name: Upload the Windows application for signing
         if: matrix.platform == 'windows' && github.ref == 'refs/heads/main'
-        uses: auroris/AurorisNet.Build/actions/sign@main
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: windows-unpacked
+          path: dist/win-unpacked/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-unpacked
+          path: dist/win-unpacked
+      - name: Sign the application
+        uses: auroris/AurorisNet.Build/actions/sign@de522ac5d4e2d7507b9819470310287d220a36f9
         with:
           files: dist/win-unpacked/Star Citizen Music Player.exe
           client-id: ${{ vars.SIGNING_CLIENT_ID }}
@@ -72,11 +105,9 @@ jobs:
           certificate-profile: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
       # Wraps the packed folder as it is, which keeps the application's signature.
       - name: Wrap the application as the portable download
-        if: matrix.platform == 'windows'
         run: npx electron-builder --win portable --x64 --publish never --prepackaged dist/win-unpacked
       - name: Sign the portable download
-        if: matrix.platform == 'windows' && github.ref == 'refs/heads/main'
-        uses: auroris/AurorisNet.Build/actions/sign@main
+        uses: auroris/AurorisNet.Build/actions/sign@de522ac5d4e2d7507b9819470310287d220a36f9
         with:
           files: dist/*.exe
           client-id: ${{ vars.SIGNING_CLIENT_ID }}
@@ -86,13 +117,13 @@ jobs:
           certificate-profile: ${{ vars.SIGNING_CERTIFICATE_PROFILE }}
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: ${{ matrix.platform }}
-          path: dist/*.${{ matrix.extension }}
+          name: windows
+          path: dist/*.exe
           if-no-files-found: error
 
   # A run from another branch is a test build: its downloads stay as run artifacts and no release or tag is made.
   publish:
-    needs: [version, build]
+    needs: [version, sign]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -100,6 +131,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          pattern: "{windows,linux}"
           merge-multiple: true
           path: dist
       - name: Publish both downloads

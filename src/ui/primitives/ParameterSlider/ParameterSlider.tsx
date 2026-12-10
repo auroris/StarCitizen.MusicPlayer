@@ -4,7 +4,7 @@
 // `onChange(value, gesture)`, one gesture object per drag, so a drag makes
 // one history line; a double-click returns to the initial value with
 // `onChange(null)`.
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { useFrame } from "../../use-frame.ts";
 import { railFill, railMoved, railText, type Rail } from "./model.ts";
 import * as styles from "./ParameterSlider.module.css";
@@ -31,6 +31,7 @@ export function ParameterSlider({ name, layout, waiting, read, onChange }: Param
     drag.current = null;
     input.current?.removeAttribute("data-drag");
   };
+  useEffect(() => release, []);
   useFrame(() => {
     const rail = input.current;
     if (!rail) return;

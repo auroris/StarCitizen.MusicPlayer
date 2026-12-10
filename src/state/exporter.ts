@@ -26,7 +26,10 @@ export function createExport({
   let worker: Worker | null = null,
     generation = 0;
 
+  let reading: AbortController | undefined;
+
   function open(selection: DownloadSelection) {
+    close();
     target.value = selection;
     format.value = options.value[0]?.[0] ?? "";
     status.value = "";
@@ -35,22 +38,26 @@ export function createExport({
 
   function close() {
     generation++;
+    reading?.abort();
+    reading = undefined;
     worker?.terminate();
     worker = null;
     target.value = null;
   }
 
   async function save() {
+    if (busy.peek()) return;
     const t = target.value,
       job = ++generation,
       preset = format.value;
     if (!t) return;
+    reading = new AbortController();
     if (preset === "original" && t.path) {
       const file = originalFile({ path: t.path, name: t.name });
       if (localRecordingReader) {
         busy.value = true;
         try {
-          const blob = await recordingBlob(t.path);
+          const blob = await recordingBlob(t.path, reading.signal);
           if (job !== generation) return;
           downloadBlob(blob, file.name, saveUrl);
         } catch (error) {
@@ -91,7 +98,7 @@ export function createExport({
       const message: ReturnType<typeof encodeJob> & { compressedEncoder?: boolean; input?: ArrayBuffer } = encodeJob(t, preset, channels);
       if (compressedEncoder) message.compressedEncoder = true;
       if (localRecordingReader) {
-        if (t.path) message.input = await localRecordingReader(t.path);
+        if (t.path) message.input = await localRecordingReader(t.path, reading.signal);
         if (job !== generation) return;
       }
       worker = makeWorker();

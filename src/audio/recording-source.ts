@@ -19,8 +19,8 @@ export async function recordingBytes(path: string, signal?: AbortSignal) {
   return localRecordingReader ? localRecordingReader(path, signal) : fetchRecording(path, signal);
 }
 
-export async function recordingBlob(path: string) {
-  return new Blob([await recordingBytes(path)], { type: path.endsWith(".ogg") ? "audio/ogg" : "audio/wav" });
+export async function recordingBlob(path: string, signal?: AbortSignal) {
+  return new Blob([await recordingBytes(path, signal)], { type: path.endsWith(".ogg") ? "audio/ogg" : "audio/wav" });
 }
 
 // ── Pieces ───────────────────────────────────────────────────────────────

@@ -43,7 +43,12 @@ async function loadWindowState(file: string, displays: Pick<Electron.Display, "w
       height: Math.round(raw.height),
       maximized: Boolean(raw.maximized),
     };
-    if (visibleOn(raw, displays)) {
+    const display = displays.find(display => visibleOn(raw, [display])) ?? displays[0];
+    if (display?.workArea) {
+      state.width = Math.min(state.width, display.workArea.width);
+      state.height = Math.min(state.height, display.workArea.height);
+    }
+    if (visibleOn({ ...raw, ...state }, displays)) {
       state.x = Math.round(raw.x);
       state.y = Math.round(raw.y);
     }

@@ -135,7 +135,7 @@ export class MusicSession {
     warning?: { key: string; text: string };
     parameters?: { key: string; list: { id: number; initial: number; min: number; max: number }[] };
     next?: { key: string; name: string | null; voices: EngineVoice[] };
-    pointed?: { key: string; at?: number | null };
+    pointed?: { key: string; from: number; until: number; at?: number | null };
     lookahead?: { key: string; time: number };
     prewarm?: string;
   };

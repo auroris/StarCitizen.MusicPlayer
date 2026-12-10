@@ -1,3 +1,4 @@
+import { atomicWrite } from "./atomic-write.ts";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -16,15 +17,15 @@ function entryDigest(directory: string, key: string) {
   return {
     async music() {
       try {
-        return JSON.parse(await fs.readFile(checked, "utf8"));
+        const value = JSON.parse(await fs.readFile(checked, "utf8"));
+        return typeof value?.music === "string" && /^[0-9a-f]{64}$/.test(value.music) && Number.isFinite(value.mtime) ? value : null;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return null;
         throw error;
       }
     },
     async recordMusic(value: { music: string; mtime: number }) {
-      await fs.mkdir(directory, { recursive: true });
-      await fs.writeFile(checked, JSON.stringify(value));
+      await atomicWrite(checked, JSON.stringify(value));
     },
     // The install's index is no longer trusted: the next mount fails, and the
     // renderer indexes anew.
@@ -32,8 +33,7 @@ function entryDigest(directory: string, key: string) {
       await Promise.all([file, checked].map((f) => fs.rm(f, { force: true })));
     },
     async record(entries: Record<string, unknown>) {
-      await fs.mkdir(directory, { recursive: true });
-      await fs.writeFile(file, hash(JSON.stringify(entries)));
+      await atomicWrite(file, hash(JSON.stringify(entries)));
     },
     async matches(entries: Record<string, unknown>) {
       try {

@@ -133,6 +133,7 @@ export function start(state: AppState, root: Element = document.getElementById("
   // The detail panel follows the selection, playback and panes stores.
   const detailProps = {
     selection, playback, panes, actions: detail, catalog, getPlayer: () => player, describe: describeVersions,
+    onError: (error: unknown) => status(error instanceof Error ? error.message : String(error)),
     getLive: () => logic?.live,
     onShowTracks: () => layout.toggleSidebar(false),
     openDownload,
@@ -266,7 +267,6 @@ export function start(state: AppState, root: Element = document.getElementById("
       catalog.baseline = initialSync(start.id, nodes, segments, media, player.settings);
     player.sync = structuredClone(catalog.baseline);
     const cues = (catalog.cues = buildLibrary(catalog.events, segments, nodes, media, gameSync?.names));
-    state.catalog.loaded({ version: gameVersion });
     if (setupComparison)
       await setupComparison((older, label) => browse.compare(older && libraryDiff(cues, segments, media, older), label));
     if (catalog.audioAvailable)
@@ -296,7 +296,7 @@ export function start(state: AppState, root: Element = document.getElementById("
       else {
         links = libraryLinks({
           cues, defaultCue, status,
-          routes: await state.host.songRoutes(),
+          routes: await state.host.songRoutes().catch(() => []),
           select(cue, variation) {
             if (isLive()) logic?.setMode(false);
             choose(cue, variation, { recordHistory: false, autoPlay: false });
@@ -318,6 +318,7 @@ export function start(state: AppState, root: Element = document.getElementById("
       },
       onError: status,
     });
+    state.catalog.loaded({ version: gameVersion });
   }
 
   init().catch((e) => {

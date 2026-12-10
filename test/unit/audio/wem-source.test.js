@@ -120,3 +120,16 @@ test("a 5.1 piece from the workers arrives in the player as stereo", async (t) =
   assert.ok(Math.abs(piece.getChannelData(0)[0] - (8192 + h * 2048 + h * 1024) / 32768) < 1e-6);
   assert.ok(Math.abs(piece.getChannelData(1)[0] - (4096 + h * 2048 + h * 512) / 32768) < 1e-6);
 });
+
+test("an idle worker that fails is replaced before the next decode", async () => {
+  const pool = workerPool({ size: 1, makeWorker: fresh() });
+  const first = pool.request({ path: "a" });
+  const [worker] = FakeWorker.made;
+  worker.answer({ wav: "A" });
+  await first;
+  worker.onerror(new Event("error"));
+  const next = pool.request({ path: "b" });
+  assert.equal(worker.posted.length, 1);
+  FakeWorker.made[1].answer({ wav: "B" });
+  assert.equal((await next).wav, "B");
+});

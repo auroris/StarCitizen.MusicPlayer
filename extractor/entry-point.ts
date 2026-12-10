@@ -9,7 +9,7 @@ export function isEntryPoint(url: string, script = process.argv[1]) {
   if (!script) return false;
   const self = fileURLToPath(url);
   try {
-    return realpathSync(script) === realpathSync(self);
+    return realpathSync.native(script) === realpathSync.native(self);
   } catch {
     return path.resolve(script) === self;
   }

@@ -14,7 +14,7 @@ Open **Manage versions** (or click the build badge in the header, such as `PTU /
 2. Electron indexes the archive in a background worker thread, running fully offline once dependencies and the audio decoder are installed.
 3. Keep `Data.p4k` accessible for playback; the player reads and decodes each recording in five-second pieces as it is needed, starting with the part that plays first.
 
-The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the file count and directory length in the archive's end records. Matching builds load immediately from cache, and the music where the index says it is gets checked in the background a few seconds later (again whenever `Data.p4k` is modified); an index it finds wanting is forgotten, and the next start indexes anew; updated builds re-index automatically while preserving the prior index as the comparison baseline. Catalog format v2 uses index layout 11. To use a build previously indexed in v1, index its original Data.p4k again. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar says it could not be saved for the next launch.
+The app stores the cue graph, recording metadata, and archive offsets in Electron's IndexedDB. On startup it checks the install path, `build_manifest.id`, `Data.p4k` size, and the file count and directory length in the archive's end records. Matching builds load immediately from cache, and a background check verifies the music bytes a few seconds later (and again whenever `Data.p4k` is modified); if a mismatch is detected, the cached index is forgotten so the next launch re-indexes cleanly. Updated builds re-index automatically while preserving the prior index as the comparison baseline. Catalog format v2 uses index layout 11; to use a build previously indexed in v1, index its original `Data.p4k` again. If the new index cannot be saved (for example, the disk is full), the Library still opens it and the status bar notes that it could not be saved for the next launch.
 
 ### Audio vs. Index only versions
 
@@ -80,7 +80,7 @@ Commit the generated files under `snapshots/`. The next site build (`npm run bui
 
 ## Compare game builds
 
-1. Open **Manage versions** and select the target Library build (for example, `PTU 5.0.203.55743`).
+1. Open **Manage versions** and select the target Library build (for example, `PTU 5.0.204.23110`).
 2. Click **Compare** on a baseline build or snapshot (for example, `LIVE 4.10.201.48085`), verify the direction in the summary strip, and click **Apply comparison** (or **Open …**). Click **Clear** to remove the baseline.
 
 ![PTU Library filtered to Vanduul, with six tracks carrying New cue badges in the comparison with LIVE 4.10.201.48085](images/library-comparison.png)
@@ -94,7 +94,7 @@ With a baseline active, the Library sidebar shows:
 
 ## Extract a catalog from the CLI
 
-Use the CLI extractor to write a standalone catalog (decoded audio and player metadata) or a compact index file.
+Use the CLI extractor to write a standalone catalog (copied `.wem` recordings and player metadata) or a compact index file.
 
 ### Prerequisites
 
@@ -104,9 +104,9 @@ Requires Node.js 24+:
 npm ci
 ```
 
-`postinstall` downloads and SHA-256-verifies the pinned `vgmstream` WebAssembly decoder (the release `DECODER_VERSION` in `extractor/decoder.ts` names) into `.extract-tools/vgm-wasm-<version>` (run `npm run extract:setup` if install scripts were skipped).
+`postinstall` downloads and SHA-256-verifies the pinned `vgmstream` WebAssembly decoder (the release `DECODER_VERSION` in `extractor/decoder.ts` names) into `.extract-tools/vgm-wasm-<version>` (run `npm run extract:setup` if install scripts were skipped). The desktop app and local catalog server use it for on-demand playback; CLI catalog export copies recordings without decoding them.
 
-Allow room for decoded audio and temporary WEM files during conversion. The measured 5.0 PTU catalog contains about 9.4 GiB of decoded audio and 3.3 GiB of raw WEMs. Output writes to a sibling staging directory and moves into place atomically, so pass an unused destination path.
+Allow disk space for the copied `.wem` recordings and standalone `.ogg` tracks (about 3.3 GiB for the 5.0 PTU catalog, plus extra space if `--keep-research` is enabled). Output writes to a sibling staging directory and moves into place atomically, so pass an unused destination path.
 
 ### Run extraction
 
@@ -122,7 +122,7 @@ npm run extract -- --install "$install" --output "$catalog"
 | --- | --- | --- |
 | `--setup` | Standalone | Downloads and verifies the `vgmstream` WebAssembly decoder, then exits. |
 | `--install <path>` | Yes | Folder directly containing `Data.p4k`. |
-| `--output <path>` | Yes | Unused destination directory (or `.json` path with `--index-only`). |
+| `--output <path>` | Yes | Unused destination directory (or `.json` / `.json.gz` file path with `--index-only` or `--snapshot`). |
 | `--compare <path>` | No | Second folder containing `Data.p4k` for asset and per-bank HIRC diffs (`live-diff.json`, `bank-object-diff.json`). |
 | `--keep-research` | No | Retains soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
 | `--index-only` | No | Writes only the JSON catalog index and skips copying recordings and gameplay reference dumps. |

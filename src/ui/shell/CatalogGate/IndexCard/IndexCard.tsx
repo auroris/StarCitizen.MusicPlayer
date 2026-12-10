@@ -11,10 +11,10 @@ export function IndexCard() {
   const { catalog } = useAppState();
   const indexing = catalog.indexing.value;
   const bar = useRef<HTMLProgressElement | null>(null);
-  const heading = indexing?.heading ?? null;
+  const run = indexing?.run;
   // One bar's run per index: it starts with the card and stops when it goes.
   useLayoutEffect(() => {
-    if (heading === null) return;
+    if (!run) return;
     const progress = indexProgress(bar.current!);
     progress.start();
     const off = effect(() => {
@@ -22,7 +22,7 @@ export function IndexCard() {
       if (step) progress.advance(step.step, step.done, step.total);
     });
     return () => (off(), progress.stop());
-  }, [heading]);
+  }, [run]);
   return (
     <div class={styles.root} hidden={!indexing}>
       <strong id="index-heading">{indexing?.heading}</strong>

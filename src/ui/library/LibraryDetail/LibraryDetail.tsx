@@ -30,6 +30,7 @@ export interface LibraryDetailProps {
   /** The open cue's versions, described (the same object while the cue stands). */
   describe: () => Variation[];
   getLive: () => MusicLogicLink;
+  onError: (error: unknown) => void;
   onShowTracks: () => void;
   openDownload: (options: { name: string; path: string; channels?: number }) => void;
 }
@@ -49,7 +50,7 @@ export function LibraryDetail(props: LibraryDetailProps) {
       <Transport sidebarCollapsed={layout.sidebarCollapsed.value} cue={cue} hasSegment={Boolean(segment)} audioAvailable={catalog.audioAvailable} running={playback.running()}
         looping={playback.looping()} auditioning={playback.auditioning()}
         read={() => ({ position: playback.playhead(), duration: playback.duration() })}
-        onShowTracks={props.onShowTracks} onToggle={() => playback.toggle()} onStop={playback.stop} onSeek={seek}
+        onShowTracks={props.onShowTracks} onToggle={() => Promise.resolve(playback.toggle()).catch(props.onError)} onStop={playback.stop} onSeek={seek}
         onDownload={actions.download} />
       {segment && (
         <>
@@ -89,12 +90,12 @@ function DetailDesk({ selection, actions }: SegmentProps) {
   );
 }
 
-function DetailTimeline({ selection, playback, panes, catalog, openDownload, segment, onSeek }: SegmentProps & { onSeek: (seconds: number) => void }) {
+function DetailTimeline({ selection, playback, panes, catalog, openDownload, onError, segment, onSeek }: SegmentProps & { onSeek: (seconds: number) => void }) {
   const name = selection.selected!.name;
   return (
     <Timeline segment={segment} media={catalog.media} variants={selection.variants} audioAvailable={catalog.audioAvailable}
-      open={panes.timelineOpen} position={playback.elapsed} onToggleOpen={panes.setTimelineOpen} onSeek={onSeek}
-      onListen={playback.listen} onLoop={playback.loop}
+      open={panes.timelineOpen} position={() => playback.looping() || playback.auditioning() ? null : playback.elapsed()} onToggleOpen={panes.setTimelineOpen} onSeek={onSeek}
+      onListen={(path) => playback.listen(path).catch(onError)} onLoop={(id) => playback.loop(id).catch(onError)}
       onExport={(part: Part) => openDownload({ name: name + " - " + part.sourceID, path: part.path, channels: part.channels })} />
   );
 }

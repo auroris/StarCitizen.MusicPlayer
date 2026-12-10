@@ -32,6 +32,7 @@ jobs:
       # PulseAudio gives Firefox an audio device (a null sink): with none, its
       # audio clock does not move and nothing plays.
       - name: Install the test browsers, and a sound server for Firefox
+        id: browsers
         run: |
           npx playwright install --with-deps chromium firefox
           sudo apt-get install -y --no-install-recommends pulseaudio
@@ -41,15 +42,16 @@ jobs:
       # Firefox on its own, stopping early: a fault that fails every test
       # should not use up the job's time.
       - name: Browser tests in Firefox
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: |
           pulseaudio --start --exit-idle-time=-1
           npx playwright test --project=firefox --max-failures=10
       - name: Pack the Linux desktop app, unsigned and unwrapped
-        if: success() || failure()
+        id: package
+        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: npm run build:renderer && npx electron-builder --linux dir --x64 --publish never
       - name: Desktop tests on the packaged app
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         run: xvfb-run -a npx playwright test --project=desktop
         env:
           SC_DESKTOP_APP: dist/linux-unpacked/star-citizen-music-player

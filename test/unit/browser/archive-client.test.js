@@ -54,3 +54,13 @@ test("a failed worker rejects pending and later calls and is terminated", async 
   assert.equal(worker.terminated, 1);
   assert.equal(worker.sent.length, 1);
 });
+
+test("closing the client rejects pending and future calls", async () => {
+  const worker = fakeWorker(), client = archiveClient(worker, () => {});
+  const pending = client.call("index");
+  client.close();
+  client.close();
+  await assert.rejects(pending, /stopped/);
+  await assert.rejects(client.call("read", "recording"), /stopped/);
+  assert.equal(worker.terminated, 1);
+});

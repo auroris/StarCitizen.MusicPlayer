@@ -22,7 +22,7 @@ export function WhereNext({ class: placement }: { class: string }) {
   const when = timing.value;
   const [query, setQuery] = useState("");
   const [keep, setKeep] = useState(!!saved.keep);
-  const place = useRef(typeof saved.x === "number" ? { x: saved.x, y: saved.y as number } : null);
+  const place = useRef(typeof saved.x === "number" && Number.isFinite(saved.x) && typeof saved.y === "number" && Number.isFinite(saved.y) ? { x: saved.x, y: saved.y } : null);
   const root = useRef<HTMLElement | null>(null),
     body = useRef<HTMLDivElement | null>(null),
     filter = useRef<HTMLInputElement | null>(null),
@@ -109,6 +109,8 @@ export function WhereNext({ class: placement }: { class: string }) {
           };
           const done = () => {
             head.removeEventListener("pointermove", move);
+            head.removeEventListener("pointerup", done);
+            head.removeEventListener("pointercancel", done);
             live.whereNext.remember({ ...place.current });
           };
           head.addEventListener("pointermove", move);

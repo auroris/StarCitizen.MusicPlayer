@@ -27,7 +27,7 @@ export function createCatalog() {
     cues = signal<LibraryCue[]>([]),
     gameVersion = signal(""),
     audioAvailable = signal(true),
-    indexing = signal<{ heading: string; stage: string } | null>(null),
+    indexing = signal<{ heading: string; stage: string; run: object } | null>(null),
     indexStep = signal<IndexProgress | null>(null);
   return {
     data, status, error, cues, gameVersion, audioAvailable, indexing, indexStep,
@@ -45,7 +45,7 @@ export function createCatalog() {
       begin(heading: string, stage: string) {
         batch(() => {
           indexStep.value = null;
-          indexing.value = { heading, stage };
+          indexing.value = { heading, stage, run: {} };
         });
       },
       stage(stage: string) {
@@ -65,10 +65,12 @@ export function createCatalog() {
     regionOptions: computed(() => regionOptions(cues.value)),
     // The music is in: `data` holds it.
     loaded({ version }: { version: string }) {
-      gameVersion.value = version;
-      audioAvailable.value = data.audioAvailable;
-      cues.value = data.cues;
-      status.value = data.cues.length ? "ready" : "empty";
+      batch(() => {
+        gameVersion.value = version;
+        audioAvailable.value = data.audioAvailable;
+        cues.value = data.cues;
+        status.value = data.cues.length ? "ready" : "empty";
+      });
     },
     failed(message: string) {
       error.value = message;

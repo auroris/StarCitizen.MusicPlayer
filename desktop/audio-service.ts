@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { NOSNIFF, rangeResponse } from "./http-policy.ts";
+import { DATA_CSP, NOSNIFF, rangeResponse } from "./http-policy.ts";
 import os from "node:os";
 import { identify } from "./install.ts";
 import type { Install } from "./install.ts";
@@ -99,10 +99,12 @@ function createAudioService({
     if (piece && last?.key !== key) {
       const cut = await decode(name, entry, source, piece);
       if (cut.piece)
-        return new Response(cut.wav, {
+        return new Response(req.method === "HEAD" ? null : cut.wav, {
           headers: {
             "Content-Type": "audio/wav",
             "Cache-Control": "no-store",
+            "Content-Length": String(cut.wav.byteLength),
+            "Content-Security-Policy": DATA_CSP,
             "X-Audio-Piece": [cut.piece.start, cut.piece.frames, cut.piece.total].join(" "),
             ...NOSNIFF,
           },

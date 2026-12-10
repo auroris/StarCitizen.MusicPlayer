@@ -56,7 +56,7 @@ test("explicit folders must have been added before", async (t) => {
   const a = path.join(root, "A");
   const identify = async (folder) => ({ folder });
   await fs.writeFile(settings, JSON.stringify(a));
-  assert.deepEqual(await selectInstall(settings, a + path.sep, undefined, { identify }), { folder: a + path.sep });
+  assert.deepEqual(await selectInstall(settings, a + path.sep, undefined, { identify }), { folder: a });
   for (const choice of [path.join(root, "B"), "A", root, 1, null])
     await assert.rejects(
       selectInstall(settings, choice, undefined, { identify }),

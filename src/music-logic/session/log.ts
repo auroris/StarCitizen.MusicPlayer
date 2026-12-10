@@ -52,7 +52,8 @@ const count = (v: unknown): v is number => typeof v === "number" && Number.isSaf
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const every = (v: unknown, check: Check) => Array.isArray(v) && v.every(check);
-const dictionary = (v: unknown, check: Check) => object(v) && Object.values(v).every(check);
+const identifier = (key: unknown): key is string => string(key) && !(key in Object.prototype) && key !== "prototype";
+const dictionary = (v: unknown, check: Check) => object(v) && Object.entries(v).every(([key, value]) => identifier(key) && check(value));
 const opt = (v: unknown, check: Check) => v === undefined || check(v);
 const time = (v: unknown): v is number => count(v) && v <= MAX_TIME;
 
@@ -115,7 +116,7 @@ export function readLog(text: string, s: MusicSession) {
   }
   if (object(raw) && raw.version === 1)
     throw Error(TOO_OLD);
-  const id = object(raw) && typeof raw.startEvent === "string" ? string : count;
+  const id = object(raw) && typeof raw.startEvent === "string" ? identifier : count;
   const sync = (v: unknown) => object(v) && dictionary(v.groups, id) && dictionary(v.parameters, finite);
   const nodes: Record<string, (typeof s.nodes)[number]> = s.nodes;
   const node = (key: unknown): key is number | string => id(key) && Object.hasOwn(nodes, key);

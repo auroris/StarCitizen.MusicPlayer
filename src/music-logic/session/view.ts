@@ -346,13 +346,12 @@ function landings(s: MusicSession, e: SessionEntry, current: boolean) {
   if (s.applied && s.applied.index === e.index && tl.time - s.applied.at < SHOWN) add("applied", s.applied.at);
   const p = s.pointed;
   if (p && p.index === e.index && e.choices.has(p.id) && !s.finishing) {
-    const key = JSON.stringify([e.id, p.id, p.when, tl.length, Math.floor(tl.time / (RATE / 4))]);
-    if (s.memo.pointed?.key !== key) {
+    const key = JSON.stringify([e.id, p.id, p.when, tl.applied, tl.length, e.leaveAt, s.musicLane()?.pending]);
+    if (s.memo.pointed?.key !== key || tl.time < s.memo.pointed.from || tl.time > s.memo.pointed.until) {
       const command = pickCommand(e, p.id),
         v = tl.engine.voices().find((x) => x.id === e.voice);
-      let at = null;
-      if (p.when === "last" && v) at = lastPlan(tl, s.musicRoot, command, Math.min(v.exitAt, v.stopAt))?.plan.boundary ?? null;
-      s.memo.pointed = { key, at: at ?? planOf(tl, s.musicRoot, command, tl.time)?.boundary };
+      const last = p.when === "last" && v ? lastPlan(tl, s.musicRoot, command, Math.min(v.exitAt, v.stopAt)) : null;
+      s.memo.pointed = { key, from: tl.time, until: last?.at ?? tl.time + RATE / 4, at: last?.plan.boundary ?? planOf(tl, s.musicRoot, command, tl.time)?.boundary };
     }
     add("pointed", s.memo.pointed.at);
   }

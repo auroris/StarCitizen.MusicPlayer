@@ -7,7 +7,10 @@ test("the game version opens Manage versions by click or key, unless busy, and i
   await label.click();
   await label.press("Enter");
   await label.press(" ");
-  await page.getByRole("button", { name: "PTU / 4.2" }).click();
+  const busy = page.getByRole("button", { name: "PTU / 4.2" });
+  await expect(busy).toBeDisabled();
+  await expect(busy).toHaveAttribute("tabindex", "-1");
+  await busy.click({ force: true });
   expect(await calls(page)).toEqual([["open"], ["open"], ["open"]]);
   await expect(page.getByText("Data.p4k")).not.toHaveAttribute("role", "button");
 });

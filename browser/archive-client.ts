@@ -34,7 +34,7 @@ export function archiveClient(worker: Worker, report: (progress: IndexProgress) 
     postMessage: (message) => worker.postMessage(message),
   }, () => worker.terminate(), ({ result }) => result);
   return {
-    close: () => worker.terminate(),
+    close: () => rpc.close(stopped),
     call<K extends keyof ArchiveMethods>(method: K, ...[value]: Parameters<ArchiveMethods[K]>) {
       return rpc.request({ method, value }) as Promise<ReturnType<ArchiveMethods[K]>>;
     },

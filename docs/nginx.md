@@ -5,7 +5,7 @@ This setup lets listeners open the Library and play music directly from your ser
 ## Prepare the files
 
 1. Place the player checkout at `/srv/scmusic/player`. The example below serves its renderer build, `renderer/`, directly.
-2. Run `npm ci` in the checkout to install the audio decoder the player runs in the browser and the encoder used by the Download dialog, then `npm run build:renderer` to build the player into `renderer/`.
+2. Run `npm ci` in the checkout to install the audio decoder the player runs in the browser and the encoder used by the Export dialog, then `npm run build:renderer` to build the player into `renderer/`.
 3. Put the exported catalog at `/srv/scmusic/catalog`, with `catalog.json` directly inside it. Keep the JSON files named in that manifest, the `audio/` directory of `.wem` recordings, and any referenced jukebox recordings under `sources/mods/JukeboxMusic/`. Everything you place in this directory is served under `/data/`. [CLI extraction instructions](versions-and-extraction.md#extract-a-catalog-from-the-cli)
 
 ## Configure nginx
@@ -58,7 +58,7 @@ Set the nginx document root to the generated player:
 root /srv/scmusic/player/dist/catalog-site;
 ```
 
-Keep the `/data/` alias. The generated site includes the decoder and the same browser encoder as the Cloudflare site, so nginx serves both from the document root automatically. The build reads the catalog metadata and leaves the recordings in place. Rerun the command when the exported catalog, player, or public hostname changes.
+Keep the `/data/` alias. The generated site bundles the decoder and the gzip-compressed browser encoder (`encoder/ffmpeg-core.wasm.gz`), just like the Cloudflare site, so nginx serves both from the document root automatically. The build reads the catalog metadata and leaves the recordings in place. Rerun the command when the exported catalog, player, or public hostname changes.
 
 Select a song in Library and copy the address bar. The default variation uses `/song/<name>/`; other variations use paths such as `/song/<name>/v2/`. Opening the link directly loads that variation. Serving `renderer/` continues to support hash links without a generation step.
 

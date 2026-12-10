@@ -78,7 +78,7 @@ function records(t: NonNullable<ReturnType<typeof auditionPlan>> & { epoch: Retu
 export async function startAudition(s: MusicSession, index: number, id: string, when?: string) {
   if (s.awaiting) return;
   const again = s.trial?.index === index && s.trial.id === id;
-  endAudition(s);
+  endAudition(s, again);
   if (again) return;
   const plan = s.safely(() => auditionPlan(s, index, id, when));
   if (!plan) return;
@@ -103,7 +103,10 @@ export async function startAudition(s: MusicSession, index: number, id: string, 
   try {
     await (s.active ? s.host.resume() : s.host.activate());
   } catch (error) {
-    if (s.trial === trial) endAudition(s);
+    if (s.trial === trial) {
+      trial.resume = false;
+      endAudition(s);
+    }
     throw error;
   }
   if (gen !== s.transportGen || s.trial !== trial) return;
@@ -139,7 +142,7 @@ export function tickAudition(s: MusicSession, now = s.clock()) {
 
 // Stops an audition and puts the session back as it was: playing on from
 // where it stood, or paused.
-export function endAudition(s: MusicSession) {
+export function endAudition(s: MusicSession, suspend = true) {
   const t = s.trial;
   if (!t) return;
   s.trial = null;
@@ -148,5 +151,5 @@ export function endAudition(s: MusicSession) {
   if (t.resume) {
     s.phase = "playing";
     stretch(s);
-  } else Promise.resolve(s.host.suspend()).catch(() => {});
+  } else if (suspend) Promise.resolve(s.host.suspend()).catch(() => {});
 }

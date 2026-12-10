@@ -485,6 +485,7 @@ test("a new fade starts from wherever the running one has reached", () => {
   fader.set(1, 4, 4, 1);
   assert.deepEqual(calls, [
     ["cancel", 4],
+    ["ramp", 0.5, 4],
     ["set", 0.5, 4],
     ["set", 0.5, 4],
     ["ramp", 1, 5],
@@ -494,6 +495,7 @@ test("a new fade starts from wherever the running one has reached", () => {
   fader.set(0, 4.5, 6, 0);
   assert.deepEqual(calls, [
     ["cancel", 4.5],
+    ["ramp", 0.75, 4.5],
     ["set", 0.75, 4.5],
     ["ramp", 1, 5],
     ["ramp", 1, 6],
@@ -811,5 +813,11 @@ test("stateProps accumType controls how active states combine on a property", ()
   assert.equal(propertyValue("n", { n: makeNode("Additive") }, "LPF", { sync }), 35);
   assert.equal(propertyValue("n", { n: makeNode("Exclusive") }, "LPF", { sync }), 5);
   assert.equal(propertyValue("n", { n: makeNode("Maximum") }, "LPF", { sync }), 20);
+  const states = { sync, parts: ["states"] };
+  assert.equal(propertyValue("n", { n: makeNode("Multiply") }, "LPF", states), 100);
+  const negative = makeNode("Maximum");
+  for (const chunk of negative.pStateChunks.AkStateGroupChunk)
+    chunk.pStates.AkState["AkPropBundle<float,unsigned short>"].pProps.AkPropBundle.pValue *= -1;
+  assert.equal(propertyValue("n", { n: negative }, "LPF", states), -5);
   assert.equal(propertyValue("n", { n: makeNode("Multiply") }, "LPF", { sync }), 1000);
 });

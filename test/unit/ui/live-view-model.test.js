@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  optionIndex, fraction, playAction, layersLabel, newestFirst, predictedNext, optionsKey, currentIndex, rowOptions,
+  optionIndex, fraction, playAction, layersLabel, predictedNext, currentIndex, rowOptions,
   pickedLabel, historyKey, liveKeyAction, liveTransportModel, lineText, removalStatus, FAMILIES, SHOWN_KEY, shownFamilies, shownLines,
 } from "../../../src/ui/live/view-model.ts";
 import { typingTarget } from "../../../src/ui/primitives/ui.ts";
@@ -79,20 +79,6 @@ test("times, progress and layers format compactly", () => {
   assert.equal(layersLabel({ total: 0, audible: 0 }), "");
 });
 
-test("the log shows newest first and keeps each entry's index", () => {
-  const entries = [{ id: "a" }, { id: "b", state: "current" }, { id: "c" }];
-  assert.deepEqual(
-    newestFirst(entries).map((x) => [x.entry.id, x.index]),
-    [
-      ["c", 2],
-      ["b", 1],
-      ["a", 0],
-    ],
-  );
-  assert.equal(currentIndex(entries), 1);
-  assert.equal(currentIndex([{ state: "past" }]), -1);
-});
-
 test("the predicted next track shows only where the log ends with the entry playing", () => {
   const entries = [{ id: "a" }, { id: "b" }, { id: "c" }];
   const next = (index, nextTrackName = "Next") =>
@@ -102,19 +88,6 @@ test("the predicted next track shows only where the log ends with the entry play
   assert.equal(next(1), null);
   assert.equal(next(2, null), null, "nothing predicted, as after a Finish");
   assert.equal(next(null), null);
-});
-
-test("choice buttons rebuild only when the options themselves change", () => {
-  const options = [
-    { id: "continue", label: "Continue", detail: "" },
-    { id: "c2", label: "Combat 2", detail: "next bar" },
-  ];
-  assert.equal(optionsKey(options), optionsKey(options.map((o) => ({ ...o }))));
-  assert.notEqual(
-    optionsKey(options),
-    optionsKey([...options, { id: "qt", label: "Quantum", detail: "" }]),
-  );
-  assert.notEqual(optionsKey(options), optionsKey(options.map((o, i) => ({ ...o, key: i + 1 }))), "a key badge coming or going rebuilds");
 });
 
 test("a row keeps Continue and Finish and counts the ways on listed in Where next", () => {

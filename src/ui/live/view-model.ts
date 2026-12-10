@@ -1,8 +1,7 @@
 import type { LiveSnapshot, LiveLine, LiveEntry, LiveOption, KeyedOption } from "../../../types/live.d.ts";
 
 // What the Music Logic view shows and does, worked out from a snapshot and
-// a keypress with no DOM: the pure half of live-view.ts, which re-exports
-// all of it.
+// a keypress without accessing the DOM.
 import { clock, typingTarget } from "../primitives/ui.ts";
 
 // Number key → option index, or -1.
@@ -64,7 +63,8 @@ export function liveKeyAction(ev: KeyboardEvent, snap: (Pick<LiveSnapshot, "phas
   if (history) return { type: "history" as const, handler: history === "undo" ? "onUndo" as const : "onRedo" as const };
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return null;
   if (ev.code === "Space") {
-    if (["BUTTON", "INPUT", "SUMMARY"].includes((ev.target as HTMLElement | null)?.tagName ?? "")) return null;
+    const target = ev.target as HTMLElement | null;
+    if (["BUTTON", "INPUT", "SUMMARY", "A"].includes(target?.tagName ?? "") || ["button", "tab", "slider"].includes(target?.getAttribute?.("role") ?? "")) return null;
     return { type: "play" as const, handler: snap.starting ? null : playAction(snap.phase).handler };
   }
   const index = currentIndex(snap.entries);
@@ -81,19 +81,11 @@ export function liveKeyAction(ev: KeyboardEvent, snap: (Pick<LiveSnapshot, "phas
 export const layersLabel = (layers: LiveEntry["layers"] | undefined) =>
   layers?.total ? layers.audible + "/" + layers.total + " layers" : "";
 
-// Entries newest first, each with its index in the snapshot (oldest first).
-export const newestFirst = (entries: LiveEntry[]) =>
-  entries.map((entry, index) => ({ entry, index })).reverse();
-
 // The predicted next track, shown above the log where the log ends with the
 // entry playing. Further back the next track is no prediction: it is the
 // entry above. Null where there is none to show.
 export const predictedNext = (s: Pick<LiveSnapshot, "nextTrackName"> & { current: { index: number } | null; entries: { length: number } }) =>
   s.current && s.nextTrackName && s.current.index === s.entries.length - 1 ? s.nextTrackName : null;
-
-// Structural key of an entry's choice buttons.
-export const optionsKey = (options: KeyedOption[]) =>
-  JSON.stringify(options.map((o) => [o.id, o.label, o.detail, o.key]));
 
 // Index of the entry the number keys act on, or -1.
 export const currentIndex = (entries: readonly Pick<LiveEntry, "state">[]) =>

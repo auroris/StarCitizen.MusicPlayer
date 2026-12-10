@@ -19,9 +19,13 @@ export const HEAD_BYTES = 256;
 export async function musicFingerprint(entries: Record<string, ArchiveEntry>, read: (offset: number, length: number) => Uint8Array | Promise<Uint8Array>, digest: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array | ArrayBuffer | Promise<Uint8Array | ArrayBuffer>) {
   const places = new Map<string, { at: number; length: number }>();
   for (const entry of Object.values(entries)) {
-    const at = entry.offset + (entry.start ?? 0);
-    const length = Math.min(HEAD_BYTES, entry.length ?? entry.packed);
-    const line = [entry.offset, entry.start ?? "", entry.packed, entry.size, entry.method, length].join("|") + "\n";
+    const stored = entry.method === 0 && !entry.encrypted;
+    const at = entry.offset + (stored ? entry.start ?? 0 : 0);
+    const length = Math.min(HEAD_BYTES, stored ? entry.length ?? entry.packed : entry.packed);
+    const fields = [entry.offset, entry.start ?? "", entry.packed, entry.size, entry.method, length];
+    if (entry.encrypted) fields.push("encrypted");
+    if (!stored && entry.length != null) fields.push(entry.length);
+    const line = fields.join("|") + "\n";
     places.set(line, { at, length });
   }
   const sorted = [...places].sort(([x, a], [y, b]) => a.at - b.at || (x < y ? -1 : x > y ? 1 : 0));

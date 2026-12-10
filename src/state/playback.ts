@@ -104,11 +104,11 @@ export function createPlayback({
     auditionUrl = null;
   }
 
-  function stop() {
+  function stop(keepCue = false) {
     activeRun++;
     const player = getPlayer();
     const hadVoice = Boolean(player?.current || player?.loopVoice);
-    player?.stop();
+    player?.stop(keepCue);
     batch(() => {
       setCursor(0);
       busy.value = false;
@@ -141,14 +141,14 @@ export function createPlayback({
 
   // Stops and lets go of the selection's audio (the Library is left).
   function rest() {
-    stop();
+    stop(true);
     clearTimeout(cueTimer);
     cueTimer = undefined;
     getPlayer()?.uncue?.();
   }
 
   async function listen(path: string) {
-    stop();
+    rest();
     const run = activeRun;
     let url = "/data/" + path;
     if (localRecordingReader) {
@@ -182,7 +182,7 @@ export function createPlayback({
   }
 
   async function play(at = cursor.position) {
-    stop();
+    stop(true);
     clearTimeout(cueTimer);
     cueTimer = undefined;
     const run = activeRun;
@@ -233,7 +233,7 @@ export function createPlayback({
   }
 
   async function loop(id: number) {
-    stop();
+    rest();
     const run = activeRun;
     busy.value = true;
     try {
@@ -320,7 +320,7 @@ export function createPlayback({
     },
     duration,
     playhead,
-    stop,
+    stop: () => stop(),
     cue,
     rest,
     listen,

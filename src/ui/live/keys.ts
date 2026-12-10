@@ -18,6 +18,10 @@ export function liveKeys({ live, handlers, removals }: {
       return removals.disarm();
     }
     const { open, pinned } = live.whereNext.ways.peek();
+    if (open && ev.key === "Escape") {
+      ev.preventDefault();
+      return live.whereNext.hide();
+    }
     const action = liveKeyAction(ev, live.structure.published.peek(), { open, pinned, when: live.whereNext.timing.peek() });
     if (!action) return;
     ev.preventDefault();

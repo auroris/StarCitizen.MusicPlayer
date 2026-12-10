@@ -41,8 +41,9 @@ test("the index card's state: begun, staged, stepped and ended", () => {
   index.stage("ignored before a beginning");
   assert.equal(indexing.value, null);
   index.begin("Opening Data.p4k", "Reading…");
+  const run = indexing.value.run;
   index.step({ step: "scan", done: 1, total: 2 }, "Finding music references");
-  assert.deepEqual(indexing.value, { heading: "Opening Data.p4k", stage: "Finding music references" });
+  assert.deepEqual(indexing.value, { heading: "Opening Data.p4k", stage: "Finding music references", run });
   assert.deepEqual(indexStep.value, { step: "scan", done: 1, total: 2 });
   index.stage("Loading the published index…");
   assert.equal(indexing.value.stage, "Loading the published index…");

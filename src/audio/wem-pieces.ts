@@ -162,26 +162,35 @@ export function cutWav(wav: Uint8Array, skip: number, frames: number, mask = 0) 
   if (!fmt || !body) throw Error("Decoded audio is not a WAV");
   const block = data.getUint16(fmt + 12, true);
   if (!block || body.length < (skip + frames) * block) throw Error("Decoded audio is incomplete");
-  const channels = data.getUint16(fmt + 2, true),
-    size = mask && channels > 2 ? 40 : 16,
+  return pcmWav(data.getUint16(fmt + 2, true), data.getUint32(fmt + 4, true), mask,
+    wav.subarray(body.at + skip * block, body.at + (skip + frames) * block));
+}
+
+function pcmWav(channels: number, rate: number, mask: number, samples: Uint8Array) {
+  const size = mask && channels > 2 ? 40 : 16,
     at = 28 + size,
-    out = new Uint8Array(at + frames * block),
+    out = new Uint8Array(at + samples.length),
     head = view(out);
   ascii(out, 0, "RIFF");
-  head.setUint32(4, at - 8 + frames * block, true);
+  head.setUint32(4, out.length - 8, true);
   ascii(out, 8, "WAVEfmt ");
   head.setUint32(16, size, true);
-  out.set(wav.subarray(fmt, fmt + 16), 20);
+  head.setUint16(20, 1, true);
+  head.setUint16(22, channels, true);
+  head.setUint32(24, rate, true);
+  head.setUint32(28, rate * channels * 2, true);
+  head.setUint16(32, channels * 2, true);
+  head.setUint16(34, 16, true);
   if (size === 40) {
     head.setUint16(20, 0xfffe, true);
     head.setUint16(36, 22, true);
-    head.setUint16(38, data.getUint16(fmt + 14, true), true);
+    head.setUint16(38, 16, true);
     head.setUint32(40, mask, true);
     out.set(PCM_GUID, 44);
   }
   ascii(out, at - 8, "data");
-  head.setUint32(at - 4, frames * block, true);
-  out.set(wav.subarray(body.at + skip * block, body.at + (skip + frames) * block), at);
+  head.setUint32(at - 4, samples.length, true);
+  out.set(samples, at);
   return out;
 }
 
@@ -194,11 +203,13 @@ export async function decodePiece(recording: Recording, from: number, count: num
   layout = layout === undefined ? await vorbisLayout(recording.read, recording.size) : await layout;
   if (!layout) return null;
   const span = pieceSpan(layout, from, count);
+  const piece = { start: span.first + span.skip, frames: span.frames, total: layout.frames };
+  if (!span.frames) return { wav: pcmWav(layout.channels, layout.rate, layout.mask, new Uint8Array()), piece };
   const body = await recording.read(span.start, span.stop - span.start);
   const wav = await decode(pieceWem(layout, body, span.skip + span.frames));
   return {
     wav: cutWav(wav, span.skip, span.frames, layout.mask),
-    piece: { start: span.first + span.skip, frames: span.frames, total: layout.frames },
+    piece,
   };
 }
 

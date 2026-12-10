@@ -92,7 +92,7 @@ test("a job opens its recording, has the decoder answer, transfers the WAV and c
   assert.deepEqual(message, { id: 1, wav: Uint8Array.of(1, 2, 9) });
   assert.deepEqual(transfer, [message.wav.buffer]);
   assert.deepEqual(log.opened, [["Data.p4k", { offset: 30 }]]);
-  assert.deepEqual(log.asked, [["Data.p4k|30|", undefined, undefined]]);
+  assert.deepEqual(log.asked, [[JSON.stringify(["Data.p4k", { offset: 30 }]), undefined, undefined]]);
   assert.equal(log.closed, 1);
 });
 
@@ -100,7 +100,7 @@ test("a job for a piece is answered with it and where it is; an embedded recordi
   const { log, deps } = jobDeps();
   await handleJob({ id: 2, archive: "Data.p4k", entry: { offset: 30, start: 8 }, piece: { from: 10, frames: 5 } }, deps);
   assert.deepEqual(log.posts[0][0], { id: 2, wav: Uint8Array.of(7), piece: { start: 10, frames: 5, total: 50 } });
-  assert.deepEqual(log.asked, [["Data.p4k|30|8", { from: 10, frames: 5 }, undefined]]);
+  assert.deepEqual(log.asked, [[JSON.stringify(["Data.p4k", { offset: 30, start: 8 }]), { from: 10, frames: 5 }, undefined]]);
 });
 
 test("passthrough posts the recording as it is, in a buffer of its own", async () => {

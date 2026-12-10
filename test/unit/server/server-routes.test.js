@@ -210,10 +210,10 @@ test("the server makes the decoder's files from the installed decoder, checked",
   await fs.writeFile(path.join(dir, "vgmstream-cli.js"), "tampered");
   await fs.writeFile(path.join(dir, "vgmstream-cli.wasm"), "tampered");
   const bad = await fixture(t, { decoder: async () => dir });
-  assert.equal((await bad.request("/decoder/vgmstream-runtime.js")).status, 404, "not the released decoder");
-  assert.equal((await bad.request("/decoder/vgmstream-cli.wasm")).status, 404);
+  assert.equal((await bad.request("/decoder/vgmstream-runtime.js")).status, 500, "not the released decoder");
+  assert.equal((await bad.request("/decoder/vgmstream-cli.wasm")).status, 500);
   const none = await fixture(t, { decoder: async () => undefined });
-  assert.equal((await none.request("/decoder/vgmstream-runtime.js")).status, 404, "not installed");
+  assert.equal((await none.request("/decoder/vgmstream-runtime.js")).status, 500, "not installed");
   // With the decoder npm ci installs, where there is one.
   const { installedDecoder } = await import("../../../extractor/decoder.ts");
   if (!(await installedDecoder())) return t.diagnostic("no decoder installed: the real files were not checked");

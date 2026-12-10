@@ -7,7 +7,7 @@ import type { Catalog } from "../types/catalog.d.ts";
 import type { entryDigest } from "./entry-digest.ts";
 import type { createAudioService } from "./audio-service.ts";
 type Entries = Catalog["entries"];
-type CheckTarget = Pick<Install, "key" | "archive" | "mtime"> & { entries: Entries };
+type CheckTarget = Pick<Install, "key" | "archive" | "mtime"> & { entries: Entries; signal?: AbortSignal };
 type LocalEntries = (key: string) => ReturnType<typeof entryDigest>;
 interface InstallServices {
   select(choice: string | boolean): Promise<Install | null>;
@@ -34,11 +34,15 @@ function createInstallService({
     indexing: Job | null = null, picker: object | null = null, closed = false, resetting = 0;
   // The music's check, a few seconds after an install's index is mounted or
   // made, once for each (musicCheck, below).
-  const checking = new Set();
+  let pending: AbortController | undefined;
   const check = (target: Install, entries: Entries) => {
-    if (!checkMusic || checking.has(target.key)) return;
-    checking.add(target.key);
-    const timer = setTimeout(() => checkMusic({ ...target, entries }).catch(() => {}), checkDelay);
+    if (!checkMusic) return;
+    pending?.abort();
+    const controller = pending = new AbortController();
+    const timer = setTimeout(() => {
+      checkMusic({ ...target, entries, signal: controller.signal }).catch(() => {});
+    }, checkDelay);
+    controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
     timer.unref?.();
   };
   // A worker that fails to stop must not fail or stall whoever stopped it.
@@ -61,6 +65,7 @@ function createInstallService({
       }
       if (!next) return null;
       if (indexing) throw Error("Indexing is already running.");
+      pending?.abort();
       install = next;
       audioService.select(next);
       return {
@@ -109,6 +114,7 @@ function createInstallService({
     async mount(key: string | null, map?: Entries) {
       if (closed) throw Error("Install service closed");
       if (key === null) {
+        pending?.abort();
         picker = null;
         resetting++;
         // The renderer sends this only on startup, so a running index belongs to
@@ -132,6 +138,7 @@ function createInstallService({
       return true;
     },
     close() {
+      pending?.abort();
       closed = true;
       picker = null;
       if (indexing) indexing.cancelled = true;
@@ -149,13 +156,16 @@ function createInstallService({
 // changed time alone never stops an index mounting.
 const CHECK_DELAY = 3000;
 function musicCheck({ localEntries, fingerprint, onMismatch = () => {} }: { localEntries: LocalEntries; fingerprint: typeof fingerprintMusic; onMismatch?(miss: { key: string; expected: string; found: string }): void }) {
-  return async ({ key, archive, mtime, entries }: CheckTarget) => {
+  return async ({ key, archive, mtime, entries, signal }: CheckTarget) => {
     const store = localEntries(key);
     const known = await store.music();
+    signal?.throwIfAborted();
     if (known && known.mtime === mtime) return "checked";
     const found = await fingerprint(archive, entries);
+    signal?.throwIfAborted();
     if (known && known.music !== found) {
       await store.forget();
+      signal?.throwIfAborted();
       onMismatch({ key, expected: known.music, found });
       return "miss";
     }

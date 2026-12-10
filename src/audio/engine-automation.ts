@@ -63,9 +63,7 @@ export function moveFaders(voice: Voice, { nodes, settings, before, next, now, o
 // follows the rest (writePoints).
 export function automate(param: AudioParam, points: ParamPoint[], now: number) {
   const t0 = Math.max(now, points[0]?.[0] ?? now);
-  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(now);
-  else param.cancelScheduledValues(now);
-  writePoints(param, [[t0, valueAt(points, t0), true], ...points.filter(([t]) => t > t0)]);
+  writePoints(param, [[t0, valueAt(points, t0), true], ...points.filter(([t]) => t > t0)], now);
 }
 
 // A clip filter's cutoff from `from` on, as [time, hz, jump] points: where it
