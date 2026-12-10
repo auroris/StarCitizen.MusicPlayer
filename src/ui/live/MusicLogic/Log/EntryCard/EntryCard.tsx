@@ -24,7 +24,7 @@ export function EntryCard({ id, index }: { id: string; index: number }) {
   const following = e.state === "current";
   const shownHere = open && (following ? pinned == null : pinned === id);
   return (
-    <li class={"live-entry" + (following ? " current" : "") + (e.state === "ahead" ? " ahead" : "")}>
+    <li data-entry={index + 1} aria-current={following ? "true" : undefined} class={"live-entry" + (following ? " current" : "") + (e.state === "ahead" ? " ahead" : "")}>
       <EntryHead entry={e} index={index} onOpenInLibrary={() => handlers.onOpenInLibrary(index)} />
       <EntrySeek entry={e} position={() => moving().entries[id] ?? 0} onSeek={(s) => handlers.onSeek(index, s)}
         ghost={<Ghost at={ghostLine?.at ?? null} when={ghostLine?.when} duration={e.duration} />} />

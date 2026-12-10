@@ -16,7 +16,8 @@ export function Condition({ c, would, gone, onChange }: { c: LiveCondition; woul
   });
   const cls = ["live-cond", c.relevant === false && "idle", !c.value && "unset", c.waiting && "waiting", would && "would-set", gone && "gone"].filter(Boolean).join(" ");
   return (
-    <label class={cls} title={c.waiting ? c.name + " · chosen; it changes at the point “Changes apply” names" : c.name}>
+    <label class={cls} data-idle={c.relevant === false ? "" : undefined} data-waiting={c.waiting ? "" : undefined}
+      data-gone={gone ? "" : undefined} title={c.waiting ? c.name + " · chosen; it changes at the point “Changes apply” names" : c.name}>
       <span class="live-cond-name" data-would={would}>{c.name}</span>
       <select ref={select} aria-label={c.name} onChange={(event) => onChange(event.currentTarget.value === "" ? null : Number(event.currentTarget.value))}>
         <option value="">—</option>

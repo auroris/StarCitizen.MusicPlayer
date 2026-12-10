@@ -113,7 +113,7 @@ export function WhereNext() {
         }}>
         <div class="where-next-titles">
           <h2>Where next</h2>
-          <span class="where-next-from" title={e?.name ?? ""}>{e ? "from #" + (index + 1) + " · " + e.name : ""}</span>
+          <span role="note" aria-label="Options for" class="where-next-from" title={e?.name ?? ""}>{e ? "from #" + (index + 1) + " · " + e.name : ""}</span>
         </div>
         <button type="button" class="tiny-btn" hidden={pinned == null || e?.state === "current"} title="Show the options of the piece playing"
           onClick={live.whereNext.follow}>Follow playback</button>
@@ -151,7 +151,7 @@ export function WhereNext() {
           }} />
           <span>Keep open</span>
         </label>
-        <span class="where-next-count">{countText(shown, sections.total)}</span>
+        <span role="status" aria-label="Option count" class="where-next-count">{countText(shown, sections.total)}</span>
       </div>
     </section>
   );

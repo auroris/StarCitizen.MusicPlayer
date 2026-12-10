@@ -151,12 +151,12 @@ export function probe() {
   };
 
   // ── Looking at the page ──
-  const live = () => document.querySelector("#live");
-  S.cond = (name) =>
-    [...live().querySelectorAll(".live-cond")].find((n) => {
-      const label = n.querySelector(".live-cond-name");
-      return (label?.firstElementChild?.tagName === "SPAN" ? label.firstElementChild.textContent : label?.textContent) === name;
-    }) ?? null;
+  const live = () => document.querySelector("section[aria-label='Music Logic']");
+  S.cond = name => live().querySelector(`[aria-label="Game state and parameters"] [aria-label="${CSS.escape(name)}"]`)?.closest("label") ?? null;
+  S.entry = number => live().querySelector(`[data-entry="${number}"]`);
+  S.transport = () => live().querySelector("[aria-label='Session transport']");
+  S.playPause = () => [...S.transport().querySelectorAll("button")].find(button => /(?:Play|Pause)$/.test(button.textContent));
+  S.exportDialog = () => [...document.querySelectorAll("dialog")].find(dialog => dialog.querySelector("h2")?.textContent === "Export...");
   // Picks a value in a Game Inputs select as the listener would: the
   // select's value changes, then a (bubbling) change event.
   // A value may come as the number the session keeps; options hold strings.
@@ -174,18 +174,18 @@ export function probe() {
   S.optionsOf = (name) => [...(S.cond(name)?.querySelectorAll("select option") ?? [])].map((o) => ({ value: o.value, name: o.textContent }));
   S.button = (text, scope = document) => [...scope.querySelectorAll("button")].find((b) => b.textContent.trim() === text && b.offsetParent) ?? null;
   // The Show/Hide unused toggle, while it is shown.
-  S.unused = () => [...live().querySelectorAll(".live-setup .tiny-btn")].find((b) => /unused/.test(b.textContent) && !b.hidden && b.offsetParent) ?? null;
-  S.row = () => live().querySelector(".live-entry.current");
-  S.ways = () => document.querySelector(".where-next");
+  S.unused = () => [...live().querySelectorAll("[aria-label='Game Inputs'] button[aria-expanded]")].find((b) => /unused/.test(b.textContent) && !b.hidden && b.offsetParent) ?? null;
+  S.row = () => live().querySelector("[data-entry][aria-current=true]");
+  S.ways = () => document.querySelector("[role=dialog][aria-label='Where next']");
   // Where next rows, each with the option it stands for (the window lists
   // the options in order, those that fit first, then those elsewhere).
   S.rows = () => {
     const w = S.ways(),
       e = S.cur();
     if (!w || w.hidden || !e) return [];
-    const [here, far] = [...w.querySelectorAll(".where-next-list")];
+    const [here, far] = [...w.querySelectorAll("ol[aria-label]")];
     const zip = (list, options) =>
-      [...list.querySelectorAll(".where-next-option")].map((b, i) => {
+      [...list.querySelectorAll("button[aria-pressed]:not([aria-label])")].map((b, i) => {
         const o = options[i];
         if (o) b.dataset.smokeRow = o.id;
         return { id: o?.id, text: b.textContent, music: b.querySelector("strong")?.textContent, option: o };
@@ -193,7 +193,7 @@ export function probe() {
     const inputs = e.options.filter((o) => o.kind === "input");
     return [...zip(here, inputs.filter((o) => !o.elsewhere)), ...zip(far, inputs.filter((o) => o.elsewhere))];
   };
-  S.rowButton = (id) => document.querySelector(`.where-next [data-smoke-row="${CSS.escape(id)}"]`);
+  S.rowButton = (id) => S.ways().querySelector(`[data-smoke-row="${CSS.escape(id)}"]`);
   S.box = (el) => {
     const b = el.getBoundingClientRect();
     return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height };

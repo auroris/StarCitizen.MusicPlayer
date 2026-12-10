@@ -43,7 +43,7 @@ export function Setup({ showIdle, onShowIdle }: { showIdle: boolean; onShowIdle(
           aria-expanded={showIdle} onClick={() => onShowIdle(!showIdle)}>{idle.text}</button>
         <button type="button" class="primary live-begin" hidden={phase !== "setup"} onClick={handlers.onBegin}>Begin</button>
       </div>
-      <div ref={ref} class="live-conditions">
+      <div ref={ref} role="group" aria-label="Game state and parameters" class="live-conditions">
         {rows.map(({ key, build, item, gone }) =>
           item.c ? (
             <Condition key={key + "|" + build} c={item.c} would={would.get(item.c.id) ?? ""} gone={gone} onChange={(value) => handlers.onCondition(item.c.id, value)} />

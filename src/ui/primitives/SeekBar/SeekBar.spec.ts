@@ -34,7 +34,7 @@ test("keys on a seek bar commit each step", async ({ page }) => {
 });
 
 test("a wrapped seek bar paints its wrapper and keeps its children beside the input", async ({ page }) => {
-  const wrap = page.locator(".live-seek-wrap");
-  await expect(wrap.locator(".tick")).toHaveCount(1);
+  const wrap = page.getByRole("slider", { name: "Second" }).locator("..");
+  await expect(wrap.getByRole("img", { name: "Cue marker" })).toHaveCount(1);
   expect(await wrap.evaluate((e) => e.style.backgroundSize)).toMatch(/^3\.33\d*% 4px, 100% 4px$/);
 });

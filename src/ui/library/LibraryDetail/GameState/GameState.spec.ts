@@ -30,7 +30,7 @@ test("Reset hands back a copy of the starting state; the note hides once the mix
   await page.getByRole("button", { name: "Reset" }).click();
   expect(await calls(page)).toEqual([["reset", { groups: { 100: 102 }, parameters: {} }]]);
   await expect(page.getByRole("combobox", { name: "Combat_State" })).toHaveValue("102");
-  const note = page.locator(".game-sync-note");
+  const note = page.getByLabel("Layer audibility");
   await page.evaluate(() => (window.custom.value = true));
   await expect(note).toBeHidden();
 });

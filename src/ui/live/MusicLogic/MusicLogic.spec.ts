@@ -5,7 +5,7 @@ test.beforeEach(({ page }) => mount(page, new URL("./MusicLogic.page.tsx", impor
 
 const log = (page: Page) => page.getByRole("list", { name: "Log" });
 const card = (page: Page, name: string) => log(page).getByRole("listitem").filter({ has: page.getByRole("heading", { name }) });
-const line = (page: Page, text: RegExp) => page.getByRole("listitem").filter({ hasText: text }).and(page.locator(".live-line"));
+const line = (page: Page, text: RegExp) => page.getByRole("listitem", { name: text });
 const only = async (page: Page, ...names: string[]) => (await calls(page)).filter(([name]) => names.includes(name as string));
 const publish = (page: Page, change: string) => page.evaluate((change) => {
   new Function("s", change)(window.structure);
@@ -13,7 +13,7 @@ const publish = (page: Page, change: string) => page.evaluate((change) => {
 }, change);
 
 test("the log shows the newest entry first, with its tags, path and number keys only on the piece playing", async ({ page }) => {
-  const entries = log(page).getByRole("listitem").and(page.locator(".live-entry"));
+  const entries = log(page).getByRole("listitem").filter({ has: page.getByRole("heading", { level: 3 }) });
   await expect(entries.getByRole("heading", { level: 3 })).toHaveText(["Piece b", "Piece a"]);
   const b = card(page, "Piece b");
   await expect(b.getByText("1/2 layers")).toBeVisible();
@@ -42,7 +42,7 @@ test("a removal that changes the music warns when pointed at, and takes a second
   await page.evaluate(() => (window.trial = { substantial: true, note: "The music changes from 0:06.", dropped: 1 }));
   const x = page.getByRole("button", { name: "Remove this pick" });
   await x.hover();
-  await expect(x).toHaveClass(/warn/);
+  await expect(x).toHaveAttribute("title", /The music changes from 0:06/);
   await x.click();
   await expect(page.getByRole("button", { name: "Confirm: Remove this pick" })).toHaveText("Remove?");
   await expect(line(page, /Chosen: Situation/).getByRole("status")).toHaveText("The music changes from 0:06. 1 later pick no longer applies.");
@@ -61,12 +61,12 @@ test("a removal that changes the music warns when pointed at, and takes a second
 
 test("pointing at a history line shows its ghost on its entry's bar and the whole log's", async ({ page }) => {
   await line(page, /Transition to C/).hover();
-  const ghosts = page.locator(".live-ghost:not([hidden])");
+  const ghosts = page.locator('[data-marker="history"]:visible');
   await expect(ghosts).toHaveCount(2);
-  await expect(card(page, "Piece b").locator(".live-ghost")).toHaveAttribute("style", /left: 40%/);
-  await expect(page.locator(".live-top .live-ghost")).toHaveAttribute("style", /left: 60%/);
-  await expect(page.locator(".live-top .live-ghost-when")).toHaveAttribute("style", /left: 65%/);
-  await expect(page.locator(".live-top .live-ghost-time")).toHaveText("0:12.0");
+  await expect(card(page, "Piece b").locator('[data-marker="history"]')).toHaveAttribute("style", /left: 40%/);
+  await expect(page.getByRole("group", { name: "Session transport" }).locator('[data-marker="history"]')).toHaveAttribute("style", /left: 60%/);
+  await expect(page.getByRole("group", { name: "Session transport" }).locator('[data-marker="history-landing"]')).toHaveAttribute("style", /left: 65%/);
+  await expect(page.getByRole("group", { name: "Session transport" }).getByText("0:12.0")).toBeVisible();
   await page.getByRole("heading", { name: "Game Inputs" }).hover();
   await expect(ghosts).toHaveCount(0);
 });
@@ -97,11 +97,11 @@ test("Game Inputs show a value the music does not test, and hide unused conditio
 
 test("Game Inputs hold still while the listener is at work in them", async ({ page }) => {
   const inputs = page.getByRole("region", { name: "Game Inputs" });
-  const names = () => inputs.locator(".live-conditions > *").evaluateAll((n) => n.map((x) => (x as HTMLElement).title.split(" · ")[0] + (x.classList.contains("gone") ? " (gone)" : "")));
+  const names = () => inputs.getByRole("group", { name: "Game state and parameters" }).locator("label").evaluateAll((n) => n.map((x) => (x as HTMLElement).title.split(" · ")[0] + (x.hasAttribute("data-gone") ? " (gone)" : "")));
   await inputs.getByRole("slider", { name: "Danger" }).hover();
   await publish(page, "s.conditions = [s.conditions[1], s.conditions[0]]; s.parameters = []; s.conditions.push({ id: 3, name: 'Ship', value: '', valueName: '', relevant: true, waiting: false, options: [] })");
   await expect.poll(names).toEqual(["Mission", "Place", "Danger (gone)", "Ship"]);
-  await page.locator(".live-top h2").hover();
+  await page.getByRole("group", { name: "Session transport" }).getByRole("heading").hover();
   await expect.poll(names).toEqual(["Place", "Mission", "Ship"]);
 });
 
@@ -114,10 +114,10 @@ test("Where next lists the ways on, marks the inputs pointed at, and picks at th
   await expect(ways.getByRole("list", { name: "Elsewhere in the game" }).getByRole("listitem")).toHaveCount(1);
   await expect(ways.getByText("3 ways on")).toBeVisible();
   const battle = ways.getByRole("button", { name: /Battle/ }).first();
-  await expect(battle).toHaveClass(/unheard/);
-  await expect(ways.getByRole("button", { name: /Calm/ }).first()).toHaveClass(/heard/);
+  await expect(battle).toContainText("Unheard music");
+  await expect(ways.getByRole("button", { name: /Calm/ }).first()).toContainText("Heard before");
   await battle.hover();
-  await expect(page.locator(".live-cond.would-set")).toHaveCount(1);
+  await expect(page.locator('[data-would]:not([data-would=""])')).toHaveCount(1);
   await ways.getByRole("button", { name: "Audition Battle" }).hover();
   await ways.getByRole("button", { name: "Audition Battle" }).click();
   await ways.getByRole("radio", { name: "at the last decision point" }).check();

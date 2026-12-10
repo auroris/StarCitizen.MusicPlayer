@@ -31,7 +31,7 @@ export function MixerStrip({ strip, custom, read, peak, onLevel, onRelease, onTa
   });
   const keys: MeterKey[] = master ? ["left", "right"] : [id];
   return (
-    <div class={stripClass(strip)}>
+    <div role="group" aria-label={label + " mixer strip"} data-muted={strip.muted ? "" : undefined} class={stripClass(strip)}>
       <div class="strip-head">
         <strong title={master ? "Master output" : label + " · " + id}>{label}</strong>
         {!master && strip.takes.length > 1 && <TakeSelect label={label} takes={strip.takes} active={strip.activeTake ?? strip.takes[0]} onTake={onTake} />}

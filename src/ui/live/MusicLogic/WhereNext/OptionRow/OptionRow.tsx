@@ -25,7 +25,7 @@ export function OptionRow({ o, selected, auditioning, onPick, onPoint, onAuditio
         </span>
       </button>
       {/* Beside the pick: hear where it leads first. The log is not touched. */}
-      <button type="button" class={"where-next-audition" + (auditioning ? " playing" : "")} aria-label={"Audition " + (o.music || o.label)}
+      <button type="button" class={"where-next-audition" + (auditioning ? " playing" : "")} aria-pressed={auditioning} aria-label={"Audition " + (o.music || o.label)}
         title={auditioning ? "Stop the audition" : "Hear where this leads: a few seconds across the change. The log is not touched."}
         onClick={onAudition} onPointerEnter={onConsider} onFocus={onConsider}>
         {auditioning ? "■" : "▶"}

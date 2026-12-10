@@ -36,7 +36,7 @@ test("a rail that moves under a drag gives no more values until the drag ends", 
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.4, y, { steps: 2 });
   await calls(page);
-  await page.evaluate(() => (document.querySelector<HTMLElement>(".params")!.style.paddingLeft = "40px"));
+  await page.getByRole("group", { name: "Parameters" }).evaluate((el) => (el.style.paddingLeft = "40px"));
   await page.mouse.move(box.x + box.width * 0.9, y, { steps: 3 });
   expect(await calls(page)).toEqual([]);
   await page.mouse.up();

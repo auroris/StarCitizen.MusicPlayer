@@ -7,7 +7,7 @@ window.rail = { min: 0, max: 1, initial: 0.5, value: 0.2 };
 window.gestures = [];
 const changed = record("change");
 show(
-  <div class="params" style="display: flex; gap: 8px; width: 400px">
+  <div role="group" aria-label="Parameters" style="display: flex; gap: 8px; width: 400px">
     <ParameterSlider name="Game level" read={() => window.rail}
       onChange={(value, gesture) => {
         // The music takes the value set, as the session would.

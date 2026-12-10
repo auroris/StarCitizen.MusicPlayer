@@ -4,6 +4,10 @@ import { useFrame } from "../../../../../use-frame.ts";
 
 export function ClipLight({ clipped }: { clipped: () => boolean }) {
   const light = useRef<HTMLSpanElement>(null);
-  useFrame(() => light.current?.classList.toggle("over", clipped()));
+  useFrame(() => {
+    const over = clipped();
+    light.current?.toggleAttribute("data-over", over);
+    light.current?.classList.toggle("over", over);
+  });
   return <span ref={light} id="clip-light" class="clip-light">CLIP</span>;
 }

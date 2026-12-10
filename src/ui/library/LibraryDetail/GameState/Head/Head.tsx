@@ -13,7 +13,7 @@ export function Head({ note, noteHidden, playInMusicLogic, onReset }: Props) {
   return (
     <div class="game-sync-head">
       <strong title="States and game parameters the game sets while this music plays">Game state</strong>
-      <span class="game-sync-note" hidden={noteHidden}>{note}</span>
+      <span role="status" aria-label="Layer audibility" class="game-sync-note" hidden={noteHidden}>{note}</span>
       {playInMusicLogic && <button type="button" hidden={playInMusicLogic.hidden} onClick={playInMusicLogic.onPlay}>Play in Music Logic</button>}
       <button type="button" title="Restore the starting game state and original mix" onClick={onReset}>Reset</button>
     </div>

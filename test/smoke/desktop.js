@@ -292,7 +292,7 @@ class Page {
           y = b.top + b.height / 2;
         const hit = document.elementFromPoint(x, y);
         if (!hit || !(hit === el || el.contains(hit)))
-          return { error: "covered by " + (hit ? hit.tagName.toLowerCase() + "." + [...hit.classList].join(".") : "nothing") };
+          return { error: "covered by " + (hit ? [hit.localName, hit.getAttribute("aria-label") || hit.title].filter(Boolean).join(" ") : "nothing") };
         return { x, y, box: [b.left, b.top, b.width, b.height] };
       };
     const r = await this.run(`(${look})((${fn}), ${JSON.stringify(args)})`);

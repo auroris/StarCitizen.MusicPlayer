@@ -67,11 +67,11 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
 
   // ── Loading ────────────────────────────────────────────────────────────
   const loaded = await page.until(() => {
-    const none = document.querySelector(".empty-state");
+    const none = [...document.querySelectorAll("h2")].find(h => h.textContent === "No music library loaded")?.parentElement;
     if (none) return { empty: [...none.querySelectorAll("h2, p")].map((n) => n.textContent).join(". ") };
-    const build = document.querySelector("#build")?.textContent ?? "";
+    const build = document.querySelector("header [title='Manage versions'][role=button]")?.textContent ?? "";
     if (/Index only/.test(build)) return { indexOnly: build };
-    const live = document.querySelector("#mode-live");
+    const live = document.querySelector("[aria-label=View] input[value=live]");
     if (live && !live.disabled && window.scMusic?.session) return { build };
     return null;
   }, { timeout: 240000, every: 500, what: "the catalog to load" });
@@ -82,7 +82,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
 
   // ── Set up and begin ───────────────────────────────────────────────────
   await report.step("Set up and begin", async () => {
-    await page.click(() => document.querySelector("#mode-live"));
+    await page.click(() => document.querySelector("[aria-label=View] input[value=live]"));
     // The profile copy may carry a session kept from the user's last visit.
     const kept = await snap();
     if (kept.phase !== "setup") {
@@ -110,7 +110,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     const unused = await look(() => __smoke.unused()?.textContent ?? null);
     if (unused) {
       await page.click(() => __smoke.unused());
-      const shown = await look(() => ({ open: document.querySelector("#live .live").classList.contains("show-idle"), text: __smoke.unused()?.textContent, idle: [...document.querySelectorAll("#live .live-cond.idle")].filter((n) => n.offsetParent).length }));
+      const shown = await look(() => ({ open: __smoke.unused()?.getAttribute("aria-expanded") === "true", text: __smoke.unused()?.textContent, idle: [...document.querySelectorAll("[data-idle]")].filter((n) => n.offsetParent).length }));
       ok("Show unused lists the unused inputs", shown.open && shown.text === "Hide unused" && shown.idle > 0, unused + ", " + shown.idle + " shown");
       await page.click(() => __smoke.unused());
     } else say("no unused inputs in set-up");
@@ -128,8 +128,8 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       sounding: window.scMusic.host.sounding.size,
       log: __smoke.s.log.map((l) => l.text),
       current: __smoke.cur(),
-      title: document.querySelector("#live .live-top h2").textContent,
-      rows: document.querySelectorAll("#live .live-entry:not(.live-preview)").length,
+      title: __smoke.transport().querySelector("h2").textContent,
+      rows: document.querySelectorAll("[data-entry]").length,
     }));
     ok("A piece is sounding on a running AudioContext", state.phase === "playing" && state.ctx === "running" && state.sounding > 0, state.sounding + " voices, context " + state.ctx);
     ok("The log has an entry, shown as the current row", !!state.current && state.rows >= 1 && state.title === state.current.name, state.current?.name);
@@ -161,20 +161,20 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
 
   // ── Transport ──────────────────────────────────────────────────────────
   await report.step("Transport", async () => {
-    await page.click(() => document.querySelector("#live .play-btn"));
+    await page.click(() => __smoke.playPause());
     await page.until(() => __smoke.s.phase === "paused" && __smoke.ctx() === "suspended", { what: "pause" });
     const a = (await cur()).position;
     await wait(800);
     const b = (await cur()).position;
     ok("Pause holds the position and suspends the audio", a === b && (await look(() => __smoke.ctx())) === "suspended", a.toFixed(2) + " s");
-    await page.click(() => document.querySelector("#live .play-btn"));
+    await page.click(() => __smoke.playPause());
     await page.until(() => __smoke.s.phase === "playing" && __smoke.ctx() === "running", { what: "resume" });
     await wait(1200);
     ok("Resume plays on", (await cur()).position > b + 0.3);
 
     const e = await cur();
     const to = Math.min(e.duration * 0.4, Math.max(e.entry, 5) + 20);
-    await measure("seek within a piece", () => page.drag(() => __smoke.row().querySelector(".seek-slider"), to / e.duration, to / e.duration, 1));
+    await measure("seek within a piece", () => page.drag(() => __smoke.row().querySelector("[type=range][aria-label^=Seek]"), to / e.duration, to / e.duration, 1));
     await wait(600);
     const after = await cur();
     ok("Seeking a piece's bar moves playback there", near(after.position, to, 1.5), "asked " + to.toFixed(1) + ", at " + after.position.toFixed(1) + " s");
@@ -184,36 +184,36 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
 
     const whole = (await snap()).timeline;
     const f = 0.15;
-    await measure("seek on the whole-log bar", () => page.drag(() => document.querySelector("#live .live-top .seek-slider"), f, f, 1));
+    await measure("seek on the whole-log bar", () => page.drag(() => __smoke.transport().querySelector("[aria-label=Seek]"), f, f, 1));
     await wait(600);
     const t = (await snap()).timeline;
     ok("Seeking the whole-log bar moves playback there", near(t.position, f * whole.duration, 1.5), "asked " + (f * whole.duration).toFixed(1) + ", at " + t.position.toFixed(1) + " s of " + t.duration.toFixed(1));
 
-    await page.click(() => document.querySelector("#live .icon-btn[aria-label=Stop]"));
+    await page.click(() => document.querySelector("[aria-label='Session transport'] button[aria-label=Stop]"));
     await wait(300);
-    const stopped = await look(() => ({ phase: __smoke.s.phase, sounding: window.scMusic.host.sounding.size, at: __smoke.cur()?.position, disabled: document.querySelector("#live .icon-btn[aria-label=Stop]").disabled }));
+    const stopped = await look(() => ({ phase: __smoke.s.phase, sounding: window.scMusic.host.sounding.size, at: __smoke.cur()?.position, disabled: document.querySelector("[aria-label='Session transport'] button[aria-label=Stop]").disabled }));
     ok("Stop silences and returns to the piece's start", stopped.phase === "stopped" && stopped.sounding === 0 && stopped.at === 0 && stopped.disabled, JSON.stringify(stopped));
-    await page.click(() => document.querySelector("#live .play-btn"));
+    await page.click(() => __smoke.playPause());
     await page.until(() => __smoke.s.phase === "playing" && window.scMusic.host.sounding.size > 0, { timeout: 15000, what: "play after stop" });
     ok("Play after Stop starts again", true);
   });
 
   // ── The row: Continue and Finish ───────────────────────────────────────
   await report.step("Continue and Finish", async () => {
-    const quick = () => look(() => [...__smoke.row().querySelectorAll(".live-quick button")].map((b) => ({ text: b.textContent, pressed: b.getAttribute("aria-pressed") })));
+    const quick = () => look(() => [...__smoke.row().querySelectorAll("[aria-label=Next] button[aria-pressed]")].map((b) => ({ text: b.textContent, pressed: b.getAttribute("aria-pressed") })));
     const q = await quick();
     ok("The row offers Continue, preselected", /^1?Continue/.test(q[0]?.text ?? "") && q[0].pressed === "true", q.map((x) => x.text).join(", "));
     const e = await cur();
     const finish = e.options.some((o) => o.id === "finish");
     ok("Finish is offered exactly when the piece has an outro of a second or more", finish === (q.some((x) => /Finish/.test(x.text))) && finish === e.duration - e.exit >= 1);
     if (finish) {
-      await measure("pick Finish", () => page.click(() => [...__smoke.row().querySelectorAll(".live-quick button")].find((b) => /Finish/.test(b.textContent))));
+      await measure("pick Finish", () => page.click(() => [...__smoke.row().querySelectorAll("[aria-label=Next] button[aria-pressed]")].find((b) => /Finish/.test(b.textContent))));
       const f = await cur();
       ok("Picking Finish selects it", f.selected === "finish" && (await quick()).find((x) => /Finish/.test(x.text)).pressed === "true");
-      await page.click(() => [...__smoke.row().querySelectorAll(".live-quick button")].find((b) => /Continue/.test(b.textContent)));
+      await page.click(() => [...__smoke.row().querySelectorAll("[aria-label=Next] button[aria-pressed]")].find((b) => /Continue/.test(b.textContent)));
       ok("Picking Continue again cancels it", (await cur()).selected === "continue");
     } else say("this piece has no outro: Finish not offered");
-    const preview = await look(() => ({ shown: document.querySelector("#live .live-preview")?.textContent ?? null, next: __smoke.snap().nextTrackName }));
+    const preview = await look(() => ({ shown: document.querySelector("[title='Predicted next track']")?.textContent ?? null, next: __smoke.snap().nextTrackName }));
     ok("The predicted next track banner matches the session", preview.shown === preview.next, preview.next ?? "none predicted");
   });
 
@@ -239,10 +239,10 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
   await report.step("Where next", async () => {
     const e = await cur();
     const ways = e.options.filter((o) => o.kind === "input").length;
-    const label = await look(() => __smoke.row().querySelector(".live-more").textContent);
+    const label = await look(() => __smoke.row().querySelector("[aria-label=Next] button[aria-expanded]").textContent);
     ok("The row's Where next button counts the ways on", label === "Where next · " + ways, label);
     if (!ways) return say("no ways on from this piece: the rest of Where next is not checked");
-    await measure(`open Where next (${ways} rows)`, () => page.click(() => __smoke.row().querySelector(".live-more")));
+    await measure(`open Where next (${ways} rows)`, () => page.click(() => __smoke.row().querySelector("[aria-label=Next] button[aria-expanded]")));
     const geo = await look(() => {
       const w = __smoke.ways(),
         box = __smoke.box(w),
@@ -256,14 +256,14 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
         open: !w.hidden,
         box,
         view: [innerWidth, innerHeight],
-        close: inside(w.querySelector(".where-next-close")),
-        filter: inside(w.querySelector(".where-next-filter")),
-        filterHidden: w.querySelector(".where-next-filter").hidden,
-        radios: [...w.querySelectorAll(".where-next-timing .seg-btn")].map(inside),
-        keep: inside(w.querySelector(".where-next-keep")),
-        rows: w.querySelectorAll(".where-next-option").length,
-        count: w.querySelector(".where-next-count").textContent,
-        from: w.querySelector(".where-next-from").textContent,
+        close: inside(w.querySelector("button[aria-label=Close]")),
+        filter: inside(w.querySelector("[aria-label='Filter options']")),
+        filterHidden: w.querySelector("[aria-label='Filter options']").hidden,
+        radios: [...w.querySelectorAll("[aria-label=Change] label")].map(inside),
+        keep: inside(w.querySelector("label:has(input[type=checkbox])")),
+        rows: w.querySelectorAll("ol button[aria-pressed]:not([aria-label])").length,
+        count: w.querySelector("[aria-label='Option count']").textContent,
+        from: w.querySelector("[aria-label='Options for']").textContent,
       };
     });
     ok("Where next opens with a row per way on", geo.open && geo.rows === ways, geo.rows + " rows, " + geo.count);
@@ -279,14 +279,14 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       const rows = await look(() => __smoke.rows());
       // A word from a row in the middle, so the filter has something to drop.
       const word = (rows[Math.floor(rows.length / 2)].music ?? "").split(/[\s·/]+/).filter((w) => w.length > 3).at(-1) ?? rows[0].music;
-      await page.click(() => __smoke.ways().querySelector(".where-next-filter"));
+      await page.click(() => __smoke.ways().querySelector("[aria-label='Filter options']"));
       await page.type(word);
       await wait(200);
-      const filtered = await look((w) => [...__smoke.ways().querySelectorAll(".where-next-option")].map((b) => b.textContent.toLowerCase()), word);
+      const filtered = await look((w) => [...__smoke.ways().querySelectorAll("ol button[aria-pressed]:not([aria-label])")].map((b) => b.textContent.toLowerCase()), word);
       ok("The filter narrows the rows to those that match", filtered.length > 0 && filtered.length < rows.length && filtered.every((t) => t.includes(word.toLowerCase())), `"${word}": ${filtered.length} of ${rows.length}`);
       await page.key("Escape");
       await wait(100);
-      const cleared = await look(() => ({ value: __smoke.ways().querySelector(".where-next-filter").value, rows: __smoke.ways().querySelectorAll(".where-next-option").length, open: !__smoke.ways().hidden }));
+      const cleared = await look(() => ({ value: __smoke.ways().querySelector("[aria-label='Filter options']").value, rows: __smoke.ways().querySelectorAll("ol button[aria-pressed]:not([aria-label])").length, open: !__smoke.ways().hidden }));
       ok("Escape in the filter clears it and keeps the window open", cleared.value === "" && cleared.rows === rows.length && cleared.open);
     }
     // Pointing at a row shows the inputs it would set and where it lands.
@@ -299,12 +299,12 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       return LATER.map((sync) => pool.find((r) => r.option.sync === sync)).find(Boolean) ?? pool[0] ?? rows[0];
     };
     const first = choose(new Set());
-    await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-timing input")].find((i) => i.value === "soon"));
-    const keepOn = await look(() => __smoke.ways().querySelector(".where-next-keep input").checked);
-    if (keepOn) await page.click(() => __smoke.ways().querySelector(".where-next-keep input"));
+    await page.click(() => [...__smoke.ways().querySelectorAll("[aria-label=Change] input")].find((i) => i.value === "soon"));
+    const keepOn = await look(() => __smoke.ways().querySelector("input[type=checkbox]").checked);
+    if (keepOn) await page.click(() => __smoke.ways().querySelector("input[type=checkbox]"));
     pointing(await measure("point at a row (as soon as)", () => page.hover((id) => __smoke.rowButton(id), first.id), { settle: 600 }));
     const pointed = await look(() => ({
-      would: [...document.querySelectorAll("#live .live-cond.would-set")].map((n) => n.title + " → " + n.querySelector(".live-cond-name").dataset.would),
+      would: [...document.querySelectorAll("[data-would]:not([data-would=''])")].map((n) => n.closest("label").title + " → " + n.dataset.would),
       landings: __smoke.cur().landings,
     }));
     ok("Pointing at a row highlights the inputs it would set", pointed.would.length > 0, pointed.would.join("; "));
@@ -315,11 +315,11 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     picked.add(first.id);
     // The music may already have moved on; the row picked from is read by number.
     const after = await look((i) => {
-      const row = [...document.querySelectorAll("#live .live-entry")].find((r) => r.querySelector(".live-entry-num")?.textContent === String(i + 1));
+      const row = __smoke.entry(i + 1);
       return {
         sync: __smoke.s.sync.groups,
         open: !__smoke.ways().hidden,
-        picked: row.querySelector(".live-picked").textContent,
+        picked: row.querySelector("[aria-label='Picked option']").textContent,
         entry: __smoke.snap().entries[i],
         index: __smoke.s.index,
         names: __smoke.s.entries.map((e) => e.name),
@@ -342,11 +342,11 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
         pct = (el) => parseFloat(el.style.left);
       return {
         e,
-        points: [...row.querySelectorAll(".live-points .live-tick.point")].map(pct),
-        entry: { hidden: row.querySelector(".live-tick.entry").hidden, at: pct(row.querySelector(".live-tick.entry")) },
-        exit: { hidden: row.querySelector(".live-tick.exit").hidden, at: pct(row.querySelector(".live-tick.exit")) },
-        anywhere: !row.querySelector(".live-anywhere").hidden,
-        landings: ["planned", "held", "applied", "pointed"].map((k) => ({ kind: k, hidden: row.querySelector(".live-tick.landing." + k).hidden, at: pct(row.querySelector(".live-tick.landing." + k)) })),
+        points: [...row.querySelectorAll("[data-marker=decision]")].map(pct),
+        entry: { hidden: row.querySelector("[data-marker=entry]").hidden, at: pct(row.querySelector("[data-marker=entry]")) },
+        exit: { hidden: row.querySelector("[data-marker=exit]").hidden, at: pct(row.querySelector("[data-marker=exit]")) },
+        anywhere: !row.querySelector("[data-marker=anywhere]").hidden,
+        landings: ["planned", "held", "applied", "pointed"].map((k) => ({ kind: k, hidden: row.querySelector("[data-landing=" + k + "]").hidden, at: pct(row.querySelector("[data-landing=" + k + "]")) })),
       };
     });
     const { e } = m,
@@ -367,19 +367,19 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     // Close to the end of the piece, so the point it waits for comes soon.
     let e = await cur();
     const to = Math.max(e.position + 1, (e.exit > 0 ? e.exit : e.duration) - 14);
-    if (to < e.duration - 2) await page.drag(() => __smoke.row().querySelector(".seek-slider"), to / e.duration, to / e.duration, 1);
+    if (to < e.duration - 2) await page.drag(() => __smoke.row().querySelector("[type=range][aria-label^=Seek]"), to / e.duration, to / e.duration, 1);
     await wait(800);
     e = await cur();
-    await page.click(() => __smoke.row().querySelector(".live-more"));
-    await page.click(() => [...__smoke.ways().querySelectorAll(".where-next-timing input")].find((i) => i.value === "last"));
+    await page.click(() => __smoke.row().querySelector("[aria-label=Next] button[aria-expanded]"));
+    await page.click(() => [...__smoke.ways().querySelectorAll("[aria-label=Change] input")].find((i) => i.value === "last"));
     const checked = await look(() => {
-      const keep = __smoke.ways().querySelector(".where-next-keep input");
+      const keep = __smoke.ways().querySelector("input[type=checkbox]");
       keep.focus();
       return keep.checked;
     });
     await page.key(" ");
     ok("Space toggles Keep open while it has focus",
-      await look(() => __smoke.ways().querySelector(".where-next-keep input").checked) !== checked);
+      await look(() => __smoke.ways().querySelector("input[type=checkbox]").checked) !== checked);
     if (checked) await page.key(" ");
     const rows = await look(() => __smoke.rows());
     const pool = rows.filter((r) => r.option && !r.option.elsewhere && !picked.has(r.id));
@@ -393,9 +393,9 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       now: __smoke.s.timeline.time / 48000,
       sync: __smoke.s.sync.groups,
       cur: __smoke.cur(),
-      picked: __smoke.row().querySelector(".live-picked"),
-      pickedText: __smoke.row().querySelector(".live-picked").textContent,
-      waiting: __smoke.row().querySelector(".live-picked").classList.contains("waiting"),
+      picked: __smoke.row().querySelector("[aria-label='Picked option']"),
+      pickedText: __smoke.row().querySelector("[aria-label='Picked option']").textContent,
+      waiting: __smoke.row().querySelector("[aria-label='Picked option']").hasAttribute("data-waiting"),
       open: !__smoke.ways().hidden,
       index: __smoke.s.index,
       entries: __smoke.s.entries.length,
@@ -420,30 +420,30 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     ok("The held-back pick lands on the point it reported", near(landed.entered, held.armed.boundary, 0.05) && row.option.needs.every((n) => landed.sync[n.group] === n.value),
       `reported ${held.armed.boundary.toFixed(3)} s, entered ${landed.entered.toFixed(3)} s, made at ${landed.made?.toFixed(3)} s`);
     await wait(500);
-    const follows = await look(() => ({ open: !__smoke.ways().hidden, from: __smoke.ways().querySelector(".where-next-from").textContent, index: __smoke.s.index, name: __smoke.cur().name }));
+    const follows = await look(() => ({ open: !__smoke.ways().hidden, from: __smoke.ways().querySelector("[aria-label='Options for']").textContent, index: __smoke.s.index, name: __smoke.cur().name }));
     ok("Kept open, the window follows the new piece", follows.open && follows.from === "from #" + (follows.index + 1) + " · " + follows.name, follows.from);
     // An earlier row opens the window on that piece; Follow playback returns.
     const earlier = await look(() => {
-      const b = [...document.querySelectorAll("#live .live-entry:not(.current):not(.live-preview) .live-more")].find((x) => !x.hidden);
+      const b = [...document.querySelectorAll("[data-entry]:not([aria-current]) [aria-label=Next] button[aria-expanded]")].find((x) => !x.hidden);
       if (b) b.dataset.smokeEarlier = "1";
-      return b && b.closest(".live-entry").querySelector(".live-entry-num").textContent;
+      return b && b.closest("[data-entry]").dataset.entry;
     });
     if (earlier) {
       await page.click(() => document.querySelector("[data-smoke-earlier]"));
-      const pinned = await look(() => ({ from: __smoke.ways().querySelector(".where-next-from").textContent, follow: !!__smoke.button("Follow playback", __smoke.ways()) }));
+      const pinned = await look(() => ({ from: __smoke.ways().querySelector("[aria-label='Options for']").textContent, follow: !!__smoke.button("Follow playback", __smoke.ways()) }));
       ok("Opened from an earlier row, it shows that piece with Follow playback", pinned.from.startsWith("from #" + earlier + " · ") && pinned.follow, pinned.from);
     } else say("no earlier row with ways on");
     if (earlier) await page.click(() => __smoke.button("Follow playback", __smoke.ways()));
-    ok("Follow playback returns to the piece playing", (await look(() => __smoke.ways().querySelector(".where-next-from").textContent)) === follows.from);
+    ok("Follow playback returns to the piece playing", (await look(() => __smoke.ways().querySelector("[aria-label='Options for']").textContent)) === follows.from);
     // Audition a row: it plays, the log and the playhead's piece stay as
     // they are, and playback comes back when it is stopped.
     const state = () => look(() => JSON.stringify([__smoke.s.timeline.commands, __smoke.s.marks, __smoke.s.entries.length]));
     const log0 = await state();
-    await page.click(() => __smoke.ways().querySelector(".where-next-row .where-next-audition"));
-    const on = await page.until(() => __smoke.snap().audition && __smoke.ways().querySelector(".where-next-audition.playing") && { phase: __smoke.s.phase }, { timeout: 15000, what: "the audition to start" }).catch(() => null);
+    await page.click(() => __smoke.ways().querySelector("li button[aria-label^='Audition ']"));
+    const on = await page.until(() => __smoke.snap().audition && __smoke.ways().querySelector("button[aria-label^='Audition '][aria-pressed=true]") && { phase: __smoke.s.phase }, { timeout: 15000, what: "the audition to start" }).catch(() => null);
     ok("The audition button plays a row while playback steps aside", !!on && on.phase === "paused" && (await look(() => __smoke.ctx())) === "running");
     await wait(1500);
-    await page.click(() => __smoke.ways().querySelector(".where-next-audition.playing"));
+    await page.click(() => __smoke.ways().querySelector("button[aria-label^='Audition '][aria-pressed=true]"));
     await page.until(() => !__smoke.snap().audition && __smoke.s.phase === "playing", { timeout: 10000, what: "playback to come back" });
     ok("Stopping it returns to playback with the log untouched", (await state()) === log0);
     // Undo takes the last pick back; redo restores it.
@@ -454,13 +454,13 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     await measure("redo", () => page.click(() => __smoke.button("↷ Redo")));
     const redone = await look(() => ({ entries: __smoke.s.entries.length, commands: __smoke.s.timeline.length }));
     ok("Redo brings it back", redone.commands === undoable.commands && redone.entries === undoable.entries);
-    await page.click(() => __smoke.ways().querySelector(".where-next-close"));
+    await page.click(() => __smoke.ways().querySelector("button[aria-label=Close]"));
     ok("The close button closes it", await look(() => __smoke.ways().hidden));
   });
 
   // ── Game Inputs ────────────────────────────────────────────────────────
   await report.step("Game Inputs", async () => {
-    const timing = (label) => page.click(l => [...document.querySelectorAll('#live [aria-label="Changes apply"] label')].find(segment => segment.textContent === l), label);
+    const timing = (label) => page.click(l => [...document.querySelectorAll('[aria-label="Changes apply"] label')].find(segment => segment.textContent === l), label);
     // A condition whose change moves the music: one an option of this piece sets.
     const pickChange = async (prefer) => {
       const e = await cur();
@@ -483,7 +483,12 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     // landed, the piece playing is on its way out and has no bar left to hold
     // a change for (it would be made at once).
     await timing("Next bar");
-    await page.until(() => __smoke.settled(12), { timeout: 60000, every: 200, what: "the music to settle after the changes" });
+    // A last-decision-point change can wait until a long piece's exit cue.
+    const piece = await cur();
+    const remaining = (piece.exit || piece.duration) - piece.position;
+    await page.until(() => __smoke.settled(12), {
+      timeout: Math.max(60000, (remaining + 30) * 1000), every: 200, what: "the music to settle after the changes",
+    });
     let c = await pickChange((o) => o.sync === "at once" || o.sync === "at the next beat");
     if (!c || !["at once", "at the next beat"].includes(c.sync)) {
       // Nothing moves faster than a bar: an unused input changes only the
@@ -502,7 +507,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
         queued: __smoke.s.queued && { at: __smoke.s.queued.at, heard: __smoke.s.queued.heard },
         engine: __smoke.s.sync.groups[g] ?? null,
         shown: __smoke.snap().conditions.find((x) => x.id === g),
-        waiting: __smoke.cond(__smoke.snap().conditions.find((x) => x.id === g)?.name)?.classList.contains("waiting"),
+        waiting: __smoke.cond(__smoke.snap().conditions.find((x) => x.id === g)?.name)?.hasAttribute("data-waiting"),
         landings: __smoke.cur().landings,
         origin: __smoke.s.entries[__smoke.s.index].origin,
       }), c.group);
@@ -566,22 +571,22 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
   // ── From the Library ───────────────────────────────────────────────────
   await report.step("Play in Music Logic from the Library", async () => {
     const entries = (await snap()).entries.length;
-    await page.click(() => document.querySelector("#mode-library"));
+    await page.click(() => document.querySelector("[aria-label=View] input[value=library]"));
     await wait(300);
     const kept = await look(() => ({ phase: __smoke.s.phase, entries: __smoke.s.entries.length, sounding: window.scMusic.host.sounding.size }));
     ok("Switching to the Library pauses Music Logic and keeps its log", kept.phase === "paused" && kept.entries === entries, JSON.stringify(kept));
-    await page.click(() => document.querySelector("#search"));
+    await page.click(() => document.querySelector("[aria-label='Search tracks']"));
     await page.type("Combat");
     await wait(500);
     // The docs' example first, else any combat piece the Library can hand over.
     const candidates = await look(() =>
-      [...document.querySelectorAll("#results input[type=radio]")].map((r) => ({ value: r.value, text: r.closest("label")?.textContent ?? r.parentElement.textContent }))
+      [...document.querySelectorAll("[aria-label='Track list'] input[type=radio]")].map((r) => ({ value: r.value, text: r.closest("label")?.textContent ?? r.parentElement.textContent }))
         .filter((r) => /combat\s*\d/i.test(r.text)));
     const rank = (c) => (/TSG Solo/.test(c.text) ? 2 : 0) + (/FPS\/EVA.*Ambient\/Combat 1/.test(c.text) ? 1 : 0);
     candidates.sort((a, b) => rank(b) - rank(a));
     let chosen = null;
     for (const c of candidates.slice(0, 20)) {
-      await page.click((v) => document.querySelector(`#results input[value="${CSS.escape(v)}"]`).closest("label") ?? document.querySelector(`#results input[value="${CSS.escape(v)}"]`), c.value);
+      await page.click((v) => document.querySelector(`[aria-label='Track list'] input[value="${CSS.escape(v)}"]`).closest("label") ?? document.querySelector(`[aria-label='Track list'] input[value="${CSS.escape(v)}"]`), c.value);
       await wait(400);
       if (await look(() => !!__smoke.button("Play in Music Logic"))) {
         chosen = c;
@@ -589,16 +594,16 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       }
     }
     if (!chosen) return ok("A combat piece in the Library offers Play in Music Logic", false, candidates.length + " candidates");
-    if (!await look(() => !!document.querySelector("#detail .lane")))
-      await page.click(() => document.querySelector("#detail .timeline-toggle"));
-    await page.click(() => document.querySelector("#detail .lane"));
+    if (!await look(() => !!document.querySelector("[aria-label='Track details'] [title='Click to seek']")))
+      await page.click(() => [...document.querySelectorAll("button[aria-expanded]")].find(b => b.textContent.includes("Timeline & Clips")));
+    await page.click(() => document.querySelector("[aria-label='Track details'] [title='Click to seek']"));
     // The seek bar reads the position on the next frame.
     ok("Seeking the paused Library timeline updates the transport", await page.until(() => {
-      const seek = document.querySelector("#seek");
+      const seek = document.querySelector("[aria-label='Track details'] [aria-label=Seek]");
       return Math.abs(seek.valueAsNumber / Number(seek.max) - 0.5) < 0.02 &&
-        seek.parentElement.querySelector(".time").textContent.split(" / ")[0] !== "0:00";
+        seek.parentElement.querySelector("[role=timer]").textContent.split(" / ")[0] !== "0:00";
     }, { timeout: 2000, what: "the transport to follow the seek" }).catch(() => false));
-    const name = await look(() => document.querySelector("#detail h2")?.textContent ?? "");
+    const name = await look(() => document.querySelector("[aria-label='Track details'] h2")?.textContent ?? "");
     await measure("begin() from the Library (Play in Music Logic)", async () => {
       await page.click(() => __smoke.button("Play in Music Logic"));
       await page.until(() => __smoke.s.phase === "playing" && __smoke.s.entries.length > 0, { timeout: 60000, what: "the Library handoff" });
@@ -616,13 +621,13 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     const options = await look(() => __smoke.optionsOf("Combat Intensity"));
     const next = options.find((o) => /combat\s*2/i.test(o.name) && o.name !== first.combat) ?? options.find((o) => /combat/i.test(o.name) && o.name !== first.combat);
     if (!next) return;
-    await look(() => __smoke.ways().hidden || __smoke.ways().querySelector(".where-next-close").click());
+    await look(() => __smoke.ways().hidden || __smoke.ways().querySelector("button[aria-label=Close]").click());
     await look((v) => __smoke.select("Combat Intensity", v), next.value);
     const moved = await page.until((n) => __smoke.s.entries.length > n && __smoke.s.index >= n, { timeout: 60000, every: 50, what: "the music to move" }, later.entries.length).catch(() => false);
     ok("Raising Combat Intensity moves the music on", !!moved, "Combat Intensity → " + next.name);
     if (!moved) return;
     const fade = await page.until(() => {
-      const tags = [...document.querySelectorAll("#live .live-entry:not(.current) .live-tag")].filter((t) => t.textContent === "Fading out" && !t.hidden).length;
+      const tags = [...document.querySelectorAll("[data-entry]:not([aria-current]) span")].filter((t) => t.textContent === "Fading out" && !t.hidden).length;
       const fading = __smoke.snap().entries.filter((e) => e.fading).length;
       return (tags || fading) && { tags, fading };
     }, { timeout: 4000, every: 50, what: "a fade" }).catch(() => null);
@@ -642,7 +647,7 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
 
   // ── Saving, loading and rendering ──────────────────────────────────────
   await report.step("Save Log, Load Log and download render", async () => {
-    await look(() => document.querySelector(".where-next") && (document.querySelector(".where-next").hidden = true));
+    await look(() => __smoke.ways() && (__smoke.ways().hidden = true));
     const before = await look(() => ({ entries: __smoke.s.entries.map((e) => [e.segmentId, e.name]), commands: __smoke.s.timeline.commands.length }));
     await measure("Save Log", () => page.click(() => __smoke.button("Save Log")));
     const saved = await look(async () => {
@@ -656,9 +661,9 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       const file = path.join(dir, "Music Logic log.json");
       await fs.writeFile(file, saved.text);
       await look(() => __smoke.arm("Load Log"));
-      await page.setFiles("#live input[type=file]", [file]);
-      await page.until(() => __smoke.s.phase === "paused" && /^Loaded/.test(document.querySelector("#status").textContent), { timeout: 30000, what: "the log to load" }).catch(async error => {
-        const detail = await look(() => document.querySelector("#status").textContent);
+      await page.setFiles("section[aria-label='Music Logic'] input[type=file]", [file]);
+      await page.until(() => __smoke.s.phase === "paused" && /^Loaded/.test(document.querySelector("header [role=status]").textContent), { timeout: 30000, what: "the log to load" }).catch(async error => {
+        const detail = await look(() => document.querySelector("header [role=status]").textContent);
         throw Error(error.message + " (" + detail + ")");
       });
       const a = await look(() => __smoke.take());
@@ -691,8 +696,8 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
       `${(r.left.n / 48000).toFixed(1)} s (log ${r.log.toFixed(1)} s), peak ${r.left.peak.toFixed(3)}/${r.right.peak.toFixed(3)}, rms ${r.left.rms.toFixed(4)}`);
     // The button only opens the format dialog; nothing renders until Save.
     await page.click(() => __smoke.button("↓ Export mix"));
-    const dialog = await look(() => document.querySelector("#export-dialog")?.open ?? false);
-    if (dialog) await look(() => document.querySelector("#export-dialog").close());
+    const dialog = await look(() => __smoke.exportDialog()?.open ?? false);
+    if (dialog) await look(() => __smoke.exportDialog().close());
     ok("↓ Export mix opens the format dialog", dialog);
   });
 
@@ -704,8 +709,8 @@ export async function musicLogic({ page, report, shots, Skip, wait }) {
     // Loaded logs open paused on the first entry.
     const at = async (i, seconds) => {
       const d = s0.entries[i].duration;
-      await page.drag((n) => [...document.querySelectorAll("#live .live-entry")].find((r) => r.querySelector(".live-entry-num")?.textContent === String(n))
-        .querySelector(".seek-slider"), seconds / d, seconds / d, 1, i + 1);
+      await page.drag((n) => __smoke.entry(n)
+        .querySelector("[type=range][aria-label^=Seek]"), seconds / d, seconds / d, 1, i + 1);
       await wait(300);
       return value();
     };

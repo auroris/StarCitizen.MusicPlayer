@@ -61,7 +61,7 @@ export function SeekBar({ label, read, onSeek, wrap, wrapTitle, id, disabled, ch
   return (
     <>
       {wrap ? <div ref={track} class={wrap} title={wrapTitle}>{bar}{children}</div> : bar}
-      <span ref={time} class="time" />
+      <span ref={time} role="timer" aria-label={label + " time"} class="time" />
     </>
   );
 }

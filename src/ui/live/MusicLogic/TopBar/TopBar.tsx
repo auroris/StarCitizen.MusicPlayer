@@ -21,7 +21,7 @@ export function TopBar() {
   });
   const file = useRef<HTMLInputElement | null>(null);
   return (
-    <div class="transport live-top">
+    <div role="group" aria-label="Session transport" class="transport live-top">
       <div class="transport-head">
         <div class="track-title">
           <h2 title={m.titleTip}>{m.title}</h2>

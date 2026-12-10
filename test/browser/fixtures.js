@@ -16,7 +16,7 @@ export const test = base.extend({
     const where = await Promise.race([
       page.evaluate(() => {
         const text = (selector) => document.querySelector(selector)?.textContent?.trim().slice(0, 200) ?? "none";
-        return `${location.href}, ${document.readyState}; status: ${text("[role=status]")}; track list: ${text("#sidebar")}; desk: ${text("#desk")}`;
+        return `${location.href}, ${document.readyState}; status: ${text("header [role=status]")}; track list: ${text("[aria-label='Track list']")}; desk: ${text("[aria-label='Track details']")}`;
       }),
       new Promise((resolve) => setTimeout(resolve, 5000, `${page.url()}, not answering`)),
     ]).catch((error) => `${page.url()}, not readable: ${error.message}`);

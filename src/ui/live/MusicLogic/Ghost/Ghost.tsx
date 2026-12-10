@@ -7,10 +7,10 @@ const left = (seconds: number, duration: number) => (fraction(seconds, duration)
 export function Ghost({ at, when, duration }: { at: number | null; when?: number | null; duration: number }) {
   return (
     <>
-      <span class="live-ghost" hidden={at == null} style={at == null ? undefined : { left: left(at, duration) }}>
+      <span data-marker="history" class="live-ghost" hidden={at == null} style={at == null ? undefined : { left: left(at, duration) }}>
         <span class="live-ghost-time">{at == null ? "" : historyTime(at)}</span>
       </span>
-      <span class="live-tick landing pointed live-ghost-when" hidden={at == null || when == null}
+      <span data-marker="history-landing" class="live-tick landing pointed live-ghost-when" hidden={at == null || when == null}
         style={at == null || when == null ? undefined : { left: left(when, duration) }} />
     </>
   );

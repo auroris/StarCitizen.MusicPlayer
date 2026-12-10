@@ -10,6 +10,14 @@ The minified `renderer/style.css` and `dist/web/style.css` each matched their fr
 
 Unit tests and type checking passed. All 296 browser cases passed across the full run and the five-case rerun. One fixture correction was needed. The checkout includes two real published indexes, so the single-version dialog case now supplies an empty published list. The manual comparison uses the same fixture and parks the pointer before capture to make hover styles repeatable.
 
+## Phase 1 · Behavioural selectors
+
+The component specs and desktop smoke harness now find controls by their accessible roles, labels, text and state. New accessible names identify previously ambiguous controls. Where a frame-clock value or timeline marker has no interactive role, a data attribute exposes its state. The existing stylesheet and styling classes are intact.
+
+The full unit and type checks passed. All 296 browser cases passed across the suite and its two-case rerun. Two independent captures of the 25 fixture and player states had identical computed styles.
+
+The real desktop smoke harness passed all 82 checks on the installed PTU archive using the supplied snapshot directory. A queued transition in this catalog can be more than a minute away. The Game Inputs check now allows the playing piece to reach its exit cue before timing out.
+
 ## Global bridges
 
 None.

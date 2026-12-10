@@ -10,7 +10,7 @@ test("the cue tab lists the versions, the open one checked, each with its bank w
   await expect(pane(page).getByText("40 versions")).toBeVisible();
   await expect(rows(page)).toHaveCount(40);
   await expect(pane(page).getByRole("radio", { name: /^#1 / })).toBeChecked();
-  await expect(pane(page).locator(".var-row").first().locator(".vr-meta")).toHaveText("Pyro");
+  await expect(rows(page).first()).toHaveAccessibleName(/Pyro/);
   await expect(pane(page).getByRole("combobox", { name: "Filter by soundbank" }).locator("option"))
     .toHaveText(["All banks (2)", "Nyx", "Pyro"]);
 });
@@ -52,7 +52,7 @@ test("Escape in a search with text clears it and goes no further", async ({ page
 test("picking a version checks it, keeps the focus and keeps the list where it was", async ({ page }) => {
   const last = pane(page).getByRole("radio", { name: /^#40 / });
   await last.scrollIntoViewIfNeeded();
-  const list = pane(page).locator(".vp-list");
+  const list = pane(page).getByRole("radiogroup", { name: "Cue versions" });
   const top = await list.evaluate((node) => node.scrollTop);
   expect(top).toBeGreaterThan(0);
   await pane(page).getByText("#40", { exact: true }).click();

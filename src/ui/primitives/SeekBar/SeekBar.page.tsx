@@ -9,7 +9,7 @@ show(
   <div style="display: flex; gap: 8px; width: 600px">
     <SeekBar label="First" read={() => window.first} onSeek={record("first")} />
     <SeekBar label="Second" read={() => window.second} onSeek={record("second")} wrap="live-seek-wrap">
-      <span class="tick" />
+      <span role="img" aria-label="Cue marker" />
     </SeekBar>
   </div>,
 );

@@ -15,7 +15,7 @@ export function CatalogGate({ children }: { children: ComponentChildren }) {
   return (
     <>
       <IndexCard />
-      <div id="detail">
+      <div id="detail" role="region" aria-label="Track details">
         {status === "needs-archive" && host.pickArchive ? <ArchivePicker picker={host.pickArchive} />
           : status === "error" && host.versions && manage ? <NoLibrary error={catalog.error.value} onManage={manage} />
           : children}

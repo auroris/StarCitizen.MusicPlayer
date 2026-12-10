@@ -4,17 +4,17 @@ import { mount, calls } from "../../../../../test/browser/component-page.js";
 test.beforeEach(({ page }) => mount(page, new URL("./Timeline.page.tsx", import.meta.url)));
 
 test("a layer's clips of the take playing are placed along the segment, with the playhead", async ({ page }) => {
-  const clips = page.locator(".lane > .clip");
+  const clips = page.getByTitle(/^Clip /);
   await expect(clips).toHaveCount(1);
   await expect(clips).toHaveAttribute("style", /left: 25%; width: 50%/);
   await expect(clips).toHaveAttribute("title", "Clip 42 · 2.00s (4.00s)");
-  await expect(page.locator(".playhead")).toHaveAttribute("style", /left: 50%/);
+  await expect(page.getByRole("img", { name: "Playhead" })).toHaveAttribute("style", /left: 50%/);
   await page.evaluate(() => { window.at = 6; window.frameClock.wake(); });
-  await expect(page.locator(".playhead")).toHaveAttribute("style", /left: 75%/);
+  await expect(page.getByRole("img", { name: "Playhead" })).toHaveAttribute("style", /left: 75%/);
 });
 
 test("a click on a lane seeks there; a recording can be auditioned, looped and exported", async ({ page }) => {
-  const lane = page.locator(".lane");
+  const lane = page.getByTitle("Click to seek");
   const box = (await lane.boundingBox())!;
   await lane.click({ position: { x: box.width / 4, y: box.height / 2 } });
   await page.getByRole("button", { name: "Audition 42" }).click();
@@ -31,7 +31,7 @@ test("the toggle folds the timeline away and opens it again", async ({ page }) =
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(page.locator(".lane")).toHaveCount(0);
+  await expect(page.getByTitle("Click to seek")).toHaveCount(0);
   await toggle.click();
-  await expect(page.locator(".lane")).toHaveCount(1);
+  await expect(page.getByTitle("Click to seek")).toHaveCount(1);
 });

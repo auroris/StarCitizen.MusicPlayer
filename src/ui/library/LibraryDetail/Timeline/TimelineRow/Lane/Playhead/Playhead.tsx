@@ -11,5 +11,5 @@ export function Playhead({ left }: { left: () => number | null }) {
     const value = at + "%";
     if (head.current.style.left !== value) head.current.style.left = value;
   });
-  return <span ref={head} class="playhead" />;
+  return <span ref={head} role="img" aria-label="Playhead" class="playhead" />;
 }

@@ -32,6 +32,7 @@ export function useGainFader({ label, level, base, resettable = false, onLevel, 
 
   const highlight = (setting: number) => {
     const input = slider.current!, readout = value.current!;
+    readout.toggleAttribute("data-edited", setting !== base);
     readout.classList.toggle("gain-edited", setting !== base);
     input.style.backgroundSize = faderFill(input.valueAsNumber, Number(input.min), Number(input.max));
   };

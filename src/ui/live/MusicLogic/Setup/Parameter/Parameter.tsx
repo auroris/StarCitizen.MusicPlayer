@@ -8,7 +8,7 @@ export function Parameter({ name, waiting, would, gone, read, onChange }: {
 }) {
   const cls = ["live-cond live-param", waiting && "waiting", would && "would-set", gone && "gone"].filter(Boolean).join(" ");
   return (
-    <label class={cls} title={name + " · double-click for the default"}>
+    <label class={cls} data-waiting={waiting ? "" : undefined} data-gone={gone ? "" : undefined} title={name + " · double-click for the default"}>
       <span class="live-cond-name" data-would={would}>
         <span>{name}</span>
       </span>

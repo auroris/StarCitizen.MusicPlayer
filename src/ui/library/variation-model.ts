@@ -88,6 +88,7 @@ export function variationBarModel({
         ? items.map((item) => ({
             id: item.id,
             label: String(item.number),
+            active: item.id === segment.id,
             className:
               "var-pill" +
               (item.id === segment.id ? " active" : ""),

@@ -4,7 +4,7 @@ import { mount } from "../../../test/browser/component-page.js";
 test.beforeEach(({ page }) => mount(page, new URL("./HeldList.page.tsx", import.meta.url)));
 
 const rows = (page: Page) => page.getByRole("list", { name: "Held" }).locator("li");
-const order = (page: Page) => rows(page).evaluateAll((li) => li.map((x) => (x as HTMLElement).dataset.key + (x.classList.contains("gone") ? " gone" : "")));
+const order = (page: Page) => rows(page).evaluateAll((li) => li.map((x) => (x as HTMLElement).dataset.key + (x.hasAttribute("data-gone") ? " gone" : "")));
 const setItems = (page: Page, ids: string[]) => page.evaluate((ids) => window.setItems(ids), ids);
 const away = (page: Page) => page.getByRole("button", { name: "Elsewhere" }).hover();
 

@@ -49,7 +49,7 @@ export function CueTab({ items, current, filter, onFilter, onResetFilter, onSele
         </div>
       )}
       <MetaStrip count={countLabel(matched.length, items.length, "version")} tag={facets.singleBank} />
-      <div ref={list} class="vp-list var-list">
+      <div ref={list} role="radiogroup" aria-label="Cue versions" class="vp-list var-list">
         {matched.map((item) => (
           <VersionRow key={item.id} id={item.id} row={rows.get(item)!} checked={item.id === current} onSelect={onSelect} />
         ))}

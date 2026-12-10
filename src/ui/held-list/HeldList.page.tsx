@@ -13,7 +13,7 @@ function List() {
   return (
     <ul ref={ref} aria-label="Held" style="padding: 20px; width: 300px">
       {rows.map(({ key, item, gone }) => (
-        <li key={key} class={gone ? "gone" : undefined} data-key={key}>
+        <li key={key} data-gone={gone ? "" : undefined} data-key={key}>
           <span>{item.label}</span>
           <select aria-label={"Choice " + key}><option>one</option><option>two</option></select>
           <button type="button">{"Go " + key}</button>
