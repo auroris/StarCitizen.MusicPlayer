@@ -1,0 +1,54 @@
+/* --remove-button-opacity follows hover and keyboard focus on the history line. */
+.root {
+  position: relative;
+  min-width: 1.2em;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1.2;
+  opacity: var(--remove-button-opacity, 0.45);
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    color: var(--red);
+    background: var(--red-dim);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--red);
+  }
+
+  &[data-warn] {
+    color: var(--amber);
+  }
+
+  &[data-warn]::after {
+    content: "!";
+    position: absolute;
+    top: -0.35em;
+    right: -0.3em;
+    font-size: 0.75em;
+    font-weight: 700;
+  }
+
+  &[data-warn]:hover,
+  &[data-warn]:focus-visible,
+  &[data-armed] {
+    color: var(--bg);
+    background: var(--amber);
+    opacity: 1;
+  }
+
+  &[data-armed] {
+    white-space: nowrap;
+  }
+
+  &[data-armed]::after {
+    content: none;
+  }
+}

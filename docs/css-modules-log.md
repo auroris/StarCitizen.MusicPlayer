@@ -52,6 +52,12 @@ Manage versions and Export now load their styles through the components that ren
 
 Unit tests and type checking passed. All 296 browser cases passed across the full run and a focused rerun. The keyboard-only held-list test now parks the pointer outside the list and advances the fixture’s 300 ms key timer with Playwright’s clock. This makes the expiry check repeatable in Firefox.
 
+## Phase 7 · Music Logic
+
+The log, Game Inputs, history, seek markers and Where next own their modules. Both seek bars share Tick and SeekMarkers. The quick choices and Where next share OptionButton and OptionKey. History uses the same line families as its filter. The base stylesheet now handles hidden elements and reduced motion throughout the player.
+
+All 25 captures matched Phase 6 apart from two generated keyframe names on Where next options. Both animations retained their timing and appearance. The capture found no newly hidden elements. Units and types passed. All 296 browser cases passed across the suite and targeted reruns. One run lost the static test server during a rebuild. The web fixture now waits for Manage versions to become available before supplying the archive so its index can be saved even when Firefox initializes browser storage slowly.
+
 ## Global bridges
 
 None.

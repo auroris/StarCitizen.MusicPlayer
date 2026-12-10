@@ -4,6 +4,8 @@ import type { ComponentChildren } from "preact";
 import type { LiveStructure } from "../../../../../../../types/live.d.ts";
 import { SeekBar } from "../../../../../primitives/SeekBar/SeekBar.tsx";
 import { Ticks } from "./Ticks/Ticks.tsx";
+import { SeekMarkers } from "../../../SeekMarkers/SeekMarkers.tsx";
+import * as styles from "./EntrySeek.module.css";
 
 const TICKS_TITLE = "Blue: entry cue · Yellow: exit cue · Small yellow: decision points, where a change of game input can be heard · Bright: where a change is heard · Thin blue: where it was made · Dashed: the history line pointed at";
 
@@ -11,13 +13,13 @@ export function EntrySeek({ entry, position, onSeek, ghost }: {
   entry: LiveStructure["entries"][number]; position(): number; onSeek(seconds: number): void; ghost: ComponentChildren;
 }) {
   return (
-    <div class="live-entry-seek">
+    <div class={styles.root}>
       <SeekBar label={"Seek in " + entry.name} wrap wrapTitle={TICKS_TITLE}
         read={() => ({ position: position(), duration: entry.duration })} onSeek={onSeek}>
-        <div class="live-ticks">
+        <SeekMarkers>
           <Ticks entry={entry} />
           {ghost}
-        </div>
+        </SeekMarkers>
       </SeekBar>
     </div>
   );

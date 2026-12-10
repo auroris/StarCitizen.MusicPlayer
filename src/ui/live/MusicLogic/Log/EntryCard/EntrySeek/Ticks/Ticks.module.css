@@ -1,0 +1,13 @@
+.points {
+  position: absolute;
+  inset: 0;
+}
+
+.anywhere {
+  position: absolute;
+  bottom: 1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--amber);
+  opacity: 0.35;
+}

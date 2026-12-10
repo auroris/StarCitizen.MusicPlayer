@@ -1,0 +1,44 @@
+.root {
+  &[data-more] {
+    color: var(--cyan);
+  }
+
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 340px;
+  height: 28px;
+  padding: 0 9px 0 5px;
+  font-size: 12px;
+  background: var(--surface-2);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root {
+  &:is([aria-pressed="true"], [aria-expanded="true"]) {
+    background: var(--cyan-dim);
+    border-color: var(--cyan);
+    color: #fff;
+  }
+
+  &[data-arrive] {
+    animation: where-next-arrive 0.25s ease-out;
+  }
+}
+
+@keyframes where-next-arrive {
+  from { opacity: 0; }
+}
+
+.root {
+  @media (prefers-reduced-motion: reduce) {
+    &[data-arrive] {
+      animation: none;
+    }
+  }
+}

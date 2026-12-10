@@ -7,6 +7,7 @@ import type { Removals } from "../../../../removal.ts";
 import { lineKey } from "../../../../view-model.ts";
 import { HistoryLine } from "./HistoryLine/HistoryLine.tsx";
 import { lineKeys } from "./model.ts";
+import * as styles from "./History.module.css";
 
 type Pointed = Signal<{ entry: string; key: string } | null>;
 
@@ -21,7 +22,7 @@ export function History({ entry, lines, removals, pointed, onSeek }: {
   });
   useEffect(() => () => void (pointed.peek()?.entry === entry && (pointed.value = null)), [entry]);
   return (
-    <ul class="live-history" aria-label="Input changes, decisions and playback commands" hidden={!lines.length}>
+    <ul class={styles.root} aria-label="Input changes, decisions and playback commands" hidden={!lines.length}>
       {lines.map((line, i) => (
         <HistoryLine key={keys[i]} id={entry + lineKey(line)} line={line} removals={removals} onSeek={onSeek}
           onPoint={(on) => {

@@ -16,6 +16,7 @@ import { MusicLogic } from "../live/MusicLogic/MusicLogic.tsx";
 import { NO_GAME_STATE } from "../live/setup.ts";
 import { VersionManager } from "../versions/VersionManager/VersionManager.tsx";
 import { ExportDialog } from "../versions/ExportDialog/ExportDialog.tsx";
+import { MusicLogicRegion } from "../live/MusicLogicRegion/MusicLogicRegion.tsx";
 
 export interface AppProps {
   trackList: TrackListProps;
@@ -53,9 +54,9 @@ function LiveSection({ live }: { live: AppProps["live"] }) {
   const { shell } = useAppState();
   const ui = live.value;
   return (
-    <section id="live" aria-label="Music Logic" hidden={!shell.liveShown.value}>
-      {ui === null ? <p class="live-empty">{NO_GAME_STATE}</p> : ui && <MusicLogic {...ui} />}
-    </section>
+    <MusicLogicRegion hidden={!shell.liveShown.value} empty={ui === null ? NO_GAME_STATE : undefined}>
+      {ui && <MusicLogic {...ui} />}
+    </MusicLogicRegion>
   );
 }
 

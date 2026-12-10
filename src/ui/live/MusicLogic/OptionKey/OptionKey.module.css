@@ -1,0 +1,20 @@
+.root {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-bright);
+  border-radius: 50%;
+  font:
+    600 10.5px Consolas,
+    monospace;
+  color: var(--muted);
+
+  &[data-selected] {
+    background: var(--cyan);
+    border-color: var(--cyan);
+    color: #051621;
+  }
+}

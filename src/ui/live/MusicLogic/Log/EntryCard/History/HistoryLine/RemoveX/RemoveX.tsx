@@ -2,6 +2,7 @@
 import type { LiveLine, RemovalTrial } from "../../../../../../../../../types/live.d.ts";
 import { removeX } from "./model.ts";
 import { Button } from "../../../../../../../primitives/Button/Button.tsx";
+import * as styles from "./RemoveX.module.css";
 
 export function RemoveX({ line, trial, armed, onPress, onPoint, onLeave, onTry, onBlur }: {
   line: LiveLine; trial: RemovalTrial | null | undefined; armed: boolean;
@@ -9,7 +10,7 @@ export function RemoveX({ line, trial, armed, onPress, onPoint, onLeave, onTry, 
 }) {
   const x = removeX(line, trial, armed);
   return (
-    <Button class="live-line-x" data-warn={x.warn ? "" : undefined} data-armed={armed ? "" : undefined}
+    <Button class={styles.root} data-warn={x.warn ? "" : undefined} data-armed={armed ? "" : undefined}
       aria-label={x.label} title={x.title}
       onClick={(event) => {
         event.stopPropagation();

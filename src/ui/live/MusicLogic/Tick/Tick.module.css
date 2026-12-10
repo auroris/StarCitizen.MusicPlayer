@@ -1,0 +1,60 @@
+.root {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--muted);
+  opacity: 0.85;
+
+  &[data-marker="exit"] {
+    background: var(--amber);
+  }
+
+  &[data-marker="entry"] {
+    background: var(--cyan);
+  }
+
+  &[data-marker="decision"] {
+    top: 24%;
+    bottom: 24%;
+    background: var(--amber);
+    opacity: 0.8;
+  }
+
+  &[data-landing] {
+    top: -3px;
+    bottom: -3px;
+    width: 4px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background: var(--amber);
+    opacity: 1;
+    box-shadow: 0 0 6px var(--amber);
+  }
+
+  &[data-landing="held"] {
+    background: #fff;
+    box-shadow: 0 0 6px var(--amber);
+  }
+
+  &[data-landing="pointed"] {
+    background: transparent;
+    border: 1px solid #fff;
+    box-shadow: none;
+  }
+
+  &[data-landing="applied"] {
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 0;
+    background: var(--cyan);
+    box-shadow: none;
+  }
+
+  &[data-marker="history-landing"] {
+    z-index: 2;
+  }
+}

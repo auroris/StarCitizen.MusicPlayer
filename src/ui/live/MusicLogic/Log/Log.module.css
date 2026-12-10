@@ -1,5 +1,4 @@
-/* The log, newest first */
-.live-log {
+.root {
   flex: none;
   display: flex;
   flex-direction: column;

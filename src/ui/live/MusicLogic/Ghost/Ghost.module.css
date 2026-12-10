@@ -1,5 +1,4 @@
-/* The history line pointed at, as a ghost playhead on a seek bar */
-.live-ghost {
+.root {
   position: absolute;
   top: 50%;
   width: 12px;
@@ -12,7 +11,7 @@
   z-index: 2;
 }
 
-.live-ghost-time {
+.time {
   position: absolute;
   bottom: calc(100% + 2px);
   left: 50%;
@@ -23,8 +22,4 @@
   color: var(--text);
   background: var(--surface-3);
   white-space: nowrap;
-}
-
-.live-ghost-when {
-  z-index: 2;
 }

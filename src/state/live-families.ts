@@ -15,6 +15,7 @@ const familyOf = new Map(FAMILIES.flatMap((f) => f.kinds.map((k) => [k, f.id])))
 // where nothing usable was.
 export const shownFamilies = (saved: Record<string, unknown> | null) =>
   Object.fromEntries(FAMILIES.map((f) => [f.id, typeof saved?.[f.id] === "boolean" ? saved[f.id] as boolean : f.on]));
-// The lines the families shown let through; a line of no family is the game's.
+// A line of no family belongs to the game.
+export const lineFamily = (line: LiveLine) => familyOf.get(line.kind ?? "game") ?? "game";
 export const shownLines = (history: LiveLine[], shown: Record<string, boolean>) =>
-  history.filter((line) => shown[familyOf.get(line.kind ?? "game") ?? "game"] !== false);
+  history.filter((line) => shown[lineFamily(line)] !== false);

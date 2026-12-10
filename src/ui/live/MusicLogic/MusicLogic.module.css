@@ -1,0 +1,22 @@
+.root {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 12px 12px;
+
+  @media (max-width: 760px) {
+    flex: none;
+    min-height: auto;
+    display: block;
+    overflow: visible;
+  }
+}
+
+.section {
+  @media (max-width: 760px) {
+    margin-top: 7px;
+  }
+}

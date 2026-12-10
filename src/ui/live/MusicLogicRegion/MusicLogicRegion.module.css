@@ -1,0 +1,19 @@
+.empty {
+  margin: 12px;
+  color: var(--muted);
+}
+
+.root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+
+  @media (max-width: 760px) {
+    flex: none;
+    min-height: auto;
+    display: block;
+    overflow: visible;
+  }
+}

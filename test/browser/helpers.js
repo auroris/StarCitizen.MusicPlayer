@@ -9,6 +9,8 @@ import { ARCHIVE } from "./paths.js";
 // the Library shown.
 export async function openPlayer(page) {
   await open(page, "/");
+  // Manage versions appears once browser storage is ready to save the fixture index.
+  await page.getByRole("button", { name: "Manage versions" }).filter({ hasText: "Manage versions" }).waitFor();
   // The picker's own input: the one way to hand a page a file.
   await page.locator("input[type=file][accept='.p4k']").setInputFiles(ARCHIVE);
   await expect(page.getByRole("radio", { name: "Library" })).toBeChecked({ timeout: 30_000 });

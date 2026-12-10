@@ -124,7 +124,7 @@ export const pickedLabel = (e: Pick<LiveEntry, "waiting">, picked: LiveOption | 
       (e.waiting ? " · at the last decision point" : picked.sync ? " · " + picked.sync : "");
 
 // The kinds of mark that show where a change is heard, one tick each.
-export const LANDINGS = ["planned", "held", "applied", "pointed"];
+export const LANDINGS = ["planned", "held", "applied", "pointed"] as const;
 
 // A history line's time, to the tenth: "1:04.5".
 export const historyTime = (seconds: number) => {
@@ -162,4 +162,4 @@ export const lineSpot = (line: LiveLine) =>
   JSON.stringify([line.kind, line.input, line.commands, line.gesture, line.entry, line.option, line.mark, line.at]);
 
 // The families of history lines, and which are shown: kept with the live store.
-export { FAMILIES, SHOWN_KEY, shownFamilies, shownLines } from "../../state/live-families.ts";
+export { FAMILIES, lineFamily, SHOWN_KEY, shownFamilies, shownLines } from "../../state/live-families.ts";

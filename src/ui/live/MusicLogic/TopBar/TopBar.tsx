@@ -10,6 +10,7 @@ import { TopGhost } from "./TopGhost.tsx";
 import { Button } from "../../../primitives/Button/Button.tsx";
 import { TrackTitle } from "../../../library/LibraryDetail/Transport/TrackTitle/TrackTitle.tsx";
 import { TransportPanel } from "../../../primitives/TransportPanel/TransportPanel.tsx";
+import { SeekMarkers } from "../SeekMarkers/SeekMarkers.tsx";
 
 export function TopBar() {
   const { live, handlers, moving } = useLive();
@@ -46,9 +47,9 @@ export function TopBar() {
       <SeekBar label="Seek" wrap disabled={m.seekDisabled}
         read={() => ({ position: current ? moving().timeline : 0, duration: timeline?.duration ?? 0 })}
         onSeek={(seconds) => current && handlers.onSeekLog(seconds)}>
-        <div class="live-ticks">
+        <SeekMarkers>
           <TopGhost />
-        </div>
+        </SeekMarkers>
       </SeekBar>
     </TransportPanel>
   );

@@ -1,4 +1,0 @@
-/* The slider's value sits at the end of the name's row, the rail below. */
-.live-param {
-  grid-template-columns: minmax(0, 1fr) auto;
-}

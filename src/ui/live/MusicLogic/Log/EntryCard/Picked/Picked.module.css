@@ -1,4 +1,4 @@
-.live-picked {
+.root {
   align-self: center;
   min-width: 0;
   overflow: hidden;
@@ -6,8 +6,8 @@
   white-space: nowrap;
   font-size: 12px;
   color: var(--text);
-}
 
-.live-picked[data-waiting] {
-  color: var(--amber);
+  &[data-waiting] {
+    color: var(--amber);
+  }
 }

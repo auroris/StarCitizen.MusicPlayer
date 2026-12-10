@@ -1,0 +1,66 @@
+.root {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.name {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.root {
+  & select {
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    font-size: 12px;
+  }
+
+  &[data-unset] select {
+    color: var(--muted);
+  }
+
+  &[data-idle] {
+    display: none;
+    opacity: 0.5;
+  }
+
+  &[data-idle][data-show-idle] {
+    display: grid;
+  }
+
+  &[data-gone] {
+    opacity: 0.45;
+  }
+
+  &[data-waiting] select {
+    border-color: var(--amber);
+    border-style: dashed;
+  }
+
+  &[data-waiting] .name {
+    color: var(--amber);
+  }
+
+  &[data-would-set] select {
+    border-color: var(--amber);
+    box-shadow: 0 0 0 1px var(--amber-dim);
+  }
+
+  &[data-would-set] .name::after {
+    content: "→ " attr(data-would);
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--amber);
+  }
+}

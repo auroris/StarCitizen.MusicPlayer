@@ -11,7 +11,8 @@ import { QuickOptions } from "./QuickOptions/QuickOptions.tsx";
 import { Picked } from "./Picked/Picked.tsx";
 import { History } from "./History/History.tsx";
 import { lineKeys } from "./History/model.ts";
-import { Button } from "../../../../primitives/Button/Button.tsx";
+import { OptionButton } from "../../OptionButton/OptionButton.tsx";
+import * as styles from "./EntryCard.module.css";
 
 export function EntryCard({ id, index }: { id: string; index: number }) {
   const { live, handlers, moving, removals } = useLive();
@@ -25,17 +26,15 @@ export function EntryCard({ id, index }: { id: string; index: number }) {
   const following = e.state === "current";
   const shownHere = open && (following ? pinned == null : pinned === id);
   return (
-    <li data-entry={index + 1} aria-current={following ? "true" : undefined} class="live-entry" data-ahead={e.state === "ahead" ? "" : undefined}>
+    <li data-entry={index + 1} aria-current={following ? "true" : undefined} class={styles.root} data-ahead={e.state === "ahead" ? "" : undefined}>
       <EntryHead entry={e} index={index} onOpenInLibrary={() => handlers.onOpenInLibrary(index)} />
       <EntrySeek entry={e} position={() => moving().entries[id] ?? 0} onSeek={(s) => handlers.onSeek(index, s)}
         ghost={<Ghost at={ghostLine?.at ?? null} when={ghostLine?.when} duration={e.duration} />} />
-      <div class="live-options" role="group" aria-label="Next">
+      <div class={styles.options} role="group" aria-label="Next">
         <QuickOptions options={quick} selected={e.selected} onChoose={(option) => handlers.onChoose(index, option, "soon")} />
-        <Button class="live-option live-more" hidden={!ways}
+        <OptionButton more label={"Where next · " + ways} hidden={!ways}
           aria-expanded={shownHere} title="Every place the music can go from this piece (W)"
-          onClick={() => (shownHere ? live.whereNext.hide() : live.whereNext.show(following ? null : id))}>
-          {"Where next · " + ways}
-        </Button>
+          onClick={() => (shownHere ? live.whereNext.hide() : live.whereNext.show(following ? null : id))} />
         <Picked entry={e} picked={picked} />
       </div>
       <History entry={id} lines={lines} removals={removals} pointed={live.pointedLine} onSeek={(at) => handlers.onSeek(index, at)} />

@@ -1,33 +1,35 @@
-.live-entry-head {
+.root {
   display: flex;
   align-items: baseline;
   gap: 8px;
   min-width: 0;
 }
 
-.live-entry-num {
+.number {
   flex: none;
   min-width: 2ch;
   font: var(--mono);
   color: var(--muted);
+
+  &[data-current] {
+    color: var(--cyan);
+  }
 }
 
-[aria-current="true"] .live-entry-num {
-  color: var(--cyan);
+.root {
+  & h3 {
+    flex: 0 1 auto;
+    margin: 0;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
-.live-entry h3 {
-  flex: 0 1 auto;
-  margin: 0;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.live-path {
+.path {
   flex: 1 1 0;
   min-width: 0;
   font-size: 12px;
@@ -37,14 +39,14 @@
   white-space: nowrap;
 }
 
-.live-tags {
+.tags {
   flex: none;
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
 }
 
-.live-tag {
+.tag {
   padding: 0 4px;
   border: 1px solid currentColor;
   border-radius: 3px;
@@ -55,8 +57,27 @@
   text-transform: uppercase;
 }
 
-.live-layers {
+.layers {
   font: var(--mono);
   color: var(--muted);
   white-space: nowrap;
+}
+
+.path {
+  @media (max-width: 760px) {
+    flex-basis: 100%;
+    order: 5;
+  }
+}
+
+.root {
+  @media (max-width: 760px) {
+    flex-wrap: wrap;
+  }
+}
+
+.tags {
+  @media (max-width: 760px) {
+    margin-left: auto;
+  }
 }

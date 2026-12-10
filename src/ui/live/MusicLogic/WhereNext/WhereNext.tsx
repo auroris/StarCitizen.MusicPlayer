@@ -12,8 +12,10 @@ import { Segmented } from "../../../primitives/Segmented/Segmented.tsx";
 import { OptionRow } from "./OptionRow/OptionRow.tsx";
 import { WHEN, clampTo, countText, emptyText, optionSections, shownIndex, windowKey } from "./model.ts";
 import { Button } from "../../../primitives/Button/Button.tsx";
+import { OptionButton } from "../OptionButton/OptionButton.tsx";
+import * as styles from "./WhereNext.module.css";
 
-export function WhereNext() {
+export function WhereNext({ class: placement }: { class: string }) {
   const { live, handlers } = useLive();
   const { ways, timing, saved } = live.whereNext;
   const { open, pinned } = ways.value;
@@ -88,14 +90,14 @@ export function WhereNext() {
       onConsider={() => handlers.onConsider({ index, id: o.id, when })} />
   );
   return (
-    <section ref={root} class="where-next" role="dialog" aria-label="Where next" hidden={!open}
+    <section ref={root} class={[styles.root, placement].join(" ")} role="dialog" aria-label="Where next" hidden={!open}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
         if (query && event.target === filter.current) return setQuery("");
         dismiss();
       }}>
-      <div class="where-next-head"
+      <div class={styles.head}
         onPointerDown={(event) => {
           const box = root.current!, head = event.currentTarget;
           if (event.button !== 0 || (event.target as Element).closest("button")) return;
@@ -113,47 +115,44 @@ export function WhereNext() {
           head.addEventListener("pointerup", done, { once: true });
           head.addEventListener("pointercancel", done, { once: true });
         }}>
-        <div class="where-next-titles">
+        <div class={styles.titles}>
           <h2>Where next</h2>
-          <span role="note" aria-label="Options for" class="where-next-from" title={e?.name ?? ""}>{e ? "from #" + (index + 1) + " · " + e.name : ""}</span>
+          <span role="note" aria-label="Options for" class={styles.from} title={e?.name ?? ""}>{e ? "from #" + (index + 1) + " · " + e.name : ""}</span>
         </div>
         <Button size="tiny" hidden={pinned == null || e?.state === "current"} title="Show the options of the piece playing"
           onClick={live.whereNext.follow}>Follow playback</Button>
-        <Button size="icon" class="where-next-close" title="Close (Esc)" aria-label="Close" onClick={dismiss}>×</Button>
+        <Button size="icon" title="Close (Esc)" aria-label="Close" onClick={dismiss}>×</Button>
       </div>
-      <input ref={filter} class="where-next-filter" type="search" placeholder="Filter by music or game input" aria-label="Filter options"
+      <input ref={filter} class={styles.filter} type="search" placeholder="Filter by music or game input" aria-label="Filter options"
         hidden={sections.total < 8 && !query} value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
-      <div ref={body} class="where-next-body">
-        <div class="where-next-own">
+      <div ref={body} class={styles.body}>
+        <div class={styles.own}>
           {sections.own.map((o) => (
-            <Button key={e!.id + o.id} class="live-option arrive"
-              aria-pressed={e?.selected === o.id} title={o.label + (o.detail ? " — " + o.detail : "")}
-              onClick={() => pick(o, true)} onPointerEnter={() => point(null)} onFocus={() => point(null)}>
-              {o.key ? <span class="live-option-key" aria-hidden="true">{String(o.key)}</span> : null}
-              <span class="live-option-label">{o.label}</span>
-            </Button>
+            <OptionButton key={e!.id + o.id} arrive label={o.label} number={o.key}
+              selected={e?.selected === o.id} title={o.label + (o.detail ? " — " + o.detail : "")}
+              onClick={() => pick(o, true)} onPointerEnter={() => point(null)} onFocus={() => point(null)} />
           ))}
         </div>
-        <ol class="where-next-list" aria-label="Fits where the music is" hidden={!sections.here.length}>{sections.here.map(row)}</ol>
-        <h3 class="where-next-divider" title="Changes that leave the current game mode, place or mission" hidden={!sections.elsewhere.length}>Elsewhere in the game</h3>
-        <ol class="where-next-list" aria-label="Elsewhere in the game" hidden={!sections.elsewhere.length}>{sections.elsewhere.map(row)}</ol>
-        <p class="where-next-empty" hidden={shown > 0}>{emptyText(e, sections.total)}</p>
+        <ol class={styles.list} aria-label="Fits where the music is" hidden={!sections.here.length}>{sections.here.map(row)}</ol>
+        <h3 class={styles.divider} title="Changes that leave the current game mode, place or mission" hidden={!sections.elsewhere.length}>Elsewhere in the game</h3>
+        <ol class={styles.list} aria-label="Elsewhere in the game" hidden={!sections.elsewhere.length}>{sections.elsewhere.map(row)}</ol>
+        <p class={styles.empty} hidden={shown > 0}>{emptyText(e, sections.total)}</p>
       </div>
-      <div class="where-next-foot">
+      <div class={styles.foot}>
         {/* When a pick takes effect: at the first point its rule allows, or
             held back so the piece plays up to its last one. */}
-        <fieldset class="where-next-timing">
+        <fieldset class={styles.timing}>
           <legend>Change</legend>
           <Segmented variant="timing" label="Change" options={WHEN} value={when} onPick={(v) => live.whereNext.setTiming(v === "last" ? "last" : "soon")} />
         </fieldset>
-        <label class="where-next-keep" title="Stay open after a pick and show the new options as the music moves">
+        <label class={styles.keep} title="Stay open after a pick and show the new options as the music moves">
           <input type="checkbox" checked={keep} onChange={(event) => {
             setKeep(event.currentTarget.checked);
             live.whereNext.remember({ keep: event.currentTarget.checked });
           }} />
           <span>Keep open</span>
         </label>
-        <span role="status" aria-label="Option count" class="where-next-count">{countText(shown, sections.total)}</span>
+        <span role="status" aria-label="Option count" class={styles.count}>{countText(shown, sections.total)}</span>
       </div>
     </section>
   );

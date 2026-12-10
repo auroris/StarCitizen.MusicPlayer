@@ -2,7 +2,6 @@
 // is what the session shows, window.publish() publishes it after a change,
 // window.trial is what trying a removal answers. Every action is recorded;
 // the page's keys go to Music Logic as they do in the app.
-import "../../styles/index.css";
 import { show, record } from "../../testing/page.tsx";
 import { createLive } from "../../../state/live.ts";
 import { createRemovals } from "../removal.ts";
@@ -10,6 +9,7 @@ import { liveKeys } from "../keys.ts";
 import { MusicLogic } from "./MusicLogic.tsx";
 import type { LiveStructure, RemovalTrial } from "../../../../types/live.d.ts";
 import type { liveViewHandlers } from "../setup.ts";
+import { MusicLogicRegion } from "../MusicLogicRegion/MusicLogicRegion.tsx";
 
 declare global { interface Window { structure: LiveStructure; publish(): void; trial: RemovalTrial; saved: Map<string, string> } }
 // A bare page has no localStorage: what is remembered is kept here.
@@ -64,5 +64,4 @@ const keys = liveKeys({ live, handlers, removals });
 addEventListener("keydown", (event: KeyboardEvent) => keys(event, { dialogOpen: false, typing: false }));
 live.sync();
 const moving = () => ({ entries: { a: 10, b: 2 }, current: 2, timeline: 10, parameters: { 9: 0.25 } });
-// In a box of its own: the page hides a #live directly in #root while the Library shows.
-show(<div><section id="live" aria-label="Music Logic"><MusicLogic live={live} handlers={handlers} moving={moving} removals={removals} /></section></div>);
+show(<div><MusicLogicRegion><MusicLogic live={live} handlers={handlers} moving={moving} removals={removals} /></MusicLogicRegion></div>);

@@ -1,0 +1,25 @@
+.preview {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.root {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.filter {
+  flex: none;
+  margin-left: auto;
+}
