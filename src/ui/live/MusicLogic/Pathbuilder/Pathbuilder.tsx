@@ -284,9 +284,7 @@ export function Pathbuilder() {
     if (!s) return;
     live.act(async () => {
       say("");
-      const start = s.libraryStart(piece.segment, piece.sync);
-      if (!start) return say("This start event cannot reach the selected song.");
-      await s.begin({ ...start, sync: piece.sync });
+      await s.beginPiece(piece);
       setFollow(true);
       show("graph");
     })();

@@ -20,7 +20,7 @@ test("clicking a distant song keeps intervening pieces, and arrows choose from t
   await expect(relays).toHaveAttribute("aria-pressed", "true");
   await expect(window.getByRole("button", { name: /^Elsewhere/ })).toHaveCount(0);
   await window.getByRole("checkbox", { name: "Every way on" }).check();
-  await expect(window.getByRole("button", { name: /^Elsewhere/ })).toBeVisible();
+  await expect(window.getByRole("button", { name: /^Elsewhere/ })).toHaveCount(0);
   await window.getByRole("button", { name: "Fit", exact: true }).click();
   const readout = window.getByRole("status").filter({ hasText: /^\d+%$/ });
   const fit = await readout.textContent();
@@ -60,5 +60,5 @@ test("clicking an unreachable song starts a fresh log on that song", async ({ pa
   await relays.click();
   await expect(relays).toHaveAttribute("aria-current", "true");
   await page.getByRole("checkbox", { name: "Every way on" }).check();
-  await expect(arrival.locator("strong")).toHaveAttribute("data-heard", "false");
+  await expect(arrival).toHaveCount(0);
 });

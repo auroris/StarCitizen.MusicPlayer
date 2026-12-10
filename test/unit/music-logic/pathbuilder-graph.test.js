@@ -47,26 +47,14 @@ async function build(builder, depth, every) {
   await builder.build(rootPiece, depth, every, new AbortController().signal, (g) => (graph = g));
   return graph;
 }
-test("explicit pairs, bridges and events are composed while defaults need Every way on", async () => {
-  const s = fixture(),
-    out = links(s, rootPiece);
-  assert.deepEqual(
-    out
-      .filter((l) => l.kind === "written")
-      .map((l) => l.segment)
-      .sort(),
-    [12, 13],
-  );
-  assert.deepEqual(
-    out.filter((l) => l.kind === "event").map((l) => l.segment),
-    [14],
-  );
-  const builder = new Builder(s);
-  const composed = await build(builder, 1, false),
-    all = await build(builder, 1, true);
-  assert.ok(!composed.boxes.has(15) && all.boxes.has(15));
-  assert.equal(composed.boxes.get(14).sync.groups[group], 14);
-  assert.equal(composed.boxes.get(12).depth, 1);
+test("only authored events and explicit pairs lead onward, even with Every way on", async () => {
+  const s = fixture(), builder = new Builder(s);
+  assert.deepEqual(links(s, rootPiece).map(l => [l.kind, l.segment]), [["event", 14], ["written", 12]]);
+  for (const every of [false, true]) {
+    const graph = await build(builder, 1, every);
+    assert.deepEqual([...graph.boxes.keys()], [11, 14, 12]);
+    assert.equal(graph.boxes.get(14).sync.groups[group], 14);
+  }
   const chain = families(s).get(root);
   assert.ok(!chain.starts.includes(12) && !chain.starts.includes(14));
 });
@@ -128,7 +116,7 @@ test("the box budget keeps nearest pieces and layout is stable and non-overlappi
 test("selected steps hide earlier alternatives and extend depth from the selected tip", async () => {
   const builder = new Builder(fixture()),
     sync = rootPiece.sync;
-  const link = (from, segment, kind = "written", cost = 1) => ({ from, segment, target: segment, sync, kind, cost });
+  const link = (from, segment, kind = "plays", cost = 1) => ({ from, segment, target: segment, sync, kind, cost });
   const edges = [link(11, 12), link(11, 13), link(12, 14), link(12, 15), link(14, 16), link(16, 17)];
   builder.scheduled = async (p) => edges.filter((l) => l.from === p.segment);
   async function draw(route) {

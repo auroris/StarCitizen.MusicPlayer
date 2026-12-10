@@ -19,6 +19,10 @@ const nodes = {
   1: { type: "CAkEvent", actions: [2, 3] },
   2: action("CAkActionPlay", { idExt: 10 }),
   3: setState(8, 11),
+  50: { type: "CAkEvent", actions: [51] },
+  51: setState(8, 12),
+  52: { type: "CAkEvent", actions: [53] },
+  53: setState(8, 13),
   10: sw(
     [[8, "State"]],
     ids.map((id) => [id, id]),
@@ -29,7 +33,14 @@ const nodes = {
 const segments = new Map(
   ids.map((id) => [
     id,
-    { id, durationMs: 60000, tracks: [{ id: id + 100, clips: [{ sourceID: 1, trackID: 0 }] }] } as Segment,
+    {
+      id, bank: "Mission", durationMs: 60000, markers: {},
+      tracks: [{
+        id: id + 100, trackType: null,
+        clips: [{ sourceID: 1, trackID: 0 },
+          ...(id <= 12 ? [{ sourceID: 0, trackID: 0, eventID: id === 11 ? 50 : 52, fPlayAt: 1000 }] : [])],
+      }],
+    } as Segment,
   ]),
 );
 const names = new Map([

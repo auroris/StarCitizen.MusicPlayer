@@ -48,6 +48,8 @@ import type { EngineVoice, LoggedCommand } from "../engine/engine.ts";
 import type { ScheduleChange } from "./schedule.ts";
 import { fromSeconds, toSeconds as sec, type EngineCommand } from "../engine/engine.ts";
 import { Catalog } from "../engine/catalog.ts";
+import { playlistContains } from "../model.ts";
+import type { Piece } from "../pathbuilder/links.ts";
 import { setupBundles, startEvents } from "../advisor.ts";
 import { list } from "../../audio/wwise.ts";
 import { CONTINUE, FINISH, Record as SessionRecord } from "./record.ts";
@@ -339,6 +341,13 @@ export class MusicSession {
   }
 
   // ── Transport (music-session-transport.ts) ─────────────────────────────
+  beginPiece(piece: Piece) {
+    const start = this.libraryStart(piece.segment, piece.sync);
+    const event = start?.event ?? this.startEvent;
+    if (event == null || !this.catalog.audible(piece.segment)) return;
+    const target = playlistContains(this.nodes[piece.target], piece.segment) ? piece.target : piece.segment;
+    return this.begin({ event, segmentId: piece.segment, sync: piece.sync, exactTarget: target, direct: !start });
+  }
   begin(start?: Parameters<typeof transport.begin>[1]) {
     return transport.begin(this, start);
   }

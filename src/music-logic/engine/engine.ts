@@ -252,6 +252,7 @@ type Lane = {
 export type PlaylistPick = { root: number; target: number; segment: number; probe: number; draws: number[]; jumpDraws: number[]; forced?: Record<number, number> };
 type ParameterTransition = { transitionMs?: number; curve?: string; bypass?: boolean };
 type CommandBody =
+  | { type: "startPiece"; root: number; target: number; segment: number }
   | { type: "postEvent"; event: number }
   | { type: "setState" | "setSwitch"; group: number; value: number | null }
   | ({ type: "setParameter"; parameter: number; value: number | null } & ParameterTransition)
@@ -358,6 +359,14 @@ export class MusicEngine {
     (run as (this: MusicEngine, command: EngineCommand) => void).call(this, cmd);
   }
   commands: { [K in EngineCommand["type"]]: (this: MusicEngine, cmd: EngineCommand & {type: K}) => void } = {
+    startPiece(c) {
+      const lane = this.startLane(c.root);
+      if (!lane) return;
+      lane.unresolved = false;
+      lane.target = c.target;
+      lane.cursor = this.newCursor(lane, c.target, null, undefined, c.segment);
+      this.queueFirst(lane);
+    },
     postEvent(c) {
       this.post(c.event, this.state.time, { type: "command" });
     },

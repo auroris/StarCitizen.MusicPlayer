@@ -4,7 +4,7 @@
 // session `s`.
 import type { MusicSession } from "./session.ts";
 import type { GameSync } from "../../audio/wwise.ts";
-import { MARGIN, REVISION } from "../engine/engine.ts";
+import { MARGIN, REVISION, type EngineCommand } from "../engine/engine.ts";
 import { impliedSync } from "../advisor.ts";
 import { arrival, handoffStart, startCommands, startPlan } from "./start.ts";
 import { Schedule } from "./schedule.ts";
@@ -18,7 +18,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x
 
 // Starts the music: from the start event and settings, or (`start`, from
 // libraryStart) where a Library piece comes up.
-export async function begin(s: MusicSession, start?: { event: number; segmentId: number; sync: GameSync }) {
+export async function begin(s: MusicSession, start?: { event: number; segmentId: number; sync: GameSync; exactTarget?: number; direct?: boolean }) {
   endAudition(s);
   if (start) {
     reset(s);
@@ -36,21 +36,25 @@ export async function begin(s: MusicSession, start?: { event: number; segmentId:
     await s.host.activate();
     if (gen !== s.transportGen || s.phase !== "setup") return;
     s.active = true;
-    s.safely(() => open(s, Math.floor(s.random() * 4294967296) >>> 0));
+    s.safely(() => open(s, Math.floor(s.random() * 4294967296) >>> 0, start?.exactTarget, start?.direct));
   } finally {
     settled(s, gen);
   }
 }
 
 // A new log from the start, with its start-up planned (music-session-start.ts).
-function open(s: MusicSession, seed: number) {
+function open(s: MusicSession, seed: number, exactTarget?: number, direct = false) {
   if (s.startEvent == null) return;
   const start = { catalog: s.catalog, nodes: s.nodes, event: s.startEvent, root: s.musicRoot },
     sync = s.library ? impliedSync(s.library.segmentId, s.nodes, s.library.sync, s.settings) : s.setupState,
     commands = startCommands(s.startEvent, sync),
     mine = s.library ? commands[1].groups : s.chosen.groups,
-    found = s.library ? handoffStart(start, seed, commands, mine, s.library.segmentId) : null,
-    plan = found?.plan ?? startPlan(start, seed, commands, mine),
+    found = s.library && !direct ? handoffStart(start, seed, commands, mine, s.library.segmentId) : null,
+    force = (direct || found?.missed) && exactTarget != null && s.library && s.musicRoot != null,
+    playback: readonly EngineCommand[] = force
+      ? [commands[1], { type: "startPiece", by: "start", root: s.musicRoot!, target: exactTarget!, segment: s.library!.segmentId }]
+      : commands,
+    plan = force ? { keeps: [], hidden: null } : found?.plan ?? startPlan(start, seed, commands, mine),
     at = found ? (found.at == null || found.entered == null ? null : { at: found.at, entered: found.entered, segment: found.segment }) : plan.hidden != null ? arrival(start, seed, commands, plan) : null;
   s.clear();
   s.undos = [];
@@ -67,8 +71,8 @@ function open(s: MusicSession, seed: number) {
   s.base = s.clock();
   s.host.setBase(s.base);
   s.note("event", "Started: " + s.eventLabel(s.startEvent));
-  if (found?.missed) s.note("segment", "The chosen piece did not come up; playing from the top");
-  for (const c of commands) s.apply(c);
+  if (found?.missed && !force) s.note("segment", "The chosen piece did not come up; playing from the top");
+  for (const c of playback) s.apply(c);
   if (s.handoff) reach(s, s.handoff.at);
   s.epoch = newEpoch(s, s.handoff ? MARGIN : 0);
   // What falls due at the start happens before the first voices are looked

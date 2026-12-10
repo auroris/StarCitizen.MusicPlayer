@@ -1,7 +1,8 @@
+import { choices, type Choice } from "../advisor.ts";
+import { ancestors, list } from "../../audio/wwise.ts";
+import type { EngineNote } from "../engine/engine.ts";
 import type { MusicSession } from "../session/session.ts";
 import type { SessionEntry, Destination } from "../../../types/music-session.d.ts";
-import { choices, type Choice } from "../advisor.ts";
-import { list } from "../../audio/wwise.ts";
 import { applyEffects, resolve, eventEffects } from "../model.ts";
 import { copySync, applySync, type SyncState } from "../session/sync.ts";
 
@@ -15,6 +16,7 @@ export interface Link extends Piece {
   from: number;
   kind: Kind;
   cost: number;
+  option?: string;
   label?: string;
   bridge?: number;
   rest?: number;
@@ -36,24 +38,48 @@ export function musicEvents(s: MusicSession, { segment, target, sync }: Piece) {
   }
   return result;
 }
-export function links(s: MusicSession, piece: Piece, entry?: SessionEntry, alternatives?: Choice[]) {
-  const { segment, target, sync } = piece,
+function automaticLinks(s: MusicSession, piece: Piece, entry?: SessionEntry) {
+  const { segment, target } = piece,
     catalog = s.catalog;
   const result: Link[] = [];
   const engine = entry && s.timeline?.engine,
     lane = engine && s.musicRoot != null ? engine.lane(s.musicRoot) : null;
   const queued = engine?.voice(lane?.next);
-  const liveNext =
-    queued?.role === "playlist" && !catalog.silent(queued.segment) && lane?.cursor && engine
-      ? queued.committed || lane.pending || lane.ahead.length
-        ? new Set([queued.segment])
-        : new Set(catalog.successors(lane.cursor.spec, lane.cursor.count - 1, (k) => engine.rng(k)).keys())
-      : null;
+  const candidates = new Set<number>();
+  if (queued?.role === "playlist") {
+    const draws = lane?.cursor && engine && !queued.committed && !lane.pending && !lane.ahead.length
+      ? s.catalog.successors(lane.cursor.spec, lane.cursor.count - 1, k => engine.rng(k)).keys()
+      : [queued.segment];
+    for (const id of draws) {
+      if (catalog.silent(id)) {
+        for (const to of catalog.followers(target).get(id)?.keys() ?? []) candidates.add(to);
+      } else candidates.add(id);
+    }
+  }
   for (const [to, rest] of catalog.followers(target).get(segment) ?? [])
-    if (!liveNext || liveNext.has(to))
+    if (!engine || candidates.has(to))
       result.push({ ...piece, from: segment, segment: to, kind: "plays", cost: 0, rest });
+  const events = musicEvents(s, piece);
+  if (!engine || !events.length) return result.concat(events);
+  const source = engine.voice(entry!.voice);
+  if (!source) return result;
+  const audibleEntry = (n: EngineNote) => n.kind === "pieceEntered" && n.root === s.musicRoot &&
+    n.voiceKind === "segment" && !catalog.silent(n.segment);
+  const next = engine.preview([], {
+    until: Math.max(engine.time, source.exitAt, source.stopAt) + 1,
+    stop: audibleEntry,
+  }).notes.find(audibleEntry);
+  if (next?.kind === "pieceEntered") {
+    if (next.target !== target) result.length = 0;
+    result.push(...events.filter(e => e.target === next.target && e.segment === next.segment));
+  }
+  return result;
+}
+export function links(s: MusicSession, piece: Piece, entry?: SessionEntry, alternatives?: Choice[]) {
+  const result = automaticLinks(s, piece, entry);
   if (s.musicRoot == null) return result;
-  result.push(...musicEvents(s, piece));
+  const { segment, sync } = piece, catalog = s.catalog, engine = entry && s.timeline?.engine;
+  const source = ancestors(segment, s.nodes);
   const options: Destination[] = entry
     ? entry.options.flatMap((o) => entry.choices.get(o.id) ?? [])
     : (alternatives ??
@@ -68,8 +94,9 @@ export function links(s: MusicSession, piece: Piece, entry?: SessionEntry, alter
       const id = file.segment;
       const rule = catalog.rule(segment, file.probe)?.rule;
       const bridge = rule?.AkMusicTransitionObject?.segmentID;
-      const written =
-        bridge || (list(rule?.srcID).some((id) => id !== -1) && list(rule?.dstID).some((id) => id !== -1));
+      if (!list(rule?.srcID).some(id => source.includes(id))) continue;
+      const destination = ancestors(file.probe, s.nodes);
+      if (!list(rule?.dstID).some(id => destination.includes(id))) continue;
       const audible = catalog.audible(id) ? [[id, 0]] : [...(catalog.followers(option.target).get(id) ?? [])];
       for (const [to, rest] of audible)
         result.push({
@@ -80,7 +107,8 @@ export function links(s: MusicSession, piece: Piece, entry?: SessionEntry, alter
           bridge,
           rest,
           inputs,
-          kind: written ? "written" : "other",
+          kind: "written",
+          option: option.id,
           label: option.groupName + ": " + option.label,
           cost: Object.keys(inputs.groups).length + Object.keys(inputs.parameters).length,
         });

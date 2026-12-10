@@ -81,6 +81,7 @@ export class Builder {
     let tip = root;
     for (const hop of route) {
       if (signal.aborted) return;
+      if (hop.kind !== "event" && hop.kind !== "plays" && hop.kind !== "written") break;
       const link = hop.sync
         ? { ...hop, sync: hop.sync, from: tip.segment, cost: 0 }
         : (await this.scheduled(tip, signal)).find(

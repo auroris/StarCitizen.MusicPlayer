@@ -1,3 +1,4 @@
+import { playlistContains } from "../model.ts";
 import type { LoggedCommand, SavedLog } from "../../../types/music-session.d.ts";
 import type { MusicSession } from "./session.ts";
 // Saved Music Logic logs, version 2: the seed, the setup, the timeline's
@@ -127,6 +128,8 @@ export function readLog(text: string, s: MusicSession) {
     && draws(p.draws) && draws(p.jumpDraws) && (p.forced === undefined || (object(p.forced)
       && Object.entries(p.forced).every(([i,x]) => /^(0|[1-9]\d*)$/.test(i) && Number.isSafeInteger(Number(i)) && finite(x) && x >= 0 && x < 1)));
   const commands: Record<string, (command: Record<string, unknown>) => boolean> = {
+    startPiece: (c) => c.at === 0 && c.by === "start" && node(c.root) && node(c.target) && node(c.segment)
+      && nodes[c.segment].type === "CAkMusicSegment" && (c.target === c.segment || playlistContains(nodes[c.target], c.segment as number)),
     postEvent: (c) => event(c.event),
     setState: (c) => id(c.group) && (c.value === null || id(c.value)),
     setSwitch: (c) => id(c.group) && (c.value === null || id(c.value)),
@@ -138,6 +141,7 @@ export function readLog(text: string, s: MusicSession) {
     stopAll: () => true,
   };
   const keys: Record<string, string[]> = {
+    startPiece: ["root", "target", "segment"],
     postEvent: ["event"],
     setState: ["group", "value"],
     setSwitch: ["group", "value"],

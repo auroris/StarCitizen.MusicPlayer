@@ -2,6 +2,7 @@ import type { MusicSession } from "./session.ts";
 import type { Link } from "../pathbuilder/links.ts";
 import { localSongs } from "../pathbuilder/families.ts";
 import { holdPick, pick } from "./picks.ts";
+import { links } from "../pathbuilder/links.ts";
 
 export type Hop = Pick<Link, "segment" | "target" | "kind"> & Partial<Pick<Link,"sync">>;
 export type Route = { origin: number; entry: number; hops: Hop[]; held: string | null };
@@ -17,7 +18,7 @@ export function setRoute(s: MusicSession, hops: Hop[]) {
   if (hops.length) {
     if (origin == null) return;
     const local = localSongs(s, origin);
-    if (!hops.every((hop) => local(hop.segment))) return;
+    if (!hops.every((hop) => local(hop.segment) && (hop.kind === "plays" || hop.kind === "event" || hop.kind === "written"))) return;
   }
 
   s.step("route");
@@ -39,7 +40,16 @@ function arm(s: MusicSession) {
     hop = route.hops[0];
   const end = (reason: string) => cancelRoute(s, "Route ended early: " + reason);
   if (!entry) return end("the source piece is unavailable.");
-  if (hop.kind === "event") return;
+  if (hop.kind !== "plays") {
+    const options = links(s, { segment: entry.segmentId, target: entry.target!, sync: s.sync }, entry);
+    const match = options.find(l => l.kind === hop.kind && l.target === hop.target && l.segment === hop.segment);
+    if (!match) return end("the selected transition is unavailable.");
+    if (match.option) {
+      if (holdPick(s, entry.index, match.option)) route.held = match.option;
+      else pick(s, entry.index, match.option, "soon", true);
+    }
+    return;
+  }
   if (hop.kind === "plays") {
     const engine = s.timeline!.engine,
       lane = s.musicRoot != null ? engine.lane(s.musicRoot) : null;
@@ -67,31 +77,7 @@ function arm(s: MusicSession) {
         forced: found[1],
       },
     });
-    return;
   }
-  const engine = s.timeline!.engine;
-  const choice = entry.options
-    .flatMap((o) => entry.choices.get(o.id) ?? [])
-    .find((c) => {
-      if (c.target !== hop.target) return false;
-      const files = c.file
-        ? [c.file]
-        : s.catalog.destinationOpenings(entry.segmentId, c.target, engine.playlistState(c.target));
-      return files.some(
-        (f) =>
-          f.segment === hop.segment ||
-          (s.catalog.silent(f.segment) && s.catalog.followers(c.target).get(f.segment)?.has(hop.segment)),
-      );
-    });
-  if (!choice) return end("the selected transition is unavailable.");
-  if (holdPick(s, entry.index, choice.id)) {
-    route.held = choice.id;
-    return;
-  }
-  // Too late to hold for the last decision point: make the pick at once,
-  // preserving the remaining hops without recording a second undo step.
-  pick(s, entry.index, choice.id, "soon", true);
-  route.held = null;
 }
 export function advanceRoute(s: MusicSession) {
   const route = s.route;

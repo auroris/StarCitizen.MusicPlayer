@@ -91,7 +91,7 @@ export function createAutosave(storage: Storage | undefined, catalog: string) {
             && ["plays","event","written","other"].includes(h.kind ?? ""))) {
           const origin = r.origin ?? session.entries[r.entry].segmentId;
           const local = localSongs(session, origin);
-          if (session.catalog.has(origin) && local(session.entries[r.entry].segmentId) && r.hops.every((h: { segment: number }) => local(h.segment)))
+          if (session.catalog.has(origin) && local(session.entries[r.entry].segmentId) && r.hops.every((h: { segment: number; kind: string }) => local(h.segment) && (h.kind === "event" || h.kind === "plays" || h.kind === "written")))
             session.route = { ...r, origin };
           else if (r.held && session.schedule.pickFor(r.entry) === r.held) session.schedule.release();
         }
