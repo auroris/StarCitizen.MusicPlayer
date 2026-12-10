@@ -1,0 +1,37 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+
+  &[data-side="tracks"] {
+    position: relative;
+    border-right: 1px solid var(--line);
+  }
+
+  &[data-side="tracks"][inert] { border-right-width: 0; }
+
+  &[data-side="versions"] {
+    min-height: 0;
+    border-left: 1px solid var(--line);
+  }
+
+  &[data-side="versions"][inert] { border-left-width: 0; }
+
+  @media (max-width: 760px) {
+    &[inert] { display: none; }
+
+    &[data-side="tracks"] {
+      height: 36dvh;
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    &[data-side="versions"] {
+      height: 44dvh;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+  }
+}

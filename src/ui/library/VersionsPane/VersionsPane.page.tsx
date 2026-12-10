@@ -10,6 +10,7 @@ import type { SharedGroup, SharedVersion } from "../../../catalog/other-cues.ts"
 import type { VersionsTab } from "../../../state/panes.ts";
 import type { PlayableSegment } from "../../../../types/player.d.ts";
 import { VersionsPane } from "./VersionsPane.tsx";
+import { Sidebar } from "../../shell/Workspace/Sidebar/Sidebar.tsx";
 
 const choices = Array.from({ length: 40 }, (_, i) => "s" + (i + 1));
 const items = describeVariations(choices, {
@@ -33,7 +34,7 @@ const tab = signal<VersionsTab>("cue"), open = signal<ChoiceId>("s1"), filter = 
   query = signal(""), expanded = signal(new Set<ChoiceId>());
 const selected = record("select"), opened = record("open"), closed = record("close");
 const Fixture = () => (
-  <aside id="versions-pane" aria-label="Versions and shared cues" style="height: 500px; width: 320px">
+  <Sidebar side="versions" style={{ height: "500px", width: "320px" }}>
     <VersionsPane cueId="cue" segmentId={open.value} items={items} tab={tab.value} shared={shared} filter={filter.value}
       sharedQuery={query.value} expandedShared={expanded.value}
       onTab={(next) => (tab.value = next)} onClose={() => closed()}
@@ -47,6 +48,6 @@ const Fixture = () => (
         expanded.value = next;
       }}
       onOpenCue={(target, id) => opened(target.name, id)} />
-  </aside>
+  </Sidebar>
 );
 show(<Fixture />);

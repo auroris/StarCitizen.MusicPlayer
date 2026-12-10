@@ -1,0 +1,8 @@
+.root {
+  display: none;
+}
+
+.logo {
+  font: 16px/1 Georgia, serif;
+  color: var(--cyan);
+}

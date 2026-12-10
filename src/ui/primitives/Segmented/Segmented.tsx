@@ -13,8 +13,6 @@ interface Common {
   tones?: Readonly<Record<string, "muted" | "cyan" | "amber" | "green">>;
   /** Options that cannot be chosen now. */
   disabled?: readonly string[];
-  /** Element ids for options' inputs, where the page's stylesheet needs one. */
-  ids?: Readonly<Record<string, string>>;
 }
 type Props = Common & (
   | { multiple?: false; value: string; onPick: (value: string) => void }
@@ -24,7 +22,7 @@ type Props = Common & (
 let groups = 0;
 
 export function Segmented(props: Props) {
-  const { label, options, value, disabled = [], ids = {}, multiple = false } = props;
+  const { label, options, value, disabled = [], multiple = false } = props;
   checkOptions(options);
   // Not useId(): each island is a render root of its own, and Preact's ids
   // repeat across roots, which would join one island's radios to another's.
@@ -38,7 +36,7 @@ export function Segmented(props: Props) {
       {options.map(([id, text, hint]) => (
         <label class={styles.option} data-tone={props.tones?.[id]} title={hint} key={id}>
           <input
-            type={multiple ? "checkbox" : "radio"} name={name} value={id} id={ids[id]}
+            type={multiple ? "checkbox" : "radio"} name={name} value={id}
             checked={isChosen(value, id)} disabled={disabled.includes(id)}
             onChange={(event) => pick(id, event.currentTarget.checked)}
           />

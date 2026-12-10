@@ -17,6 +17,7 @@ interface Props {
   looping: boolean;
   auditioning: boolean;
   read: () => { position: number; duration: number };
+  sidebarCollapsed?: boolean;
   onShowTracks?: () => void;
   onToggle: () => void;
   onStop: () => void;
@@ -24,12 +25,12 @@ interface Props {
   onDownload: () => void;
 }
 
-export function Transport({ cue, hasSegment, audioAvailable, running, looping, auditioning, read, onShowTracks, onToggle, onStop, onSeek, onDownload }: Props) {
+export function Transport({ cue, hasSegment, audioAvailable, running, looping, auditioning, read, sidebarCollapsed, onShowTracks, onToggle, onStop, onSeek, onDownload }: Props) {
   const play = transportPlayState({ audioAvailable, running, looping, auditioning });
   return (
     <div class="transport">
       <div class="transport-head">
-        <TrackTitle name={cue.name} locations={cue.locations} onShowTracks={onShowTracks} />
+        <TrackTitle sidebarCollapsed={sidebarCollapsed} name={cue.name} locations={cue.locations} onShowTracks={onShowTracks} />
         <div class="transport-actions">
           {audioAvailable && <Button variant="ghost" onClick={onDownload}>↓ Export track</Button>}
         </div>

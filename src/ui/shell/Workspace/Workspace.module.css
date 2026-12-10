@@ -1,0 +1,37 @@
+/* The layout store supplies --sidebar-width when the listener resizes the list. */
+.root {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  --versions-width: 0px;
+  --sidebar-max: max(160px, calc(100% - var(--versions-width) - 360px));
+  --sidebar-size: clamp(160px, var(--sidebar-width, var(--sidebar-default, 256px)), var(--sidebar-max));
+  grid-template-columns: var(--sidebar-size) minmax(0, 1fr) var(--versions-width);
+
+  &[data-sidebar-collapsed] {
+    --sidebar-size: 0px;
+  }
+
+  &[data-versions-open] {
+    --versions-width: 356px;
+  }
+
+  @media (max-width: 1120px) {
+    &[data-versions-open] {
+      --sidebar-default: 236px;
+      --versions-width: 308px;
+    }
+  }
+
+  @media (max-width: 760px) {
+    display: block;
+  }
+
+  &[hidden] {
+    display: none !important;
+  }
+}
+
+.tracks {
+  display: contents;
+}

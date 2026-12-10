@@ -1,6 +1,5 @@
 import { show, record } from "../../../testing/page.tsx";
 import { BuildLabel } from "./BuildLabel.tsx";
-import "./BuildLabel.css";
 
 show(
   <>

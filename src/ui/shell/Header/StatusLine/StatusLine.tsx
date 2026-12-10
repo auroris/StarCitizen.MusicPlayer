@@ -1,2 +1,4 @@
 // The status line: the last thing the player had to say.
-export const StatusLine = ({ text }: { text: string }) => <small id="status" role="status">{text}</small>;
+import * as styles from "./StatusLine.module.css";
+
+export const StatusLine = ({ text }: { text: string }) => <small class={styles.root} role="status">{text}</small>;

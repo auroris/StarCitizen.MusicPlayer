@@ -1,0 +1,9 @@
+.restore {
+  display: none;
+  flex: none;
+
+  &:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+  }
+}

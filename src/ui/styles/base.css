@@ -20,3 +20,8 @@ body {
 #root {
   display: contents;
 }
+
+html,
+body {
+  @media (max-width: 760px) { overflow: auto; }
+}

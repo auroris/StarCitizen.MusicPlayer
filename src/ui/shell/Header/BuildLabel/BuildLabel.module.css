@@ -1,0 +1,36 @@
+[data-windows-titlebar] .root[role="button"] {
+  app-region: no-drag;
+}
+
+[data-windows-titlebar] .root {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root {
+  font: var(--mono);
+  color: var(--cyan);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 2px 6px;
+  white-space: nowrap;
+
+  &[role="button"] {
+    cursor: pointer;
+  }
+
+  &[role="button"]:hover {
+    border-color: var(--cyan);
+    background: var(--surface-3);
+  }
+}
+
+[data-windows-titlebar] .root {
+  @media (max-width: 760px) {
+    padding: 3px 8px;
+    font-size: 11px;
+    height: 26px;
+    flex: none;
+  }
+}

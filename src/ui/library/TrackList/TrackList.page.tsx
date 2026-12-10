@@ -7,6 +7,7 @@ import { AppContext } from "../../app-context.ts";
 import { createAppState } from "../../../state/app-state.ts";
 import type { LibraryCue } from "../../../catalog/library.ts";
 import { TrackList } from "./TrackList.tsx";
+import { Sidebar } from "../../shell/Workspace/Sidebar/Sidebar.tsx";
 
 const places = ["Nyx", "Pyro", "Stanton", "Castra"];
 const cues = Array.from({ length: 3000 }, (_, i) => ({
@@ -22,11 +23,11 @@ declare global { interface Window { state: typeof state; picks: string[]; collap
 Object.assign(window, { state, picks: [], collapsed: 0, plays: 0 });
 show(
   <AppContext.Provider value={state}>
-    <aside id="sidebar" aria-label="Track list" style="height: 600px; width: 260px">
-      <div id="track-list">
+    <Sidebar side="tracks" style={{ height: "600px", width: "260px" }}>
+      <div style="display: contents">
         <TrackList selected={selected} onPick={(cue) => { window.picks.push(String(cue.id)); selected.value = cue; }}
           onPlay={() => window.plays++} onCollapse={() => window.collapsed++} />
       </div>
-    </aside>
+    </Sidebar>
   </AppContext.Provider>,
 );

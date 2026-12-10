@@ -32,6 +32,14 @@ All seven full-player captures matched Phase 2. Three standalone fixtures now sh
 
 Units, types and all 296 browser cases passed, including two isolated Firefox timing retries. The mixer’s eight browser cases also passed after the final toggle adjustment.
 
+## Phase 4 · Shell and workspace
+
+The header, responsive workspace, sidebars, resize divider, archive picker and indexing card own their modules. The selected view and collapsed sidebar use explicit state. CatalogGate now renders the desk section it styles, which also absorbed the two authoring-desk rules ahead of Phase 5.
+
+A media query had been split across Header.css and Brand.css. The browser hid “◈ SC MUSIC” at all widths. This migration preserves that measured appearance and the existing narrow Windows build-label sizing. The corrected, balanced sheets build without the original syntax warnings.
+
+All seven player captures matched, including the narrow workspace. The isolated transport fixture’s main wrapper now fits its content and no longer inherits workspace grid properties. Those 51 computed values were the only differences. The track and versions fixtures render the same Sidebar component as the player. Units, type checking and all 296 browser cases passed. The two sidebar fixtures also passed their 22 focused browser cases.
+
 ## Global bridges
 
 None.

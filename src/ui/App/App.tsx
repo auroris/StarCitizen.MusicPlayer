@@ -30,7 +30,7 @@ export interface AppProps {
 export function App(props: AppProps) {
   return (
     <>
-      <header><Header /></header>
+      <Header />
       <AppWorkspace {...props} />
       <LiveSection live={props.live} />
       <Dialogs exporter={props.exporter} />
@@ -50,9 +50,10 @@ function AppWorkspace({ trackList, detail, versionsPane, versionsOpen }: AppProp
 }
 
 function LiveSection({ live }: { live: AppProps["live"] }) {
+  const { shell } = useAppState();
   const ui = live.value;
   return (
-    <section id="live" aria-label="Music Logic">
+    <section id="live" aria-label="Music Logic" hidden={!shell.liveShown.value}>
       {ui === null ? <p class="live-empty">{NO_GAME_STATE}</p> : ui && <MusicLogic {...ui} />}
     </section>
   );

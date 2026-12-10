@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { effect } from "@preact/signals-core";
 import { indexProgress } from "../../../../catalog/index-progress.ts";
 import { useAppState } from "../../../app-context.ts";
+import * as styles from "./IndexCard.module.css";
 
 export function IndexCard() {
   const { catalog } = useAppState();
@@ -23,10 +24,10 @@ export function IndexCard() {
     return () => (off(), progress.stop());
   }, [heading]);
   return (
-    <div id="index-card" hidden={!indexing}>
+    <div class={styles.root} hidden={!indexing}>
       <strong id="index-heading">{indexing?.heading}</strong>
-      <span id="index-stage" role="status">{indexing?.stage}</span>
-      <progress id="index-progress" ref={bar} aria-labelledby="index-heading" aria-describedby="index-stage" />
+      <span id="index-stage" class={styles.stage} role="status">{indexing?.stage}</span>
+      <progress class={styles.progress} ref={bar} aria-labelledby="index-heading" aria-describedby="index-stage" />
     </div>
   );
 }

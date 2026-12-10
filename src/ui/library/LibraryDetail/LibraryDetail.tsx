@@ -20,6 +20,7 @@ import { VersionBar } from "./VersionBar/VersionBar.tsx";
 import { GameState } from "./GameState/GameState.tsx";
 import { MixDesk } from "./MixDesk/MixDesk.tsx";
 import { Timeline } from "./Timeline/Timeline.tsx";
+import { useAppState } from "../../app-context.ts";
 
 type MusicLogicLink = { playFromLibrary?: () => void; session?: { libraryStart: (id: number, sync: GameSync) => unknown } } | null | undefined;
 
@@ -41,6 +42,7 @@ export interface LibraryDetailProps {
 
 export function LibraryDetail(props: LibraryDetailProps) {
   const { selection, playback, panes, actions, catalog } = props;
+  const { layout } = useAppState();
   const wake = useWake();
   void [selection.news.value, playback.news.value];
   const cue = selection.selected, segment = selection.segment;
@@ -51,7 +53,7 @@ export function LibraryDetail(props: LibraryDetailProps) {
   };
   return (
     <>
-      <Transport cue={cue} hasSegment={Boolean(segment)} audioAvailable={catalog.audioAvailable} running={playback.running()}
+      <Transport sidebarCollapsed={layout.sidebarCollapsed.value} cue={cue} hasSegment={Boolean(segment)} audioAvailable={catalog.audioAvailable} running={playback.running()}
         looping={playback.looping()} auditioning={playback.auditioning()}
         read={() => ({ position: playback.playhead(), duration: playback.duration() })}
         onShowTracks={props.onShowTracks} onToggle={() => playback.toggle()} onStop={playback.stop} onSeek={seek}
@@ -88,6 +90,7 @@ function DetailGameState({ selection, actions, catalog, getPlayer, getLive, segm
 
 function DetailDesk({ selection, actions }: SegmentProps) {
   void [selection.news.value, selection.mixNews.value];
+  const { layout } = useAppState();
   const wake = useWake();
   return (
     <MixDesk strips={actions.strips()} custom={selection.draft.custom} readLayer={actions.layerLevel} peak={actions.peak}

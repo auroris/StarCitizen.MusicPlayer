@@ -2,8 +2,7 @@
    The #live container, the narrow layout, and the rules Music Logic's
    components (ui/live/MusicLogic/, each with its own CSS) share with the
    rest of the page. */
-#root:has(#mode-live:checked) > #workspace,
-#root:not(:has(#mode-live:checked)) > #live,
+#live[hidden],
 .live [hidden] {
   display: none !important;
 }

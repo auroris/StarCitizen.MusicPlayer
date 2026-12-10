@@ -6,13 +6,14 @@ import { ViewSwitch } from "./ViewSwitch/ViewSwitch.tsx";
 import { BuildLabel } from "./BuildLabel/BuildLabel.tsx";
 import { StatusLine } from "./StatusLine/StatusLine.tsx";
 import { ManageVersionsButton } from "./ManageVersionsButton/ManageVersionsButton.tsx";
+import * as styles from "./Header.module.css";
 
 export function Header() {
   const { shell, status, catalog } = useAppState();
   const version = catalog.gameVersion.value;
   return (
-    <>
-      <div class="header-left">
+    <header class={styles.root}>
+      <div class={styles.left}>
         <Brand />
         <ViewSwitch live={shell.liveShown.value} onSwitch={shell.switchView.value} />
         <BuildLabel
@@ -20,10 +21,10 @@ export function Header() {
           onOpen={shell.openVersions.value} disabled={shell.busy.value}
         />
       </div>
-      <div class="header-right">
+      <div class={styles.right}>
         <StatusLine text={status.text.value} />
         <ManageVersionsButton onOpen={shell.openVersions.value} disabled={shell.busy.value} />
       </div>
-    </>
+    </header>
   );
 }

@@ -1,0 +1,15 @@
+.root {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+
+  &:is(:hover, :focus-visible, :active) {
+    background: var(--cyan);
+  }
+
+  @media (max-width: 760px) {
+    display: none;
+  }
+}

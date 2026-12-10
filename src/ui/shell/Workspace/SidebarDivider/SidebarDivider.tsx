@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { SIDEBAR_MIN, sidebarMax, type Layout } from "../../../../state/layout.ts";
+import * as styles from "./SidebarDivider.module.css";
 
 type Box = RefObject<HTMLElement | null>;
 
@@ -20,7 +21,7 @@ export function SidebarDivider({ layout, workspace, sidebar, versions }: { layou
   }, []);
   const resize = (width: number) => layout.resize(width, workspace.current!.clientWidth, versions.current!.offsetWidth);
   return (
-    <div id="sidebar-divider" role="separator" tabIndex={0} aria-label="Track list width" aria-orientation="vertical"
+    <div class={styles.root} role="separator" tabIndex={0} aria-label="Track list width" aria-orientation="vertical"
       aria-controls="sidebar" aria-valuemin={SIDEBAR_MIN} aria-valuemax={range.max} aria-valuenow={range.now}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;

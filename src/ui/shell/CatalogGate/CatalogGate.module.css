@@ -1,0 +1,52 @@
+.root {
+  &[data-indexing] {
+    display: grid;
+    place-items: center;
+  }
+
+  &[data-picking] {
+    display: grid;
+    place-items: center;
+  }
+
+  &[data-picking] .detail {
+    width: min(100%, 340px);
+  }
+
+  &[data-picking] .detail {
+    align-items: center;
+    gap: 12px;
+  }
+
+  &[data-picking]::after {
+    content: "";
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    width: 80px;
+    height: 80px;
+    background: url("./icons/made-by-the-community.png") center / contain no-repeat;
+    pointer-events: none;
+  }
+}
+
+.detail {
+  &[hidden] {
+    display: none;
+  }
+}
+
+.root {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 12px 12px;
+  background: var(--bg);
+}
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: 1440px;
+}
