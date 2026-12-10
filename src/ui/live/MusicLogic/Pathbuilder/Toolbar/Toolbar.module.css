@@ -10,3 +10,9 @@
 .tools input[type="number"] {
   width: 4em;
 }
+
+.tools .navigation {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}

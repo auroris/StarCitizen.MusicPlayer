@@ -1,10 +1,10 @@
+import { Segmented } from "../../../../primitives/Segmented/Segmented.tsx";
 import * as styles from "./Toolbar.module.css";
 export function Toolbar({
   familyIds,
   label,
   browse,
-  follow,
-  toggleFollow,
+  selected,
   depth,
   onDepth,
   every,
@@ -17,9 +17,8 @@ export function Toolbar({
 }: {
   familyIds: number[];
   label(id: number): string;
-  browse(page: "chains" | "entries", query?: string): void;
-  follow: boolean;
-  toggleFollow(): void;
+  browse(page: "chains" | "entries" | number): void;
+  selected: "chains" | "entries" | "graph" | number;
   depth: number;
   onDepth(depth: number): void;
   every: boolean;
@@ -32,33 +31,14 @@ export function Toolbar({
 }) {
   return (
     <div class={styles.tools}>
-      <button
-        onClick={() => {
-          browse("chains");
-        }}
-      >
-        Chains
-      </button>
-      {familyIds.map((id) => (
-        <button
-          key={id}
-          onClick={() => {
-            browse("chains", label(id));
-          }}
-        >
-          {label(id)}
-        </button>
-      ))}
-      <button
-        onClick={() => {
-          browse("entries");
-        }}
-      >
-        Starting points
-      </button>
-      <button aria-pressed={follow} onClick={toggleFollow}>
-        Follow playback
-      </button>
+      <Segmented label="Pathbuilder navigation" variant="timing" class={styles.navigation}
+        options={[["chains","Chains"], ...familyIds.flatMap(id => {
+          const text = label(id)?.trim();
+          return text ? [[String(id),text] as const] : [];
+        }), ["entries","Starting points"]]}
+        value={String(selected)}
+        onPick={id => browse(id === "entries" || id === "chains" ? id : Number(id))}
+      />
       <label>
         Depth{" "}
         <input

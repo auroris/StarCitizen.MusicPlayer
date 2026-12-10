@@ -29,3 +29,21 @@ test("clicking a distant song keeps intervening pieces, and arrows choose from t
   await window.getByRole("button", { name: "Fit", exact: true }).click();
   await expect(readout).toHaveText(fit!);
 });
+
+test("Pathbuilder navigation selects one destination at a time", async ({ page }) => {
+  await mount(page, new URL("./Pathbuilder.page.tsx", import.meta.url));
+  const navigation = page.getByRole("radiogroup", { name: "Pathbuilder navigation" });
+  const chains = navigation.getByRole("radio", { name: "Chains", exact: true });
+  const family = navigation.getByRole("radio", { name: "Mission", exact: true });
+  const starts = navigation.getByRole("radio", { name: "Starting points" });
+  await family.check();
+  await expect(page.getByRole("textbox", { name: "Search" })).toHaveValue("Mission");
+  await chains.check();
+  await expect(family).not.toBeChecked();
+  await expect(page.getByRole("textbox", { name: "Search" })).toHaveValue("");
+  await starts.check();
+  await expect(chains).not.toBeChecked();
+  await expect(page.getByRole("heading", { name: "Likely starting points" })).toBeVisible();
+  await expect(navigation.getByRole("radio", { name: "", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Follow playback" })).toHaveCount(0);
+});

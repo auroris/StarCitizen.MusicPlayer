@@ -30,7 +30,7 @@ export function Pathbuilder() {
   const e = s?.entries?.[snapshot?.current?.index ?? -1];
   const [pinned, pin] = useState<Piece | null>(null),
     [follow, setFollow] = useState(true);
-  const [mode, show] = useState<"graph" | "entries" | "chains">("graph"),
+  const [mode, show] = useState<"graph" | "entries" | "chains" | number>("graph"),
     [query, search] = useState("");
   const [depth, setDepth] = useState(state.saved.depth ?? 4),
     [every, all] = useState(!!state.saved.every);
@@ -48,7 +48,7 @@ export function Pathbuilder() {
   );
   const current = e && e.target != null ? { segment: e.segmentId, target: e.target, sync: s!.sync } : null;
   const root = follow && current ? current : (pinned ?? current);
-  const page = mode === "graph" && !root ? "entries" : mode;
+  const page = typeof mode === "number" ? "chains" : mode === "graph" && !root ? "entries" : mode;
   const route = s?.route?.hops ?? [];
   const shownRoute = root?.segment === current?.segment ? route : [];
   const source = current?.segment ?? root?.segment;
@@ -308,12 +308,11 @@ export function Pathbuilder() {
         <Toolbar
           familyIds={familyIds}
           label={(id) => s?.label(id) ?? ""}
-          browse={(page, q = "") => {
-            show(page);
-            search(q);
+          selected={typeof mode === "number" ? mode : page}
+          browse={destination => {
+            show(destination);
+            search(typeof destination === "number" ? (s?.label(destination) ?? "") : "");
           }}
-          follow={follow}
-          toggleFollow={toggleFollow}
           depth={depth}
           onDepth={(n) => {
             setDepth(n);
