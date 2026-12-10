@@ -4,9 +4,9 @@ Manage Star Citizen builds, compare cue and recording additions across versions,
 
 ## Manage versions in the desktop app
 
-Open **Manage versions** (or click the build badge in the header, such as `PTU / 5.0.203.55743`) to manage local installations, switch builds, import/export snapshots, and configure build diffs.
+Open **Manage versions** (or click the build badge in the header, such as `PTU / 5.0.204.23110`) to manage local installations, switch builds, import/export snapshots, and configure build diffs.
 
-![Manage versions dialog showing PTU 5.0.203.55743 open with local audio and LIVE 4.10.201.48085 selected as the comparison baseline](images/manage-versions.png)
+![Manage versions with PTU 5.0.204.23110 open and LIVE 4.10.201.48085 selected as the comparison baseline](images/manage-versions.png)
 
 ### Add and index an installation
 
@@ -83,7 +83,7 @@ Commit the generated files under `snapshots/`. The next site build (`npm run bui
 1. Open **Manage versions** and select the target Library build (for example, `PTU 5.0.203.55743`).
 2. Click **Compare** on a baseline build or snapshot (for example, `LIVE 4.10.201.48085`), verify the direction in the summary strip, and click **Apply comparison** (or **Open …**). Click **Clear** to remove the baseline.
 
-![Library sidebar showing Compared with LIVE / 4.10.201.48085 with Added only enabled and New cue and recording-count badges](images/library-comparison.png)
+![PTU Library filtered to Vanduul, with six tracks carrying New cue badges in the comparison with LIVE 4.10.201.48085](images/library-comparison.png)
 
 With a baseline active, the Library sidebar shows:
 

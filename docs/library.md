@@ -2,7 +2,7 @@
 
 Browse music cues in a Star Citizen build, audition Wwise game-state mixing, build and save custom mixes, inspect alternate versions and shared stems, and export audio.
 
-![The player running Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1, with Game state sliders, 14-layer mixer and timeline visible](images/player.png)
+![Nyx System · FPS/Flight · Vanduul · Combat playing with the Nyx track list, game-state controls and 14-layer timeline visible](images/player.png)
 
 ## Browse and filter the library
 
@@ -44,7 +44,9 @@ The **Game state** row always appears above the mixer, with **Reset** at the far
 
 Each segment layer renders as a channel strip (`L1`, `L2`, …) beside a stereo **Master** strip with L/R meters and a **CLIP** indicator.
 
-Moving a layer fader takes control of that layer’s gain. Click **R** at the top right of its channel strip to return it to game control, including any fade already in progress. Other layers keep their settings. **Effective** shows the pre-Master gain with clip fades and mutes applied.
+Moving a layer fader takes control of that layer’s gain. Click **R** at the top right of its channel strip to return it to game control, including any fade already in progress. Other layers keep their settings. If the applied gain differs from the manual setting, hover over the dB readout to see the gain before Master volume.
+
+![Vanduul combat mix with manual gain on L4 and L6 and mute enabled on L8](images/library-custom-mix.png)
 
 ### Channel strip controls
 
@@ -66,9 +68,9 @@ Use your browser’s Back and Forward controls to revisit cues and versions. In 
 
 ### Browse versions in a cue
 
-Open **This cue** (or click the `#1 / 44` trigger) to list every recovered arrangement. A `+` suffix on the layer count (`11L+`) indicates alternate takes.
+Open **This cue** (or click the `#1 / 10` trigger in this example) to list every recovered arrangement. A `+` suffix on the layer count (`11L+`) indicates alternate takes.
 
-![Nyx System · TSG with the docked This cue versions pane open, showing 44 versions, filter and sort controls, and an alternate take selector on L5](images/library-versions-pane.png)
+![The This cue pane lists ten versions of Glaciem · Combat · FPS/Flight · Generic, with durations, layer counts, tempo and filters](images/library-versions-pane.png)
 
 Cues with more than 8 versions expose pane controls:
 
@@ -79,7 +81,7 @@ Cues with more than 8 versions expose pane controls:
 
 Click **Shared** (`Shared 10`, etc.) to open **Other cues**. Each row shows stem overlap as **Exact** or a fraction (`12/14`, `10/14`), grouping multi-version matches into expandable rows. Click any match to open it. Use browser Back or the desktop app’s `Alt+←` shortcut to return.
 
-![Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1 with the docked Other cues pane listing 10 TSG cues that share stems, marked as Exact or partial overlap](images/library-shared-cues.png)
+![The Other cues pane lists 23 cues sharing audio with Vanduul · Combat, including exact matches in Glaciem and Keeger](images/library-shared-cues.png)
 
 ## Timeline & Clips
 
@@ -94,7 +96,7 @@ Expand **Timeline & Clips** below the mixer to inspect clip placement across lay
 
 Click **↓ Export track** in the transport bar to render the active cue version, or `↓` on a **Timeline & Clips** row to export a single recording.
 
-![Download dialog for Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1 showing format selection](images/download-dialog.png)
+![Export dialog for Nyx System · FPS/Flight · Vanduul · Combat with a stereo WAV mix selected](images/download-dialog.png)
 
 Mixed renders output a 48 kHz stereo pass reflecting the current fader levels, **Game state** values, takes, mutes, and solos. Recordings with more than two channels (5.1, 7.1.4) are folded to stereo the way Wwise folds them, in playback as in renders: the LFE channel is dropped, and the other channels are added to the left and right at Wwise's downmix gains. Single-recording downloads keep native format and channel count with the original mix; compressed presets downmix multichannel sources to stereo.
 

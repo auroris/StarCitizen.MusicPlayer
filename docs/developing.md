@@ -81,7 +81,7 @@ npx playwright test conventions               # one file
 
 ```sh
 npm run smoke
-npm run smoke -- --shots docs/images   # capture documentation screenshots
+npm run smoke -- --shots test-results/smoke   # capture the smoke test's Music Logic screens
 npm run smoke -- --keep                # leave Electron open after the run
 ```
 

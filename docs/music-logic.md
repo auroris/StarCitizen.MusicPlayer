@@ -11,11 +11,11 @@ Music Logic emulates Star Citizen's Wwise interactive-music runtime and records 
 
 Initial values are enforced across startup logic: when start-event actions or silent controllers overwrite one of your starting inputs (for example, resetting **Combat Intensity** to `Ambient`), the player immediately restores it and logs **Kept start setting**. If startup transitions away before that can apply, the startup sequence runs unheard, your inputs are restored, and playback starts where they first take effect. Startup lasts two seconds or so, and longer (up to 20 seconds) while a slider set for the start is still moving to its value or a silent controller has yet to answer it. After startup, game logic drives inputs normally.
 
-### Example: TSG infiltration setup
+### Vanduul combat in Nyx
 
-In **Game Inputs**, set **Master** `PU`, **System Or Shared** `Star Systems`, **Star System** `Nyx System`, **Ingame Mission** `Mission Active`, **Nyx Missions** `TSG`, **Nyx TSG Progress** `TSG 5 Infiltrate`, **Nyx TSG Locations** `Internal`, **Combat Intensity** `Ambient`, and **Global State** `FPS`, then click **Begin**.
+In the Library, select **Nyx System · FPS/Flight · Vanduul · Combat** and click **Play in Music Logic** to hear the cue. To try its inputs from setup, click **Reset**. The screenshot shows **Combat Intensity** set to `Combat 2`, **Global State** to `FPS`, **Flight Type** to `Main Not Friendly` and **Enemies Faction** to `Vanduul`.
 
-![Music Logic before Begin: Game Inputs set to PU, Star Systems, Nyx System, Cutscene Inactive, Mission Active, TSG, TSG 5 Infiltrate, Internal, Ambient, FPS and Global, with If I don't pick on Continue and the parameter sliders at their defaults](images/music-logic-setup.png)
+![Music Logic before Begin with Nyx System, Mission Inactive, Combat 2 and the Vanduul faction selected](images/music-logic-setup.png)
 
 ### Game Inputs controls
 
@@ -34,7 +34,7 @@ In **Game Inputs**, set **Master** `PU`, **System Or Shared** `Star Systems`, **
 
 Played segments stack newest-first at the top of the log.
 
-![A Music Logic session started with Play in Music Logic on TSG Solo · FPS/EVA · Ambient/Combat 1: raising Combat Intensity to Combat 2 at 0:05.0 led on the next bar into Combat 2/Combat 3, now entry 2 with Continue, Finish and Where next · 17 on its row and the predicted next track above it; entry 1 below is FADING OUT, both show 14/14 layers, their seek bars carry the decision points and exit cue, and entry 1 lists its timestamped history, from Your start setting kept to the Next Bar transition](images/music-logic-session.png)
+![A three-entry Music Logic log starts with Vanduul combat, passes through Glaciem ambient music and returns to a 14-layer Glaciem Vanduul combat cue. The current row shows Continue, Finish and 37 Where next choices.](images/music-logic-session.png)
 
 ### Reading a log entry
 

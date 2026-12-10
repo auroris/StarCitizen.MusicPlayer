@@ -6,7 +6,7 @@ Play and mix the music from your Star Citizen installation at [scmusic.auroris.n
 ![Windows supported](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/windows.svg)
 ![Linux supported](https://raw.githubusercontent.com/auroris/AurorisNet.Build/main/badges/linux.svg)
 
-![The player running Nyx System · TSG Solo · FPS/EVA · Ambient/Combat 1, with game-state controls, mixer levels and the 14-layer timeline visible](docs/images/player.png)
+![Nyx System · FPS/Flight · Vanduul · Combat playing in the Library, with all 14 mixer strips and their clip lanes visible](docs/images/player.png)
 
 ## Play in a web browser
 
