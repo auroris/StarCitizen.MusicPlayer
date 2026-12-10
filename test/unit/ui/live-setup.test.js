@@ -7,7 +7,7 @@ import { effect } from "@preact/signals-core";
 
 // A session that records the calls made to it.
 function fakeSession(log) {
-  return new Proxy({ phase: "setup", sounding: false, logNote: "" }, {
+  return new Proxy({ phase: "setup", sounding: false, logNote: "", route: null, routeStatus: "" }, {
     get(target, name) {
       if (name in target) return target[name];
       if (name === "snapshot") return () => ({ phase: target.phase });
