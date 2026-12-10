@@ -97,6 +97,7 @@ test("followers pass through rests and keep their duration", () => {
 });
 test("the box budget keeps nearest pieces and layout is stable and non-overlapping", async () => {
   const builder = new Builder(fixture());
+  for (let id = 20; id < 220; id++) builder.session.nodes[id] = { type: "CAkMusicSegment", parent: [root] };
   builder.scheduled = async (piece) =>
     piece.segment !== 11
       ? []

@@ -12,24 +12,23 @@ export function EntryList({
 }) {
   if (!entries) return <p>Finding starting points…</p>;
   const groups = new Map<string, Entry[][]>();
+  const seen = new Set<string>();
   for (const row of entries) {
     if (!every && row.singleton) continue;
-    const matches = [row, ...row.alternatives].filter((r) =>
-      [r.name, ...r.aliases].join(" ").toLowerCase().includes(query.toLowerCase()),
-    );
+    const matches = [row, ...row.alternatives].filter((r) => {
+      if (![r.name, ...r.aliases].join(" ").toLowerCase().includes(query.toLowerCase())) return false;
+      const title = r.name.trim().toLowerCase();
+      if (seen.has(title)) return false;
+      seen.add(title);
+      return true;
+    });
     if (!matches.length) continue;
     const group = matches[0].name.split(" · ")[0];
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group)!.push(matches);
   }
   function button(r: Entry) {
-    return (
-      <button onClick={() => select(r)}>
-        {r.name}
-        {r.aliases.length > 0 && " · " + r.aliases.join(" · ")}
-        {r.loop && " ↻"}
-      </button>
-    );
+    return <button onClick={() => select(r)}>{r.name}</button>;
   }
   if (!groups.size) return <p>No matching starting points.</p>;
   return (

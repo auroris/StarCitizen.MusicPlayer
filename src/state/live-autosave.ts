@@ -6,6 +6,7 @@ import type { LoggedCommand } from "../../types/music-session.d.ts";
 // the browser's local storage. Storage that is full or unavailable only means
 // the session is not kept.
 import { logData, refused } from "../music-logic/session/log.ts";
+import { localSongs } from "../music-logic/pathbuilder/families.ts";
 import { Schedule } from "../music-logic/session/schedule.ts";
 
 const KEY = "sc-music.session:";
@@ -87,7 +88,13 @@ export function createAutosave(storage: Storage | undefined, catalog: string) {
           && Array.isArray(r.hops) && r.hops.length
           && r.hops.every((h: { segment?: number; target?: number; kind?: string } | null) =>
             h && typeof h.target === "number" && session.nodes[h.target] && session.catalog.has(h.segment)
-            && ["plays","event","written","other"].includes(h.kind ?? ""))) session.route = r;
+            && ["plays","event","written","other"].includes(h.kind ?? ""))) {
+          const origin = r.origin ?? session.entries[r.entry].segmentId;
+          const local = localSongs(session, origin);
+          if (session.catalog.has(origin) && local(session.entries[r.entry].segmentId) && r.hops.every((h: { segment: number }) => local(h.segment)))
+            session.route = { ...r, origin };
+          else if (r.held && session.schedule.pickFor(r.entry) === r.held) session.schedule.release();
+        }
         metadata = undefined;
         return true;
       } catch (e) {

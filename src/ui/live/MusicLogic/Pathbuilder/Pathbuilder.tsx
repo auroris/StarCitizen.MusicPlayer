@@ -77,6 +77,7 @@ export function Pathbuilder() {
       publish,
       current?.segment === root.segment ? e : undefined,
       shownRoute,
+      root.segment === current?.segment ? s?.route?.origin : undefined,
     );
     return () => controller.abort();
   }, [
@@ -89,6 +90,7 @@ export function Pathbuilder() {
     every,
     page,
     JSON.stringify(shownRoute),
+    s?.route?.origin,
   ]);
   useEffect(() => {
     if (!s || !builder || page !== "entries" || s.startEvent == null) return;
@@ -172,7 +174,11 @@ export function Pathbuilder() {
     const chosen = route.findIndex((h) => h.segment === id);
     if (chosen >= 0) return update(route.slice(0, chosen + 1));
     const p = path(id);
-    if (!p) return say("No route reaches this song in the graph shown.");
+    if (!p) {
+      const piece = graph.boxes.get(id);
+      if (piece) start(piece);
+      return;
+    }
     setFollow(true);
     update([
       ...route.slice(0, p.anchor === source ? 0 : route.findIndex((h) => h.segment === p.anchor) + 1),

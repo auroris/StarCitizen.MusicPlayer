@@ -1,9 +1,10 @@
 import type { MusicSession } from "./session.ts";
 import type { Link } from "../pathbuilder/links.ts";
+import { localSongs } from "../pathbuilder/families.ts";
 import { holdPick } from "./picks.ts";
 
 export type Hop = Pick<Link, "segment" | "target" | "kind"> & Partial<Pick<Link,"sync">>;
-export type Route = { entry: number; hops: Hop[]; held: string | null };
+export type Route = { origin: number; entry: number; hops: Hop[]; held: string | null };
 export function cancelRoute(s: MusicSession, reason = "") {
   if (s.route?.held && s.schedule.pickFor(s.route.entry) === s.route.held) s.schedule.release();
   s.route = null;
@@ -11,6 +12,13 @@ export function cancelRoute(s: MusicSession, reason = "") {
   if (reason) s.note("route", reason);
 }
 export function setRoute(s: MusicSession, hops: Hop[]) {
+  const origin = s.route?.origin ?? s.entries[s.at().index]?.segmentId;
+  if (hops.length) {
+    if (origin == null) return;
+    const local = localSongs(s, origin);
+    if (!hops.every(hop => local(hop.segment))) return;
+  }
+
   s.step("route");
   const same = s.route?.hops[0],
     next = hops[0];
@@ -20,7 +28,7 @@ export function setRoute(s: MusicSession, hops: Hop[]) {
   }
   cancelRoute(s);
   if (!hops.length || !s.timeline) return;
-  s.route = { entry: s.at().index, hops: hops.slice(), held: null };
+  s.route = { origin: origin!, entry: s.at().index, hops: hops.slice(), held: null };
   s.schedule.release();
   arm(s);
 }

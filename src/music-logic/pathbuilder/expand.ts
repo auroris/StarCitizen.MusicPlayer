@@ -1,4 +1,5 @@
 import { choiceSteps, type choices } from "../advisor.ts";
+import { localSongs } from "./families.ts";
 import { links, type Link, type Piece } from "./links.ts";
 import type { MusicSession } from "../session/session.ts";
 import type { SessionEntry } from "../../../types/music-session.d.ts";
@@ -70,7 +71,9 @@ export class Builder {
     publish: (graph: Graph) => void,
     entry?: SessionEntry,
     route: (Pick<Link, "segment" | "target" | "kind"> & Partial<Pick<Link, "sync">>)[] = [],
+    origin = root.segment,
   ) {
+    const local = localSongs(this.session, origin);
     const boxes = new Map<number, Box>(),
       edges: Link[] = [];
     const add = (p: Piece, d: number) => boxes.set(p.segment, { ...p, depth: d, repeats: false, hidden: 0 });
@@ -83,7 +86,7 @@ export class Builder {
         : (await this.scheduled(tip, signal)).find(
             (l) => l.segment === hop.segment && l.target === hop.target && l.kind === hop.kind,
           );
-      if (!link || boxes.has(link.segment)) break;
+      if (!link || !local(link.segment) || boxes.has(link.segment)) break;
       edges.push(link);
       add(link, boxes.size);
       tip = link;
@@ -101,7 +104,7 @@ export class Builder {
       const seen = new Set<string>();
       const onward = new Set<number>();
       for (const link of await this.scheduled(box, signal, box.depth === 0 ? entry : undefined)) {
-        if (!every && link.kind === "other") continue;
+        if (!local(link.segment) || (!every && link.kind === "other")) continue;
         if (link.segment === box.segment) {
           box.repeats = true;
           continue;

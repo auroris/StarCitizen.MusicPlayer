@@ -42,17 +42,27 @@ function playRoute(s) {
 }
 const hop = ({ segment, target, kind }) => ({ segment, target, kind });
 
-test("Arrive holds each live choice through Power Relays, Infiltrate and Escort", async () => {
+test("Arrive rejects the stage exit and holds successive local combat changes", async () => {
   const { s, root, builder } = await begin(645937348);
   const route = [];
   let piece = root;
-  for (const stage of ["Power Relays", "Infiltrate", "Escort"]) {
+  const exit = builder.outgoing(root, s.entries[0]).find(e => e.label?.includes("Power Relays"));
+  assert.ok(exit);
+  setRoute(s, [hop(exit)]);
+  assert.equal(s.route, null);
+  for (const stage of ["Combat 1", "Ambient", "Combat 2"]) {
     piece = builder
       .outgoing(piece, route.length ? undefined : s.entries[0])
-      .find((e) => e.kind === "written" && e.label.includes(stage));
+      .find((e) => e.kind === "written" && e.label === "Combat Intensity: " + stage);
     assert.ok(piece, stage);
     route.push(hop(piece));
   }
+  let graph;
+  await builder.build(root, 1, true, new AbortController().signal, g => { graph = g; }, s.entries[0]);
+  assert.ok(graph.boxes.has(route[0].segment));
+  assert.ok(!graph.boxes.has(exit.segment));
+  setRoute(s, [route[0], hop(exit)]);
+  assert.equal(s.route, null);
   setRoute(s, route);
   const first = s.schedule.held;
   assert.ok(first.at > s.timeline.time);
@@ -73,6 +83,17 @@ test("Arrive holds each live choice through Power Relays, Infiltrate and Escort"
   save.save(s);
   assert.equal(save.restore(restored), true);
   assert.deepEqual(restored.route, s.route);
+  for (const [key, value] of map) {
+    const saved = JSON.parse(value);
+    if (saved.route) {
+      saved.route.hops.push(hop(exit));
+      map.set(key, JSON.stringify(saved));
+    }
+  }
+  const invalid = session();
+  assert.ok(save.restore(invalid));
+  assert.equal(invalid.route, null);
+  assert.equal(invalid.schedule.held, null);
   restored.seek(0, 0);
   assert.equal(restored.route, null);
   await s.playPause();
@@ -135,7 +156,7 @@ test("a playlist pick after commitment leaves the queued piece intact and report
 
 test("a manual input or Where next pick takes over from the route", async () => {
   const { s, root, builder } = await begin(645937348);
-  const dest = builder.outgoing(root, s.entries[0]).find((e) => e.kind === "written");
+  const dest = builder.outgoing(root, s.entries[0]).find((e) => e.kind === "written" && e.label.includes("Combat 1"));
   setRoute(s, [hop(dest)]);
   const choice = s.entries[0].choices.get(s.route.held);
   s.setCondition(choice.group, choice.value);

@@ -48,7 +48,24 @@ export function describeFamily(id: number, edges: Map<number, Set<number>>, open
   const starts = groups.length === 1 && loops.length ? [] : (openings ?? sources.flat());
   return { id, members: [...edges.keys()], loops, starts, sources };
 }
+const cached = new WeakMap<MusicSession, {
+  root: MusicSession["musicRoot"];
+  baseline: MusicSession["baseline"];
+  index: ReturnType<typeof buildFamilies>;
+}>();
 export function families(session: MusicSession) {
+  const found = cached.get(session);
+  if (found && found.root === session.musicRoot && found.baseline === session.baseline) return found.index;
+  const index = buildFamilies(session);
+  cached.set(session, { root: session.musicRoot, baseline: session.baseline, index });
+  return index;
+}
+export function localSongs(session: MusicSession, origin: number) {
+  const index = families(session);
+  const family = ancestors(origin, session.nodes).find(id => index.has(id)) ?? origin;
+  return (segment: number) => ancestors(segment, session.nodes).includes(family);
+}
+function buildFamilies(session: MusicSession) {
   const catalog = session.catalog;
   const events = new Map<number, [number, number][]>();
   for (const segment of catalog.segments.keys()) {

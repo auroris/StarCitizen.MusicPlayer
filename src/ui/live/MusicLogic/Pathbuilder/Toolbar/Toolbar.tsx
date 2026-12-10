@@ -29,13 +29,17 @@ export function Toolbar({
   hasRoute: boolean;
   clear(): void;
 }) {
+  const seen = new Set(["chains", "starting points"]);
+  const families = familyIds.flatMap(id => {
+    const text = label(id)?.trim();
+    if (!text || seen.has(text.toLowerCase())) return [];
+    seen.add(text.toLowerCase());
+    return [[String(id), text] as const];
+  });
   return (
     <div class={styles.tools}>
       <Segmented label="Pathbuilder navigation" variant="timing" class={styles.navigation}
-        options={[["chains","Chains"], ...familyIds.flatMap(id => {
-          const text = label(id)?.trim();
-          return text ? [[String(id),text] as const] : [];
-        }), ["entries","Starting points"]]}
+        options={[["chains","Chains"], ...families, ["entries","Starting points"]]}
         value={String(selected)}
         onPick={id => browse(id === "entries" || id === "chains" ? id : Number(id))}
       />

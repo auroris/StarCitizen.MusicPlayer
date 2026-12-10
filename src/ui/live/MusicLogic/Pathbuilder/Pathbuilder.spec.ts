@@ -47,3 +47,16 @@ test("Pathbuilder navigation selects one destination at a time", async ({ page }
   await expect(navigation.getByRole("radio", { name: "", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Follow playback" })).toHaveCount(0);
 });
+
+test("clicking an unreachable song starts a fresh log on that song", async ({ page }) => {
+  await mount(page, new URL("./Pathbuilder.page.tsx", import.meta.url));
+  const relays = page.getByRole("button", { name: /^Relays/ });
+  const arrival = page.getByRole("button", { name: /^Arrival/ });
+  await expect(arrival).toHaveAttribute("aria-current", "true");
+  await relays.press("Shift+Enter");
+  await expect(arrival).toHaveCount(0);
+  await relays.click();
+  await expect(relays).toHaveAttribute("aria-current", "true");
+  await page.getByRole("checkbox", { name: "Every way on" }).check();
+  await expect(arrival.locator("strong")).toHaveAttribute("data-heard", "false");
+});
