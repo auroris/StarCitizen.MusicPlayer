@@ -27,9 +27,9 @@ export function Links({
         const back = b.x < a.x,
           side = b.x === a.x,
           x = a.x + 208,
-          y = a.y + 28,
+          y = a.y + a.height / 2,
           end = side ? b.x + 208 : b.x,
-          ey = b.y + 28;
+          ey = b.y + b.height / 2;
         const d = back
           ? `M${a.x + 104} ${a.y} C${a.x + 104} 4 ${b.x + 104} 4 ${b.x + 104} ${b.y}`
           : `M${x} ${y} C${x + 48} ${y} ${end + (side ? 48 : -48)} ${ey} ${end} ${ey}`;

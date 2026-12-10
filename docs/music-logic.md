@@ -108,13 +108,13 @@ Audio decodes in five-second pieces in priority order: the next twenty seconds o
 
 ## Pathbuilder
 
-Open **Pathbuilder** in the Music Logic toolbar or press **P**. Before starting playback, choose a song under **Likely starting points**, select a route, then use **Begin here**. **Chains** lists related pieces and offers **Play from start** for a family with an opening.
+Open **Pathbuilder** in the Music Logic toolbar or press **P**. Before starting playback, choose a starting point to explore its graph, then click any song box to play that song. A box click also starts the chosen song when playback is paused or stopped. **Chains** lists related pieces and offers **Play from start** for a family with an opening.
 
-Each column shows one more step from the selected piece. The arrows show playlist order, music events and written transitions. **Every way on** adds the other input changes offered by Where next. **Depth** controls how far to look, up to eight steps and 150 pieces. A loop arrow returns to an earlier column. A **+N** mark counts links outside the view.
+Each column shows one more step from the selected piece. The arrows show playlist order, music events and written transitions. **Every way on** adds the other input changes offered by Where next. **Depth** controls how far to look, up to eight steps and 150 pieces. A loop arrow returns to an earlier column. The center row favors playlist continuations and music events, then written transitions. Within each group, songs leading to another unheard piece and choices requiring fewer input changes come first.
 
-Click a song to plan a route through the pieces between it and the current song. Clicking an earlier route step trims the route there. Playback holds each transition until the preceding song’s last decision point. The player checks the available choices again as each song arrives. A manual pick, input edit or seek clears the route.
+During playback, click a song to queue the path to it. Earlier alternatives collapse, and the full lookahead depth starts again at the last selected song. Clicking an earlier route step trims the route there. Playback holds each transition until the preceding song’s last decision point. The player checks the available choices again as each song arrives. A manual pick, input edit or seek clears the route.
 
-Drag empty space to pan. Use **Fit** to see the whole graph, or hold Ctrl or Command while scrolling to zoom around the pointer.
+Zoom defaults to 100% and remembers your setting. Drag empty space to pan. Use **Fit** to see the whole graph, or hold Ctrl or Command while scrolling to zoom around the pointer.
 
 ## Keyboard shortcuts
 

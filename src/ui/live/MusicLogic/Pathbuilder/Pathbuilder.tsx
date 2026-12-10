@@ -36,12 +36,10 @@ export function Pathbuilder() {
     [every, all] = useState(!!state.saved.every);
   const [zoom, scale] = useState(state.saved.zoom ?? 1),
     [graph, publish] = useState<Graph>(empty);
-  const [entries, list] = useState<Entry[] | null>(null),
-    [draft, plan] = useState<Hop[]>([]);
+  const [entries, list] = useState<Entry[] | null>(null);
   const [point, hover] = useState<number | null>(null),
     [status, say] = useState("");
-  const viewport = useRef<HTMLDivElement>(null),
-    autoFit = useRef(state.saved.zoom == null);
+  const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const builder = useMemo(() => (s?.catalog ? new Builder(s) : null), [s]);
   const index = useMemo(
@@ -51,10 +49,21 @@ export function Pathbuilder() {
   const current = e && e.target != null ? { segment: e.segmentId, target: e.target, sync: s!.sync } : null;
   const root = follow && current ? current : (pinned ?? current);
   const page = mode === "graph" && !root ? "entries" : mode;
-  const route = current ? (s?.route?.hops ?? []) : draft;
+  const route = s?.route?.hops ?? [];
+  const shownRoute = root?.segment === current?.segment ? route : [];
   const source = current?.segment ?? root?.segment;
   const familyIds = root && s ? ancestors(root.segment, s.nodes).filter((i) => index.has(i)) : [];
-  const geometry = useMemo(() => layout(graph), [graph]);
+  const [heights, setHeights] = useState(new Map<number, number>());
+  useLayoutEffect(() => {
+    const next = new Map<number, number>();
+    for (const box of viewport.current?.querySelectorAll<HTMLElement>("[data-song]") ?? [])
+      next.set(Number(box.dataset.song), box.offsetHeight);
+    if (next.size !== heights.size || [...next].some(([id, h]) => heights.get(id) !== h)) setHeights(next);
+  }, [graph, page]);
+  const geometry = useMemo(
+    () => layout(graph, new Set(s?.entries?.map((e) => e.segmentId)), heights),
+    [graph, heights, e?.id],
+  );
   const entryKey =
     current?.segment === root?.segment ? [e?.id, e?.rankedFor, e?.options.map((o) => o.id).join()].join("|") : null;
   useEffect(() => {
@@ -67,9 +76,20 @@ export function Pathbuilder() {
       controller.signal,
       publish,
       current?.segment === root.segment ? e : undefined,
+      shownRoute,
     );
     return () => controller.abort();
-  }, [builder, root?.segment, root?.target, JSON.stringify(root?.sync), entryKey, depth, every, page]);
+  }, [
+    builder,
+    root?.segment,
+    root?.target,
+    JSON.stringify(root?.sync),
+    entryKey,
+    depth,
+    every,
+    page,
+    JSON.stringify(shownRoute),
+  ]);
   useEffect(() => {
     if (!s || !builder || page !== "entries" || s.startEvent == null) return;
     const key = s.startEvent,
@@ -89,23 +109,18 @@ export function Pathbuilder() {
     });
     return () => controller.abort();
   }, [s, builder, page, s?.startEvent]);
-  const lastScroll = useRef(-Infinity);
-  const scrolledTo = useRef<number | undefined>(undefined);
+  const tip = shownRoute.at(-1)?.segment ?? root?.segment;
   useLayoutEffect(() => {
-    if (!follow || !e || scrolledTo.current === e.segmentId || !viewport.current) return;
-    const pos = geometry.positions.get(e.segmentId);
-    if (!pos || graph.boxes.get(e.segmentId)?.depth !== 0) return;
-    scrolledTo.current = e.segmentId;
-    if (performance.now() - lastScroll.current > 5000)
-      viewport.current.scrollTo({
-        left: Math.max(0, pos.x * zoom - viewport.current.clientWidth / 4),
-        top: Math.max(0, pos.y * zoom - viewport.current.clientHeight / 2),
-        behavior: "smooth",
-      });
-  }, [geometry, e?.segmentId, follow]);
+    const v = viewport.current,
+      p = tip == null ? null : geometry.positions.get(tip);
+    if (v && p)
+      v.scrollTo(
+        Math.max(0, p.x * zoom - v.clientWidth / 4),
+        Math.max(0, (p.y + p.height / 2) * zoom - v.clientHeight / 2),
+      );
+  }, [tip, graph, heights]);
   useEffect(() => {
     pin(null);
-    plan([]);
     setFollow(true);
     show("graph");
   }, [s?.startEvent]);
@@ -113,7 +128,6 @@ export function Pathbuilder() {
   useEffect(() => {
     if (previous.current && !e) {
       pin(null);
-      plan([]);
       setFollow(true);
       show("graph");
     }
@@ -123,12 +137,10 @@ export function Pathbuilder() {
     pin(piece);
     setFollow(false);
     show("graph");
-    if (!current) plan([]);
   }
   function update(hops: Hop[]) {
     say("");
     if (current && s) live.act(() => setRoute(s, hops))();
-    else plan(hops);
   }
   function path(to: number) {
     if (source == null || !viewport.current) return null;
@@ -139,7 +151,7 @@ export function Pathbuilder() {
           ([, p]) =>
             (p.x + 208) * zoom > v.scrollLeft &&
             p.x * zoom < v.scrollLeft + v.clientWidth &&
-            (p.y + 56) * zoom > v.scrollTop &&
+            (p.y + p.height) * zoom > v.scrollTop &&
             p.y * zoom < v.scrollTop + v.clientHeight,
         )
         .map(([id]) => id),
@@ -147,14 +159,24 @@ export function Pathbuilder() {
     return findPath(graph, [source, ...route.map((h) => h.segment)], to, visible, geometry.row);
   }
   function choose(id: number) {
+    if (s && current?.segment === id && (s.phase === "paused" || s.phase === "stopped")) {
+      live.act(() => s.playPause())();
+      return;
+    }
+    if (s?.phase !== "playing") {
+      const piece = graph.boxes.get(id);
+      if (piece) start(piece);
+      return;
+    }
     if (source === id) return update([]);
     const chosen = route.findIndex((h) => h.segment === id);
     if (chosen >= 0) return update(route.slice(0, chosen + 1));
     const p = path(id);
     if (!p) return say("No route reaches this song in the graph shown.");
+    setFollow(true);
     update([
       ...route.slice(0, p.anchor === source ? 0 : route.findIndex((h) => h.segment === p.anchor) + 1),
-      ...p.links.map(({ segment, target, kind }) => ({ segment, target, kind })),
+      ...p.links.map(({ segment, target, kind, sync }) => ({ segment, target, kind, sync })),
     ]);
   }
   function zoomTo(n: number, x?: number, y?: number) {
@@ -169,21 +191,11 @@ export function Pathbuilder() {
     }
     scale(z);
     state.remember({ zoom: z });
-    autoFit.current = false;
   }
   function fit() {
     const v = viewport.current;
     if (v) zoomTo(Math.min(1, v.clientWidth / geometry.width, v.clientHeight / geometry.height));
   }
-  useLayoutEffect(() => {
-    if (autoFit.current && graph.boxes.size && viewport.current) {
-      scale(
-        clampZoom(
-          Math.min(1, viewport.current.clientWidth / geometry.width, viewport.current.clientHeight / geometry.height),
-        ),
-      );
-    }
-  }, [geometry]);
   const pinch = useRef<{ distance: number; zoom: number } | null>(null);
   useEffect(() => {
     const v = viewport.current;
@@ -248,12 +260,11 @@ export function Pathbuilder() {
   function start(piece: Piece) {
     if (!s) return;
     live.act(async () => {
+      say("");
       const start = s.libraryStart(piece.segment, piece.sync);
       if (!start) return say("This start event cannot reach the selected song.");
       await s.begin({ ...start, sync: piece.sync });
-      if (s.entries[s.at().index]?.segmentId === piece.segment && draft.length) setRoute(s, draft);
       setFollow(true);
-      plan([]);
       show("graph");
     })();
   }
@@ -322,7 +333,6 @@ export function Pathbuilder() {
           fit={fit}
           hasRoute={route.length > 0}
           clear={() => update([])}
-          begin={root && !current && page === "graph" ? () => start(root) : undefined}
         />
         {page !== "graph" ? (
           <div class={styles.list}>
@@ -343,9 +353,6 @@ export function Pathbuilder() {
           <div
             ref={viewport}
             class={styles.viewport}
-            onScroll={() => {
-              lastScroll.current = performance.now();
-            }}
             onPointerDown={(ev) => {
               if (ev.pointerType === "touch" || (ev.target as Element).closest("button")) return;
               drag.current = {
@@ -394,7 +401,6 @@ export function Pathbuilder() {
                   current={current}
                   root={root}
                   preview={preview}
-                  zoom={zoom}
                   select={select}
                   choose={choose}
                   hover={hover}

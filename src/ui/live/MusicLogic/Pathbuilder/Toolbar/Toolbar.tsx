@@ -14,7 +14,6 @@ export function Toolbar({
   fit,
   hasRoute,
   clear,
-  begin,
 }: {
   familyIds: number[];
   label(id: number): string;
@@ -30,7 +29,6 @@ export function Toolbar({
   fit(): void;
   hasRoute: boolean;
   clear(): void;
-  begin?: () => void;
 }) {
   return (
     <div class={styles.tools}>
@@ -95,7 +93,6 @@ export function Toolbar({
       <button disabled={!hasRoute} onClick={clear}>
         Clear route
       </button>
-      {begin && <button onClick={begin}>Begin here</button>}
     </div>
   );
 }

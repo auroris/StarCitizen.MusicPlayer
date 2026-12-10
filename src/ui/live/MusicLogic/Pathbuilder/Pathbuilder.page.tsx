@@ -2,7 +2,7 @@ import { show } from "../../../testing/page.tsx";
 import { LiveContext, type LiveUI } from "../context.ts";
 import { createLive } from "../../../../state/live.ts";
 import { MusicSession } from "../../../../music-logic/session/session.ts";
-import { sw, rule } from "../../../../../test/helpers/music-fixtures.js";
+import { action, sw, rule, setState } from "../../../../../test/helpers/music-fixtures.js";
 import { FakeHost } from "../../../../../test/helpers/music-session-host.js";
 import { Pathbuilder } from "./Pathbuilder.tsx";
 import type { Nodes } from "../../../../audio/wwise.ts";
@@ -15,6 +15,9 @@ const rules = [
   { ...rule(13, "ExitMarker"), srcID: 12 },
 ];
 const nodes = {
+  1: { type: "CAkEvent", actions: [2, 3] },
+  2: action("CAkActionPlay", { idExt: 10 }),
+  3: setState(8, 11),
   10: sw(
     [[8, "State"]],
     ids.map((id) => [id, id]),
@@ -25,19 +28,20 @@ const nodes = {
 const segments = new Map(
   ids.map((id) => [
     id,
-    { id, durationMs: 4000, tracks: [{ id: id + 100, clips: [{ sourceID: 1, trackID: 0 }] }] } as Segment,
+    { id, durationMs: 60000, tracks: [{ id: id + 100, clips: [{ sourceID: 1, trackID: 0 }] }] } as Segment,
   ]),
 );
 const names = new Map([
   [10, "Mission"],
   [11, "Arrival"],
-  [12, "Relays"],
+  [12, "Relays " + "Long music title ".repeat(9)],
   [13, "Escort"],
   [14, "Elsewhere"],
 ]);
 const session = new MusicSession({
   host: new FakeHost() as never,
   nodes,
+  events: [{ id: 1, name: "Play_Global_Music" }],
   segments,
   media: { 1: { audio: "tone" } as never },
   label: (id) => names.get(id)!,
@@ -56,4 +60,7 @@ const ui = { live, removals: { armed: { peek: () => null } }, moving: () => ({ c
 function Fixture() {
   return <LiveContext.Provider value={ui}>{live.pathbuilder.open.value && <Pathbuilder />}</LiveContext.Provider>;
 }
-show(<Fixture />);
+void session.begin().then(() => {
+  live.sync();
+  show(<Fixture />);
+});

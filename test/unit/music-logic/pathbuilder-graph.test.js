@@ -119,9 +119,51 @@ test("the box budget keeps nearest pieces and layout is stable and non-overlappi
     coords.add(p.x + "," + p.y);
   }
   assert.equal(coords.size, graph.boxes.size);
-  const targetOrder = [...graph.boxes.values()]
-    .filter((b) => b.depth === 1)
-    .sort((a, b) => result.row.get(a.segment) - result.row.get(b.segment))
-    .map((b) => b.target);
-  assert.equal(targetOrder.filter((t, i) => i === 0 || t !== targetOrder[i - 1]).length, 3);
+  assert.equal(result.row.get(20), 0);
+  assert.equal(result.row.get(21), -1);
+  assert.equal(result.row.get(22), 1);
+});
+
+test("selected steps hide earlier alternatives and extend depth from the selected tip", async () => {
+  const builder = new Builder(fixture()),
+    sync = rootPiece.sync;
+  const link = (from, segment, kind = "written", cost = 1) => ({ from, segment, target: segment, sync, kind, cost });
+  const edges = [link(11, 12), link(11, 13), link(12, 14), link(12, 15), link(14, 16), link(16, 17)];
+  builder.scheduled = async (p) => edges.filter((l) => l.from === p.segment);
+  async function draw(route) {
+    let graph;
+    await builder.build(rootPiece, 1, true, new AbortController().signal, (g) => (graph = g), undefined, route);
+    return graph;
+  }
+  assert.deepEqual([...(await draw([edges[0], edges[2]])).boxes.keys()], [11, 12, 14, 16]);
+  assert.deepEqual([...(await draw([edges[0]])).boxes.keys()], [11, 12, 14, 15]);
+  assert.deepEqual([...(await draw([])).boxes.keys()], [11, 12, 13]);
+});
+test("the center favors authored progress, an unheard continuation and then fewer input edits", () => {
+  const edges = [
+    [1, 2, "plays", 0],
+    [1, 3, "event", 0],
+    [1, 4, "written", 2],
+    [1, 5, "other", 1],
+    [1, 6, "written", 1],
+    [2, 7, "plays", 0],
+    [3, 8, "plays", 0],
+    [4, 9, "plays", 0],
+    [6, 10, "plays", 0],
+  ].map(([from, segment, kind, cost]) => ({ from, segment, kind, cost }));
+  const boxes = new Map(
+    Array.from({ length: 10 }, (_, i) => [i + 1, { segment: i + 1, depth: i === 0 ? 0 : i < 6 ? 1 : 2 }]),
+  );
+  const result = layout({ boxes, edges }, new Set([7]), new Map([[3, 96]]));
+  assert.equal(result.row.get(3), 0);
+  assert.equal(result.row.get(2), -1);
+  assert.equal(result.row.get(6), 1);
+  assert.equal(result.row.get(4), -2);
+  assert.equal(result.row.get(5), 2);
+  const center = (id) => {
+    const p = result.positions.get(id);
+    return p.y + p.height / 2;
+  };
+  assert.equal(center(1), center(3));
+  assert.equal(center(8), center(3));
 });

@@ -2,7 +2,7 @@ import type { MusicSession } from "./session.ts";
 import type { Link } from "../pathbuilder/links.ts";
 import { holdPick } from "./picks.ts";
 
-export type Hop = Pick<Link, "segment" | "target" | "kind">;
+export type Hop = Pick<Link, "segment" | "target" | "kind"> & Partial<Pick<Link,"sync">>;
 export type Route = { entry: number; hops: Hop[]; held: string | null };
 export function cancelRoute(s: MusicSession, reason = "") {
   if (s.route?.held && s.schedule.pickFor(s.route.entry) === s.route.held) s.schedule.release();

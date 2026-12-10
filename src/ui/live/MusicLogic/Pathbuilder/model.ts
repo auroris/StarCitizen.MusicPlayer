@@ -1,49 +1,63 @@
 import type { Graph } from "../../../../music-logic/pathbuilder/expand.ts";
-export function layout(graph: Graph) {
-  const columns: number[][] = [],
-    row = new Map<number, number>();
-  const incoming = new Map<number, number[]>(),
-    outgoing = new Map<number, number[]>();
+import type { Link } from "../../../../music-logic/pathbuilder/links.ts";
+
+export function layout(graph: Graph, heard = new Set<number>(), heights = new Map<number, number>()) {
+  const row = new Map<number, number>(),
+    outgoing = new Map<number, Link[]>(),
+    columns = new Map<number, number[]>();
   for (const e of graph.edges) {
-    if (!incoming.has(e.segment)) incoming.set(e.segment, []);
     if (!outgoing.has(e.from)) outgoing.set(e.from, []);
-    incoming.get(e.segment)!.push(e.from);
-    outgoing.get(e.from)!.push(e.segment);
+    outgoing.get(e.from)!.push(e);
   }
-  for (const b of graph.boxes.values()) (columns[b.depth] ??= []).push(b.segment);
-  for (const col of columns) col.forEach((id, i) => row.set(id, i));
-  for (let sweep = 0; sweep < 4; sweep++) {
-    const forward = sweep % 2 === 0;
-    for (const col of forward ? columns : [...columns].reverse()) {
-      const scores = new Map<number, number>();
-      for (const id of col) {
-        const adj = (forward ? incoming : outgoing).get(id) ?? [];
-        scores.set(id, adj.length ? adj.reduce((v, i) => v + row.get(i)!, 0) / adj.length : row.get(id)!);
-      }
-      const groups = new Map<number, number[]>();
-      for (const id of col) {
-        const t = graph.boxes.get(id)!.target;
-        if (!groups.has(t)) groups.set(t, []);
-        groups.get(t)!.push(id);
-      }
-      const mean = (g: number[]) => g.reduce((v, id) => v + scores.get(id)!, 0) / g.length;
-      col.splice(
-        0,
-        col.length,
-        ...[...groups.values()]
-          .sort((a, b) => mean(a) - mean(b))
-          .flatMap((g) => g.sort((a, b) => scores.get(a)! - scores.get(b)!)),
-      );
-      col.forEach((id, i) => row.set(id, i));
+  for (const box of graph.boxes.values()) {
+    if (!columns.has(box.depth)) columns.set(box.depth, []);
+    columns.get(box.depth)!.push(box.segment);
+  }
+  const tier = { plays: 0, event: 0, written: 1, other: 2 };
+  const continues = (id: number) =>
+    (graph.boxes.get(id)?.onward ?? outgoing.get(id)?.map((e) => e.segment) ?? []).some(
+      (next) =>
+        next !== id && !heard.has(next) && (graph.boxes.get(next)?.depth ?? Infinity) > graph.boxes.get(id)!.depth,
+    );
+  const compare = (a: Link, b: Link) =>
+    tier[a.kind] - tier[b.kind] ||
+    Number(continues(b.segment)) - Number(continues(a.segment)) ||
+    a.cost - b.cost ||
+    Number(heard.has(a.segment)) - Number(heard.has(b.segment)) ||
+    a.segment - b.segment;
+  for (const [depth, ids] of columns) {
+    const occupied = new Set<number>();
+    function place(id: number, center: number) {
+      if (row.has(id)) return;
+      let slot = center;
+      for (let offset = 1; occupied.has(slot); offset++) slot = center + (offset % 2 ? -1 : 1) * Math.ceil(offset / 2);
+      occupied.add(slot);
+      row.set(id, slot);
     }
+    // The center parent's preferred continuation gets the center slot first.
+    const parents = [...(columns.get(depth - 1) ?? [])].sort((a, b) => Math.abs(row.get(a)!) - Math.abs(row.get(b)!));
+    for (const parent of parents) {
+      const options = (outgoing.get(parent) ?? [])
+        .filter((e) => graph.boxes.get(e.segment)?.depth === depth)
+        .sort(compare);
+      for (const option of options) place(option.segment, row.get(parent)!);
+    }
+    for (const id of ids) place(id, 0);
+  }
+  const rowHeight = new Map<number, number>(),
+    centers = new Map<number, number>();
+  for (const [id, r] of row) rowHeight.set(r, Math.max(rowHeight.get(r) ?? 56, heights.get(id) ?? 56));
+  let height = 48;
+  for (const r of [...rowHeight.keys()].sort((a, b) => a - b)) {
+    const h = rowHeight.get(r)!;
+    centers.set(r, height + h / 2);
+    height += h + 16;
   }
   const positions = new Map(
-    [...graph.boxes.values()].map((b) => [b.segment, { x: 24 + b.depth * 304, y: 48 + row.get(b.segment)! * 72 }]),
+    [...graph.boxes.values()].map((b) => {
+      const h = heights.get(b.segment) ?? 56;
+      return [b.segment, { x: 24 + b.depth * 304, y: centers.get(row.get(b.segment)!)! - h / 2, height: h }];
+    }),
   );
-  return {
-    row,
-    positions,
-    width: Math.max(1, columns.length) * 304,
-    height: 64 + Math.max(1, ...columns.map((c) => c.length)) * 72,
-  };
+  return { row, positions, width: Math.max(1, columns.size) * 304, height: height + 32 };
 }

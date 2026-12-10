@@ -20,6 +20,10 @@
   overflow: auto;
   background: var(--bg);
 }
+.viewport {
+  display: grid;
+  align-content: safe center;
+}
 .list {
   padding: 12px;
 }

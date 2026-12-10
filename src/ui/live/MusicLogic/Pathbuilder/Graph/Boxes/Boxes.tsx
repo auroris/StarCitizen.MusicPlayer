@@ -17,7 +17,6 @@ export function Boxes({
   current,
   root,
   preview,
-  zoom,
   select,
   choose,
   hover,
@@ -29,7 +28,6 @@ export function Boxes({
   current: Piece | null;
   root: Piece | null;
   preview: Link[];
-  zoom: number;
   select(piece: Piece): void;
   choose(id: number): void;
   hover(id: number | null): void;
@@ -114,7 +112,6 @@ export function Boxes({
             <strong data-heard={s?.entries.some((entry) => entry.segmentId === id && entry.index !== e?.index)}>
               {name(id)}
             </strong>
-            {zoom >= 0.5 && <small>{marks || s?.label(box.target)}</small>}
           </button>
         );
       })}

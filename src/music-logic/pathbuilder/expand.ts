@@ -7,6 +7,7 @@ export interface Box extends Piece {
   depth: number;
   repeats: boolean;
   hidden: number;
+  onward?: number[];
 }
 export interface Graph {
   boxes: Map<number, Box>;
@@ -68,26 +69,44 @@ export class Builder {
     signal: AbortSignal,
     publish: (graph: Graph) => void,
     entry?: SessionEntry,
+    route: (Pick<Link, "segment" | "target" | "kind"> & Partial<Pick<Link, "sync">>)[] = [],
   ) {
     const boxes = new Map<number, Box>(),
       edges: Link[] = [];
     const add = (p: Piece, d: number) => boxes.set(p.segment, { ...p, depth: d, repeats: false, hidden: 0 });
     add(root, 0);
-    let layer = 0,
+    let tip = root;
+    for (const hop of route) {
+      if (signal.aborted) return;
+      const link = hop.sync
+        ? { ...hop, sync: hop.sync, from: tip.segment, cost: 0 }
+        : (await this.scheduled(tip, signal)).find(
+            (l) => l.segment === hop.segment && l.target === hop.target && l.kind === hop.kind,
+          );
+      if (!link || boxes.has(link.segment)) break;
+      edges.push(link);
+      add(link, boxes.size);
+      tip = link;
+    }
+    const selectedDepth = boxes.size - 1;
+    let layer = selectedDepth,
       slice = performance.now();
     for (const box of boxes.values()) {
       if (signal.aborted) return;
+      if (box.depth < selectedDepth) continue;
       if (box.depth !== layer) {
         publish({ boxes: new Map(boxes), edges: [...edges] });
         layer = box.depth;
       }
       const seen = new Set<string>();
+      const onward = new Set<number>();
       for (const link of await this.scheduled(box, signal, box.depth === 0 ? entry : undefined)) {
         if (!every && link.kind === "other") continue;
         if (link.segment === box.segment) {
           box.repeats = true;
           continue;
         }
+        onward.add(link.segment);
         const key = link.kind + "/" + link.segment;
         // Different selector values can reach the same file. Keep the cheaper command.
         if (seen.has(key)) {
@@ -96,13 +115,14 @@ export class Builder {
           continue;
         }
         seen.add(key);
-        if (box.depth >= depth || (!boxes.has(link.segment) && boxes.size >= 150)) {
+        if (box.depth >= selectedDepth + depth || (!boxes.has(link.segment) && boxes.size >= 150)) {
           box.hidden++;
           continue;
         }
         if (!boxes.has(link.segment)) add(link, box.depth + 1);
         edges.push(link);
       }
+      box.onward = [...onward];
       if (performance.now() - slice >= 8) {
         await new Promise<void>((r) => setTimeout(r, 0));
         slice = performance.now();

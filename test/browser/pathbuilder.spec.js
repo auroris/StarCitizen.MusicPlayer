@@ -1,7 +1,7 @@
 import { test, expect } from "./fixtures.js";
 import { openPlayer, showMusicLogic, focusPage, live } from "./helpers.js";
 
-test("plan a playlist route from setup and begin at its first piece", async ({ page }) => {
+test("click a graph box to play from setup, pause, or stop", async ({ page }) => {
   await openPlayer(page);
   await showMusicLogic(page);
   await focusPage(page);
@@ -14,19 +14,14 @@ test("plan a playlist route from setup and begin at its first piece", async ({ p
     .click();
   const dest = window.getByRole("button", { name: /^Combat · Part 1 of 2(, On route.*)?$/i }).first();
   await dest.click();
-  await expect(dest).toHaveAttribute("aria-pressed", "true");
-  await window.getByRole("button", { name: "Zoom in" }).click();
-  await window.getByRole("button", { name: "Fit", exact: true }).click();
-  await dest.focus();
-  await page.keyboard.press("Escape");
-  await expect(dest).toHaveAttribute("aria-pressed", "false");
-  await page.keyboard.press("Escape");
-  await expect(window).toHaveCount(0);
-  await live(page).getByRole("button", { name: "Pathbuilder" }).click();
-  await window
-    .getByRole("button", { name: /Combat.*Part 1/i })
-    .first()
-    .click();
-  await window.getByRole("button", { name: "Begin here" }).click();
   await expect(live(page).getByRole("button", { name: "❚❚ Pause" })).toBeVisible();
+  const playing = window.getByRole("button", { name: /Playing/ }).first();
+  await expect(playing).toBeVisible();
+  for (const control of ["❚❚ Pause", "Stop"]) {
+    await window.getByRole("button", { name: "Close Pathbuilder" }).click();
+    await live(page).getByRole("button", { name: control, exact: true }).click();
+    await live(page).getByRole("button", { name: "Pathbuilder", exact: true }).click();
+    await playing.click();
+    await expect(live(page).getByRole("button", { name: "❚❚ Pause" })).toBeVisible();
+  }
 });

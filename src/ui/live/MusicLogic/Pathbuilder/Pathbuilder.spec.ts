@@ -4,9 +4,11 @@ import { mount } from "../../../../../test/browser/component-page.js";
 test("clicking a distant song keeps intervening pieces, and arrows choose from the focused song", async ({ page }) => {
   await mount(page, new URL("./Pathbuilder.page.tsx", import.meta.url));
   const window = page.getByRole("region", { name: "Pathbuilder" });
-  await window.getByRole("button", { name: /^Arrival/ }).click();
+  await expect(window.getByRole("status").filter({ hasText: /^100%$/ })).toBeVisible();
   const relays = window.getByRole("button", { name: /^Relays/ });
   const escort = window.getByRole("button", { name: /^Escort/ });
+  await expect(relays).toBeVisible();
+  expect((await relays.boundingBox())!.height).toBeGreaterThan(56);
   await escort.click();
   await expect(escort).toHaveAttribute("aria-pressed", "true");
   await expect(relays).toHaveAttribute("aria-pressed", "true");
