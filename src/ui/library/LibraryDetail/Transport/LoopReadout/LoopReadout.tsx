@@ -13,7 +13,7 @@ export function LoopReadout({ text, read }: { text: string; read: () => { positi
   });
   return (
     <>
-      <span class="seek-spacer">{text}</span>
+      <span class={styles.spacer}>{text}</span>
       <span ref={time} class={styles.time} />
     </>
   );

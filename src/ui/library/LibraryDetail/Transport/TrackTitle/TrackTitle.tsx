@@ -4,14 +4,14 @@ import { Kicker } from "../../../../primitives/Kicker/Kicker.tsx";
 import { Button } from "../../../../primitives/Button/Button.tsx";
 import * as styles from "./TrackTitle.module.css";
 
-export function TrackTitle({ name, locations, sidebarCollapsed, onShowTracks }: { name: string; locations: ReadonlySet<string>; sidebarCollapsed?: boolean; onShowTracks?: () => void }) {
+export function TrackTitle({ name, title, context, sidebarCollapsed, onShowTracks }: { name: string; title?: string; context?: string; sidebarCollapsed?: boolean; onShowTracks?: () => void }) {
   return (
-    <div class="track-title">
+    <div class={styles.root}>
       {onShowTracks && (
         <Button variant="ghost" class={styles.restore} hidden={!sidebarCollapsed} title="Show track list (Ctrl+B)" onClick={onShowTracks}>▸ Tracks</Button>
       )}
-      <h2 title={name}>{name}</h2>
-      {locations.size > 0 && <Kicker text={[...locations].join(" · ")} />}
+      <h2 title={title ?? name}>{name}</h2>
+      {context != null && <Kicker text={context} />}
     </div>
   );
 }

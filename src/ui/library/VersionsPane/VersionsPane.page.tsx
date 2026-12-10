@@ -1,7 +1,6 @@
 // The Versions pane on a made-up cue of 40 versions (one long, two banks)
 // and six cues sharing its audio, one of them through two versions. The
 // fixture keeps the pane's state the way the Library's stores do.
-import "../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../testing/page.tsx";
 import { describeVariations, emptyVariationFilter, type VariationFilter } from "../../../catalog/variation-state.ts";

@@ -1,0 +1,44 @@
+.root {
+  background:
+    radial-gradient(ellipse at top right, rgba(30, 86, 126, 0.35), transparent 60%),
+    var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.deck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.root {
+  &[data-sticky] {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    flex: none;
+    box-shadow:
+      0 -8px 0 var(--bg),
+      0 6px 14px rgba(0, 0, 0, 0.4);
+  }
+}

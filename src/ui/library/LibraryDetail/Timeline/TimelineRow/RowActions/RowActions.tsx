@@ -3,6 +3,7 @@
 import { Fragment } from "preact";
 import type { Part } from "../../model.ts";
 import { Button } from "../../../../../primitives/Button/Button.tsx";
+import * as styles from "./RowActions.module.css";
 
 interface Props {
   parts: Part[];
@@ -17,7 +18,7 @@ const Tiny = ({ text, label, title, onPress }: { text: string; label: string; ti
 
 export function RowActions({ parts, onListen, onLoop, onExport }: Props) {
   return (
-    <div class="tl-actions">
+    <div class={styles.root}>
       {parts.map((part) => (
         <Fragment key={part.sourceID}>
           <Tiny text="▷" title={`Audition ${part.sourceID}`} label={`Audition ${part.sourceID}`} onPress={() => onListen(part)} />

@@ -1,0 +1,27 @@
+.root {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.paneBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btnCount {
+  font: 10px Consolas, monospace;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
+}
+
+.paneBtn {
+  &[aria-expanded="true"] .btnCount {
+    background: rgba(77, 184, 255, 0.22);
+    color: var(--cyan);
+  }
+}

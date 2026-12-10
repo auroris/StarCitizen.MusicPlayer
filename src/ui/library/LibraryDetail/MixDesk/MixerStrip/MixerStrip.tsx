@@ -10,6 +10,7 @@ import { ReleaseButton } from "./ReleaseButton/ReleaseButton.tsx";
 import { StripButtons } from "./StripButtons/StripButtons.tsx";
 import { ClipLight } from "./ClipLight/ClipLight.tsx";
 import { Meters } from "./Meters/Meters.tsx";
+import * as styles from "./MixerStrip.module.css";
 
 interface Props {
   strip: StripModel;
@@ -31,13 +32,13 @@ export function MixerStrip({ strip, custom, read, peak, onLevel, onRelease, onTa
   });
   const keys: MeterKey[] = master ? ["left", "right"] : [id];
   return (
-    <div role="group" aria-label={label + " mixer strip"} class="strip"
+    <div role="group" aria-label={label + " mixer strip"} class={styles.root}
       data-muted={strip.muted ? "" : undefined} data-solo={strip.solo ? "" : undefined} data-master={master ? "" : undefined}>
-      <div class="strip-head">
+      <div class={styles.head}>
         <strong title={master ? "Master output" : label + " · " + id}>{label}</strong>
         {!master && strip.takes.length > 1 && <TakeSelect label={label} takes={strip.takes} active={strip.activeTake ?? strip.takes[0]} onTake={onTake} />}
       </div>
-      <div class="fader-bay">
+      <div class={styles.faderBay}>
         {fader.slider}
         <Meters label={label} keys={keys} peak={peak} />
       </div>

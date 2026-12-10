@@ -1,0 +1,20 @@
+.root {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+
+  & > button {
+    margin-inline-start: auto;
+  }
+
+  & > button:not([hidden]) + button {
+    margin-inline-start: 0;
+  }
+}
+
+.note {
+  flex: 1;
+  color: var(--amber);
+  font-size: 12px;
+}

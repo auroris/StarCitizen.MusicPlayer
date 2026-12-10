@@ -1,1 +1,3 @@
-export const NoMatches = () => <p class="empty-msg">No matching tracks.</p>;
+import * as styles from "./NoMatches.module.css";
+
+export const NoMatches = () => <p class={styles.root}>No matching tracks.</p>;

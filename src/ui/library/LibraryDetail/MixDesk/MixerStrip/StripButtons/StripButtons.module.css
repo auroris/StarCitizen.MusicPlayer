@@ -1,0 +1,24 @@
+.root {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+}
+
+.toggle {
+  flex: 1;
+  height: 21px;
+  padding: 0;
+  font: 700 10.5px Consolas, monospace;
+
+  &[data-kind="mute"][aria-pressed="true"] {
+    background: var(--red);
+    border-color: var(--red);
+    color: #200;
+  }
+
+  &[data-kind="solo"][aria-pressed="true"] {
+    background: var(--amber);
+    border-color: var(--amber);
+    color: #210;
+  }
+}

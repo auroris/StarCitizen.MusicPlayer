@@ -2,6 +2,7 @@
 // count, duration, and the sort. Option lists are [label, value] pairs.
 import type { VariationFilter } from "../../../../../catalog/variation-state.ts";
 import type { cueTabFacets } from "../../../variation-model.ts";
+import * as styles from "./CueFilters.module.css";
 
 type Field = "bank" | "layers" | "length" | "sort";
 interface Props {
@@ -14,7 +15,7 @@ function Select({ label, field, options, value, onFilter }: {
   label: string; field: Field; options: string[][]; value: string; onFilter: Props["onFilter"];
 }) {
   return (
-    <select class="var-filter" aria-label={label} value={value} onChange={(event) => onFilter({ [field]: event.currentTarget.value })}>
+    <select class={styles.filter} aria-label={label} value={value} onChange={(event) => onFilter({ [field]: event.currentTarget.value })}>
       {options.map(([text, option]) => <option key={option} value={option}>{text}</option>)}
     </select>
   );
@@ -22,7 +23,7 @@ function Select({ label, field, options, value, onFilter }: {
 
 export function CueFilters({ facets, filter, onFilter }: Props) {
   return (
-    <div class="vp-filter-row">
+    <div class={styles.root}>
       {facets.bankOptions && <Select label="Filter by soundbank" field="bank" options={facets.bankOptions} value={filter.bank || ""} onFilter={onFilter} />}
       <Select label="Filter by layer count" field="layers" options={facets.layerOptions} value={filter.layers || ""} onFilter={onFilter} />
       <Select label="Filter by duration" field="length" options={facets.lengthOptions} value={filter.length || ""} onFilter={onFilter} />

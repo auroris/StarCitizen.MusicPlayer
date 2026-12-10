@@ -4,3 +4,9 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.spacer {
+  flex: 1;
+  font: var(--mono);
+  color: var(--muted);
+}

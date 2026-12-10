@@ -1,0 +1,14 @@
+.root {
+  font: 700 10px Consolas, monospace;
+  padding: 2px 6px;
+  border-radius: 3px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  letter-spacing: 0.06em;
+
+  &[data-over] {
+    background: var(--red);
+    border-color: var(--red);
+    color: #200;
+  }
+}

@@ -13,6 +13,7 @@ import { Badge } from "../../../primitives/Badge/Badge.tsx";
 import { PaneSearch } from "../PaneSearch/PaneSearch.tsx";
 import { MetaStrip } from "../MetaStrip/MetaStrip.tsx";
 import { Button } from "../../../primitives/Button/Button.tsx";
+import * as styles from "./SharedTab.module.css";
 
 interface Props {
   shared: SharedGroup[];
@@ -26,51 +27,51 @@ interface Props {
 }
 
 const Match = ({ text, exact }: { text: string; exact: boolean }) => (
-  <span class="shared-match" data-exact={exact ? "" : undefined}>{text}</span>
+  <span class={styles.match} data-exact={exact ? "" : undefined}>{text}</span>
 );
 
 export function SharedTab({ shared, query, expanded, current, versionsInCue, onQuery, onExpand, onOpenCue }: Props) {
   const matched = filterSharedCues(shared, query);
   return (
-    <div class="vp-body">
+    <div class={styles.root}>
       {(shared.length > SHARED_FILTER_THRESHOLD || query) && (
-        <div class="vp-controls">
-          <PaneSearch class="shared-search" label="Filter shared cues" placeholder="Filter other cues…" query={query}
+        <div class={styles.controls}>
+          <PaneSearch label="Filter shared cues" placeholder="Filter other cues…" query={query}
             filtering={Boolean(query.trim())} resetTitle="Clear cue filter" onQuery={onQuery} onReset={() => onQuery("")} />
         </div>
       )}
       <MetaStrip count={countLabel(matched.length, shared.length, "cue")}
         tag={versionsInCue > 1 && current ? `for #${current.number}` : undefined} />
-      <div class="vp-list shared-list">
+      <div class={styles.list}>
         {matched.map(({ cue, versions, shared: most, currentTotal, exact }) => {
           if (versions.length === 1) {
             const v = versions[0], m = sharedItemModel(cue, v, currentTotal);
             return (
-              <Button key={cue.id} class="shared-item" title={m.title} onClick={() => onOpenCue(cue, v.id)}>
-                <div class="shared-item-head">
-                  <span class="shared-name">{cue.name}</span>
+              <Button key={cue.id} class={styles.item} title={m.title} onClick={() => onOpenCue(cue, v.id)}>
+                <div class={styles.itemHead}>
+                  <span class={styles.name}>{cue.name}</span>
                   <Match text={m.match} exact={v.exact} />
                 </div>
-                {m.sub && <div class="shared-sub">{m.sub}</div>}
+                {m.sub && <div class={styles.sub}>{m.sub}</div>}
               </Button>
             );
           }
           return (
-            <details key={cue.id} class="shared-group" open={expanded.has(cue.id)}
+            <details key={cue.id} class={styles.group} open={expanded.has(cue.id)}
               onToggle={(event) => onExpand(cue.id, event.currentTarget.open)}>
-              <summary class="shared-group-head" title={`${cue.name} · ${versions.length} matching versions`}>
-                <span class="shared-caret">▸</span>
-                <span class="shared-name">{cue.name}</span>
-                <Badge class="shared-badge" text={`${versions.length}v`} />
+              <summary class={styles.groupHead} title={`${cue.name} · ${versions.length} matching versions`}>
+                <span class={styles.caret}>▸</span>
+                <span class={styles.name}>{cue.name}</span>
+                <Badge class={styles.badge} text={`${versions.length}v`} />
                 <Match text={formatMatchText(most, currentTotal, exact)} exact={exact} />
               </summary>
-              <div class="shared-versions">
+              <div class={styles.versions}>
                 {versions.map((v) => (
-                  <Button key={v.id} class="shared-ver-row" title={sharedVersionTitle(cue, v, currentTotal)}
+                  <Button key={v.id} class={styles.verRow} title={sharedVersionTitle(cue, v, currentTotal)}
                     onClick={() => onOpenCue(cue, v.id)}>
-                    <span class="vr-num">#{v.number}</span>
-                    <span class="vr-dur">{clock(v.durationMs / 1000)}</span>
-                    <span class="vr-layers">{v.layers}L</span>
+                    <span class={styles.number}>#{v.number}</span>
+                    <span class={styles.dur}>{clock(v.durationMs / 1000)}</span>
+                    <span class={styles.layers}>{v.layers}L</span>
                     <Match text={formatMatchText(v.shared, currentTotal, v.exact)} exact={v.exact} />
                   </Button>
                 ))}
@@ -79,8 +80,8 @@ export function SharedTab({ shared, query, expanded, current, versionsInCue, onQ
           );
         })}
         {!shared.length
-          ? <div class="var-empty">No other cues share audio with this version.</div>
-          : !matched.length && <div class="var-empty">No matching cues.</div>}
+          ? <div class={styles.empty}>No other cues share audio with this version.</div>
+          : !matched.length && <div class={styles.empty}>No matching cues.</div>}
       </div>
     </div>
   );

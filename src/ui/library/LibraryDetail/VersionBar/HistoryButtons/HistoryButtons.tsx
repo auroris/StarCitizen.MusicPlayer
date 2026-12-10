@@ -12,7 +12,7 @@ interface Props {
 export function HistoryButtons({ back, forward, onBack, onForward }: Props) {
   return (
     <>
-      <div class="var-history">
+      <div class={styles.root}>
         <Button size="icon" disabled={back.disabled} title={back.title} aria-label="Previous cue in history" onClick={onBack}>←</Button>
         <Button size="icon" disabled={forward.disabled} title={forward.title} aria-label="Next cue in history" onClick={onForward}>→</Button>
       </div>

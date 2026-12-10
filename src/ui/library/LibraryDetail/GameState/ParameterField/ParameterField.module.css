@@ -1,0 +1,10 @@
+.root {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+
+  margin: 6px 0;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}

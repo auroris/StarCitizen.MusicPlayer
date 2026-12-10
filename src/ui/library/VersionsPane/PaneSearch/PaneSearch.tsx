@@ -4,9 +4,9 @@
 // `onEnter` sees Enter, and answers whether it used it.
 import { useRef } from "preact/hooks";
 import { Button } from "../../../primitives/Button/Button.tsx";
+import * as styles from "./PaneSearch.module.css";
 
 interface Props {
-  class: string;
   label: string;
   placeholder: string;
   query: string;
@@ -17,11 +17,11 @@ interface Props {
   onEnter?: (query: string) => boolean;
 }
 
-export function PaneSearch({ class: className, label, placeholder, query, filtering, resetTitle, onQuery, onReset, onEnter }: Props) {
+export function PaneSearch({ label, placeholder, query, filtering, resetTitle, onQuery, onReset, onEnter }: Props) {
   const box = useRef<HTMLInputElement>(null);
   return (
-    <div class="vp-search-row">
-      <input ref={box} type="search" class={className} placeholder={placeholder} aria-label={label} value={query}
+    <div class={styles.root}>
+      <input ref={box} type="search" class={styles.search} placeholder={placeholder} aria-label={label} value={query}
         onInput={(event) => onQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {

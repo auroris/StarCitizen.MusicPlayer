@@ -1,7 +1,6 @@
 // The timeline of a made-up 8 s segment: one layer with two takes, the
 // first playing a 4 s clip at 2 s from a recording that loops. `window.at`
 // is where the music is.
-import "../../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../../testing/page.tsx";
 import type { PlayableSegment } from "../../../../../types/player.d.ts";

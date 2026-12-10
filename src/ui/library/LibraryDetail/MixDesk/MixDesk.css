@@ -1,8 +1,0 @@
-/* The mixer desk: a strip per layer and the master. */
-.mix-desk {
-  display: flex;
-  overflow-x: auto;
-  gap: 4px;
-  align-items: stretch;
-  padding-bottom: 3px;
-}

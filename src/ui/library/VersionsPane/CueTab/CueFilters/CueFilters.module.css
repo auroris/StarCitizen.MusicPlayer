@@ -1,0 +1,14 @@
+.root {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.filter {
+  flex: 1 1 82px;
+  min-width: 0;
+  height: 24px;
+  font-size: 11.5px;
+  padding: 1px 5px;
+}

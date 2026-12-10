@@ -1,0 +1,29 @@
+.root {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs {
+  min-width: 0;
+}
+
+.count {
+  font: 10px Consolas, monospace;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--muted);
+
+  &[data-selected] {
+    background: rgba(5, 22, 33, 0.22);
+    color: #051621;
+  }
+}
+
+.close {
+  flex: none;
+}

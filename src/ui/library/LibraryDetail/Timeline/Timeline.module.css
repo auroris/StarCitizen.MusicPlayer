@@ -1,0 +1,31 @@
+.root {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.timelineHead {
+  display: flex;
+  align-items: center;
+}
+
+.timelineToggle {
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  font: 600 11px Consolas, monospace;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+
+  &:hover {
+    color: var(--text);
+  }
+}
+
+.timelineGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 5px;
+}

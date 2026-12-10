@@ -13,6 +13,7 @@ import { changedSync, defaultText, stateOptions } from "./model.ts";
 import { Head } from "./Head/Head.tsx";
 import { StateChoice } from "./StateChoice/StateChoice.tsx";
 import { ParameterField } from "./ParameterField/ParameterField.tsx";
+import * as styles from "./GameState.module.css";
 
 interface Props {
   segment: PlayableSegment;
@@ -32,12 +33,12 @@ export function GameState({ segment, nodes, settings, sync, baseline, custom, re
   const current = { groups: sync.groups ?? {}, parameters: sync.parameters ?? {} };
   const change = (kind: "groups" | "parameters", id: number, value: number | undefined) => onChange(changedSync(current, kind, id, value));
   return (
-    <div class="game-sync">
+    <div class={styles.root}>
       <Head note={silenceNote(silenceAt(segment, nodes, current, settings))} noteHidden={custom}
         playInMusicLogic={playInMusicLogic && { hidden: !playInMusicLogic.can(current), onPlay: playInMusicLogic.onPlay }}
         onReset={() => onReset(structuredClone(baseline ?? { groups: {}, parameters: {} }))} />
       {(groups.length > 0 || parameters.length > 0) && (
-        <div class="game-sync-fields">
+        <div class={styles.fields}>
           {groups.map((group) => {
             const set = current.groups[group.id];
             return (

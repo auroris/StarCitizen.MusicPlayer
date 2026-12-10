@@ -1,0 +1,21 @@
+.root {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.pill {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 6px;
+  font: var(--mono);
+  position: relative;
+
+  &[aria-pressed="true"] {
+    background: var(--cyan);
+    color: #051621;
+    border-color: var(--cyan);
+    font-weight: 700;
+  }
+}

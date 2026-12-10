@@ -7,6 +7,7 @@ import { useMemo } from "preact/hooks";
 import { playheadLeft, timelineRows, type Part } from "./model.ts";
 import { TimelineRow } from "./TimelineRow/TimelineRow.tsx";
 import { Button } from "../../../primitives/Button/Button.tsx";
+import * as styles from "./Timeline.module.css";
 
 interface Props {
   segment: PlayableSegment;
@@ -30,14 +31,14 @@ export function Timeline({ segment, media, variants, audioAvailable, open, posit
     return at === null ? null : playheadLeft(at, durationMs);
   };
   return (
-    <div class="timeline-section">
-      <div class="timeline-head">
-        <Button class="timeline-toggle" aria-expanded={open ? "true" : "false"} onClick={() => onToggleOpen(!open)}>
+    <div class={styles.root}>
+      <div class={styles.timelineHead}>
+        <Button class={styles.timelineToggle} aria-expanded={open ? "true" : "false"} onClick={() => onToggleOpen(!open)}>
           {(open ? "▾ " : "▸ ") + `Timeline & Clips (${segment.tracks.length} layers)`}
         </Button>
       </div>
       {open && (
-        <div class="timeline-grid">
+        <div class={styles.timelineGrid}>
           {rows.map((row) => (
             <TimelineRow key={row.label} row={row} playhead={playhead} onSeek={(fraction) => onSeek((fraction * durationMs) / 1000)}
               onListen={(part) => onListen(part.path)} onLoop={(part) => onLoop(part.sourceID)} onExport={onExport} />

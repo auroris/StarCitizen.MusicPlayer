@@ -3,6 +3,7 @@
 import type { VersionsTab } from "../../../../state/panes.ts";
 import { Tabs } from "../../../primitives/Tabs/Tabs.tsx";
 import { Button } from "../../../primitives/Button/Button.tsx";
+import * as styles from "./PaneHead.module.css";
 
 interface Props {
   tab: VersionsTab;
@@ -15,16 +16,16 @@ interface Props {
 const label = (text: string, count: number, selected: boolean) => (
   <>
     <span>{text}</span>
-    <span class="vp-tab-count" data-selected={selected ? "" : undefined}>{count}</span>
+    <span class={styles.count} data-selected={selected ? "" : undefined}>{count}</span>
   </>
 );
 
 export function PaneHead({ tab, versions, shared, onTab, onClose }: Props) {
   return (
-    <div class="vp-head">
-      <Tabs fill label="Versions" class="vp-tabs" value={tab} onPick={onTab}
+    <div class={styles.root}>
+      <Tabs fill label="Versions" class={styles.tabs} value={tab} onPick={onTab}
         tabs={[{ id: "cue", label: label("This cue", versions, tab === "cue") }, { id: "shared", label: label("Other cues", shared, tab === "shared") }]} />
-      <Button size="icon" class="vp-close" title="Collapse Versions panel (Esc)" aria-label="Collapse Versions panel"
+      <Button size="icon" class={styles.close} title="Collapse Versions panel (Esc)" aria-label="Collapse Versions panel"
         onClick={onClose}>▸</Button>
     </div>
   );

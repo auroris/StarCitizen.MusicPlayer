@@ -1,0 +1,9 @@
+.root {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--amber);
+  z-index: 2;
+  pointer-events: none;
+}

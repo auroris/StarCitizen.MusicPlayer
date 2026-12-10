@@ -40,6 +40,12 @@ A media query had been split across Header.css and Brand.css. The browser hid �
 
 All seven player captures matched, including the narrow workspace. The isolated transport fixture’s main wrapper now fits its content and no longer inherits workspace grid properties. Those 51 computed values were the only differences. The track and versions fixtures render the same Sidebar component as the player. Units, type checking and all 296 browser cases passed. The two sidebar fixtures also passed their 22 focused browser cases.
 
+## Phase 5 · Library
+
+TrackList, the transport, version bar, mixer, timeline, game state and versions pane use local modules. Library and Music Logic share TransportPanel and TrackTitle so the transport chrome has one owner. The standalone Library fixtures pick up their styles from the components they render.
+
+The first comparison found that the versions tabs expanded to fill the pane after their parent became the last importer. Removing the previously overridden flex setting restored their measured width. The final comparison matched all 25 Phase 4 captures exactly. Units and types passed. All 296 browser cases passed across the suite and its two Firefox retries.
+
 ## Global bridges
 
 None.

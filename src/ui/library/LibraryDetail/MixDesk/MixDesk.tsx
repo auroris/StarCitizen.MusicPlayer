@@ -3,6 +3,7 @@
 import type { MeterKey } from "../actions.ts";
 import type { StripModel } from "./model.ts";
 import { MixerStrip } from "./MixerStrip/MixerStrip.tsx";
+import * as styles from "./MixDesk.module.css";
 
 interface Props {
   strips: StripModel[];
@@ -22,7 +23,7 @@ interface Props {
 
 export function MixDesk({ strips, custom, readLayer, peak, actions, onMoved }: Props) {
   return (
-    <div class="mix-desk">
+    <div class={styles.root}>
       {strips.map((strip) => {
         const { id } = strip;
         return (

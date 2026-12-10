@@ -12,6 +12,7 @@ import { PaneSearch } from "../PaneSearch/PaneSearch.tsx";
 import { MetaStrip } from "../MetaStrip/MetaStrip.tsx";
 import { CueFilters } from "./CueFilters/CueFilters.tsx";
 import { VersionRow } from "./VersionRow/VersionRow.tsx";
+import * as styles from "./CueTab.module.css";
 
 interface Props {
   items: Variation[];
@@ -33,10 +34,10 @@ export function CueTab({ items, current, filter, onFilter, onResetFilter, onSele
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => list.current?.querySelector("label:has(:checked)")?.scrollIntoView?.({ block: "nearest" }), []);
   return (
-    <div class="vp-body">
+    <div class={styles.root}>
       {facets.showFilters && (
-        <div class="vp-controls">
-          <PaneSearch class="var-search" label="Filter versions" placeholder="Jump # or filter marker, bank…"
+        <div class={styles.controls}>
+          <PaneSearch label="Filter versions" placeholder="Jump # or filter marker, bank…"
             query={filter.query || ""} filtering={hasActiveFilter(filter)} resetTitle="Clear active filters"
             onQuery={(query) => onFilter({ query })} onReset={onResetFilter}
             onEnter={(query) => {
@@ -49,11 +50,11 @@ export function CueTab({ items, current, filter, onFilter, onResetFilter, onSele
         </div>
       )}
       <MetaStrip count={countLabel(matched.length, items.length, "version")} tag={facets.singleBank} />
-      <div ref={list} role="radiogroup" aria-label="Cue versions" class="vp-list var-list">
+      <div ref={list} role="radiogroup" aria-label="Cue versions" class={styles.list}>
         {matched.map((item) => (
           <VersionRow key={item.id} id={item.id} row={rows.get(item)!} checked={item.id === current} onSelect={onSelect} />
         ))}
-        {!matched.length && <div class="var-empty">No matching versions.</div>}
+        {!matched.length && <div class={styles.empty}>No matching versions.</div>}
       </div>
     </div>
   );

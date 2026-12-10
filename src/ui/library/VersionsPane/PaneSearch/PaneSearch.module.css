@@ -1,0 +1,10 @@
+.root {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.search {
+  flex: 1;
+  min-width: 0;
+}

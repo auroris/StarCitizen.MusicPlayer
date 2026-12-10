@@ -1,0 +1,72 @@
+.root {
+  position: relative;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(31, 60, 82, 0.55);
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--text);
+  content-visibility: auto;
+  height: 26px;
+
+  &[hidden] {
+    display: none;
+  }
+
+  &:hover {
+    background: var(--surface-2);
+  }
+
+  & input[type="radio"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    opacity: 0;
+  }
+
+  &:has(:focus-visible) {
+    outline: 1px solid var(--cyan);
+    outline-offset: -2px;
+  }
+
+  &:has(:checked) {
+    background: var(--surface-3);
+    border-left-color: var(--cyan);
+    color: #fff;
+  }
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.root {
+  &[data-recording] {
+    height: 44px;
+  }
+
+  &[data-recording] small {
+    display: block; color: var(--muted);
+  }
+}

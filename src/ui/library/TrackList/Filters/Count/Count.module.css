@@ -1,0 +1,6 @@
+.root {
+  font: var(--mono);
+  color: var(--muted);
+  white-space: nowrap;
+  padding: 0 2px;
+}

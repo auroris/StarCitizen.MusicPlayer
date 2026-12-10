@@ -13,6 +13,7 @@ import { VersionPills } from "./VersionPills/VersionPills.tsx";
 import { VersionTrigger } from "./VersionTrigger/VersionTrigger.tsx";
 import { PaneButtons } from "./PaneButtons/PaneButtons.tsx";
 import { Button } from "../../../primitives/Button/Button.tsx";
+import * as styles from "./VersionBar.module.css";
 
 interface Props {
   choices: ChoiceId[];
@@ -31,8 +32,8 @@ export function VersionBar({ choices, items, segmentId, paneOpen, paneTab, share
   const model = variationBarModel({ choices, items, segment: { id: segmentId }, current, paneOpen, paneTab, sharedCount, history });
   const step = (by: number) => onSelect(adjacentVariation(choices, segmentId, by)!);
   return (
-    <div class="var-panel">
-      <div class="var-bar">
+    <div class={styles.root}>
+      <div class={styles.bar}>
         {model.history && history && (
           <HistoryButtons
             back={{ disabled: model.history.backDisabled, title: model.history.backTitle }}
@@ -48,7 +49,7 @@ export function VersionBar({ choices, items, segmentId, paneOpen, paneTab, share
             <Button size="icon" title="Next version (])" aria-label="Next version" onClick={() => step(1)}>▶</Button>
           </>
         )}
-        {model.inlineMeta != null && <span class="var-inline-meta">{model.inlineMeta}</span>}
+        {model.inlineMeta != null && <span class={styles.inlineMeta}>{model.inlineMeta}</span>}
         <PaneButtons list={model.listButton} shared={model.sharedButton} cueOpen={model.cueTabOpen} sharedOpen={model.sharedTabOpen}
           onOpen={onOpenPane} />
       </div>

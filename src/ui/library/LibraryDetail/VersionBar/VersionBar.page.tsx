@@ -1,6 +1,5 @@
 // The version bar for made-up cues of 1, 3 and 9 versions (`window.versions`),
 // with history to go back to.
-import "../../../styles/index.css";
 import { signal } from "@preact/signals";
 import { show, record } from "../../../testing/page.tsx";
 import { describeVariations } from "../../../../catalog/variation-state.ts";

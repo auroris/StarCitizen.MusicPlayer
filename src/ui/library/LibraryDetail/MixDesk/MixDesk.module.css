@@ -1,0 +1,7 @@
+.root {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  align-items: stretch;
+  padding-bottom: 3px;
+}

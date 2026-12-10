@@ -5,6 +5,7 @@ import { memo } from "../../../memo.ts";
 import type { LibraryCue } from "../../../../catalog/library.ts";
 import { Badge } from "../../../primitives/Badge/Badge.tsx";
 import { trackRow, type Change } from "./model.ts";
+import * as styles from "./TrackRow.module.css";
 
 interface Props {
   cue: LibraryCue;
@@ -21,10 +22,10 @@ interface Props {
 function Row({ cue, change, checked, hidden, onPick }: Props) {
   const { name, detail, title, badges } = trackRow(cue, change);
   return (
-    <label class="result" data-recording={detail ? "" : undefined} title={title} hidden={hidden}>
+    <label class={styles.root} data-recording={detail ? "" : undefined} title={title} hidden={hidden}>
       <input type="radio" name="library-track" value={String(cue.id)} checked={checked} onClick={(event) => onPick(cue, event.currentTarget)} />
-      <span class="result-name">{name}{detail && <small>{detail}</small>}</span>
-      {badges.length > 0 && <span class="result-badges">{badges.map((badge) => <Badge key={badge.text} {...badge} />)}</span>}
+      <span class={styles.name}>{name}{detail && <small>{detail}</small>}</span>
+      {badges.length > 0 && <span class={styles.badges}>{badges.map((badge) => <Badge key={badge.text} {...badge} />)}</span>}
     </label>
   );
 }

@@ -4,3 +4,9 @@
   background: var(--line);
   flex: none;
 }
+
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

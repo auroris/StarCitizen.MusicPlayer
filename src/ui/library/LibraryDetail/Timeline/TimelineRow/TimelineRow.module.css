@@ -1,0 +1,12 @@
+.root {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.label {
+  font: 600 11px Consolas, monospace;
+  color: var(--muted);
+}

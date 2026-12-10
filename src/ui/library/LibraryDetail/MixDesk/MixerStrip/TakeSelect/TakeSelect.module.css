@@ -1,0 +1,9 @@
+.root {
+  height: 19px;
+  padding: 0 3px;
+  font: 10px Consolas, monospace;
+  border-radius: 3px;
+  background: var(--surface-3);
+  border-color: var(--line-bright);
+  color: var(--cyan);
+}
