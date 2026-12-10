@@ -1,0 +1,40 @@
+.content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--font-control);
+}
+.viewport,
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+.list {
+  padding: 12px;
+}
+.list button {
+  margin: 4px;
+}
+.layer {
+  position: relative;
+  transform-origin: top left;
+}
+.footer {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  color: var(--muted);
+}
+.footer div {
+  flex-basis: 100%;
+}

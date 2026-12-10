@@ -72,7 +72,7 @@ function keysAt(node: WwiseObject, depth: number) {
 }
 type TreeRow = { node: number; values: number[] };
 const rowsOf = new WeakMap<WwiseObject, TreeRow[]>();
-function treeRows(node: WwiseObject) {
+export function treeRows(node: WwiseObject) {
   const known = rowsOf.get(node);
   if (known) return known;
   const rows: TreeRow[] = [];
@@ -126,33 +126,40 @@ const withGroup = (sync: GameSync, group: number, value: number) => ({
   groups: { ...sync?.groups, [group]: value },
 });
 
+// Selector values below a node depend only on the immutable catalog. Build each
+// requested closure independently so shared descendants and cycles stay complete.
+const subtreeValues = new WeakMap<Nodes, Map<number, Set<string>>>();
+function under(id: number, nodes: Nodes) {
+  let cache = subtreeValues.get(nodes);
+  if (!cache) subtreeValues.set(nodes, cache = new Map());
+  let found = cache.get(id);
+  if (found) return found;
+  found = new Set<string>();
+  const seen = new Set<number>(), pending = [id];
+  while (pending.length) {
+    const next = pending.pop()!;
+    if (seen.has(next)) continue;
+    seen.add(next);
+    const node = nodes[next];
+    if (node?.type !== SWITCH) continue;
+    const groups = groupsOf(node);
+    for (const row of treeRows(node)) {
+      row.values.forEach((key,level) => found.add(groups[level] + "=" + key));
+      pending.push(row.node);
+    }
+  }
+  cache.set(id,found);
+  return found;
+}
+
 // Fills in groups the game has not set until resolving from `rootId` reaches
 // something to play: the current branch where it leads somewhere, else the
 // first tree row that does. Values `sync` already holds are only overridden
 // when no other way works. Returns `sync` unchanged when nothing works.
 export function completeSync(rootId: number, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>, { audible }: { audible?: (id: number) => boolean } = {}) {
-  const tested = new Map<number, Set<string>>(),
-    // The group values the switches under `id` test: a branch that asks for
-    // values the game has already set is likelier the one it means.
-    under = (id: number, seen = new Set<number>()): Set<string> => {
-      if (tested.has(id)) return tested.get(id)!;
-      const found = new Set<string>();
-      if (nodes[id]?.type === SWITCH && !seen.has(id)) {
-        seen.add(id);
-        const groups = groupsOf(nodes[id]);
-        for (const row of treeRows(nodes[id])) {
-          row.values.forEach((key: number, level: number) =>
-            found.add(groups[level] + "=" + key),
-          );
-          for (const pair of under(row.node, seen)) found.add(pair);
-        }
-      }
-      tested.set(id, found);
-      return found;
-    },
-    known = (id: number) =>
+  const known = (id: number) =>
       Object.entries(sync?.groups ?? {}).filter(([g, v]) =>
-        under(id).has(g + "=" + v),
+        under(id,nodes).has(g + "=" + v),
       ).length,
     playable = (s: GameSync) => {
       const target = resolve(rootId, nodes, s, settings).target;
@@ -258,7 +265,7 @@ export interface Choice {
   depth: number; overlap: number; changes: [number, number][]; elsewhere?: boolean;
   inputs?: { groups: Record<string, number | null>; parameters: Record<number, number> };
 };
-export function choices(rootId: number, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>, { audible, bundles, local = false, classify = false }: { audible?: (id: number) => boolean; bundles?: Map<string, Record<number, number> | null>; local?: boolean; classify?: boolean } = {}) {
+export function* choiceSteps(rootId: number, nodes: Nodes, sync: GameSync, settings?: Partial<GameSyncSettings>, { audible, bundles, local = false, classify = false }: { audible?: (id: number) => boolean; bundles?: Map<string, Record<number, number> | null>; local?: boolean; classify?: boolean } = {}) {
   const current = resolve(rootId, nodes, sync, settings),
     found: (Choice & {level: number})[] = [],
     seen = new Set();
@@ -266,11 +273,12 @@ export function choices(rootId: number, nodes: Nodes, sync: GameSync, settings?:
     ([group, value]) => value !== 0 && scopeSelectors.has(settings?.names?.[group as number] ?? ""),
   )) : -1;
   const activeGroups = new Set(current.steps.flatMap(step => step.values.map(([g]) => g)));
-  current.steps.forEach((step, depth) => {
+  for (const [depth,step] of current.steps.entries()) {
     const node = nodes[step.container];
-    groupsOf(node).forEach((group, level) => {
+    for (const [level,group] of groupsOf(node).entries()) {
       const now = groupValue(group, sync, settings, NONE);
       for (const value of keysAt(node, level)) {
+        yield;
         const id = group + "=" + value;
         if (value === now || seen.has(id)) continue;
         const bundle = bundles?.get(id);
@@ -322,8 +330,8 @@ export function choices(rootId: number, nodes: Nodes, sync: GameSync, settings?:
           level,
         });
       }
-    });
-  });
+    }
+  }
   return found
     .sort(
       (a, b) =>
@@ -332,6 +340,13 @@ export function choices(rootId: number, nodes: Nodes, sync: GameSync, settings?:
         a.label.localeCompare(b.label),
     )
     .map(({ level, ...choice }) => choice);
+}
+
+export function choices(...args: Parameters<typeof choiceSteps>) {
+  const search = choiceSteps(...args);
+  let result = search.next();
+  while (!result.done) result = search.next();
+  return result.value;
 }
 
 export function switchPath(nodeId: number | undefined, nodes: Nodes) {

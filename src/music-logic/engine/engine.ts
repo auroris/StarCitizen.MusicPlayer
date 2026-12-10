@@ -249,7 +249,7 @@ type Lane = {
   pending: Plan | null; floating: Floating | null; playlistPick?: PlaylistPick;
   args?: Record<string, string>; lastExits: Record<number, number>; stingerUntil: Record<number, number>; idle: boolean; nothing: number;
 };
-export type PlaylistPick = { root: number; target: number; segment: number; probe: number; draws: number[]; jumpDraws: number[] };
+export type PlaylistPick = { root: number; target: number; segment: number; probe: number; draws: number[]; jumpDraws: number[]; forced?: Record<number, number> };
 type ParameterTransition = { transitionMs?: number; curve?: string; bypass?: boolean };
 type CommandBody =
   | { type: "postEvent"; event: number }
@@ -271,6 +271,7 @@ type NoteData = {
   gameSyncChanged: { changes: ReturnType<typeof planChanges>; source?: EventSource };
   trackSwitched: LaneId & { voice: string; track: number; take: number; switchAt: number };
   laneStarted: LaneId; laneIdle: LaneId; laneStopped: LaneId & {reason: string; until: number};
+  playlistPickLate: LaneId & { segment: number };
   nothingToPlay: LaneId & {target: number | null};
   cueFired: LaneId & {voice: string; event: number; cueAt: number};
   stingerScheduled: LaneId & {voice: string; trigger: number; segment: number; host: string};
@@ -669,6 +670,19 @@ export class MusicEngine {
   setGameSync(change: Pick<Extract<EngineCommand, {type: "setGameSync"}>, "groups" | "parameters" | "playlistPick">, how: Record<string, ParameterTransition> = {}) {
     const selection = change.playlistPick;
     const lane = selection && this.lane(selection.root);
+    if (selection?.forced && lane && lane.target === selection.target) {
+      const next = this.voice(lane.next);
+      if (!lane.cursor || !next || next.role !== "playlist" || next.committed || lane.pending || lane.ahead.length) {
+        this.notify("playlistPickLate", { ...this.laneInfo(lane), segment: selection.segment });
+      } else if (next.segment !== selection.segment) {
+        this.drop(lane, next.id);
+        lane.cursor.count--;
+        const first = Math.min(...Object.keys(selection.forced).map(Number));
+        const past = Object.fromEntries(Object.entries(lane.cursor.spec.forced ?? {}).filter(([i]) => Number(i)<first));
+        lane.cursor.spec = { ...lane.cursor.spec, forced: { ...past, ...selection.forced } };
+        this.queueNext(lane);
+      }
+    }
     // Kept for the plan that moves there.
     if (lane && selection && selection.target !== lane.target) lane.playlistPick = selection;
     const next = nextSync(this.state.sync, change);

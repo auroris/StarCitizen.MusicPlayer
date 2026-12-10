@@ -37,6 +37,7 @@ const STEPS = {
   // A way on picked (music-session-picks.ts); one held back for the last
   // decision point that turns out not to be is still the one step.
   pick: true,
+  route: true,
   // A change held back cancelled, wholly or one input of it (cancelHeld).
   cancel: true,
   // One of the listener's events taken out of the log (music-session-remove.ts).
@@ -87,7 +88,8 @@ function state(s: MusicSession) {
     { head, layers, ...rest } = logData(s, s.timeline.log, { required: false }),
     body = JSON.stringify(rest),
     log = body.slice(0, -1) + ',"head":' + JSON.stringify(head) + ',"layers":' + JSON.stringify(layers) + "}";
-  return { log, key: body + JSON.stringify(changes), at: s.timeline.time, changes, finished: !!s.finished };
+  const route = structuredClone(s.route);
+  return { log, route, key: body + JSON.stringify(changes) + (route ? JSON.stringify(route) : ""), at: s.timeline.time, changes, finished: !!s.finished };
 }
 
 // The state to keep before a change: the log as it stands, or null before
@@ -127,6 +129,7 @@ export function revert(s: MusicSession, from: UndoState[], to: UndoState[]) {
   // A slider drag after this is a change of its own.
   s.lastGesture = null;
   if (x.setup) return;
+  s.route = structuredClone(x.route);
   s.schedule = new Schedule(x.changes);
   s.position(x.at);
   const f = x.finished && endingFinish(s);

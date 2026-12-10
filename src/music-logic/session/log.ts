@@ -124,7 +124,8 @@ export function readLog(text: string, s: MusicSession) {
   const values = (check: Check) => (v: unknown) => dictionary(v, (x: unknown) => x === null || check(x));
   const draws = (values: unknown) => every(values, (x: unknown) => finite(x) && x >= 0 && x < 1);
   const playlistPick = (p: unknown) => object(p) && node(p.root) && node(p.target) && node(p.segment) && node(p.probe)
-    && draws(p.draws) && draws(p.jumpDraws);
+    && draws(p.draws) && draws(p.jumpDraws) && (p.forced === undefined || (object(p.forced)
+      && Object.entries(p.forced).every(([i,x]) => /^(0|[1-9]\d*)$/.test(i) && Number.isSafeInteger(Number(i)) && finite(x) && x >= 0 && x < 1)));
   const commands: Record<string, (command: Record<string, unknown>) => boolean> = {
     postEvent: (c) => event(c.event),
     setState: (c) => id(c.group) && (c.value === null || id(c.value)),

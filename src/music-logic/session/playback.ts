@@ -1,3 +1,4 @@
+import { advanceRoute, cancelRoute } from "./route.ts";
 import type { Epoch, PlaybackVoice } from "./voices.ts";
 import type { Finish } from "./run.ts";
 import type { MusicSession } from "./session.ts";
@@ -118,6 +119,7 @@ function run(s: MusicSession, p: number) {
       continue;
     }
     s.advanceTo(target);
+    advanceRoute(s);
     const next = exitPlan(s);
     if (next && tl!.time >= next.prep) continue;
     return stopIfIdle(s, p);
@@ -198,6 +200,7 @@ function stopIfIdle(s: MusicSession, p: number) {
   const i = Math.max(0, s.entries.length - 1),
     e = s.entries[i];
   park(s, i, 0, e?.endPos ?? e?.duration ?? 0);
+  if (s.route) cancelRoute(s,"Route ended early: the playlist ended.");
   s.note("event", "Nothing more to play");
 }
 

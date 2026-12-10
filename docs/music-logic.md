@@ -106,12 +106,27 @@ Sessions autosave per game version in local storage (log, playhead, and held cha
 
 Audio decodes in five-second pieces in priority order: the next twenty seconds of what is playing, standby alternate sub-tracks of active switch tracks, the opening ten seconds of any option whose **▶** you point at in **Where next** and of the predicted next track, and then the remainder of what is playing. A slow disk or connection that only just keeps up with playback therefore still has the next track's opening ready. A change of plan drops the previous prediction's audio; closing **Where next**, or a new set of options, drops what was decoded for hovered options.
 
+## Pathbuilder
+
+Open **Pathbuilder** in the Music Logic toolbar or press **P**. Before starting playback, choose a song under **Likely starting points**, select a route, then use **Begin here**. **Chains** lists related pieces and offers **Play from start** for a family with an opening.
+
+Each column shows one more step from the selected piece. The arrows show playlist order, music events and written transitions. **Every way on** adds the other input changes offered by Where next. **Depth** controls how far to look, up to eight steps and 150 pieces. A loop arrow returns to an earlier column. A **+N** mark counts links outside the view.
+
+Click a song to plan a route through the pieces between it and the current song. Clicking an earlier route step trims the route there. Playback holds each transition until the preceding song’s last decision point. The player checks the available choices again as each song arrives. A manual pick, input edit or seek clears the route.
+
+Drag empty space to pan. Use **Fit** to see the whole graph, or hold Ctrl or Command while scrolling to zoom around the pointer.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
 | `Space` | Begin, play, or pause |
 | `1`–`9` | Pick the corresponding option on the active piece (in **Where next** order) |
+| `P` | Open Pathbuilder, including before Begin |
+| Arrow keys / Home | Move focus between songs / return to the playing song in Pathbuilder |
+| Enter / Shift+Enter | Choose the focused song / pin its graph |
+| Backspace / Escape | Remove the last route step / clear the route, then close Pathbuilder |
+| F / + / − / 0 / 1 | Follow playback / zoom in / zoom out / fit / actual size in Pathbuilder |
 | `W` | Toggle **Where next** for the active piece |
 | `Esc` | Cancel an armed history-line removal, or close **Where next** |
 | `Enter` | On a focused history line: seek there |

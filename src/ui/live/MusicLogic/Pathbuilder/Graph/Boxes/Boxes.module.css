@@ -1,0 +1,41 @@
+.box {
+  position: absolute;
+  width: 208px;
+  height: 56px;
+  overflow: hidden;
+  text-align: left;
+  padding: 4px 10px;
+  border: 1px solid var(--line-bright);
+  border-radius: 5px;
+  background: var(--surface);
+  color: inherit;
+}
+.box strong,
+.box small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.box small {
+  color: var(--muted);
+}
+.box[aria-current="true"],
+.box[data-preview="true"] {
+  outline: 2px solid var(--cyan);
+}
+.box[aria-pressed="true"] {
+  background: var(--cyan);
+  color: var(--bg);
+}
+.progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  accent-color: var(--cyan);
+}
+.box strong[data-heard="true"] {
+  color: var(--muted);
+}

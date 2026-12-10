@@ -65,12 +65,15 @@ import * as view from "./view.ts";
 import * as undo from "./undo.ts";
 import * as removal from "./remove.ts";
 import { auditionPlan, startAudition, tickAudition } from "./audition.ts";
+import { cancelRoute, type Route } from "./route.ts";
 import { shownAt } from "./state.ts";
 
 const LOG_SIZE = 400; // history lines kept
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 export class MusicSession {
+  route: Route | null = null;
+  routeStatus = "";
   declare host: MusicHost;
   declare roots: number[];
   declare musicRoot: number | null;
@@ -174,6 +177,8 @@ export class MusicSession {
   }
   // The state of one log and its playback.
   clear() {
+    this.route = null;
+    this.routeStatus = "";
     Object.assign(this, {
       timeline: null,
       record: null,
@@ -253,6 +258,10 @@ export class MusicSession {
 
   // ── Picks and scheduled changes (music-session-picks.ts) ───────────────
   choose(index: number, id: string, when = "soon") {
+    if (this.route && this.entries[index]?.options.some(o => o.id === id)) {
+      this.step("pick");
+      return this.safely(() => picks.pick(this,index,id,when,true));
+    }
     return this.safely(() => picks.pick(this, index, id, when));
   }
   pick(index: number, id: string, when?: string, again?: boolean) {
@@ -263,7 +272,8 @@ export class MusicSession {
     this.pointed = p ?? null;
   }
   selectedOf(e: SessionEntry) {
-    return picks.selectedOf(this, e);
+    const selected = picks.selectedOf(this, e);
+    return this.route && e.index >= this.route.entry && selected === FINISH ? CONTINUE : selected;
   }
   // Left alone the music continues, doing whatever the music system would
   // (a piece its playlist repeats goes round again); Finish is only picked.
@@ -317,6 +327,7 @@ export class MusicSession {
   // Before the log changes by `path`: an undo step or not (music-session-undo.ts).
   step(path: string, options?: Parameters<typeof undo.step>[2]) {
     undo.step(this, path, options);
+    if (this.route && ["pick", "input", "reset", "remove", "cancel"].includes(path)) cancelRoute(this);
   }
   // After a change at the playhead: what falls due now happens now.
   settle() {
@@ -338,15 +349,18 @@ export class MusicSession {
     return transport.pause(this);
   }
   stop() {
+    cancelRoute(this);
     transport.stop(this);
   }
   reset() {
     transport.reset(this);
   }
   seek(index: number, seconds?: number) {
+    cancelRoute(this);
     transport.seek(this, index, seconds);
   }
   seekLog(seconds: number) {
+    cancelRoute(this);
     transport.seekLog(this, seconds);
   }
   tick(now = this.clock()) {

@@ -67,6 +67,7 @@ export function liveKeyAction(ev: KeyboardEvent, snap: (Pick<LiveSnapshot, "phas
     if (["BUTTON", "INPUT", "SUMMARY", "A"].includes(target?.tagName ?? "") || ["button", "tab", "slider"].includes(target?.getAttribute?.("role") ?? "")) return null;
     return { type: "play" as const, handler: snap.starting ? null : playAction(snap.phase).handler };
   }
+  if (ev.key?.toLowerCase() === "p") return { type: "pathbuilder" as const };
   const index = currentIndex(snap.entries);
   const e = snap.entries[index];
   if (!e) return null;

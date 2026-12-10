@@ -27,11 +27,15 @@ export function TopBar() {
     <TransportPanel sticky label="Session transport"
       title={<TrackTitle name={m.title} title={m.titleTip} context={m.kicker} />}
       actions={<>
+        <Button variant="ghost" aria-expanded={live.pathbuilder.open.value} title="Plan a route through the music (P)"
+          onClick={() => { live.pathbuilder.open.value = !live.pathbuilder.open.peek(); }}>
+          <span aria-hidden="true">⑂</span> Pathbuilder
+        </Button>
         <Button variant="ghost" disabled={m.undoDisabled} title="Take back the last pick, input change, reset or loaded log (Ctrl+Z)" onClick={handlers.onUndo}>↶ Undo</Button>
         <Button variant="ghost" disabled={m.redoDisabled} title="Bring back what was undone (Ctrl+Y)" onClick={handlers.onRedo}>↷ Redo</Button>
-        <Button variant="ghost" disabled={m.resetDisabled} title="Clear the log back to the initial conditions" onClick={handlers.onReset}>Reset</Button>
-        <Button variant="ghost" disabled={m.saveDisabled} onClick={handlers.onSaveLog}>Save Log</Button>
-        <Button variant="ghost" disabled={m.loadDisabled} onClick={() => file.current?.click()}>Load Log</Button>
+        <Button variant="ghost" disabled={m.resetDisabled} title="Clear the log back to the initial conditions" onClick={handlers.onReset}><span aria-hidden="true">↺</span> Reset</Button>
+        <Button variant="ghost" disabled={m.saveDisabled} onClick={handlers.onSaveLog}><span aria-hidden="true">⇩</span> Save Log</Button>
+        <Button variant="ghost" disabled={m.loadDisabled} onClick={() => file.current?.click()}><span aria-hidden="true">⇧</span> Load Log</Button>
         <Button variant="ghost" disabled={m.downloadDisabled} title="Export the whole log as one audio file" onClick={handlers.onDownload}>{m.downloadText}</Button>
         <input ref={file} type="file" accept=".json,application/json" hidden
           onChange={(event) => {

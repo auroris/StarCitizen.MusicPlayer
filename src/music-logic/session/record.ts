@@ -130,6 +130,9 @@ export class Record {
     const s = this.s,
       music = s.musicRoot;
     switch (n.kind) {
+      case "playlistPickLate":
+        this.system(n.at,{ text:"The next playlist piece was already committed.",kind:"pick" });
+        return;
       case "pieceEntered":
         if (n.root !== music) {
           if (this.live && n.role === "start" && n.voiceKind === "segment")

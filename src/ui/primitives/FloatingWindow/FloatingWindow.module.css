@@ -1,0 +1,69 @@
+.window {
+  position: fixed;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  resize: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-bright);
+  border-radius: 6px;
+  box-shadow: 0 20px 48px var(--dialog-shadow);
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  touch-action: none;
+  cursor: move;
+}
+.edge {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.edge[data-edge="n"],
+.edge[data-edge="s"] {
+  left: 6px;
+  right: 6px;
+  height: 5px;
+  cursor: ns-resize;
+}
+.edge[data-edge="w"],
+.edge[data-edge="e"] {
+  top: 6px;
+  bottom: 6px;
+  width: 5px;
+  cursor: ew-resize;
+}
+.edge[data-edge^="n"] {
+  top: 0;
+}
+.edge[data-edge^="s"] {
+  bottom: 0;
+}
+.edge[data-edge$="w"] {
+  left: 0;
+}
+.edge[data-edge$="e"] {
+  right: 0;
+}
+.edge[data-edge="nw"],
+.edge[data-edge="se"],
+.edge[data-edge="ne"],
+.edge[data-edge="sw"] {
+  width: 8px;
+  height: 8px;
+  cursor: nwse-resize;
+}
+.edge[data-edge="ne"],
+.edge[data-edge="sw"] {
+  cursor: nesw-resize;
+}
+.head strong {
+  flex: 1;
+}

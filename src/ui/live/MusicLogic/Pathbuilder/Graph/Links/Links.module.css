@@ -1,0 +1,20 @@
+.arrows {
+  position: absolute;
+  inset: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+.arrows g[data-kind="other"] {
+  opacity: 0.45;
+}
+.arrows text {
+  font-size: 9px;
+  fill: currentColor;
+  stroke: var(--bg);
+  paint-order: stroke;
+  stroke-width: 2px;
+}
+.arrows g[data-preview="true"] {
+  color: var(--cyan);
+  opacity: 1;
+}

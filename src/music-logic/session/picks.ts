@@ -82,7 +82,7 @@ async function resume(s: MusicSession, e: SessionEntry, id: string) {
 // Holds a pick back for the last decision point of its piece. False when
 // waiting would gain nothing: the change leads nowhere new, or even now it
 // is too late for this piece.
-function holdPick(s: MusicSession, index: number, id: string) {
+export function holdPick(s: MusicSession, index: number, id: string) {
   if (s.schedule.pickFor(index) === id) return true;
   s.schedule.release();
   s.branch(s.timeline!.time);

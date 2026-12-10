@@ -17,6 +17,7 @@ export function liveKeys({ live, handlers, removals }: {
       ev.preventDefault();
       return removals.disarm();
     }
+    if ((ev.target as HTMLElement | null)?.closest?.("[aria-label='Pathbuilder'][role='region']")) return;
     const { open, pinned } = live.whereNext.ways.peek();
     if (open && ev.key === "Escape") {
       ev.preventDefault();
@@ -25,6 +26,7 @@ export function liveKeys({ live, handlers, removals }: {
     const action = liveKeyAction(ev, live.structure.published.peek(), { open, pinned, when: live.whereNext.timing.peek() });
     if (!action) return;
     ev.preventDefault();
+    if (action.type === "pathbuilder") { live.pathbuilder.open.value = !live.pathbuilder.open.peek(); return; }
     if (action.type === "history") return void handlers[action.handler]();
     if (action.type === "play") return void (action.handler && handlers[action.handler]());
     if (action.type === "ways") return action.show ? live.whereNext.show() : live.whereNext.hide();

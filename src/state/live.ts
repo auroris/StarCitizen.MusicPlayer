@@ -13,6 +13,7 @@ import { signal, type Signal } from "@preact/signals-core";
 import { createAutosave } from "./live-autosave.ts";
 import { createLiveStructure } from "./live-structure.ts";
 import { structure as structureOf } from "../music-logic/session/view.ts";
+import { pathbuilder } from "./pathbuilder.ts";
 import { prefs } from "./prefs.ts";
 import { FAMILIES, SHOWN_KEY, shownFamilies } from "./live-families.ts";
 
@@ -178,6 +179,6 @@ export function createLive({
 
   return {
     shown, news, isLive: () => shown.value, act, keep, restore, setMode, dispose,
-    structure, sync, whereNext, pointed, pointedLine, families, showFamilies,
+    structure, sync, pathbuilder: pathbuilder(getSession, remembered), whereNext, pointed, pointedLine, families, showFamilies,
   };
 }

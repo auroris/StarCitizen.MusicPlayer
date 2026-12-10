@@ -42,14 +42,14 @@ export function createAutosave(storage: Storage | undefined, catalog: string) {
         const log = logData(session, null),
           changes = session.schedule.saved();
         // What the music depends on follows from the log: it changing is no change.
-        const signature = JSON.stringify({ ...log, head: undefined, required: undefined, changes });
+        const signature = JSON.stringify({ ...log, head: undefined, required: undefined, changes, route: session.route });
         if (metadata !== signature || command !== lastCommand) {
           log.commands = session.timeline.commands;
           // Removing the old position first leaves a complete, restorable
           // baseline even if the following write fails.
           if (storage.getItem(positionKey) !== null) storage?.removeItem(positionKey);
           lastPosition = undefined;
-          storage.setItem(key, JSON.stringify({ at, log, changes }));
+          storage.setItem(key, JSON.stringify({ at, log, changes, route: session.route }));
           metadata = signature;
           lastCommand = command;
         } else if (position !== lastPosition) {
@@ -81,6 +81,13 @@ export function createAutosave(storage: Storage | undefined, catalog: string) {
         // before changes were kept has none.
         const changes = Array.isArray(saved.changes) ? saved.changes.filter((c: unknown) => held(c, session)) : [];
         if (changes.length) session.schedule = new Schedule(changes);
+        const r = saved.route;
+        if (r && Number.isInteger(r.entry) && r.entry === session.at().index && session.entries[r.entry]
+          && (r.held === null || (typeof r.held === "string" && (session.schedule.pickFor(r.entry) === r.held || session.entries[r.entry].taken === r.held)))
+          && Array.isArray(r.hops) && r.hops.length
+          && r.hops.every((h: { segment?: number; target?: number; kind?: string } | null) =>
+            h && typeof h.target === "number" && session.nodes[h.target] && session.catalog.has(h.segment)
+            && ["plays","event","written","other"].includes(h.kind ?? ""))) session.route = r;
         metadata = undefined;
         return true;
       } catch (e) {

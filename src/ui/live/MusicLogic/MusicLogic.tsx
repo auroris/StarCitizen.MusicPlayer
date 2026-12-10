@@ -7,6 +7,7 @@ import { useEffect, useState } from "preact/hooks";
 import { LiveContext, useLive, type LiveUI } from "./context.ts";
 import { TopBar } from "./TopBar/TopBar.tsx";
 import { Setup } from "./Setup/Setup.tsx";
+import { Pathbuilder } from "./Pathbuilder/Pathbuilder.tsx";
 import { Log } from "./Log/Log.tsx";
 import { Announce } from "./Announce/Announce.tsx";
 import { WhereNext } from "./WhereNext/WhereNext.tsx";
@@ -23,6 +24,7 @@ function Root() {
     <div class={styles.root} data-phase={phase}>
       <TopBar />
       <Setup class={styles.section} showIdle={showIdle} onShowIdle={setShowIdle} />
+      {live.pathbuilder.open.value && <Pathbuilder />}
       <Log class={styles.section} />
       <Announce class={styles.section} />
       <WhereNext class={styles.section} />

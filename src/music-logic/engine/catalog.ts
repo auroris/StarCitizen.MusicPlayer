@@ -1,3 +1,4 @@
+import { playlistFollowers } from "../pathbuilder/followers.ts";
 // Static helpers for the music engine (src/music-logic/engine/engine.ts): the time
 // base, catalog lookups converted to integer samples once, playlist cursors,
 // keyed random sources (gain envelopes: music-engine-envelope.ts, re-exported
@@ -108,7 +109,7 @@ function findItem(item: PlaylistItem | undefined, id: number): PlaylistItem | nu
 }
 
 // Catalog lookups, memoised. Shared by an engine and its forks.
-export type PlaylistSpec = { target: number; jump?: number | null; first?: number | null; key?: string; draws?: number[]; jumpDraws?: number[]; states?: PlaylistStates };
+export type PlaylistSpec = { target: number; jump?: number | null; first?: number | null; key?: string; forced?: Record<number, number>; draws?: number[]; jumpDraws?: number[]; states?: PlaylistStates };
 type Timing = { id: number; length: number; entry: number; exit: number; marks: {name: string; at: number}[]; events: {event: number; at: number}[]; silent: boolean; lookAhead: number | null };
 type Memo = { segment: Map<number, Timing>; audible: Map<number, boolean>; thresholds?: Map<number | string, number[]>; openings?: Map<string, Map<number, number[]>> };
 export class Catalog {
@@ -211,10 +212,13 @@ export class Catalog {
     // Only child-selection draws are substituted. Loop counts and later draws
     // still consume the same seeded stream when a cursor is reconstructed.
     function drawFrom(draws?: number[]): Draw | undefined {
-      if (exploreDraw) return exploreDraw;
-      if (!draws?.length) return undefined;
-      let i = 0;
-      return (_weights, _total, natural) => draws[i++] ?? natural;
+      if (!exploreDraw && !draws?.length && !spec.forced) return undefined;
+      let ordinal = 0;
+      return (weights, total, natural) => {
+        const i = ordinal++;
+        const value = spec.forced?.[i] ?? draws?.[i] ?? natural;
+        return exploreDraw ? exploreDraw(weights, total, value) : value;
+      };
     }
     // A jump to an item starts the playlist there and it goes on from it,
     // as if it had played up to that item; its draws are the jump's.
@@ -254,7 +258,34 @@ export class Catalog {
     memo.set(key, openings);
     return openings;
   }
-  fileChoices(from: number, target: number, states?: PlaylistStates) {
+  successors(spec: PlaylistSpec, count: number, rng: (key: string) => () => number) {
+    const found = new Map<number, Record<number, number>>();
+    const pending: number[][] = [[]];
+    while (pending.length) {
+      const path = pending.pop()!, forced: Record<number, number> = {};
+      let ordinal = 0, exploring = false, depth = 0;
+      const iterator = this.playlist(spec, rng, (weights, total, natural) => {
+        const i = ordinal++;
+        if (!exploring) return natural;
+        const d = depth++;
+        if (d < path.length) return forced[i] = path[d];
+        const draws: number[] = [];
+        let sum = 0;
+        for (const weight of weights) {
+          if (weight > 0) draws.push((sum + weight / 2) / total);
+          sum += weight;
+        }
+        for (const other of draws.slice(1)) pending.push([...Object.values(forced), other]);
+        return forced[i] = draws[0];
+      });
+      for (let n = 0; n < count; n++) if (iterator.next() == null) return found;
+      exploring = true;
+      const id = iterator.next();
+      if (id != null && !found.has(id)) found.set(id, forced);
+    }
+    return found;
+  }
+  destinationOpenings(from: number, target: number, states?: PlaylistStates) {
     const files = new Map<number, { segment: number; probe: number; target: number; draws: number[]; jumpDraws: number[] }>();
     for (const [probe, draws] of this.openings(target, null, states)) {
       const rule = this.rule(from, probe);
@@ -263,9 +294,22 @@ export class Catalog {
       for (const [segment, jumpDraws] of openings)
         if (!files.has(segment)) files.set(segment, { segment, probe, target, draws, jumpDraws });
     }
-    const choices = [...files.values()];
+    return [...files.values()];
+  }
+  fileChoices(from: number, target: number, states?: PlaylistStates) {
+    const choices = this.destinationOpenings(from,target,states);
     // A random draw with only one possible opening is no choice.
     return choices.length > 1 && choices.some(file => file.draws.length || file.jumpDraws.length) ? choices : [];
+  }
+  private followerTables = new Map<number, ReturnType<typeof playlistFollowers>>();
+  followers(target: number) {
+    let table = this.followerTables.get(target);
+    if (!table) {
+      const root = list(list(this.nodes[target]?.pPlayList)[0]?.AkMusicRanSeqPlaylistItem)[0];
+      table = playlistFollowers(root, id => this.silent(id) ? this.segment(id).length : null);
+      this.followerTables.set(target, table);
+    }
+    return table;
   }
   jumpItem(target: number, jump: number) {
     const root = list(list(this.nodes[target]?.pPlayList)[0]?.AkMusicRanSeqPlaylistItem)[0];
