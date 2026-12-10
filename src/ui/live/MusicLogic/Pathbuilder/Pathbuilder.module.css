@@ -15,12 +15,6 @@
   display: grid;
   align-content: safe center;
 }
-.list {
-  padding: 12px;
-}
-.list button {
-  margin: 4px;
-}
 .layer {
   position: relative;
   transform-origin: top left;

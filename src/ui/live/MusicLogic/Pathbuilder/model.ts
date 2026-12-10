@@ -61,3 +61,38 @@ export function layout(graph: Graph, heard = new Set<number>(), heights = new Ma
   );
   return { row, positions, width: Math.max(1, columns.size) * 304, height: height + 32 };
 }
+
+// Drops leading " · " segments shared by every name, always keeping at least
+// the final segment of each name.
+export function trimSharedPrefix(names: readonly string[]): { shared: string; short: string[] } {
+  if (names.length < 2) return { shared: "", short: [...names] };
+  const parts = names.map((n) => n.split(" · "));
+  const limit = Math.min(...parts.map((p) => p.length)) - 1;
+  let common = 0;
+  while (common < limit && parts.every((p) => p[common] === parts[0][common])) common++;
+  if (!common) return { shared: "", short: [...names] };
+  return {
+    shared: parts[0].slice(0, common).join(" · "),
+    short: parts.map((p) => p.slice(common).join(" · ")),
+  };
+}
+
+export function formatRoute(names: readonly string[]): string {
+  if (!names.length) return "";
+  const { shared, short } = trimSharedPrefix(names);
+  return shared ? "Route · " + shared + " — " + short.join(" → ") : "Route · " + names.join(" → ");
+}
+
+// Shortens nested family breadcrumbs by dropping any outer breadcrumb's prefix,
+// keeping the full path as a tooltip hint.
+export function shortBreadcrumbs(entries: readonly (readonly [string, string])[]): (readonly [string, string, string])[] {
+  const fulls = entries.map(([, text]) => text);
+  return entries.map(([id, text]) => {
+    let prefix = "";
+    for (const other of fulls) {
+      if (other !== text && text.startsWith(other + " · ") && other.length > prefix.length) prefix = other;
+    }
+    const label = prefix ? text.slice(prefix.length + 3) : text;
+    return [id, label, text] as const;
+  });
+}

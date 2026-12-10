@@ -1,5 +1,6 @@
 import { Button } from "../../../../primitives/Button/Button.tsx";
 import { Segmented } from "../../../../primitives/Segmented/Segmented.tsx";
+import { shortBreadcrumbs } from "../model.ts";
 import * as styles from "./Toolbar.module.css";
 
 export function Toolbar({
@@ -21,8 +22,8 @@ export function Toolbar({
   familyIds: number[];
   hasGraph?: boolean;
   label(id: number): string;
-  browse(page: "graph" | "chains" | "entries" | number): void;
-  selected: "chains" | "entries" | "graph" | number;
+  browse(page: "graph" | "chains" | number): void;
+  selected: "chains" | "graph" | number;
   depth: number;
   onDepth(depth: number): void;
   every: boolean;
@@ -33,23 +34,32 @@ export function Toolbar({
   hasRoute: boolean;
   clear(): void;
 }) {
-  const seen = new Set(["graph", "chains", "starting points"]);
-  const families = familyIds.flatMap((id) => {
-    const text = label(id)?.trim();
-    if (!text || seen.has(text.toLowerCase())) return [];
-    seen.add(text.toLowerCase());
-    return [[String(id), text] as const];
-  });
+  const seen = new Set(["graph", "chains"]);
+  const families = shortBreadcrumbs(
+    familyIds.flatMap((id) => {
+      const text = label(id)?.trim();
+      if (!text || seen.has(text.toLowerCase())) return [];
+      seen.add(text.toLowerCase());
+      return [[String(id), text] as const];
+    }),
+  );
+  const navOptions: (readonly [string, string] | readonly [string, string, string])[] = [
+    ...(hasGraph ? [["graph", "Graph"] as const] : []),
+    ["chains", "Chains"],
+    ...families,
+  ];
   return (
     <div class={styles.tools}>
-      <Segmented
-        label="Pathbuilder navigation"
-        variant="timing"
-        class={styles.navigation}
-        options={[...(hasGraph ? [["graph", "Graph"] as const] : []), ["chains", "Chains"], ...families, ["entries", "Starting points"]]}
-        value={String(selected)}
-        onPick={(id) => browse(id === "graph" || id === "entries" || id === "chains" ? id : Number(id))}
-      />
+      {navOptions.length >= 2 && (
+        <Segmented
+          label="Pathbuilder navigation"
+          variant="timing"
+          class={styles.navigation}
+          options={navOptions}
+          value={String(selected)}
+          onPick={(id) => browse(id === "graph" || id === "chains" ? id : Number(id))}
+        />
+      )}
       <label>
         Depth{" "}
         <input

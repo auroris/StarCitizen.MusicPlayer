@@ -7,7 +7,7 @@ import type { Graph } from "../../../../../../music-logic/pathbuilder/expand.ts"
 import type { families } from "../../../../../../music-logic/pathbuilder/families.ts";
 import type { Piece, Link } from "../../../../../../music-logic/pathbuilder/links.ts";
 import type { Hop } from "../../../../../../music-logic/session/route.ts";
-import type { layout } from "../../model.ts";
+import { trimSharedPrefix, type layout } from "../../model.ts";
 import * as styles from "./Boxes.module.css";
 
 export function Boxes({
@@ -42,6 +42,11 @@ export function Boxes({
     if (progress.current) progress.current.value = moving().current ?? 0;
   });
   const name = (id: number) => s?.trackName(graph.boxes.get(id)?.target ?? null, id) ?? String(id);
+  const shortNames = useMemo(() => {
+    const ids = [...graph.boxes.keys()];
+    const { short } = trimSharedPrefix(ids.map((id) => name(id)));
+    return new Map(ids.map((id, i) => [id, short[i]]));
+  }, [graph, s]);
   const outgoingById = useMemo(() => {
     const byId = new Map<number, Link[]>();
     for (const link of graph.edges) {
@@ -78,6 +83,7 @@ export function Boxes({
             key={id}
             data-song={id}
             style={{ left: p.x + "px", top: p.y + "px" }}
+            title={name(id)}
             aria-pressed={step >= 0}
             aria-current={id === current?.segment ? "true" : undefined}
             aria-label={[name(id), marks].filter(Boolean).join(", ")}
@@ -111,7 +117,7 @@ export function Boxes({
               <progress class={styles.progress} ref={progress} max={e?.duration || 1} aria-hidden="true" />
             )}
             <strong data-heard={s?.entries.some((entry) => entry.segmentId === id && entry.index !== e?.index)}>
-              {name(id)}
+              {shortNames.get(id) ?? name(id)}
             </strong>
           </button>
         );

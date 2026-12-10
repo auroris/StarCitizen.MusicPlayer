@@ -108,7 +108,7 @@ Audio decodes in five-second pieces in priority order: the next twenty seconds o
 
 ## Pathbuilder
 
-Open **Pathbuilder** in the Music Logic toolbar or press **P**. Before starting playback, choose a starting point to explore its graph, then click any song box to play that song. A box click also starts the chosen song when playback is paused or stopped. **Chains** lists related pieces and offers **Play from start** for a family with an opening.
+Open **Pathbuilder** in the Music Logic toolbar or press **P**. Before starting playback, **Chains** groups the catalog's related music families by area, showing each chain's song count, authored openings, and continuous loops, with search and **All** / **With opening** / **Loops** filters. Click a chain to inspect its graph, or click **Play from start** (**Play** on continuous loops) to start immediately. Clicking any song box in the graph also starts that song when playback is paused or stopped.
 
 Each column shows one more step from the selected piece within the current music group. The arrows show playlist order, music events and written transitions; **Every way on** adds the other transitions offered within that group. **Depth** controls how far to look, up to eight steps and 150 pieces. A loop arrow returns to an earlier column. The center row favors playlist continuations and music events, then written transitions. Within each group, songs leading to another unheard piece and choices requiring fewer input changes come first.
 

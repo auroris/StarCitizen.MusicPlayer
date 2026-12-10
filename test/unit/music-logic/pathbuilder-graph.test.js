@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { Catalog } from "../../../src/music-logic/engine/catalog.ts";
 import { Builder } from "../../../src/music-logic/pathbuilder/expand.ts";
 import { links } from "../../../src/music-logic/pathbuilder/links.ts";
-import { startingPoints } from "../../../src/music-logic/pathbuilder/entries.ts";
 import { families, localSongs } from "../../../src/music-logic/pathbuilder/families.ts";
 import { layout } from "../../../src/ui/live/MusicLogic/Pathbuilder/model.ts";
 import { playlistFollowers } from "../../../src/music-logic/pathbuilder/followers.ts";
@@ -57,18 +56,6 @@ test("only authored events and explicit pairs lead onward, even with Every way o
   }
   const chain = families(s).get(root);
   assert.ok(!chain.starts.includes(12) && !chain.starts.includes(14));
-});
-test("entry points list all input aliases and suppress duplicate three-step paths", async () => {
-  const s = fixture();
-  // Remove the bridge from every source. The two isolated pieces now lead nowhere.
-  s.nodes[root].pRules.AkMusicTransitionRule.pop();
-  const rows = await startingPoints(new Builder(s), new AbortController().signal);
-  const first = rows.find((row) => row.segment === 11);
-  assert.ok(first && !first.singleton);
-  assert.match(first.aliases.join(), /Value 90/);
-  assert.match(first.aliases.join(), /Value 91/);
-  const single = rows.find((r) => r.singleton);
-  assert.ok(single.alternatives.length >= 1);
 });
 test("followers pass through rests and keep their duration", () => {
   const leaf = (id) => ({ SegmentID: id, Loop: 1 });

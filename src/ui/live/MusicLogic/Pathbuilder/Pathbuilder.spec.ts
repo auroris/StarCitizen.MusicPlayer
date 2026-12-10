@@ -33,18 +33,21 @@ test("clicking a distant song keeps intervening pieces, and arrows choose from t
 test("Pathbuilder navigation selects one destination at a time", async ({ page }) => {
   await mount(page, new URL("./Pathbuilder.page.tsx", import.meta.url));
   const navigation = page.getByRole("radiogroup", { name: "Pathbuilder navigation" });
+  const graph = navigation.getByRole("radio", { name: "Graph", exact: true });
   const chains = navigation.getByRole("radio", { name: "Chains", exact: true });
   const family = navigation.getByRole("radio", { name: "Mission", exact: true });
-  const starts = navigation.getByRole("radio", { name: "Starting points" });
+  await expect(graph).toBeChecked();
   await family.check();
   await expect(page.getByRole("textbox", { name: "Search" })).toHaveValue("Mission");
+  await expect(page.getByRole("heading", { name: "Chains" })).toBeVisible();
   await chains.check();
   await expect(family).not.toBeChecked();
   await expect(page.getByRole("textbox", { name: "Search" })).toHaveValue("");
-  await starts.check();
-  await expect(chains).not.toBeChecked();
-  await expect(page.getByRole("heading", { name: "Likely starting points" })).toBeVisible();
-  await navigation.getByRole("radio", { name: "Graph", exact: true }).check();
+  await page.getByRole("radiogroup", { name: "Filter chains" }).getByRole("radio", { name: "Loops" }).check();
+  await expect(page.getByText("No matching chains.")).toBeVisible();
+  await page.getByRole("radiogroup", { name: "Filter chains" }).getByRole("radio", { name: "With opening" }).check();
+  await expect(page.getByRole("button", { name: /Mission/ })).toBeVisible();
+  await graph.check();
   await expect(page.getByRole("button", { name: /^Arrival/ })).toBeVisible();
   await expect(navigation.getByRole("radio", { name: "", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Follow playback" })).toHaveCount(0);

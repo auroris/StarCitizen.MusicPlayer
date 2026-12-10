@@ -7,9 +7,9 @@ test("click a graph box to play from setup, pause, or stop", async ({ page }) =>
   await focusPage(page);
   await page.keyboard.press("p");
   const window = page.getByRole("region", { name: "Pathbuilder" });
-  await expect(window.getByRole("heading", { name: "Likely starting points" })).toBeVisible();
+  await expect(window.getByRole("heading", { name: "Chains" })).toBeVisible();
   await window
-    .getByRole("button", { name: /Combat.*Part 1/i })
+    .getByRole("button", { name: /Combat/i })
     .first()
     .click();
   const dest = window.getByRole("button", { name: /^Combat · Part 1 of 2(, On route.*)?$/i }).first();

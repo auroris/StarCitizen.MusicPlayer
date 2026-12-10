@@ -5,21 +5,17 @@ import { Builder, type Graph } from "../../../../music-logic/pathbuilder/expand.
 import { Toolbar } from "./Toolbar/Toolbar.tsx";
 import { ChainList } from "./ChainList/ChainList.tsx";
 import { describeFamily, families } from "../../../../music-logic/pathbuilder/families.ts";
-import { startingPoints, type Entry } from "../../../../music-logic/pathbuilder/entries.ts";
 import { ancestors } from "../../../../audio/wwise.ts";
 import { findPath } from "../../../../music-logic/pathbuilder/path.ts";
 import { setRoute, type Hop } from "../../../../music-logic/session/route.ts";
 import type { Piece } from "../../../../music-logic/pathbuilder/links.ts";
-import type { MusicSession } from "../../../../music-logic/session/session.ts";
-import { EntryList } from "./EntryList/EntryList.tsx";
 import { Links } from "./Graph/Links/Links.tsx";
-import { layout } from "./model.ts";
+import { formatRoute, layout } from "./model.ts";
 import { Boxes } from "./Graph/Boxes/Boxes.tsx";
 import { groupName, valueName } from "../../../../music-logic/advisor.ts";
 import * as styles from "./Pathbuilder.module.css";
 
 const empty: Graph = { boxes: new Map(), edges: [] };
-const indices = new WeakMap<MusicSession, Map<number, Entry[]>>();
 const clampZoom = (n: number) => Math.max(0.25, Math.min(2, n));
 export function Pathbuilder() {
   const { live, removals } = useLive(),
@@ -31,13 +27,12 @@ export function Pathbuilder() {
   const e = s?.entries?.[snapshot?.current?.index ?? -1];
   const [pinned, pin] = useState<Piece | null>(null),
     [follow, setFollow] = useState(true);
-  const [mode, show] = useState<"graph" | "entries" | "chains" | number>("graph"),
+  const [mode, show] = useState<"graph" | "chains" | number>("graph"),
     [query, search] = useState("");
   const [depth, setDepth] = useState(state.saved.depth ?? 4),
     [every, all] = useState(!!state.saved.every);
   const [zoom, scale] = useState(state.saved.zoom ?? 1),
     [graph, publish] = useState<Graph>(empty);
-  const [entries, list] = useState<Entry[] | null>(null);
   const [point, hover] = useState<number | null>(null),
     [status, say] = useState("");
   const viewport = useRef<HTMLDivElement>(null);
@@ -50,7 +45,7 @@ export function Pathbuilder() {
   );
   const current = e && e.target != null ? { segment: e.segmentId, target: e.target, sync: s!.sync } : null;
   const root = follow && current ? current : (pinned ?? current);
-  const page = typeof mode === "number" ? "chains" : mode === "graph" && !root ? "entries" : mode;
+  const page = typeof mode === "number" ? "chains" : mode === "graph" && !root ? "chains" : mode;
   const route = activeRoute?.hops ?? [];
   const shownRoute = root?.segment === current?.segment ? route : [];
   const source = current?.segment ?? root?.segment;
@@ -94,25 +89,6 @@ export function Pathbuilder() {
     JSON.stringify(shownRoute),
     activeRoute?.origin,
   ]);
-  useEffect(() => {
-    if (!s || !builder || page !== "entries" || startEvent == null) return;
-    const key = startEvent,
-      cache = indices.get(s) ?? new Map<number, Entry[]>();
-    indices.set(s, cache);
-    if (cache.has(key)) {
-      list(cache.get(key)!);
-      return;
-    }
-    list(null);
-    const controller = new AbortController();
-    void startingPoints(builder, controller.signal, list).then((rows) => {
-      if (!controller.signal.aborted) {
-        cache.set(key, rows);
-        list(rows);
-      }
-    });
-    return () => controller.abort();
-  }, [s, builder, page, startEvent]);
   const tip = shownRoute.at(-1)?.segment ?? root?.segment;
   const scrolledTip = useRef<number | null>(null);
   const userScrolledAt = useRef(0);
@@ -356,20 +332,14 @@ export function Pathbuilder() {
           clear={() => update([])}
         />
         {page !== "graph" ? (
-          <div class={styles.list}>
-            <h3>{page === "entries" ? "Likely starting points" : "Chains"}</h3>
-            <input
-              aria-label="Search"
-              placeholder="Search"
-              value={query}
-              onInput={(ev) => search(ev.currentTarget.value)}
-            />
-            {page === "entries" ? (
-              <EntryList entries={entries} query={query} every={every} select={select} />
-            ) : (
-              <ChainList index={index} query={query} select={select} start={start} />
-            )}
-          </div>
+          <ChainList
+            class={styles.list}
+            index={index}
+            query={query}
+            onQuery={search}
+            select={select}
+            start={start}
+          />
         ) : (
           <div
             ref={viewport}
@@ -440,7 +410,7 @@ export function Pathbuilder() {
           <div role="status">
             {status ||
               routeStatus ||
-              (route.length ? "Route · " + route.map((h) => s?.trackName(h.target, h.segment)).join(" → ") : "")}
+              (route.length ? formatRoute(route.map((h) => s?.trackName(h.target, h.segment) ?? "")) : "")}
           </div>
         </footer>
       </div>
