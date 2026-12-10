@@ -10,6 +10,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("Manage versions lists the version open, and closes", async ({ page }) => {
+  // This case has one locally saved archive and no published versions.
+  await page.route("**/snapshot-list.json", route => route.fulfill({ json: [] }));
   await page.getByRole("button", { name: "Manage versions" }).click();
   await expect(manager(page)).toBeVisible();
   await expect(manager(page).getByText("1 saved")).toBeVisible();

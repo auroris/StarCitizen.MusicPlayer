@@ -4,6 +4,7 @@
 // links), Music Logic, the OS media controls, and the audio pump and frame
 // clock that keep them moving. The page is drawn once, as one App
 // (App/App.tsx), into #root.
+import "./styles/index.css";
 import type { CatalogEvent } from "../../types/catalog.d.ts";
 import type { ImpliedFor, Playback, ResolveChoice, Selection } from "../../types/library-ui.d.ts";
 import type { Draft, PlayableSegment, Takes } from "../../types/player.d.ts";

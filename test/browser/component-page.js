@@ -7,7 +7,7 @@
 import { build } from "esbuild";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { tsconfigRaw } from "../../browser/build-renderer.ts";
+import { cssOptions, tsconfigRaw } from "../../browser/build-renderer.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const STYLES = ["tokens.css", "base.css", "controls.css"].map((name) => path.join(root, "src/ui/styles", name));
@@ -18,7 +18,7 @@ async function bundle(fixture) {
   const result = await build({
     stdin: { contents, resolveDir: root, loader: "ts" },
     bundle: true, write: false, format: "esm", outdir: path.join(root, "test-results/component-pages"),
-    tsconfigRaw, logLevel: "error", external: ["./icons/*"], charset: "utf8",
+    tsconfigRaw, ...cssOptions, logLevel: "error", external: ["./icons/*"],
   });
   const text = (extension) => result.outputFiles.filter((file) => file.path.endsWith(extension)).map((file) => file.text).join("\n");
   return { js: text(".js"), css: text(".css") };

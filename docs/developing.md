@@ -36,6 +36,25 @@ Catalog format v2 writes Wwise IDs and numeric fields as JSON numbers. Their sha
 
 `browser/build.js` passes esbuild an empty `tsconfigRaw`, so the checker's settings never change the bundles.
 
+### Styles
+
+`src/ui/app.ts` imports `styles/index.css` first. It lists the existing global styles in cascade order. All hosts serve the CSS emitted alongside the page bundle at `/style.css`. The static player and its song pages version this link with the build ID.
+
+When converting a component, put its rules in `Name/Name.module.css` and make `import * as styles from "./Name.module.css";` the last import in `Name.tsx`. Use `styles.root` and other camelCase class names on elements that component renders. Use native or ARIA attributes for state where they fit and `data-*` for other state. Keep model files free of CSS imports. esbuild flattens native nesting and fails the build for a missing class accessed through the namespace. The migration log lists temporary `:global(...)` selectors. [CSS Modules migration log](css-modules-log.md)
+
+For a manual comparison, run the first two commands on the starting revision and the next three after the change. Use fresh capture directories outside the checkout, with the same Chromium installation for both runs.
+
+```sh
+npm run build
+node test/tools/style-diff.js capture ../styles-before
+
+npm run build
+node test/tools/style-diff.js capture ../styles-after
+node test/tools/style-diff.js diff ../styles-before ../styles-after
+```
+
+The tool mounts each component fixture and opens the built player on the browser tests' small archive. It records computed properties by DOM path, including generated content and modal backdrops. The diff reports page, element, property and both values. Playwright's behavioural tests remain the CI check.
+
 ### Browser tests
 
 ```sh

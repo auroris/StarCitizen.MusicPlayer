@@ -3,8 +3,8 @@ import { copySiteScript } from "./site-assets.ts";
 import { SITE_ORIGIN } from "./site-origin.ts";
 import { randomUUID } from "node:crypto";
 import { build } from "esbuild";
-import { pageOptions, styleOptions } from "./build-renderer.ts";
-import { cp, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { pageOptions } from "./build-renderer.ts";
+import { cp, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { bundleEncoder } from "./bundle-encoder.ts";
 import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
 import { readSnapshot, PreviousSnapshotVersion } from "../src/catalog/index-snapshot.ts";
@@ -22,7 +22,6 @@ await rm(out, { recursive: true, force: true });
 await mkdir(assetDir, { recursive: true });
 for (const name of ["icons", "manifest.webmanifest", "social-preview.png"])
   await cp("public/" + name, out + "/" + name, { recursive: true });
-await build({ ...styleOptions({ entry: "src/ui/styles/index.css", outfile: out + "/style.css" }), logLevel: "error" });
 
 const html = await readFile("public/index.html", "utf8");
 const playerHtml = html.replace('src="/app.js"', `src="${assetPath}/player.js"`)
@@ -74,5 +73,6 @@ await build(pageOptions({
     },
   }],
 }));
+await rename(assetDir + "/player.css", out + "/style.css");
 await unlink(routes);
 await cp("browser/pages-headers", out + "/_headers");

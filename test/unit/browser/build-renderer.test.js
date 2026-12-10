@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import { buildRenderer, rendererSource } from "../../../browser/build-renderer.ts";
-import { RENDERER_DIR, RENDERER_FILES, RENDERER_BUNDLES } from "../../../desktop/renderer-files.ts";
+import { RENDERER_DIR, RENDERER_FILES, RENDERER_SCRIPTS } from "../../../desktop/renderer-files.ts";
 import { APP_ORIGIN, resolveAppRequest } from "../../../desktop/app-routes.ts";
 import { resolveServerRequest } from "../../../server-routes.ts";
 import { APP_CSP, WORKER_CSP } from "../../../desktop/http-policy.ts";
@@ -46,8 +46,10 @@ test("the renderer build writes exactly the files the hosts serve, each routable
 test("built from source, the renderer answers its files and nothing else", async (t) => {
   const source = await rendererSource();
   t.after(() => source.dispose());
-  for (const name of Object.keys(RENDERER_BUNDLES))
+  for (const name of Object.keys(RENDERER_SCRIPTS))
     assert.ok((await source.file(name))?.length > 1000, name);
+  assert.match(Buffer.from(await source.file("style.css")).toString(), /:root\s*\{/);
+  assert.equal(await source.file("app.css"), null);
   assert.match(Buffer.from(await source.file("index.html")).toString(), /<script type="module" src="\/app\.js">/);
   assert.equal(await source.file("app.ts"), null);
   assert.equal(await source.file("../package.json"), null);
