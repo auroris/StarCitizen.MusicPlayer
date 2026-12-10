@@ -1,3 +1,4 @@
+import { effect } from "@preact/signals-core";
 import { show } from "../../../testing/page.tsx";
 import { LiveContext, type LiveUI } from "../context.ts";
 import { createLive } from "../../../../state/live.ts";
@@ -62,5 +63,9 @@ function Fixture() {
 }
 void session.begin().then(() => {
   live.sync();
+  effect(() => {
+    void live.news.value;
+    live.sync();
+  });
   show(<Fixture />);
 });

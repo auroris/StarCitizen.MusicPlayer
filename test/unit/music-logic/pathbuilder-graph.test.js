@@ -4,7 +4,7 @@ import { Catalog } from "../../../src/music-logic/engine/catalog.ts";
 import { Builder } from "../../../src/music-logic/pathbuilder/expand.ts";
 import { links } from "../../../src/music-logic/pathbuilder/links.ts";
 import { startingPoints } from "../../../src/music-logic/pathbuilder/entries.ts";
-import { families } from "../../../src/music-logic/pathbuilder/families.ts";
+import { families, localSongs } from "../../../src/music-logic/pathbuilder/families.ts";
 import { layout } from "../../../src/ui/live/MusicLogic/Pathbuilder/model.ts";
 import { playlistFollowers } from "../../../src/music-logic/pathbuilder/followers.ts";
 import { sw, rule, setState } from "../../helpers/music-fixtures.js";
@@ -167,4 +167,28 @@ test("the center favors authored progress, an unheard continuation and then fewe
   };
   assert.equal(center(1), center(3));
   assert.equal(center(8), center(3));
+});
+
+test("localSongs falls back to a default-only local switch container, but not the global root", () => {
+  const nodes = {
+    1: sw([[8, "State"]], [[1, 2], [2, 3]], [rule(-1, "ExitMarker")]),
+    2: { ...sw([[9, "State"]], [[1, 21], [2, 22]], [rule(-1, "ExitMarker")]), parent: [1] },
+    3: { type: "CAkMusicSegment", parent: [1] },
+    21: { type: "CAkMusicSegment", parent: [2] },
+    22: { type: "CAkMusicSegment", parent: [2] },
+  };
+  const segments = new Map([3, 21, 22].map((id) => [id, { id, durationMs: 2000, tracks: [{ id: id + 100, clips: [{ sourceID: 1, trackID: 0 }] }] }]));
+  const session = {
+    catalog: new Catalog({ nodes, segments, media: { 1: { audio: "a" } } }),
+    nodes,
+    musicRoot: 1,
+    baseline: { groups: {}, parameters: {} },
+    settings: {},
+  };
+  const groupLocal = localSongs(session, 21);
+  assert.equal(groupLocal(22), true, "siblings in a default-only local switch container stay reachable");
+  assert.equal(groupLocal(3), false, "tracks outside the local switch container stay excluded");
+  const rootChildLocal = localSongs(session, 3);
+  assert.equal(rootChildLocal(3), true);
+  assert.equal(rootChildLocal(21), false, "a direct child of the global root does not expand to the entire root");
 });

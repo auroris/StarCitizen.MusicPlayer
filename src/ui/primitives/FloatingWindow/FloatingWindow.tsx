@@ -1,7 +1,11 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button } from "../Button/Button.tsx";
 import * as styles from "./FloatingWindow.module.css";
+
 type Bounds = { x: number; y: number; width: number; height: number };
+const finite = (value: number | undefined, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
+
 export function FloatingWindow({
   title,
   saved,
@@ -20,21 +24,21 @@ export function FloatingWindow({
   const root = useRef<HTMLElement>(null),
     [max, maximize] = useState(false);
   const clamp = (b: Bounds) => {
-    const width = Math.min(innerWidth, Math.max(260, b.width)),
-      height = Math.min(innerHeight, Math.max(180, b.height));
+    const width = Math.min(innerWidth, Math.max(260, finite(b.width, innerWidth * 0.8))),
+      height = Math.min(innerHeight, Math.max(180, finite(b.height, innerHeight * 0.8)));
     return {
       width,
       height,
-      x: Math.max(0, Math.min(innerWidth - width, b.x)),
-      y: Math.max(0, Math.min(innerHeight - height, b.y)),
+      x: Math.max(0, Math.min(innerWidth - width, finite(b.x, innerWidth * 0.1))),
+      y: Math.max(0, Math.min(innerHeight - height, finite(b.y, innerHeight * 0.1))),
     };
   };
   const [bounds, set] = useState(() =>
     clamp({
-      x: saved.x ?? innerWidth * 0.1,
-      y: saved.y ?? innerHeight * 0.1,
-      width: saved.width ?? innerWidth * 0.8,
-      height: saved.height ?? innerHeight * 0.8,
+      x: finite(saved.x, innerWidth * 0.1),
+      y: finite(saved.y, innerHeight * 0.1),
+      width: finite(saved.width, innerWidth * 0.8),
+      height: finite(saved.height, innerHeight * 0.8),
     }),
   );
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -78,6 +82,7 @@ export function FloatingWindow({
         set(clamp({ x: left, y: top, width: right - left, height: bottom - top }));
       }}
       onPointerUp={() => {
+        if (!resizing.current) return;
         resizing.current = null;
         save();
       }}
@@ -88,10 +93,12 @@ export function FloatingWindow({
       {!max &&
         ["n", "s", "w", "e", "nw", "ne", "sw", "se"].map((edge) => (
           <div
+            key={edge}
             aria-hidden="true"
             class={styles.edge}
             data-edge={edge}
             onPointerDown={(ev) => {
+              if (ev.button !== 0) return;
               resizing.current = { edge, bounds, x: ev.clientX, y: ev.clientY };
               ev.currentTarget.setPointerCapture(ev.pointerId);
             }}
@@ -100,7 +107,7 @@ export function FloatingWindow({
       <header
         class={styles.head}
         onPointerDown={(e) => {
-          if (max || e.target instanceof HTMLButtonElement) return;
+          if (max || e.button !== 0 || (e.target as Element).closest("button")) return;
           drag.current = { x: e.clientX, y: e.clientY, left: bounds.x, top: bounds.y };
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
@@ -109,17 +116,19 @@ export function FloatingWindow({
           if (d) set(clamp({ ...bounds, x: d.left + e.clientX - d.x, y: d.top + e.clientY - d.y }));
         }}
         onPointerUp={() => {
+          if (!drag.current) return;
           drag.current = null;
+          save();
         }}
         onPointerCancel={() => {
           drag.current = null;
         }}
       >
         <strong>{title}</strong>
-        <button onClick={() => maximize(!max)}>{max ? "Restore" : "Maximise"}</button>
-        <button aria-label={"Close " + title} onClick={close}>
+        <Button size="tiny" onClick={() => maximize(!max)}>{max ? "Restore" : "Maximise"}</Button>
+        <Button size="icon" aria-label={"Close " + title} onClick={close}>
           ×
-        </button>
+        </Button>
       </header>
       {children}
     </section>

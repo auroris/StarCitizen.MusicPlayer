@@ -44,6 +44,8 @@ test("Pathbuilder navigation selects one destination at a time", async ({ page }
   await starts.check();
   await expect(chains).not.toBeChecked();
   await expect(page.getByRole("heading", { name: "Likely starting points" })).toBeVisible();
+  await navigation.getByRole("radio", { name: "Graph", exact: true }).check();
+  await expect(page.getByRole("button", { name: /^Arrival/ })).toBeVisible();
   await expect(navigation.getByRole("radio", { name: "", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Follow playback" })).toHaveCount(0);
 });

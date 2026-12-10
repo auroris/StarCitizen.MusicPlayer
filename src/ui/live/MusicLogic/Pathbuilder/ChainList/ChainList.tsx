@@ -1,11 +1,13 @@
 import { useMemo } from "preact/hooks";
 import { useLive } from "../../context.ts";
+import { Button } from "../../../../primitives/Button/Button.tsx";
 import { PLAYLIST } from "../../../../../music-logic/model.ts";
 import { ancestors } from "../../../../../audio/wwise.ts";
 import { impliedSync } from "../../../../../music-logic/advisor.ts";
 import { copySync } from "../../../../../music-logic/session/sync.ts";
 import type { families } from "../../../../../music-logic/pathbuilder/families.ts";
 import type { Piece } from "../../../../../music-logic/pathbuilder/links.ts";
+
 export function ChainList({
   index,
   query,
@@ -59,10 +61,10 @@ export function ChainList({
           return (
             piece && (
               <div key={f.id}>
-                <button onClick={() => select(piece)}>
+                <Button size="row" onClick={() => select(piece)}>
                   {s!.label(f.id)} · {familyStarts.counts.get(f.id)} songs · {f.starts.length} starts · {f.loops.length}{" "}
                   loops
-                </button>
+                </Button>
                 {f.starts.length > 1 && (
                   <details>
                     <summary>Starts</summary>
@@ -70,13 +72,13 @@ export function ChainList({
                       const origin = lookup(id);
                       return (
                         origin && (
-                          <button onClick={() => select(origin)}>{s!.trackName(origin.target, origin.segment)}</button>
+                          <Button key={id} size="row" onClick={() => select(origin)}>{s!.trackName(origin.target, origin.segment)}</Button>
                         )
                       );
                     })}
                   </details>
                 )}
-                {f.starts.length > 0 && <button onClick={() => start(piece)}>Play from start</button>}
+                {f.starts.length > 0 && <Button size="tiny" onClick={() => start(piece)}>Play from start</Button>}
               </div>
             )
           );

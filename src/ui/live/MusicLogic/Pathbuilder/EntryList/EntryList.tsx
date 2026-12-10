@@ -1,4 +1,6 @@
 import type { Entry } from "../../../../../music-logic/pathbuilder/entries.ts";
+import { Button } from "../../../../primitives/Button/Button.tsx";
+
 export function EntryList({
   entries,
   query,
@@ -28,7 +30,7 @@ export function EntryList({
     groups.get(group)!.push(matches);
   }
   function button(r: Entry) {
-    return <button onClick={() => select(r)}>{r.name}</button>;
+    return <Button key={r.segment} size="row" onClick={() => select(r)}>{r.name}</Button>;
   }
   if (!groups.size) return <p>No matching starting points.</p>;
   return (

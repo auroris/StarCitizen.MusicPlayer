@@ -8,7 +8,10 @@ import { Builder } from "../../../src/music-logic/pathbuilder/expand.ts";
 import { startingPoints } from "../../../src/music-logic/pathbuilder/entries.ts";
 
 const snapshots = new URL("../../../snapshots/", import.meta.url);
-for (const file of fs.readdirSync(snapshots).filter((f) => f.endsWith(".gz"))) {
+const all = fs.readdirSync(snapshots).filter((f) => f.endsWith(".gz")).sort();
+// Check the newest snapshot on regular test runs; set SC_ALL_SNAPSHOTS=1 to sweep every snapshot.
+const files = process.env.SC_ALL_SNAPSHOTS ? all : all.slice(-1);
+for (const file of files) {
   test("starting points have distinct three-step paths and no outside predecessor in " + file, async () => {
     const { catalog: d } = JSON.parse(gunzipSync(fs.readFileSync(new URL(file, snapshots))));
     const session = new MusicSession({

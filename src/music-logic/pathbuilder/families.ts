@@ -62,7 +62,11 @@ export function families(session: MusicSession) {
 }
 export function localSongs(session: MusicSession, origin: number) {
   const index = families(session);
-  const family = ancestors(origin, session.nodes).find(id => index.has(id)) ?? origin;
+  const chain = ancestors(origin, session.nodes);
+  const family =
+    chain.find((id) => index.has(id)) ??
+    chain.find((id) => session.nodes[id]?.type === SWITCH && id !== session.musicRoot) ??
+    origin;
   return (segment: number) => ancestors(segment, session.nodes).includes(family);
 }
 function buildFamilies(session: MusicSession) {

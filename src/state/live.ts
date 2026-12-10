@@ -63,12 +63,14 @@ export function createLive({
 }: LiveOptions) {
   const news = signal(0);
   const structure = createLiveStructure();
+  const remembered = prefs(storage);
+  const pb = pathbuilder(getSession, remembered);
   // Publishes the session's structure; only the parts that changed are written.
   const sync = () => {
     const session = getSession();
     if (session) structure.publish(describe(session));
+    pb.sync();
   };
-  const remembered = prefs(storage);
   const saved = (remembered.getJSON(WHERE_NEXT_KEY, {}) ?? {}) as Record<string, unknown>;
   // "Where next": open or not, the entry it was opened from (null: it
   // follows playback), and when a pick from it takes effect.
@@ -108,7 +110,10 @@ export function createLive({
     families.value = Object.fromEntries(FAMILIES.map((f) => [f.id, ids.includes(f.id)]));
     remembered.setJSON(SHOWN_KEY, families.peek());
   }
-  const refresh = () => news.value++;
+  const refresh = () => {
+    pb.sync();
+    news.value++;
+  };
   // The session is kept across reloads: saved shortly after each thing the
   // listener does (once for a run of them, such as a slider drag), every few
   // seconds while it plays, and (by the caller) when the page is left.
@@ -179,6 +184,6 @@ export function createLive({
 
   return {
     shown, news, isLive: () => shown.value, act, keep, restore, setMode, dispose,
-    structure, sync, pathbuilder: pathbuilder(getSession, remembered), whereNext, pointed, pointedLine, families, showFamilies,
+    structure, sync, pathbuilder: pb, whereNext, pointed, pointedLine, families, showFamilies,
   };
 }

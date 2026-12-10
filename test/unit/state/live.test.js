@@ -292,3 +292,30 @@ test("dispose clears the periodic autosave interval and any pending debounced sa
   timers.run(10000);
   assert.equal(saves(log), 0);
 });
+
+test("pathbuilder route and routeStatus signals sync without requiring news subscriptions", () => {
+  const session = { ...idleSession(), route: null, routeStatus: "" };
+  const ctl = createLive({
+    storage: memoryStorage(),
+    catalog: "x",
+    getSession: () => session,
+    onStatus() {},
+    setInterval() {},
+    describe: () => ({ phase: "playing", entries: [] }),
+  });
+  let updates = 0;
+  const dispose = effect(() => {
+    void [ctl.pathbuilder.route.value, ctl.pathbuilder.routeStatus.value];
+    updates++;
+  });
+  assert.equal(updates, 1);
+  ctl.sync();
+  assert.equal(updates, 1, "no route change emits no signal update");
+  session.route = { origin: 11, entry: 0, hops: [{ segment: 12, target: 12, kind: "written" }], held: "opt" };
+  session.routeStatus = "Route active";
+  ctl.sync();
+  assert.equal(updates, 2);
+  assert.equal(ctl.pathbuilder.route.value?.hops[0].segment, 12);
+  assert.equal(ctl.pathbuilder.routeStatus.value, "Route active");
+  dispose();
+});

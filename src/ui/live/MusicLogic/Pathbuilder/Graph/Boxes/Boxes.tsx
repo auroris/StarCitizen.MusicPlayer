@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { useLive } from "../../../context.ts";
 import { useFrame } from "../../../../../use-frame.ts";
+import { buttonProps } from "../../../../../primitives/Button/Button.tsx";
 import { ancestors } from "../../../../../../audio/wwise.ts";
 import type { Graph } from "../../../../../../music-logic/pathbuilder/expand.ts";
 import type { families } from "../../../../../../music-logic/pathbuilder/families.ts";
@@ -73,9 +74,9 @@ export function Boxes({
           .join(" · ");
         return (
           <button
+            {...buttonProps({ class: styles.box })}
             key={id}
             data-song={id}
-            class={styles.box}
             style={{ left: p.x + "px", top: p.y + "px" }}
             aria-pressed={step >= 0}
             aria-current={id === current?.segment ? "true" : undefined}
@@ -107,7 +108,7 @@ export function Boxes({
             }}
           >
             {current?.segment === id && (
-              <progress class={styles.progress} ref={progress} max={e?.duration || 1} aria-label="Piece progress" />
+              <progress class={styles.progress} ref={progress} max={e?.duration || 1} aria-hidden="true" />
             )}
             <strong data-heard={s?.entries.some((entry) => entry.segmentId === id && entry.index !== e?.index)}>
               {name(id)}

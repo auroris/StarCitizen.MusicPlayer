@@ -1,7 +1,7 @@
 import type { MusicSession } from "./session.ts";
 import type { Link } from "../pathbuilder/links.ts";
 import { localSongs } from "../pathbuilder/families.ts";
-import { holdPick } from "./picks.ts";
+import { holdPick, pick } from "./picks.ts";
 
 export type Hop = Pick<Link, "segment" | "target" | "kind"> & Partial<Pick<Link,"sync">>;
 export type Route = { origin: number; entry: number; hops: Hop[]; held: string | null };
@@ -12,11 +12,12 @@ export function cancelRoute(s: MusicSession, reason = "") {
   if (reason) s.note("route", reason);
 }
 export function setRoute(s: MusicSession, hops: Hop[]) {
+  if (!hops.length && !s.route) return;
   const origin = s.route?.origin ?? s.entries[s.at().index]?.segmentId;
   if (hops.length) {
     if (origin == null) return;
     const local = localSongs(s, origin);
-    if (!hops.every(hop => local(hop.segment))) return;
+    if (!hops.every((hop) => local(hop.segment))) return;
   }
 
   s.step("route");
@@ -45,7 +46,8 @@ function arm(s: MusicSession) {
     const next = engine.voice(lane?.next);
     const reaches = (id: number) =>
       id === hop.segment || (s.catalog.silent(id) && !!s.catalog.followers(hop.target).get(id)?.has(hop.segment));
-    if (!next || reaches(next.segment)) return;
+    if (!next) return end("the playlist has no next piece.");
+    if (reaches(next.segment)) return;
     if (!lane?.cursor || next.role !== "playlist" || next.committed || lane.pending || lane.ahead.length)
       return end("the next piece is already committed.");
     const found = [...s.catalog.successors(lane.cursor.spec, lane.cursor.count - 1, (k) => engine.rng(k))].find(
@@ -82,8 +84,14 @@ function arm(s: MusicSession) {
       );
     });
   if (!choice) return end("the selected transition is unavailable.");
-  if (!holdPick(s, entry.index, choice.id)) return end("the last decision point has passed.");
-  route.held = choice.id;
+  if (holdPick(s, entry.index, choice.id)) {
+    route.held = choice.id;
+    return;
+  }
+  // Too late to hold for the last decision point: make the pick at once,
+  // preserving the remaining hops without recording a second undo step.
+  pick(s, entry.index, choice.id, "soon", true);
+  route.held = null;
 }
 export function advanceRoute(s: MusicSession) {
   const route = s.route;

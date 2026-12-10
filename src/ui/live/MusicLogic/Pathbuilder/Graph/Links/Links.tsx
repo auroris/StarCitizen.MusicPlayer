@@ -30,11 +30,18 @@ export function Links({
           y = a.y + a.height / 2,
           end = side ? b.x + 208 : b.x,
           ey = b.y + b.height / 2;
+        let arcY = 4;
+        if (back) {
+          let ceiling = Math.min(a.y, b.y);
+          for (const p of geometry.positions.values())
+            if (p.x >= b.x && p.x <= a.x) ceiling = Math.min(ceiling, p.y);
+          arcY = Math.max(4, ceiling - 28);
+        }
         const d = back
-          ? `M${a.x + 104} ${a.y} C${a.x + 104} 4 ${b.x + 104} 4 ${b.x + 104} ${b.y}`
+          ? `M${a.x + 104} ${a.y} C${a.x + 104} ${arcY} ${b.x + 104} ${arcY} ${b.x + 104} ${b.y}`
           : `M${x} ${y} C${x + 48} ${y} ${end + (side ? 48 : -48)} ${ey} ${end} ${ey}`;
         return (
-          <g data-kind={link.kind} data-preview={preview.includes(link)}>
+          <g key={link.from + "-" + link.segment + "-" + link.kind} data-kind={link.kind} data-preview={preview.includes(link)}>
             <path
               d={d}
               fill="none"

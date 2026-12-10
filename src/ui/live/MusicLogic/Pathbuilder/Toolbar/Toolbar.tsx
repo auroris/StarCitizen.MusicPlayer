@@ -1,7 +1,10 @@
+import { Button } from "../../../../primitives/Button/Button.tsx";
 import { Segmented } from "../../../../primitives/Segmented/Segmented.tsx";
 import * as styles from "./Toolbar.module.css";
+
 export function Toolbar({
   familyIds,
+  hasGraph = false,
   label,
   browse,
   selected,
@@ -16,8 +19,9 @@ export function Toolbar({
   clear,
 }: {
   familyIds: number[];
+  hasGraph?: boolean;
   label(id: number): string;
-  browse(page: "chains" | "entries" | number): void;
+  browse(page: "graph" | "chains" | "entries" | number): void;
   selected: "chains" | "entries" | "graph" | number;
   depth: number;
   onDepth(depth: number): void;
@@ -29,8 +33,8 @@ export function Toolbar({
   hasRoute: boolean;
   clear(): void;
 }) {
-  const seen = new Set(["chains", "starting points"]);
-  const families = familyIds.flatMap(id => {
+  const seen = new Set(["graph", "chains", "starting points"]);
+  const families = familyIds.flatMap((id) => {
     const text = label(id)?.trim();
     if (!text || seen.has(text.toLowerCase())) return [];
     seen.add(text.toLowerCase());
@@ -38,10 +42,13 @@ export function Toolbar({
   });
   return (
     <div class={styles.tools}>
-      <Segmented label="Pathbuilder navigation" variant="timing" class={styles.navigation}
-        options={[["chains","Chains"], ...families, ["entries","Starting points"]]}
+      <Segmented
+        label="Pathbuilder navigation"
+        variant="timing"
+        class={styles.navigation}
+        options={[...(hasGraph ? [["graph", "Graph"] as const] : []), ["chains", "Chains"], ...families, ["entries", "Starting points"]]}
         value={String(selected)}
-        onPick={id => browse(id === "entries" || id === "chains" ? id : Number(id))}
+        onPick={(id) => browse(id === "graph" || id === "entries" || id === "chains" ? id : Number(id))}
       />
       <label>
         Depth{" "}
@@ -66,17 +73,17 @@ export function Toolbar({
         />{" "}
         Every way on
       </label>
-      <button aria-label="Zoom out" onClick={() => zoomTo(zoom / 1.25)}>
+      <Button size="icon" aria-label="Zoom out" onClick={() => zoomTo(zoom / 1.25)}>
         −
-      </button>
+      </Button>
       <output>{Math.round(zoom * 100)}%</output>
-      <button aria-label="Zoom in" onClick={() => zoomTo(zoom * 1.25)}>
+      <Button size="icon" aria-label="Zoom in" onClick={() => zoomTo(zoom * 1.25)}>
         +
-      </button>
-      <button onClick={fit}>Fit</button>
-      <button disabled={!hasRoute} onClick={clear}>
+      </Button>
+      <Button size="tiny" onClick={fit}>Fit</Button>
+      <Button size="tiny" disabled={!hasRoute} onClick={clear}>
         Clear route
-      </button>
+      </Button>
     </div>
   );
 }

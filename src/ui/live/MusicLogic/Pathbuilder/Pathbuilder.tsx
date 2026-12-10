@@ -25,8 +25,9 @@ export function Pathbuilder() {
   const { live, removals } = useLive(),
     state = live.pathbuilder,
     s = state.session();
-  void live.news.value;
   const snapshot = live.structure.published.value;
+  const activeRoute = state.route.value,
+    routeStatus = state.routeStatus.value;
   const e = s?.entries?.[snapshot?.current?.index ?? -1];
   const [pinned, pin] = useState<Piece | null>(null),
     [follow, setFollow] = useState(true);
@@ -42,14 +43,15 @@ export function Pathbuilder() {
   const viewport = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const builder = useMemo(() => (s?.catalog ? new Builder(s) : null), [s]);
+  const startEvent = snapshot?.startEvent ?? s?.startEvent;
   const index = useMemo(
     () => (s?.catalog ? families(s) : new Map<number, ReturnType<typeof describeFamily>>()),
-    [s, s?.startEvent],
+    [s, startEvent],
   );
   const current = e && e.target != null ? { segment: e.segmentId, target: e.target, sync: s!.sync } : null;
   const root = follow && current ? current : (pinned ?? current);
   const page = typeof mode === "number" ? "chains" : mode === "graph" && !root ? "entries" : mode;
-  const route = s?.route?.hops ?? [];
+  const route = activeRoute?.hops ?? [];
   const shownRoute = root?.segment === current?.segment ? route : [];
   const source = current?.segment ?? root?.segment;
   const familyIds = root && s ? ancestors(root.segment, s.nodes).filter((i) => index.has(i)) : [];
@@ -77,7 +79,7 @@ export function Pathbuilder() {
       publish,
       current?.segment === root.segment ? e : undefined,
       shownRoute,
-      root.segment === current?.segment ? s?.route?.origin : undefined,
+      root.segment === current?.segment ? activeRoute?.origin : undefined,
     );
     return () => controller.abort();
   }, [
@@ -90,11 +92,11 @@ export function Pathbuilder() {
     every,
     page,
     JSON.stringify(shownRoute),
-    s?.route?.origin,
+    activeRoute?.origin,
   ]);
   useEffect(() => {
-    if (!s || !builder || page !== "entries" || s.startEvent == null) return;
-    const key = s.startEvent,
+    if (!s || !builder || page !== "entries" || startEvent == null) return;
+    const key = startEvent,
       cache = indices.get(s) ?? new Map<number, Entry[]>();
     indices.set(s, cache);
     if (cache.has(key)) {
@@ -110,22 +112,31 @@ export function Pathbuilder() {
       }
     });
     return () => controller.abort();
-  }, [s, builder, page, s?.startEvent]);
+  }, [s, builder, page, startEvent]);
   const tip = shownRoute.at(-1)?.segment ?? root?.segment;
+  const scrolledTip = useRef<number | null>(null);
+  const userScrolledAt = useRef(0);
   useLayoutEffect(() => {
+    if (tip == null) {
+      scrolledTip.current = null;
+      return;
+    }
     const v = viewport.current,
-      p = tip == null ? null : geometry.positions.get(tip);
-    if (v && p)
-      v.scrollTo(
-        Math.max(0, p.x * zoom - v.clientWidth / 4),
-        Math.max(0, (p.y + p.height / 2) * zoom - v.clientHeight / 2),
-      );
-  }, [tip, graph, heights]);
+      p = geometry.positions.get(tip);
+    if (!v || !p) return;
+    if (scrolledTip.current === tip) return;
+    if (!follow && scrolledTip.current !== null && performance.now() - userScrolledAt.current < 5000) return;
+    scrolledTip.current = tip;
+    v.scrollTo(
+      Math.max(0, p.x * zoom - v.clientWidth / 4),
+      Math.max(0, (p.y + p.height / 2) * zoom - v.clientHeight / 2),
+    );
+  }, [tip, follow, graph, heights]);
   useEffect(() => {
     pin(null);
     setFollow(true);
     show("graph");
-  }, [s?.startEvent]);
+  }, [startEvent]);
   const previous = useRef(e?.id);
   useEffect(() => {
     if (previous.current && !e) {
@@ -249,14 +260,20 @@ export function Pathbuilder() {
   const preview = point == null ? [] : (path(point)?.links ?? []);
   useEffect(() => {
     if (!s || point == null) return;
-    const needs = preview.flatMap((l) =>
-      [...Object.entries(l.inputs?.groups ?? {}), ...Object.entries(l.inputs?.parameters ?? {})].map(([id, v]) => ({
+    const needs = preview.flatMap((l) => [
+      ...Object.entries(l.inputs?.groups ?? {}).map(([id, v]) => ({
         group: Number(id),
         name: groupName(id, s.settings),
         value: v ?? 0,
         valueName: valueName(v, id, s.settings),
       })),
-    );
+      ...Object.entries(l.inputs?.parameters ?? {}).map(([id, v]) => ({
+        group: Number(id),
+        name: groupName(id, s.settings),
+        value: v ?? 0,
+        valueName: String(v ?? 0),
+      })),
+    ]);
     const pointed = { index: e?.index ?? -1, id: "pathbuilder", when: "last", needs };
     live.pointed.value = pointed;
     return () => {
@@ -313,6 +330,7 @@ export function Pathbuilder() {
       <div class={styles.content}>
         <Toolbar
           familyIds={familyIds}
+          hasGraph={Boolean(root)}
           label={(id) => s?.label(id) ?? ""}
           selected={typeof mode === "number" ? mode : page}
           browse={destination => {
@@ -358,8 +376,11 @@ export function Pathbuilder() {
           <div
             ref={viewport}
             class={styles.viewport}
+            onWheel={() => {
+              userScrolledAt.current = performance.now();
+            }}
             onPointerDown={(ev) => {
-              if (ev.pointerType === "touch" || (ev.target as Element).closest("button")) return;
+              if (ev.button !== 0 || ev.pointerType === "touch" || (ev.target as Element).closest("button")) return;
               drag.current = {
                 x: ev.clientX,
                 y: ev.clientY,
@@ -370,8 +391,10 @@ export function Pathbuilder() {
             }}
             onPointerMove={(ev) => {
               const d = drag.current;
-              if (d && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4)
+              if (d && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) {
+                userScrolledAt.current = performance.now();
                 ev.currentTarget.scrollTo(d.left + d.x - ev.clientX, d.top + d.y - ev.clientY);
+              }
             }}
             onPointerUp={() => {
               drag.current = null;
@@ -402,7 +425,7 @@ export function Pathbuilder() {
                   graph={graph}
                   geometry={geometry}
                   index={index}
-                  route={route}
+                  route={shownRoute}
                   current={current}
                   root={root}
                   preview={preview}
@@ -418,7 +441,7 @@ export function Pathbuilder() {
           Plays on ━ · Music event ●→ · Written transition → · Other way on ⇢ · Loop back ⤺
           <div role="status">
             {status ||
-              s?.routeStatus ||
+              routeStatus ||
               (route.length ? "Route · " + route.map((h) => s?.trackName(h.target, h.segment)).join(" → ") : "")}
           </div>
         </footer>

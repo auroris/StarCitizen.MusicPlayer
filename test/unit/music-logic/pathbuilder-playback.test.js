@@ -166,4 +166,14 @@ test("a manual input or Where next pick takes over from the route", async () => 
   s.choose(0, "continue");
   assert.equal(s.route, null);
   assert.equal(s.schedule.held, null);
+  // Clearing an already-empty route is a no-op and preserves redo history.
+  s.undo();
+  assert.ok(s.route);
+  setRoute(s, []);
+  s.undo();
+  assert.ok(s.route);
+  setRoute(s, []);
+  const redos = s.redos.length;
+  setRoute(s, []);
+  assert.equal(s.redos.length, redos);
 });
