@@ -7,7 +7,7 @@ export function Footer({ status, tone, primary, onClose, onCommit }: {
 }) {
   return (
     <div class="vm-footer">
-      <p id="version-status" role="status" class={tone ? "is-" + tone : undefined}>{status}</p>
+      <p id="version-status" role="status" data-tone={tone || undefined}>{status}</p>
       <div class="vm-footer-actions">
         <button type="button" onClick={onClose}>Close</button>
         <button type="button" class="primary" disabled={primary.disabled} data-mode={primary.mode} onClick={onCommit}>{primary.label}</button>

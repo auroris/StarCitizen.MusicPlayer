@@ -17,10 +17,10 @@
   transition: height 60ms linear;
 }
 
-.meter-fill.hot {
+.meter-fill[data-hot] {
   background: var(--amber);
 }
 
-.meter-fill.clip {
+.meter-fill[data-clip] {
   background: var(--red);
 }

@@ -61,9 +61,9 @@ test("compareSummaryModel words the comparison strip", () => {
   assert.deepEqual(compareSummaryModel(b, a, 2), {
     parts: [
       ["Highlight additions in", ""],
-      ["PTU 4.2.0", "vm-compare-target"],
+      ["PTU 4.2.0", "target"],
       ["since", ""],
-      ["LIVE 4.1.0", "vm-compare-base"],
+      ["LIVE 4.1.0", "baseline"],
     ],
     clearHidden: false,
   });

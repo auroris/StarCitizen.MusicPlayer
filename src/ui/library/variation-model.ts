@@ -89,9 +89,6 @@ export function variationBarModel({
             id: item.id,
             label: String(item.number),
             active: item.id === segment.id,
-            className:
-              "var-pill" +
-              (item.id === segment.id ? " active" : ""),
             title:
               `Version #${item.number} · ${formatSummary(item)}` +
               (item.shortBank ? ` · ${item.shortBank}` : ""),
@@ -100,7 +97,6 @@ export function variationBarModel({
     trigger:
       layout === "trigger"
         ? {
-            className: "var-trigger" + (cueTabOpen ? " active-chip" : ""),
             title: `Browse all ${count} versions in this cue`,
             num: `#${current.number} / ${count}`,
             meta: "· " + formatSummary(current),
@@ -116,13 +112,11 @@ export function variationBarModel({
     listButton:
       layout === "pills"
         ? {
-            className: "ghost-btn var-pane-btn" + (cueTabOpen ? " active-chip" : ""),
             title: `Inspect all ${count} versions in this cue`,
             count: String(count),
           }
         : null,
     sharedButton: {
-      className: "ghost-btn var-pane-btn" + (sharedTabOpen ? " active-chip" : ""),
       disabled: sharedCount === 0 && !sharedTabOpen,
       title: sharedCount
         ? `Show ${sharedCount} other cue${sharedCount === 1 ? "" : "s"} sharing audio with this version`

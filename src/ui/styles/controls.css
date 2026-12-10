@@ -44,7 +44,8 @@ button:disabled {
 }
 
 .primary,
-.on {
+:where(.btn-mute, .btn-solo)[aria-pressed="true"],
+:where(.seg-btn)[aria-selected="true"] {
   background: var(--cyan);
   color: #051621;
   border-color: var(--cyan);
@@ -84,7 +85,7 @@ button:disabled {
   background: var(--surface-2);
 }
 
-.active-chip {
+:where(.var-trigger, .var-pane-btn)[aria-expanded="true"] {
   background: var(--cyan-dim);
   border-color: var(--cyan);
   color: var(--cyan);

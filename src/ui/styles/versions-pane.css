@@ -9,7 +9,7 @@
   border-left: 1px solid var(--line);
 }
 
-main:not(.versions-open) #versions-pane {
+main:not([data-versions-open]) #versions-pane {
   border-left-width: 0;
 }
 
@@ -21,7 +21,7 @@ main:not(.versions-open) #versions-pane {
   font-size: 11.5px;
 }
 
-main.sidebar-collapsed .sidebar-restore-btn {
+main[data-sidebar-collapsed] .sidebar-restore-btn {
   display: inline-flex;
   align-items: center;
 }

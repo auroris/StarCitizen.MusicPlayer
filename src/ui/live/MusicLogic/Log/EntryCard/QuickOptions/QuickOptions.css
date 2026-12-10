@@ -36,7 +36,7 @@
   text-overflow: ellipsis;
 }
 
-.live-option.selected {
+.live-option:is([aria-pressed="true"], [aria-expanded="true"]) {
   background: var(--cyan-dim);
   border-color: var(--cyan);
   color: #fff;
@@ -53,7 +53,7 @@
   color: var(--muted);
 }
 
-.live-option.selected .live-option-key {
+.live-option:is([aria-pressed="true"], [aria-expanded="true"]) .live-option-key {
   background: var(--cyan);
   border-color: var(--cyan);
   color: #051621;

@@ -29,7 +29,7 @@ export function primaryActionState({
   return { label: "Done", disabled: false, mode: "done" };
 }
 
-// The comparison strip: its text pieces ([text, className]) and whether the
+// The comparison strip: its text pieces ([text, kind]) and whether the
 // Clear button shows.
 type VersionLabel = { channel: string; build: string };
 export function compareSummaryModel(selected: VersionLabel | null, baseline: VersionLabel | null, count: number) {
@@ -37,9 +37,9 @@ export function compareSummaryModel(selected: VersionLabel | null, baseline: Ver
     return {
       parts: [
         ["Highlight additions in", ""],
-        [`${selected.channel} ${selected.build}`, "vm-compare-target"],
+        [`${selected.channel} ${selected.build}`, "target"],
         ["since", ""],
-        [`${baseline.channel} ${baseline.build}`, "vm-compare-base"],
+        [`${baseline.channel} ${baseline.build}`, "baseline"],
       ],
       clearHidden: false,
     };

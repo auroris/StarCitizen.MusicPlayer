@@ -19,7 +19,7 @@ function Root() {
   // No entries, no options to show.
   useEffect(() => void (empty && live.whereNext.hide()), [empty]);
   return (
-    <div class={"live is-" + phase + (showIdle ? " show-idle" : "")}>
+    <div class="live" data-phase={phase} data-show-idle={showIdle ? "" : undefined}>
       <TopBar />
       <Setup showIdle={showIdle} onShowIdle={setShowIdle} />
       <Log />

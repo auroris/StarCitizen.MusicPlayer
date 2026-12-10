@@ -30,43 +30,43 @@
   font-size: 12px;
 }
 
-.live-cond.unset select {
+.live-cond[data-unset] select {
   color: var(--muted);
 }
 
-.live-cond.idle {
+.live-cond[data-idle] {
   display: none;
   opacity: 0.5;
 }
 
-.show-idle .live-cond.idle {
+[data-show-idle] .live-cond[data-idle] {
   display: grid;
 }
 
 /* No longer used by the music, kept in place while the listener is at work
    in the grid; it goes once they are done. */
-.live-cond.gone {
+.live-cond[data-gone] {
   opacity: 0.45;
 }
 .live-conditions[inert] { opacity: 0.6; }
 
 /* A game input changed but held back until its time */
-.live-cond.waiting select {
+.live-cond[data-waiting] select {
   border-color: var(--amber);
   border-style: dashed;
 }
 
-.live-cond.waiting .live-cond-name {
+.live-cond[data-waiting] .live-cond-name {
   color: var(--amber);
 }
 
 /* The inputs the option pointed at would set */
-.live-cond.would-set select {
+.live-cond[data-would-set] select {
   border-color: var(--amber);
   box-shadow: 0 0 0 1px var(--amber-dim);
 }
 
-.live-cond.would-set .live-cond-name::after {
+.live-cond[data-would-set] .live-cond-name::after {
   content: "→ " attr(data-would);
   flex: 0 1 auto;
   min-width: 0;

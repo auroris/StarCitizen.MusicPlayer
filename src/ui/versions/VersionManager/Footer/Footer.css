@@ -20,15 +20,15 @@
   white-space: nowrap;
 }
 
-#version-status.is-info {
+#version-status[data-tone="info"] {
   color: var(--cyan);
 }
 
-#version-status.is-error {
+#version-status[data-tone="error"] {
   color: var(--red);
 }
 
-#version-status.is-warn {
+#version-status[data-tone="warn"] {
   color: var(--amber);
 }
 

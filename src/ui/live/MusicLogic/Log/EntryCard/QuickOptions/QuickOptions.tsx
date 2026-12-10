@@ -10,7 +10,7 @@ export function QuickOptions({ options, selected, onChoose }: {
       {options.map((o) => {
         const on = selected === o.id;
         return (
-          <button key={o.id} type="button" class={"live-option" + (on ? " selected" : "")} aria-pressed={on}
+          <button key={o.id} type="button" class="live-option" aria-pressed={on}
             title={o.label + (o.detail ? " — " + o.detail : "")} onClick={() => onChoose(o.id)}>
             {o.key ? <span class="live-option-key" aria-hidden="true">{String(o.key)}</span> : null}
             <span class="live-option-label">{o.label}</span>

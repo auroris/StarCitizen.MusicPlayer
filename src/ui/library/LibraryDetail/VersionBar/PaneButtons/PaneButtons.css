@@ -13,7 +13,7 @@
   color: var(--muted);
 }
 
-.var-pane-btn.active-chip .var-btn-count {
+.var-pane-btn[aria-expanded="true"] .var-btn-count {
   background: rgba(77, 184, 255, 0.22);
   color: var(--cyan);
 }

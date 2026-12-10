@@ -25,7 +25,7 @@ interface Props {
 }
 
 const Match = ({ text, exact }: { text: string; exact: boolean }) => (
-  <span class={"shared-match" + (exact ? " exact" : "")}>{text}</span>
+  <span class="shared-match" data-exact={exact ? "" : undefined}>{text}</span>
 );
 
 export function SharedTab({ shared, query, expanded, current, versionsInCue, onQuery, onExpand, onOpenCue }: Props) {

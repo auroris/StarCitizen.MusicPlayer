@@ -31,7 +31,7 @@ export function CueTab({ items, current, filter, onFilter, onResetFilter, onSele
   // Shown (the pane opened, or this tab or cue came up): the version open
   // is scrolled into view.
   const list = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => list.current?.querySelector(".var-row:has(:checked)")?.scrollIntoView?.({ block: "nearest" }), []);
+  useLayoutEffect(() => list.current?.querySelector("label:has(:checked)")?.scrollIntoView?.({ block: "nearest" }), []);
   return (
     <div class="vp-body">
       {facets.showFilters && (

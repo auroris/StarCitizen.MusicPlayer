@@ -6,7 +6,7 @@
   font-size: 12px;
 }
 
-.play-btn.is-loading::before {
+.play-btn[aria-busy="true"]::before {
   content: "";
   display: inline-block;
   width: 0.8em;

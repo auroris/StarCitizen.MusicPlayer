@@ -15,13 +15,13 @@ export function Ticks({ entry: e }: { entry: Pick<Entry, "duration" | "entry" | 
       <span data-marker="anywhere" class="live-anywhere" hidden={!(e.points?.anywhere && e.duration)}
         style={{ left: pct(at(e.entry)), width: pct(Math.max(0, at(e.exit || e.duration) - at(e.entry))) }} />
       <span class="live-points">
-        {points.map((t, i) => <span key={i} data-marker="decision" class="live-tick point" style={{ left: pct(at(t)) }} />)}
+        {points.map((t, i) => <span key={i} data-marker="decision" class="live-tick" style={{ left: pct(at(t)) }} />)}
       </span>
-      <span data-marker="entry" class="live-tick entry" hidden={!(e.duration && e.entry > 0)} style={{ left: pct(at(e.entry)) }} />
-      <span data-marker="exit" class="live-tick exit" hidden={!(e.duration && e.exit > 0 && e.exit < e.duration)} style={{ left: pct(at(e.exit)) }} />
+      <span data-marker="entry" class="live-tick" hidden={!(e.duration && e.entry > 0)} style={{ left: pct(at(e.entry)) }} />
+      <span data-marker="exit" class="live-tick" hidden={!(e.duration && e.exit > 0 && e.exit < e.duration)} style={{ left: pct(at(e.exit)) }} />
       {LANDINGS.map((kind) => {
         const hit = (e.landings ?? []).find((l) => l.kind === kind);
-        return <span key={kind} data-landing={kind} class={"live-tick landing " + kind} hidden={!hit} style={hit ? { left: pct(at(hit.at)) } : undefined} />;
+        return <span key={kind} data-landing={kind} class="live-tick landing" hidden={!hit} style={hit ? { left: pct(at(hit.at)) } : undefined} />;
       })}
     </>
   );

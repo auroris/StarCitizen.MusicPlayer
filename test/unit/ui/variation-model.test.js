@@ -102,8 +102,8 @@ test("variationBarModel picks pills, a trigger or a single line by version count
   const pills = make(8);
   assert.equal(pills.layout, "pills");
   assert.equal(pills.pills.length, 8);
-  assert.equal(pills.pills[0].className, "var-pill active");
-  assert.equal(pills.pills[1].className, "var-pill");
+  assert.equal(pills.pills[0].active, true);
+  assert.equal(pills.pills[1].active, false);
   assert.equal(pills.pills[0].title, "Version #1 · 1:05 · 2L");
   assert.equal(pills.inlineMeta, "1:05 · 2L");
   assert.equal(pills.listButton.title, "Inspect all 8 versions in this cue");
@@ -114,7 +114,6 @@ test("variationBarModel picks pills, a trigger or a single line by version count
   assert.equal(trigger.inlineMeta, null);
   assert.equal(trigger.listButton, null);
   assert.deepEqual(trigger.trigger, {
-    className: "var-trigger active-chip",
     title: "Browse all 9 versions in this cue",
     num: "#1 / 9",
     meta: "· 1:05 · 2L",
@@ -141,8 +140,8 @@ test("variationBarModel marks the active pill and titles the history and Shared 
     },
   });
   assert.equal(m.pills[0].title, "Version #1 · 1:05 · 2L · Nyx");
-  assert.equal(m.pills[1].className, "var-pill active");
-  assert.equal(m.pills[2].className, "var-pill");
+  assert.equal(m.pills[1].active, true);
+  assert.equal(m.pills[2].active, false);
   assert.deepEqual(m.history, {
     backDisabled: false,
     backTitle: "Back to Calm (#2) (Alt+←)",
@@ -152,7 +151,6 @@ test("variationBarModel marks the active pill and titles the history and Shared 
   assert.equal(m.sharedTabOpen, true);
   assert.equal(m.cueTabOpen, false);
   assert.deepEqual(m.sharedButton, {
-    className: "ghost-btn var-pane-btn active-chip",
     disabled: false,
     title: "Show 1 other cue sharing audio with this version",
     count: "1",

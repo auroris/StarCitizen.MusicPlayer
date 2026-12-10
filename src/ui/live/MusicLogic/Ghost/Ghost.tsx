@@ -10,7 +10,7 @@ export function Ghost({ at, when, duration }: { at: number | null; when?: number
       <span data-marker="history" class="live-ghost" hidden={at == null} style={at == null ? undefined : { left: left(at, duration) }}>
         <span class="live-ghost-time">{at == null ? "" : historyTime(at)}</span>
       </span>
-      <span data-marker="history-landing" class="live-tick landing pointed live-ghost-when" hidden={at == null || when == null}
+      <span data-marker="history-landing" data-landing="pointed" class="live-tick landing live-ghost-when" hidden={at == null || when == null}
         style={at == null || when == null ? undefined : { left: left(when, duration) }} />
     </>
   );

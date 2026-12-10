@@ -14,6 +14,4 @@ export function paintMeter(fill: HTMLElement, peak: number) {
   if (fill.style.height !== height) fill.style.height = height;
   fill.toggleAttribute("data-hot", hot);
   fill.toggleAttribute("data-clip", clip);
-  if (fill.classList.contains("hot") !== hot) fill.classList.toggle("hot", hot);
-  if (fill.classList.contains("clip") !== clip) fill.classList.toggle("clip", clip);
 }

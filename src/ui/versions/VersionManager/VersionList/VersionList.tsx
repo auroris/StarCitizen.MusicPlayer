@@ -14,7 +14,7 @@ export function VersionList({ entries, selected, baseline, removeArmed, actions 
   const step = (index: number, by: number, from: HTMLElement) => {
     const next = (index + by + entries.length) % entries.length;
     actions.select(entries[next].id);
-    from.closest(".vm-list")?.children[next]?.querySelector<HTMLElement>('[role="radio"]')?.focus();
+    from.closest('[role=radiogroup]')?.children[next]?.querySelector<HTMLElement>('[role="radio"]')?.focus();
   };
   return (
     <>

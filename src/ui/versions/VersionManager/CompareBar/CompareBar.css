@@ -19,12 +19,12 @@
   min-width: 0;
 }
 
-.vm-compare-target {
+[data-comparison="target"] {
   font: 600 11.5px Consolas, monospace;
   color: var(--cyan);
 }
 
-.vm-compare-base {
+[data-comparison="baseline"] {
   font: 600 11.5px Consolas, monospace;
   color: var(--amber);
 }

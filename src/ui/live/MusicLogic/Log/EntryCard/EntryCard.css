@@ -9,7 +9,7 @@
   min-width: 0;
 }
 
-.live-entry.current {
+.live-entry[aria-current="true"] {
   background:
     radial-gradient(
       ellipse at top right,
@@ -21,7 +21,7 @@
   box-shadow: inset 3px 0 0 var(--cyan);
 }
 
-.live-entry.ahead {
+.live-entry[data-ahead] {
   opacity: 0.5;
 }
 

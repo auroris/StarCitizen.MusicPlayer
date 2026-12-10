@@ -24,7 +24,7 @@ header {
   margin-left: auto;
 }
 
-.windows-titlebar header {
+[data-windows-titlebar] header {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -34,20 +34,20 @@ header {
   app-region: drag;
 }
 
-.windows-titlebar header button,
-.windows-titlebar header .mode-switch,
-.windows-titlebar #build.version-trigger {
+[data-windows-titlebar] header button,
+[data-windows-titlebar] header .mode-switch,
+[data-windows-titlebar] #build.version-trigger {
   app-region: no-drag;
 }
 
-.windows-titlebar #build {
+[data-windows-titlebar] #build {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 @media (max-width: 760px) {
-  .windows-titlebar #build,
-  .windows-titlebar
+  [data-windows-titlebar] #build,
+  [data-windows-titlebar]
 
 header > button {
   padding: 3px 8px;

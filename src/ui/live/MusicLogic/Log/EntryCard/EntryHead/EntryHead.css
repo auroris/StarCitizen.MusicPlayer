@@ -12,7 +12,7 @@
   color: var(--muted);
 }
 
-.current .live-entry-num {
+[aria-current="true"] .live-entry-num {
   color: var(--cyan);
 }
 

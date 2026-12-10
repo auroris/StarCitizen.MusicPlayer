@@ -18,6 +18,12 @@ The full unit and type checks passed. All 296 browser cases passed across the su
 
 The real desktop smoke harness passed all 82 checks on the installed PTU archive using the supplied snapshot directory. A queued transition in this catalog can be more than a minute away. The Game Inputs check now allows the playing piece to reach its exit cue before timing out.
 
+## Phase 2 · Component state
+
+Selection, playback, layout, version status, and frame-driven meter and mixer state are expressed in ARIA or data attributes. Models return the selected version, comparison role and listening history as facts. Control lookups use a ref or semantic selector.
+
+All 25 computed-style captures matched Phase 1 exactly. The unit tests and type check passed, and all 296 browser cases passed across the full run and three isolated Firefox retries.
+
 ## Global bridges
 
 None.

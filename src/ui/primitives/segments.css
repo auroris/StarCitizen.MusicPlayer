@@ -21,7 +21,7 @@
   border-left: 1px solid var(--line);
 }
 
-.seg-btn.on {
+.seg-btn[aria-selected="true"] {
   background: var(--cyan);
   color: #051621;
   font-weight: 600;

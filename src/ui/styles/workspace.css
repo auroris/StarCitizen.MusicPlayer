@@ -9,11 +9,11 @@ main {
   grid-template-columns: var(--sidebar-size) minmax(0, 1fr) var(--versions-width);
 }
 
-main.sidebar-collapsed {
+main[data-sidebar-collapsed] {
   --sidebar-size: 0px;
 }
 
-main.versions-open {
+main[data-versions-open] {
   --versions-width: 356px;
 }
 

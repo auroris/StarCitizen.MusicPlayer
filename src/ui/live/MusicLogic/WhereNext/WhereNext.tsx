@@ -22,6 +22,7 @@ export function WhereNext() {
   const place = useRef(typeof saved.x === "number" ? { x: saved.x, y: saved.y as number } : null);
   const root = useRef<HTMLElement | null>(null),
     body = useRef<HTMLDivElement | null>(null),
+    filter = useRef<HTMLInputElement | null>(null),
     pointing = useRef(false);
   const s = open ? live.structure.published.value : null;
   const entries = s?.entries ?? [];
@@ -90,7 +91,7 @@ export function WhereNext() {
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
-        if (query && (event.target as HTMLElement).classList.contains("where-next-filter")) return setQuery("");
+        if (query && event.target === filter.current) return setQuery("");
         dismiss();
       }}>
       <div class="where-next-head"
@@ -119,12 +120,12 @@ export function WhereNext() {
           onClick={live.whereNext.follow}>Follow playback</button>
         <button type="button" class="icon-btn where-next-close" title="Close (Esc)" aria-label="Close" onClick={dismiss}>×</button>
       </div>
-      <input class="where-next-filter" type="search" placeholder="Filter by music or game input" aria-label="Filter options"
+      <input ref={filter} class="where-next-filter" type="search" placeholder="Filter by music or game input" aria-label="Filter options"
         hidden={sections.total < 8 && !query} value={query} onInput={(event) => setQuery(event.currentTarget.value)} />
       <div ref={body} class="where-next-body">
         <div class="where-next-own">
           {sections.own.map((o) => (
-            <button key={e!.id + o.id} type="button" class={"live-option arrive" + (e?.selected === o.id ? " selected" : "")}
+            <button key={e!.id + o.id} type="button" class="live-option arrive"
               aria-pressed={e?.selected === o.id} title={o.label + (o.detail ? " — " + o.detail : "")}
               onClick={() => pick(o, true)} onPointerEnter={() => point(null)} onFocus={() => point(null)}>
               {o.key ? <span class="live-option-key" aria-hidden="true">{String(o.key)}</span> : null}

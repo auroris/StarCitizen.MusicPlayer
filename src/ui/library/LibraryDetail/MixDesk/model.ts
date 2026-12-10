@@ -36,7 +36,3 @@ export function deskModel(trackIds: number[], draft: Draft, solos: ReadonlySet<n
     label: "Master", id: null, base: 0, level: custom ? draft.master : 0, muted: false, solo: false, manual: false, takes: [],
   }];
 }
-
-// The strip's class: master, muted, soloed.
-export const stripClass = (strip: Pick<StripModel, "id" | "muted" | "solo">) =>
-  "strip" + (strip.id === null ? " master" : "") + (strip.muted ? " is-muted" : "") + (strip.solo ? " is-solo" : "");

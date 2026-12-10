@@ -6,7 +6,7 @@ export function CompareBar({ summary, onClear }: { summary: ReturnType<typeof co
   return (
     <div class="vm-compare-bar">
       <div class="vm-compare-summary">
-        {summary.parts.map(([text, cls], i) => <span key={i} class={cls || undefined}>{text}</span>)}
+        {summary.parts.map(([text, kind], i) => <span key={i} data-comparison={kind || undefined}>{text}</span>)}
       </div>
       {!summary.clearHidden && <button type="button" class="tiny-btn ghost-btn" onClick={onClear}>Clear</button>}
     </div>

@@ -8,7 +8,7 @@ export function RemoveX({ line, trial, armed, onPress, onPoint, onLeave, onTry, 
 }) {
   const x = removeX(line, trial, armed);
   return (
-    <button type="button" class={"live-line-x" + (x.warn ? " warn" : "") + (armed ? " armed" : "")}
+    <button type="button" class="live-line-x" data-warn={x.warn ? "" : undefined} data-armed={armed ? "" : undefined}
       aria-label={x.label} title={x.title}
       onClick={(event) => {
         event.stopPropagation();

@@ -1,9 +1,9 @@
-.live-line-mark.has-x {
+.live-line-mark[data-removable] {
   width: auto;
   min-width: 1.2em;
 }
 
-.live-line-mark.has-x::before {
+.live-line-mark[data-removable]::before {
   display: none;
 }
 
@@ -37,11 +37,11 @@
   outline: 1px solid var(--red);
 }
 
-.live-line-x.warn {
+.live-line-x[data-warn] {
   color: var(--amber);
 }
 
-.live-line-x.warn::after {
+.live-line-x[data-warn]::after {
   content: "!";
   position: absolute;
   top: -0.35em;
@@ -50,18 +50,18 @@
   font-weight: 700;
 }
 
-.live-line-x.warn:hover,
-.live-line-x.warn:focus-visible,
-.live-line-x.armed {
+.live-line-x[data-warn]:hover,
+.live-line-x[data-warn]:focus-visible,
+.live-line-x[data-armed] {
   color: var(--bg);
   background: var(--amber);
   opacity: 1;
 }
 
-.live-line-x.armed {
+.live-line-x[data-armed] {
   white-space: nowrap;
 }
 
-.live-line-x.armed::after {
+.live-line-x[data-armed]::after {
   content: none;
 }

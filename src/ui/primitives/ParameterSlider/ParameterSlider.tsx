@@ -26,7 +26,7 @@ export function ParameterSlider({ name, read, onChange }: ParameterSliderProps) 
   const release = () => {
     drag.current?.abort.abort();
     drag.current = null;
-    if (input.current) delete input.current.dataset.drag;
+    input.current?.removeAttribute("data-drag");
   };
   useFrame(() => {
     const rail = input.current;
@@ -50,7 +50,7 @@ export function ParameterSlider({ name, read, onChange }: ParameterSliderProps) 
           release();
           const rail = event.currentTarget, abort = new AbortController();
           drag.current = { abort, start: rail.getBoundingClientRect(), good: rail.value, shifted: false };
-          rail.dataset.drag = "yes";
+          rail.setAttribute("data-drag", "");
           const surface = rail.ownerDocument.defaultView ?? rail;
           surface.addEventListener("pointerup", release, { signal: abort.signal, capture: true });
           surface.addEventListener("pointercancel", release, { signal: abort.signal, capture: true });

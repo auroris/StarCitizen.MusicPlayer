@@ -24,13 +24,13 @@ export function EntryCard({ id, index }: { id: string; index: number }) {
   const following = e.state === "current";
   const shownHere = open && (following ? pinned == null : pinned === id);
   return (
-    <li data-entry={index + 1} aria-current={following ? "true" : undefined} class={"live-entry" + (following ? " current" : "") + (e.state === "ahead" ? " ahead" : "")}>
+    <li data-entry={index + 1} aria-current={following ? "true" : undefined} class="live-entry" data-ahead={e.state === "ahead" ? "" : undefined}>
       <EntryHead entry={e} index={index} onOpenInLibrary={() => handlers.onOpenInLibrary(index)} />
       <EntrySeek entry={e} position={() => moving().entries[id] ?? 0} onSeek={(s) => handlers.onSeek(index, s)}
         ghost={<Ghost at={ghostLine?.at ?? null} when={ghostLine?.when} duration={e.duration} />} />
       <div class="live-options" role="group" aria-label="Next">
         <QuickOptions options={quick} selected={e.selected} onChoose={(option) => handlers.onChoose(index, option, "soon")} />
-        <button type="button" class={"live-option live-more" + (shownHere ? " selected" : "")} hidden={!ways}
+        <button type="button" class="live-option live-more" hidden={!ways}
           aria-expanded={shownHere} title="Every place the music can go from this piece (W)"
           onClick={() => (shownHere ? live.whereNext.hide() : live.whereNext.show(following ? null : id))}>
           {"Where next · " + ways}

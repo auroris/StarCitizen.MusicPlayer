@@ -13,7 +13,7 @@ test("a parameter slider keeps its range under a drag, makes one gesture of it, 
   await page.mouse.move(box.x + box.width * 0.8, y, { steps: 3 });
   // Crossing a threshold widens the range the music reports.
   await page.evaluate(() => (window.rail = { min: 0, max: 2, initial: 0.5, value: 0.8, actual: 0.4 }));
-  await expect(slider).toHaveAttribute("data-drag", "yes");
+  await expect(slider).toHaveAttribute("data-drag");
   // The rail paints where the music is, on the range held.
   await page.waitForFunction(() => document.querySelector("input")!.style.backgroundSize === "40% 3px, 100% 3px");
   await expect(slider).toHaveAttribute("max", "1");
@@ -23,7 +23,7 @@ test("a parameter slider keeps its range under a drag, makes one gesture of it, 
   expect(moves.length).toBeGreaterThan(1);
   expect(await page.evaluate(() => new Set(window.gestures).size)).toBe(1);
   await expect(slider).toHaveAttribute("max", "2");
-  await expect(slider).not.toHaveAttribute("data-drag", "yes");
+  await expect(slider).not.toHaveAttribute("data-drag");
   await page.evaluate(() => (window.rail = { min: 0, max: 0.5, initial: 0.5, value: 0.4 }));
   await expect(slider).toHaveAttribute("max", "0.5");
   await expect(slider).toHaveValue("0.4");

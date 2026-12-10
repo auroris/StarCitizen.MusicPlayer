@@ -33,7 +33,7 @@ export function VersionManager({ vm, actions, wording }: VersionManagerProps) {
   return (
     <dialog
       ref={dialog} id="version-manager" aria-labelledby="version-heading" inert={vm.busy.value}
-      class={dragDepth ? "is-drop-target" : undefined}
+      data-drop-target={dragDepth ? "" : undefined}
       // Closed by Escape, or by the effect above. The event comes a task
       // later: a dialog opened again meanwhile stays open.
       onClose={(event) => {

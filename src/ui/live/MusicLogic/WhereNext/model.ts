@@ -15,10 +15,10 @@ export const emptyText = (entry: unknown, total: number) =>
 // "3 of 7 ways on", or "" with none.
 export const countText = (shown: number, total: number) => (total ? (shown === total ? shown : shown + " of " + total) + " ways on" : "");
 
-// The class a destination's row has for listening history: unheard or
+// A destination’s listening history: unheard or
 // heard before; none for a row elsewhere in the game.
-export const heardClass = (o: Pick<LiveOption, "status" | "elsewhere">) =>
-  o.elsewhere ? "" : o.status === "Unheard music" || o.status === "Includes unheard music" ? " unheard" : o.status === "Heard before" ? " heard" : "";
+export const listeningHistory = (o: Pick<LiveOption, "status" | "elsewhere">) =>
+  o.elsewhere ? undefined : o.status === "Unheard music" || o.status === "Includes unheard music" ? "unheard" : o.status === "Heard before" ? "heard" : undefined;
 
 const text = (o: LiveOption) =>
   [o.label, o.music, o.status, ...(o.needs ?? []).flatMap((n) => [n.name, n.valueName])]

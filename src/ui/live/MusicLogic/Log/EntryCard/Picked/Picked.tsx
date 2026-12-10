@@ -4,7 +4,7 @@ import { pickedLabel } from "../../../../view-model.ts";
 
 export function Picked({ entry, picked }: { entry: LiveStructure["entries"][number]; picked: LiveOption | null }) {
   return (
-    <span role="status" aria-label="Picked option" data-waiting={entry.waiting ? "" : undefined} class={"live-picked" + (entry.waiting ? " waiting" : "")} hidden={!picked}
+    <span role="status" aria-label="Picked option" data-waiting={entry.waiting ? "" : undefined} class="live-picked" hidden={!picked}
       title={picked ? picked.label + (picked.detail ? " — " + picked.detail : "") : ""}>
       {pickedLabel(entry, picked)}
     </span>

@@ -20,7 +20,7 @@ export function VersionRow(props: Props) {
   const { entry, isSelected, isBaseline, tabStop, onSelect, onActivate, onStep } = props;
   return (
     <div
-      class={"vm-row" + (isSelected ? " is-selected" : "") + (isBaseline ? " is-baseline" : "")}
+      class="vm-row" data-baseline={isBaseline ? "" : undefined}
       onClick={(event) => onButton(event) || onSelect()}
       onDblClick={(event) => onButton(event) || onActivate()}
     >
@@ -38,7 +38,7 @@ export function VersionRow(props: Props) {
       >
         <div class="vm-row-top">
           <span class="vm-radio" />
-          <span class={`vm-channel vm-channel-${entry.tone}`}>{entry.channel}</span>
+          <span class="vm-channel" data-tone={entry.tone}>{entry.channel}</span>
           <span class="vm-build">{entry.build}</span>
           {entry.isActive && <Pill kind="open" text="Open" />}
           {isBaseline && <Pill kind="baseline" text="Baseline" />}

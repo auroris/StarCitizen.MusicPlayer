@@ -8,6 +8,6 @@
   color: var(--text);
 }
 
-.live-picked.waiting {
+.live-picked[data-waiting] {
   color: var(--amber);
 }

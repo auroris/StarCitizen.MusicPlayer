@@ -12,13 +12,13 @@
   font: 700 10.5px Consolas, monospace;
 }
 
-.btn-mute.on {
+.btn-mute[aria-pressed="true"] {
   background: var(--red);
   border-color: var(--red);
   color: #200;
 }
 
-.btn-solo.on {
+.btn-solo[aria-pressed="true"] {
   background: var(--amber);
   border-color: var(--amber);
   color: #210;

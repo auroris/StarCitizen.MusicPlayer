@@ -45,8 +45,8 @@
   opacity: 0.5;
 }
 
-.live-line.kind-input .live-line-mark,
-.live-line.kind-pick .live-line-mark {
+.live-line[data-kind="input"] .live-line-mark,
+.live-line[data-kind="pick"] .live-line-mark {
   color: var(--cyan);
 }
 
@@ -54,43 +54,43 @@
    game's muted, the music system's amber, the game's logic lanes green. The
    system's lines are a little smaller and dimmer than the listener's and the
    game's, so those stay easy to pick out. */
-.live-line.kind-transition,
-.live-line.kind-playback,
-.live-line.kind-event,
-.live-line.kind-stinger,
-.live-line.kind-swap,
-.live-line.kind-bridge,
-.live-line.kind-logic {
+.live-line[data-kind="transition"],
+.live-line[data-kind="playback"],
+.live-line[data-kind="event"],
+.live-line[data-kind="stinger"],
+.live-line[data-kind="swap"],
+.live-line[data-kind="bridge"],
+.live-line[data-kind="logic"] {
   opacity: 0.8;
 }
 
-.live-line.kind-transition:hover,
-.live-line.kind-playback:hover,
-.live-line.kind-event:hover,
-.live-line.kind-stinger:hover,
-.live-line.kind-swap:hover,
-.live-line.kind-bridge:hover,
-.live-line.kind-logic:hover,
-.live-line.kind-transition:focus-visible,
-.live-line.kind-playback:focus-visible,
-.live-line.kind-event:focus-visible,
-.live-line.kind-stinger:focus-visible,
-.live-line.kind-swap:focus-visible,
-.live-line.kind-bridge:focus-visible,
-.live-line.kind-logic:focus-visible {
+.live-line[data-kind="transition"]:hover,
+.live-line[data-kind="playback"]:hover,
+.live-line[data-kind="event"]:hover,
+.live-line[data-kind="stinger"]:hover,
+.live-line[data-kind="swap"]:hover,
+.live-line[data-kind="bridge"]:hover,
+.live-line[data-kind="logic"]:hover,
+.live-line[data-kind="transition"]:focus-visible,
+.live-line[data-kind="playback"]:focus-visible,
+.live-line[data-kind="event"]:focus-visible,
+.live-line[data-kind="stinger"]:focus-visible,
+.live-line[data-kind="swap"]:focus-visible,
+.live-line[data-kind="bridge"]:focus-visible,
+.live-line[data-kind="logic"]:focus-visible {
   opacity: 1;
 }
 
-.live-line.kind-transition .live-line-mark,
-.live-line.kind-playback .live-line-mark,
-.live-line.kind-event .live-line-mark,
-.live-line.kind-stinger .live-line-mark,
-.live-line.kind-swap .live-line-mark,
-.live-line.kind-bridge .live-line-mark {
+.live-line[data-kind="transition"] .live-line-mark,
+.live-line[data-kind="playback"] .live-line-mark,
+.live-line[data-kind="event"] .live-line-mark,
+.live-line[data-kind="stinger"] .live-line-mark,
+.live-line[data-kind="swap"] .live-line-mark,
+.live-line[data-kind="bridge"] .live-line-mark {
   color: var(--amber);
 }
 
-.live-line.kind-logic .live-line-mark {
+.live-line[data-kind="logic"] .live-line-mark {
   color: var(--green);
 }
 
@@ -112,7 +112,7 @@
 }
 
 /* A change held back, shown where it will be heard */
-.live-line.kind-waiting {
+.live-line[data-kind="waiting"] {
   color: var(--amber);
   font-style: italic;
   cursor: default;

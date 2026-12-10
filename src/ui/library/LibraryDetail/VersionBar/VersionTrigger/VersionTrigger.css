@@ -14,7 +14,7 @@
   font-weight: 600;
 }
 
-.var-trigger.active-chip .var-trigger-num {
+.var-trigger[aria-expanded="true"] .var-trigger-num {
   color: var(--cyan);
 }
 
@@ -27,6 +27,6 @@
   margin-left: 2px;
 }
 
-.var-trigger.active-chip .var-trigger-caret {
+.var-trigger[aria-expanded="true"] .var-trigger-caret {
   color: var(--cyan);
 }

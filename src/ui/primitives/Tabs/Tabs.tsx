@@ -27,7 +27,7 @@ export function Tabs<T extends string>({ label, tabs, value, class: className, o
       {tabs.map(({ id, label }, index) => {
         const shown = id === value;
         return (
-          <button key={id} type="button" role="tab" class={"seg-btn" + (shown ? " on" : "")} aria-selected={shown ? "true" : "false"}
+          <button key={id} type="button" role="tab" class="seg-btn" aria-selected={shown ? "true" : "false"}
             tabIndex={shown ? 0 : -1} onClick={() => onPick(id)}
             onKeyDown={(event) => {
               const next = tabStep(event.key, index, tabs.length);

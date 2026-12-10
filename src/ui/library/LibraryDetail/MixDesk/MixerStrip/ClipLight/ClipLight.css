@@ -8,7 +8,7 @@
   letter-spacing: 0.06em;
 }
 
-.clip-light.over {
+.clip-light[data-over] {
   background: var(--red);
   border-color: var(--red);
   color: #200;

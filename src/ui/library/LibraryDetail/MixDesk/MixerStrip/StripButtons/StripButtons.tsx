@@ -3,7 +3,7 @@ export function StripButtons({ label, muted, solo, onMute, onSolo }: {
   label: string; muted: boolean; solo: boolean; onMute: () => void; onSolo: () => void;
 }) {
   const toggle = (text: string, full: string, on: boolean, action: () => void, cls: string) => (
-    <button type="button" class={cls + (on ? " on" : "")} title={label + " " + full} aria-label={label + " " + full}
+    <button type="button" class={cls} title={label + " " + full} aria-label={label + " " + full}
       aria-pressed={on ? "true" : "false"} onClick={action}>{text}</button>
   );
   return (

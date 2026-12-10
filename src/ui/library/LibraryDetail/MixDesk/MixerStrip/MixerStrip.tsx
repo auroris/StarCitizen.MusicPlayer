@@ -4,7 +4,7 @@
 // applied level on each frame.
 import type { MeterKey } from "../../actions.ts";
 import { useGainFader } from "../../../../primitives/GainFader/GainFader.tsx";
-import { stripClass, type StripModel } from "../model.ts";
+import type { StripModel } from "../model.ts";
 import { TakeSelect } from "./TakeSelect/TakeSelect.tsx";
 import { ReleaseButton } from "./ReleaseButton/ReleaseButton.tsx";
 import { StripButtons } from "./StripButtons/StripButtons.tsx";
@@ -31,7 +31,8 @@ export function MixerStrip({ strip, custom, read, peak, onLevel, onRelease, onTa
   });
   const keys: MeterKey[] = master ? ["left", "right"] : [id];
   return (
-    <div role="group" aria-label={label + " mixer strip"} data-muted={strip.muted ? "" : undefined} class={stripClass(strip)}>
+    <div role="group" aria-label={label + " mixer strip"} class="strip"
+      data-muted={strip.muted ? "" : undefined} data-solo={strip.solo ? "" : undefined} data-master={master ? "" : undefined}>
       <div class="strip-head">
         <strong title={master ? "Master output" : label + " · " + id}>{label}</strong>
         {!master && strip.takes.length > 1 && <TakeSelect label={label} takes={strip.takes} active={strip.activeTake ?? strip.takes[0]} onTake={onTake} />}

@@ -45,7 +45,7 @@ export function TrackList({ selected, onPick, onPlay, onCollapse }: TrackListPro
   return (
     <>
       <Filters browse={browse} regions={catalog.regionOptions.value} onCollapse={onCollapse} />
-      <div id="results" ref={results} onDblClick={(event) => event.target instanceof Element && event.target.closest("label") && onPlay()}>
+      <div id="results" role="radiogroup" aria-label="Tracks" ref={results} onDblClick={(event) => event.target instanceof Element && event.target.closest("label") && onPlay()}>
         {browse.sortedCues.value.map((cue) => (
           <TrackRow key={cue.id} cue={cue} change={changes.get(cue.id)} versions={cue.choices.length}
             checked={cue === current} hidden={!visible.has(cue)} onPick={pick} />

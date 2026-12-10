@@ -10,7 +10,7 @@
   opacity: 0.72;
 }
 
-#version-manager.is-drop-target {
+#version-manager[data-drop-target] {
   border-color: var(--cyan);
   box-shadow:
     0 0 0 2px var(--cyan-dim),

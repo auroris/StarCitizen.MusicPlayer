@@ -14,9 +14,8 @@ export function Workspace({ tracks, desk, versions, versionsOpen }: {
   const { layout } = useAppState();
   const main = useRef<HTMLElement | null>(null), sidebar = useRef<HTMLElement | null>(null), pane = useRef<HTMLElement | null>(null);
   const collapsed = layout.sidebarCollapsed.value, width = layout.sidebarWidth.value, open = versionsOpen.value;
-  const classes = [collapsed && "sidebar-collapsed", open && "versions-open"].filter(Boolean).join(" ");
   return (
-    <main id="workspace" ref={main} class={classes || undefined} style={width === null ? undefined : { "--sidebar-width": width + "px" }}>
+    <main id="workspace" ref={main} data-sidebar-collapsed={collapsed ? "" : undefined} data-versions-open={open ? "" : undefined} style={width === null ? undefined : { "--sidebar-width": width + "px" }}>
       <aside id="sidebar" aria-label="Track list" ref={sidebar} inert={collapsed}>
         <div id="track-list">{tracks}</div>
         <SidebarDivider layout={layout} workspace={main} sidebar={sidebar} versions={pane} />

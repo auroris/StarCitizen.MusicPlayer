@@ -21,7 +21,7 @@ interface Props {
 function Row({ cue, change, checked, hidden, onPick }: Props) {
   const { name, detail, title, badges } = trackRow(cue, change);
   return (
-    <label class={detail ? "result recording-result" : "result"} title={title} hidden={hidden}>
+    <label class="result" data-recording={detail ? "" : undefined} title={title} hidden={hidden}>
       <input type="radio" name="library-track" value={String(cue.id)} checked={checked} onClick={(event) => onPick(cue, event.currentTarget)} />
       <span class="result-name">{name}{detail && <small>{detail}</small>}</span>
       {badges.length > 0 && <span class="result-badges">{badges.map((badge) => <Badge key={badge.text} {...badge} />)}</span>}

@@ -61,5 +61,5 @@
   flex: none;
 }
 
-.recording-result { height: 44px; }
-.recording-result small { display: block; color: var(--muted); }
+[data-recording] { height: 44px; }
+[data-recording] small { display: block; color: var(--muted); }

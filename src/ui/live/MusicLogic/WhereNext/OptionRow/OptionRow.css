@@ -30,17 +30,17 @@
   background: var(--surface-2);
 }
 
-.where-next-audition.playing {
+.where-next-audition[aria-pressed="true"] {
   background: var(--cyan-dim);
   border-color: var(--cyan);
   color: #fff;
 }
 
-.where-next-option.unheard {
+.where-next-option[data-history="unheard"] {
   box-shadow: inset 3px 0 #67ca8c;
 }
 
-.where-next-option.heard {
+.where-next-option[data-history="heard"] {
   box-shadow: inset 3px 0 #efa15c;
 }
 
@@ -83,7 +83,7 @@
   color: var(--amber);
 }
 
-.where-next-option.selected {
+.where-next-option[aria-pressed="true"] {
   background: var(--cyan-dim);
   border-color: var(--cyan);
   color: #fff;

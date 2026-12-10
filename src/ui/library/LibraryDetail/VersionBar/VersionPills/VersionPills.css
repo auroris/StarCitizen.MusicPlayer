@@ -14,7 +14,7 @@
   position: relative;
 }
 
-.var-pill.active {
+.var-pill[aria-pressed="true"] {
   background: var(--cyan);
   color: #051621;
   border-color: var(--cyan);

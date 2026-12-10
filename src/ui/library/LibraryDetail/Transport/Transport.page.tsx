@@ -13,7 +13,7 @@ const cue = { name: "MUS_Nyx", locations: new Set(["Nyx", "Delamar"]) } as unkno
 const Fixture = () => {
   const s = state.value;
   return (
-    <main class="sidebar-collapsed" style="display: block">
+    <main data-sidebar-collapsed="" style="display: block">
       <Transport cue={cue} hasSegment={s.hasSegment} audioAvailable={s.audioAvailable} running={s.running} looping={s.looping}
         auditioning={s.auditioning} read={() => ({ position: state.value.position, duration: state.value.duration })}
         onShowTracks={() => record("tracks")()} onToggle={() => record("toggle")()} onStop={() => record("stop")()}

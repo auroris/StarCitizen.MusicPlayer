@@ -103,7 +103,7 @@ try {
     const look = () => {
       const got = test();
       if (got) resolve(got);
-      else if (performance.now() - from > limit) reject(Error(document.querySelector("#status")?.textContent || "The page did not get there"));
+      else if (performance.now() - from > limit) reject(Error(document.querySelector("header [role=status]")?.textContent || "The page did not get there"));
       else setTimeout(look, every);
     };
     look();

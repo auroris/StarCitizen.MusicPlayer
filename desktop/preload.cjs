@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 if (process.platform === "win32") {
   window.addEventListener("DOMContentLoaded", () => {
-    document.documentElement.classList.add("windows-titlebar");
+    document.documentElement.setAttribute("data-windows-titlebar", "");
   });
 }
 contextBridge.exposeInMainWorld("desktopMusic", {

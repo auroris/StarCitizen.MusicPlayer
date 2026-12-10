@@ -59,7 +59,7 @@
   white-space: nowrap;
 }
 
-.shared-match.exact {
+.shared-match[data-exact] {
   background: var(--cyan-dim);
   color: var(--cyan);
   border: 1px solid rgba(77, 184, 255, 0.35);

@@ -9,7 +9,7 @@
   border-right: 1px solid var(--line);
 }
 
-main.sidebar-collapsed #sidebar {
+main[data-sidebar-collapsed] #sidebar {
   border-right-width: 0;
 }
 

@@ -1,6 +1,6 @@
 /* ── Medium & narrow screens ─────────────────────────────────────── */
 @media (max-width: 1120px) {
-  main.versions-open {
+  main[data-versions-open] {
     --sidebar-default: 236px;
     --versions-width: 308px;
   }
@@ -13,15 +13,15 @@
   }
 
   main,
-  main.sidebar-collapsed,
-  main.versions-open,
-  main.sidebar-collapsed.versions-open {
+  main[data-sidebar-collapsed],
+  main[data-versions-open],
+  main[data-sidebar-collapsed][data-versions-open] {
     display: block;
   }
 
   #sidebar-divider,
-  main.sidebar-collapsed #sidebar,
-  main:not(.versions-open) #versions-pane {
+  main[data-sidebar-collapsed] #sidebar,
+  main:not([data-versions-open]) #versions-pane {
     display: none;
   }
 

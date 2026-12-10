@@ -4,7 +4,7 @@ export function PlayButton({ text, title, disabled = false, loading = false, onP
   text: string; title: string; disabled?: boolean; loading?: boolean; onPress: () => void;
 }) {
   return (
-    <button type="button" class={"primary play-btn" + (loading ? " is-loading" : "")} title={title} disabled={disabled}
+    <button type="button" class="primary play-btn" aria-busy={loading || undefined} title={title} disabled={disabled}
       onClick={onPress}>{text}</button>
   );
 }

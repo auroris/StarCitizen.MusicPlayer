@@ -72,7 +72,7 @@ export function libraryKeyAction(e: KeyboardEvent, state: ShortcutState): Action
 // or "page".
 export function focusKind(node: (Element & { type?: string }) | null) {
   const tag = node?.tagName, role = node?.getAttribute?.("role");
-  if (tag === "INPUT" && node?.type === "radio") return node.closest?.("#results") ? "list" : "radio";
+  if (tag === "INPUT" && node?.type === "radio") return node.closest?.('[role="radiogroup"][aria-label="Tracks"]') ? "list" : "radio";
   if ((tag === "INPUT" && node?.type === "range") || role === "slider") return "slider";
   if (["BUTTON", "SUMMARY", "A"].includes(tag ?? "") || role === "button" || role === "tab") return "button";
   if (tag === "INPUT") return "input";

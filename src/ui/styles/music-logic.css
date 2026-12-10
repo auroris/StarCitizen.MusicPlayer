@@ -51,7 +51,7 @@
 
 /* Only what they say is smaller: the mark and the time keep the size of the
    other lines', so every line's time starts in the same column. */
-.live-line:is(.kind-transition, .kind-playback, .kind-event, .kind-stinger, .kind-swap, .kind-bridge, .kind-logic) .live-line-text {
+.live-line:is([data-kind="transition"], [data-kind="playback"], [data-kind="event"], [data-kind="stinger"], [data-kind="swap"], [data-kind="bridge"], [data-kind="logic"]) .live-line-text {
   font-size: 11.5px;
 }
 

@@ -3,7 +3,7 @@
 // audio, each with its count.
 import type { VersionsTab } from "../../../../../state/panes.ts";
 
-interface PaneButton { className: string; title: string; count: string; disabled?: boolean }
+interface PaneButton { title: string; count: string; disabled?: boolean }
 interface Props {
   list: PaneButton | null;
   shared: PaneButton;
@@ -14,7 +14,7 @@ interface Props {
 
 function PaneButton({ text, button, expanded, onOpen }: { text: string; button: PaneButton; expanded: boolean; onOpen: () => void }) {
   return (
-    <button type="button" class={button.className} title={button.title} disabled={button.disabled} aria-expanded={expanded ? "true" : "false"} onClick={onOpen}>
+    <button type="button" class="ghost-btn var-pane-btn" title={button.title} disabled={button.disabled} aria-expanded={expanded ? "true" : "false"} onClick={onOpen}>
       <span>{text}</span>
       <span class="var-btn-count">{button.count}</span>
     </button>

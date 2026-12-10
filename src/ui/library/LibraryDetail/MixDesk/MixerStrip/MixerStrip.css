@@ -13,7 +13,7 @@
   border-radius: 5px;
 }
 
-.strip.master {
+.strip[data-master] {
   position: sticky;
   right: 0;
   flex: 0 0 88px;
@@ -22,11 +22,11 @@
   box-shadow: -6px 0 12px rgba(0, 0, 0, 0.35);
 }
 
-.strip.is-muted {
+.strip[data-muted] {
   opacity: 0.62;
 }
 
-.strip.is-solo {
+.strip[data-solo] {
   border-color: var(--amber);
 }
 
@@ -80,7 +80,7 @@
   cursor: pointer;
 }
 
-.strip output.gain-edited {
+.strip output[data-edited] {
   color: var(--cyan);
   background: var(--cyan-dim);
 }

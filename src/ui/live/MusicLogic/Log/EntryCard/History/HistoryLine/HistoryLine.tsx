@@ -25,11 +25,11 @@ export function HistoryLine({ line, id, removals, onSeek, onPoint }: {
   // Focus moving between the line and its × keeps a removal waiting.
   const away = (event: FocusEvent) => armed && !row.current?.contains(event.relatedTarget as Node | null) && removals.disarm();
   return (
-    <li ref={row} class={"live-line kind-" + (line.kind ?? "game")} tabIndex={0}
+    <li ref={row} class="live-line" data-kind={line.kind ?? "game"} tabIndex={0}
       aria-label={(waiting ? "Waiting to be heard at " : "Seek to ") + historyTime(line.at) + ": " + said}
       title={waiting ? "Held back until then" : "Seek here"}
       // A click on the × is the ×'s alone.
-      onClick={(event) => (event.target as Element).closest(".live-line-x") || seek()}
+      onClick={(event) => (event.target as Element).closest("button") || seek()}
       onKeyDown={(event) => {
         if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
         if (event.key === "Escape" && armed) {
@@ -55,7 +55,7 @@ export function HistoryLine({ line, id, removals, onSeek, onPoint }: {
         onPoint(false);
         away(event);
       }}>
-      <span class={"live-line-mark" + (removable ? " has-x" : "")} aria-hidden={removable ? undefined : "true"}>
+      <span class="live-line-mark" data-removable={removable ? "" : undefined} aria-hidden={removable ? undefined : "true"}>
         {removable && (
           <RemoveX line={line} trial={trial?.result} armed={!!armed}
             onPress={() => removals.press(id, line)}

@@ -14,14 +14,14 @@
   opacity: 0.85;
 }
 
-.live-tick.exit {
+.live-tick[data-marker="exit"] {
   background: var(--amber);
 }
 
 /* Where a piece can be left, on its seek bar: the entry cue (blue), the exit
    cue (yellow), the decision points between them (small yellow) and where a
    change of game input is or would be heard. */
-.live-tick.entry {
+.live-tick[data-marker="entry"] {
   background: var(--cyan);
 }
 
@@ -30,7 +30,7 @@
   inset: 0;
 }
 
-.live-tick.point {
+.live-tick[data-marker="decision"] {
   top: 24%;
   bottom: 24%;
   background: var(--amber);
@@ -57,18 +57,18 @@
   box-shadow: 0 0 6px var(--amber);
 }
 
-.live-tick.landing.held {
+.live-tick.landing[data-landing="held"] {
   background: #fff;
   box-shadow: 0 0 6px var(--amber);
 }
 
-.live-tick.landing.pointed {
+.live-tick.landing[data-landing="pointed"] {
   background: transparent;
   border: 1px solid #fff;
   box-shadow: none;
 }
 
-.live-tick.landing.applied {
+.live-tick.landing[data-landing="applied"] {
   top: 0;
   bottom: 0;
   width: 2px;
