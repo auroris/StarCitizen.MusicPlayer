@@ -1216,12 +1216,18 @@ export class MusicEngine {
     if (p.target != null) for (const what of this.jumpCounts(p.target, p.b)) this.count(what);
     // Pieces queued but not yet sounding give way, held-back ones whose start
     // has passed included, except the one whose cue the change waits for.
+    // What sounds ends at the boundary as the rule's source side says: the
+    // current and the next piece, and any piece behind them whose lead-in
+    // has started but which the music now never enters (the destination of
+    // an earlier change, committed and then overtaken by this one's earlier
+    // boundary). A piece left before this one rings out as it was.
     for (const id of [...lane.items]) {
       const v = this.state.voices[id];
       if (!v || v.kind === "stinger") continue;
       if (v.start >= B || (id !== keep && id !== lane.cur && (v.start > now || !v.committed))) this.drop(lane, id);
       else if (id === lane.cur || id === lane.next)
         this.cut(v, B, p.a, p.sync === "ExitMarker" && B === v.exitAt);
+      else if (v.entryAt >= B) this.cut(v, B, p.a, false);
     }
     // A boundary inside the queued next piece (still queued: one the boundary
     // falls at the start of has gone): it enters at its own entry cue, and

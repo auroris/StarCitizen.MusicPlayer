@@ -473,6 +473,32 @@ test("a change whose sync point lies in the queued next piece lets that piece en
   assert.deepEqual(at.slice(1), [["a2", 9.05], ["b1", 9.45]]);
 });
 
+test("a committed destination whose lead-in sounds ends where a later change leaves before it enters", () => {
+  // To C at the next bar, to B at the exit cue. c1's three-second lead-in
+  // puts the change to C past a1's last bar, on a2's first (11.05), and
+  // starts sounding at 8.05; the change to B then leaves at a1's exit cue
+  // (9.05), before c1 is ever entered.
+  const s = setup((w) => {
+    w.segments.get("c1").markers.AkMusicMarkerWwise[0].fPosition = 3000;
+    w.nodes.MUSIC.pRules.AkMusicTransitionRule = [rule("PC", "NextBar"), rule("PB", "ExitMarker")];
+  });
+  s.run(6.5);
+  game(s, "G", "C");
+  assert.equal(planned(s.log)[0].boundary, S(11.05), "the first bar that leaves the lead-in its time");
+  s.run(8.5);
+  const lead = () => s.e.voices().find((v) => v.segment === "c1");
+  assert.ok(lead().committed && lead().start === S(8.05), "c1's lead-in is sounding");
+  game(s, "G", "B");
+  assert.equal(planned(s.log)[1].boundary, S(9.05), "a1's exit cue, ahead of the first change");
+  s.run(9);
+  assert.equal(lead().stopAt, S(9.05), "c1 ends where the music leaves for b1");
+  assert.deepEqual(lead().points.at(-1), [S(9.05), 0, true]);
+  s.run(12);
+  assert.deepEqual(entered(s.log), ["a1", "b1"], "c1 and a2 are never entered");
+  const sounding = s.e.voices().filter((v) => v.lane === s.e.lanes()[0].id && v.start <= s.e.time && v.stopAt > s.e.time);
+  assert.deepEqual(sounding.map((v) => v.segment), ["b1"], "one piece plays");
+});
+
 test("a destination enters at its entry cue though the source has stopped before it", () => {
   const s = setup((w) => {
     const r = rule("PB", "NextBar", { fadeOut: 1000 });
