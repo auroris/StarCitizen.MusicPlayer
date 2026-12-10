@@ -68,14 +68,15 @@ Importing a snapshot of an archive you have installed, whichever player exported
 
 ### Publish a snapshot
 
-A snapshot only shortcuts indexing for people on exactly that build, and only when it was made by the current index layout, so publish one per build you want covered and refresh them when the layout changes:
+List your install folders under `config.starCitizenInstalls` in `package.json`. Each folder (for example, `LIVE` or `PTU`) should contain `Data.p4k` and `build_manifest.id`. From the repo root, run either `npm run snapshots` or its alias `npm run build:snapshots`.
 
 ```powershell
-$install = Read-Host 'Folder containing Data.p4k'
-npm run extract -- --install "$install" --snapshot --output snapshots/LIVE-4.10.201.48085.json.gz
+npm run snapshots
 ```
 
-This indexes the archive and writes a snapshot in the format of the desktop app's **Export**, which works as well. Commit it under `snapshots/`; the next build of the site lists it. The site build skips v1 snapshots. To publish those game builds again, extract new v2 snapshots from their original archives.
+The command reads the channel from each folder name and the game version from its manifest. It adds new builds under `snapshots/<CHANNEL>-<version>.json.gz`. When the channel and version already exist, it keeps the existing filename and replaces the file after extraction succeeds. Older builds stay available for comparison.
+
+Commit the generated files under `snapshots/`. The next site build (`npm run build`) includes them in `snapshot-list.json`. You can also publish a snapshot exported from the desktop app. The site skips v1 snapshots, which you can regenerate from their original archives.
 
 ## Compare game builds
 

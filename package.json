@@ -5,10 +5,18 @@
   "license": "MIT",
   "private": true,
   "type": "module",
+  "config": {
+    "starCitizenInstalls": [
+      "D:/Star Citizen/StarCitizen/LIVE",
+      "D:/Star Citizen/StarCitizen/PTU"
+    ]
+  },
   "scripts": {
     "start": "node server.ts",
     "extract:setup": "node extractor/run.ts --setup",
     "extract": "node extractor/run.ts",
+    "snapshots": "node extractor/build-snapshots.ts",
+    "build:snapshots": "npm run snapshots",
     "desktop": "electron .",
     "release:windows": "npm run build:renderer && electron-builder --win portable --x64 --publish never",
     "release:linux": "npm run build:renderer && electron-builder --linux AppImage --x64 --publish never",

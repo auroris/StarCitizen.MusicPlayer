@@ -1,4 +1,5 @@
 import { writeStaged } from "./staged-output.ts";
+import { isEntryPoint } from "./entry-point.ts";
 import fs from "node:fs";
 import zlib from "node:zlib";
 import { Archive } from "./archive.ts";
@@ -9,8 +10,8 @@ import { archiveSnapshot } from "./snapshot.ts";
 import { profiler, profileRows, staged } from "./profile.ts";
 import { parseCliOptions, archiveFilter, progressText, skippedText } from "./cli-options.ts";
 
-async function main() {
-  const options = parseCliOptions();
+export async function runExtractor(argv?: string[], { replaceExisting = false } = {}) {
+  const options = parseCliOptions(argv);
   if (options.setup) {
     await ensureDecoder();
     return;
@@ -47,7 +48,7 @@ async function main() {
       archive?.close();
       other?.close();
     }
-  });
+  }, { replaceExisting });
   if (profile) {
     const report = profile.report();
     console.table(profileRows(report));
@@ -55,7 +56,7 @@ async function main() {
   }
   console.log((snapshot ? "Snapshot ready: " : "Catalog ready: ") + dest);
 }
-main().catch((e) => {
+if (isEntryPoint(import.meta.url)) runExtractor().catch((e) => {
   console.error(e.stack ?? e.message);
   process.exitCode = 1;
 });

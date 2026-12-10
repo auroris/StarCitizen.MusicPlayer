@@ -90,6 +90,10 @@ export async function encodeSnapshot(data: Snapshot) {
 }
 
 export async function readSnapshot(file: Blob) {
+  return parseSnapshot(await readSnapshotText(file));
+}
+
+export async function readSnapshotText(file: Blob) {
   const [first, second] = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   let stream = file.stream();
   if (first === 0x1f && second === 0x8b) stream = stream.pipeThrough(new DecompressionStream("gzip"));
@@ -101,7 +105,7 @@ export async function readSnapshot(file: Blob) {
       controller.enqueue(chunk);
     },
   }));
-  return parseSnapshot(await new Response(limited).text());
+  return new Response(limited).text();
 }
 
 export function parseSnapshot(text: string): Snapshot {
