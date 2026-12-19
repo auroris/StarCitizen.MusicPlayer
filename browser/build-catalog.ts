@@ -7,20 +7,24 @@ import { parseArgs } from "node:util";
 import { bundleEncoder } from "./bundle-encoder.ts";
 import { bundleDecoder } from "./bundle-decoder.ts";
 import { writeSongPages } from "./song-pages.ts";
+import { cliArgs, requireFile, usageError } from "../cli/help.ts";
 
-const { values } = parseArgs({ options: { catalog: { type: "string" }, origin: { type: "string" } } });
-if (!values.catalog || !values.origin)
-  throw Error("Usage: npm run build:catalog -- --catalog <export directory> --origin <public site origin>");
-const site = new URL(values.origin);
-if (!["https:", "http:"].includes(site.protocol) || site.username || site.password ||
-    site.href !== site.origin + "/")
-  throw Error("--origin must be an HTTP or HTTPS origin, such as https://music.example.com");
+const { folder, site } = cliArgs("build:catalog", args => {
+  const { values } = parseArgs({ args, options: { catalog: { type: "string" }, origin: { type: "string" } } });
+  if (!values.catalog?.trim()) throw Error("--catalog must specify the exported catalog folder.");
+  const site = URL.parse(values.origin ?? "");
+  if (!site || !["https:", "http:"].includes(site.protocol) || site.username || site.password ||
+      site.href !== site.origin + "/")
+    throw Error("--origin must be an HTTP or HTTPS origin, such as https://music.example.com");
+  return { folder: values.catalog, site };
+});
 
 async function readCatalogFile(name: string) {
   if (typeof name !== "string" || !/^[\w-]+\.json$/i.test(name))
     throw Error("Invalid catalog JSON filename: " + name);
-  return JSON.parse(await readFile(path.join(values.catalog!, name), "utf8"));
+  return JSON.parse(await readFile(path.join(folder, name), "utf8"));
 }
+requireFile("build:catalog", folder, "catalog.json");
 const manifest = await readCatalogFile("catalog.json");
 if (manifest.version !== CATALOG_VERSION) throw Error("Unsupported catalog version. Export the catalog again.");
 const fields = ["events", "media", "objects", "segments"];
@@ -31,9 +35,9 @@ const catalog = Object.fromEntries(await Promise.all(fields.map(async key =>
 const out = "dist/catalog-site";
 // Start empty, as build.js does: files a previous build left would be served.
 // The export itself must not be what is emptied.
-const inside = path.relative(path.resolve(out), path.resolve(values.catalog));
+const inside = path.relative(path.resolve(out), path.resolve(folder));
 if (!inside.startsWith("..") && !path.isAbsolute(inside))
-  throw Error("--catalog must not be inside " + out + ", which the build replaces");
+  usageError("build:catalog", "--catalog must not be inside " + out + ", which the build replaces");
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await copySiteAssets(out);

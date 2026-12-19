@@ -6,6 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder.ts";
 import { isEntryPoint } from "../extractor/entry-point.ts";
+import { cliArgs } from "../cli/help.ts";
 
 export async function bundleDecoder(out: string) {
   const decoder = await ensureDecoder();
@@ -15,7 +16,11 @@ export async function bundleDecoder(out: string) {
 }
 
 if (isEntryPoint(import.meta.url)) {
-  if (!process.argv[2]) throw Error("Usage: node browser/bundle-decoder.js <site folder>");
-  await bundleDecoder(process.argv[2]);
-  console.log("Audio decoder written to " + path.join(process.argv[2], "decoder"));
+  const out = cliArgs("build:decoder", args => {
+    if (args.length !== 1 || !args[0].trim() || args[0].startsWith("-"))
+      throw Error("Specify one site folder for the decoder.");
+    return args[0];
+  });
+  await bundleDecoder(out);
+  console.log("Audio decoder written to " + path.join(out, "decoder"));
 }

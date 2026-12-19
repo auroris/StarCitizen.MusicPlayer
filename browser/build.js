@@ -10,7 +10,9 @@ import { browserRuntime, decoderFile, ensureDecoder } from "../extractor/decoder
 import { readSnapshot, PreviousSnapshotVersion } from "../src/catalog/index-snapshot.ts";
 import { versionSummary } from "../src/catalog/version-store.ts";
 import path from "node:path";
+import { noArgs } from "../cli/help.ts";
 
+noArgs("build");
 const out = "dist/web";
 // tsconfig.json is for the type checker alone: esbuild would otherwise take
 // its "strict" as a reason to add "use strict" to every bundled module.

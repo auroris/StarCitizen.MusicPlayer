@@ -68,13 +68,22 @@ Importing a snapshot of an archive you have installed, whichever player exported
 
 ### Publish a snapshot
 
-List your install folders under `config.starCitizenInstalls` in `package.json`. Each folder (for example, `LIVE` or `PTU`) should contain `Data.p4k` and `build_manifest.id`. From the repo root, run either `npm run snapshots` or its alias `npm run build:snapshots`.
+For one installation, pass the folder containing `Data.p4k` and `build_manifest.id` directly to `--snapshot`. You can also supply the folder with `--install`. Both forms work without editing `package.json`.
+
+```powershell
+npm run extract -- --snapshot "D:\Star Citizen\StarCitizen\LIVE"
+npm run extract -- --snapshot --install "D:\Star Citizen\StarCitizen\PTU"
+```
+
+To build several snapshots at once, list the install folders under `config.starCitizenInstalls` in `package.json` and run `npm run snapshots` or its alias `npm run build:snapshots`.
 
 ```powershell
 npm run snapshots
 ```
 
-The command reads the channel from each folder name and the game version from its manifest. It adds new builds under `snapshots/<CHANNEL>-<version>.json.gz`. When the channel and version already exist, it keeps the existing filename and replaces the file after extraction succeeds. Older builds stay available for comparison.
+All three commands read the channel from the folder name and the game version from `Data.Version` in the manifest. New builds go to `snapshots/<CHANNEL>-<version>.json.gz`. When the channel and version already exist, the builder keeps the existing filename and replaces the file after extraction succeeds. Older builds stay available for comparison.
+
+To save a separate copy, add `--output "my-snapshot.json.gz"` to the `extract` command. The path must be unused. This also works when the installation has no manifest.
 
 Commit the generated files under `snapshots/`. The next site build (`npm run build`) includes them in `snapshot-list.json`. You can also publish a snapshot exported from the desktop app. The site skips v1 snapshots, which you can regenerate from their original archives.
 
@@ -110,6 +119,8 @@ Allow disk space for the copied `.wem` recordings and standalone `.ogg` tracks (
 
 ### Run extraction
 
+Run `npm run extract -- --help` to see all options. Keep the standalone `--` after `extract` so npm forwards `--install` and `--output` to the extractor. Quote paths that contain spaces.
+
 ```powershell
 $install = Read-Host 'Folder containing Data.p4k'
 $catalog = Read-Host 'New catalog folder'
@@ -121,12 +132,12 @@ npm run extract -- --install "$install" --output "$catalog"
 | Flag | Required | Effect |
 | --- | --- | --- |
 | `--setup` | Standalone | Downloads and verifies the `vgmstream` WebAssembly decoder, then exits. |
-| `--install <path>` | Yes | Folder directly containing `Data.p4k`. |
-| `--output <path>` | Yes | Unused destination directory (or `.json` / `.json.gz` file path with `--index-only` or `--snapshot`). |
+| `--install <path>` | Unless supplied after `--snapshot` | Folder directly containing `Data.p4k`. |
+| `--output <path>` | Except with `--snapshot` | Unused catalog folder or index file. For snapshots, overrides the automatic destination. |
 | `--compare <path>` | No | Second folder containing `Data.p4k` for asset and per-bank HIRC diffs (`live-diff.json`, `bank-object-diff.json`). |
 | `--keep-research` | No | Retains soundbanks, XML, hierarchies, and research reports alongside the playable catalog. |
 | `--index-only` | No | Writes only the JSON catalog index and skips copying recordings and gameplay reference dumps. |
-| `--snapshot` | No | Writes the index as a snapshot the players import and the web player publishes ([Publish a snapshot](#publish-a-snapshot)): `--output` is the file, gzipped when it ends in `.gz`. |
+| `--snapshot [folder]` | No | [Publish a snapshot](#publish-a-snapshot) from this folder or `--install`. The default file is gzipped. With `--output`, use a `.gz` suffix for gzip. |
 
 Set `SC_MUSIC_PROFILE=1` to print where an indexing run's time went ([Profiling the index](developing.md#profiling-the-index)).
 

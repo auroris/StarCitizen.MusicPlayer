@@ -50,6 +50,14 @@ npm ci
 npm run desktop
 ```
 
+Run `npm run` to list commands. For examples and required settings, use `npm run <name> -- --help`. The standalone `--` tells npm to pass the remaining options to the command.
+
+```sh
+npm run extract -- --help
+npm run build:catalog -- --help
+npm run smoke -- --help
+```
+
 - **Static website:** Run `npm run build` and serve `dist/web` at the root of an HTTPS origin or localhost. Use `npx wrangler@4 pages dev dist/web` to preview locally. Cloudflare Pages builds and publishes the site from `main` using `npm run build` and the `dist/web` output directory. The build bundles the player, codecs, and v2 `.json` or `.json.gz` indexes in `snapshots/`; users supply `Data.p4k`.
 - **Local catalog server:** [Extract a catalog from the CLI](docs/versions-and-extraction.md#extract-a-catalog-from-the-cli), then [run the local browser server](docs/versions-and-extraction.md#browser-player-from-an-exported-catalog).
 

@@ -23,6 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { noArgs } from "../cli/help.ts";
 
 export const MODULES = ["xml-kernel", "directory-walk"];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,4 +68,7 @@ function build() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) build();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  noArgs("build:wasm");
+  build();
+}

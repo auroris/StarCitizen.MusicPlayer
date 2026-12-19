@@ -9,6 +9,7 @@ import { cp, mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { RENDERER_DIR, RENDERER_FILES, RENDERER_SCRIPTS, RENDERER_STATIC } from "../desktop/renderer-files.ts";
 import { isEntryPoint } from "../extractor/entry-point.ts";
+import { noArgs } from "../cli/help.ts";
 
 // tsconfig.json is for the type checker alone: esbuild would otherwise take
 // its "strict" as a reason to add "use strict" to every bundled module. Only
@@ -119,4 +120,7 @@ export type RendererSource = Awaited<ReturnType<typeof rendererSource>>;
 
 // node browser/build-renderer.ts writes RENDERER_DIR, as the release scripts
 // do before packing the desktop app.
-if (isEntryPoint(import.meta.url)) await buildRenderer(RENDERER_DIR);
+if (isEntryPoint(import.meta.url)) {
+  noArgs("build:renderer");
+  await buildRenderer(RENDERER_DIR);
+}

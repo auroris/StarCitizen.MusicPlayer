@@ -32,6 +32,19 @@ test("missing folders are reported with the CLI's messages", () => {
   assert.throws(() => parseCliOptions(["--bogus"]), { code: "ERR_PARSE_ARGS_UNKNOWN_OPTION" });
 });
 
+test("only snapshots accept a folder argument and an automatic destination", () => {
+  const snapshot = parseCliOptions(["--snapshot", "Star Citizen/LIVE"]);
+  assert.equal(snapshot.folder, path.resolve("Star Citizen/LIVE"));
+  assert.equal(snapshot.dest, undefined);
+  assert.deepEqual(parseCliOptions(["--install", "Star Citizen/LIVE", "--snapshot"]), snapshot);
+  assert.throws(() => parseCliOptions(["--snapshot"]), /install folder/);
+  assert.throws(() => parseCliOptions(["--snapshot", "LIVE", "--install", "PTU"]), /one snapshot folder/);
+  assert.throws(() => parseCliOptions(["--snapshot", "LIVE", "PTU"]), /one snapshot folder/);
+  assert.throws(() => parseCliOptions(["--snapshot", "LIVE", "--output", " "]), /--output/);
+  assert.throws(() => parseCliOptions(["--index-only", "--install", "LIVE"]), /--output/);
+  assert.throws(() => parseCliOptions(["LIVE", "--output", "out"]), /Unexpected argument/);
+});
+
 test("the index filter keeps audio only; exports add DataCore and gameplay scripts", () => {
   const index = archiveFilter(true), full = archiveFilter(false);
   const cases = {

@@ -17,5 +17,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
   },
-  "include": ["types", "src", "extractor", "browser", "desktop", "server.ts", "server-routes.ts"]
+  "include": ["types", "src", "cli", "extractor", "browser", "desktop", "server.ts", "server-routes.ts"]
 }

@@ -21,17 +21,16 @@ import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { cliArgs } from "../../cli/help.ts";
 import { installedDecoder } from "../../extractor/decoder.ts";
 import { musicLogic } from "./music-logic.js";
 
 const ROOT = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const SKIP = 77;
-const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
-const option = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 ? args[i + 1] : undefined;
-};
+const { values } = cliArgs("smoke", args => parseArgs({
+  args, options: { keep: { type: "boolean" }, shots: { type: "string" } },
+}));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class Skip extends Error {}
@@ -397,13 +396,13 @@ class Report {
 async function main() {
   let profile, app, port, cdp;
   const report = new Report();
-  const shots = option("--shots") && path.resolve(option("--shots"));
+  const shots = values.shots && path.resolve(values.shots);
   // Ctrl+C: drop the page, so the run fails fast and still cleans up.
   const interrupt = () => {
     report.failed.push("interrupted");
     cdp?.close();
   };
-  if (!flag("--keep")) process.once("SIGINT", interrupt);
+  if (!values.keep) process.once("SIGINT", interrupt);
   try {
     electronBinary();
     await checkDecoder();
@@ -430,7 +429,7 @@ async function main() {
     await musicLogic({ page, report, shots, Skip, wait });
     report.check("No console errors or uncaught exceptions during the run", !page.problems.length,
       page.problems.slice(0, 5).join(" | ") + (page.problems.length > 5 ? " | …" : ""));
-    if (flag("--keep")) {
+    if (values.keep) {
       console.log("\nLeaving the app open (--keep); press Ctrl+C to close it.");
       await new Promise((r) => process.once("SIGINT", r));
     }
